@@ -5,6 +5,15 @@ from . import _state as S
 from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, EmptyCollection, info
 
 def settings(name, doc=None): return sub(cls(name), X.Struct(doc or S.doc), ('settings', name))
+def tool_settings():
+    """One object for as long as the file is open, so that what a script sets stays."""
+    t = S.tools.get('t')
+    if t is None: t = S.tools['t'] = free('ToolSettings'); t.mesh_select_mode = (True, False, False)
+    return t
+def kept(name):
+    t = S.tools.get(name)
+    if t is None: t = S.tools[name] = free(name)
+    return t
 def _need(v, name, what):
     if v is not None and not (isinstance(v, X.Struct) and isinstance(v, cls(name))): raise TypeError(f'bpy_struct: item.attr = val: {what} expected a {name} type, not {type(v).__name__}')
 
@@ -62,7 +71,7 @@ class Scene:
     def sequence_editor_create(self): raise X.Error('not supported by Xen3D: the video sequencer')
     timeline_markers = property(lambda self: EmptyCollection('Scene.timeline_markers')); keying_sets = property(lambda self: EmptyCollection('Scene.keying_sets')); sequence_editor = rigidbody_world = compositing_node_group = None
     render = property(lambda self: settings('RenderSettings', self._doc)); cycles = property(lambda self: settings('CyclesRenderSettings', self._doc)); eevee = property(lambda self: settings('SceneEEVEE', self._doc)); view_settings = property(lambda self: settings('ColorManagedViewSettings', self._doc)); display_settings = property(lambda self: settings('ColorManagedDisplaySettings', self._doc))
-    unit_settings = property(lambda self: settings('UnitSettings', self._doc)); tool_settings = property(lambda self: settings('ToolSettings', self._doc)); display = property(lambda self: settings('SceneDisplay', self._doc)); cursor = property(lambda self: settings('View3DCursor', self._doc)); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self._doc)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self._doc))
+    unit_settings = property(lambda self: settings('UnitSettings', self._doc)); tool_settings = property(lambda self: tool_settings()); display = property(lambda self: settings('SceneDisplay', self._doc)); cursor = property(lambda self: kept('View3DCursor')); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self._doc)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self._doc))
 
 
 @impl('RenderSettings')

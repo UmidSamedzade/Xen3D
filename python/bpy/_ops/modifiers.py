@@ -32,18 +32,7 @@ def _(modifier=''):
 def _(modifier=''): X.bind_modifier(S.doc, _active()._h, modifier); S.touch()
 
 
+
 # ---- vertex groups ----
 @op('object.vertex_group_add', 'ACTIVE')
 def _(): _active().vertex_groups.new(name='Group')
-@op('object.vertex_group_remove', 'ACTIVE')
-def _(all=False, all_unlocked=False): g = _active().vertex_groups; g.clear() if all else g.remove(g.active)
-def _weights(f):
-    m = _active().data; w = X.weights_array(m); X.set_weights(m, X.group_names(m), f(w)); S.touch()
-@op('object.vertex_group_normalize_all', 'ACTIVE')
-def _(**k): _weights(lambda w: w / np.where(w.sum(1, keepdims=True) > 0, w.sum(1, keepdims=True), 1))
-@op('object.vertex_group_clean', 'ACTIVE')
-def _(group_select_mode='ACTIVE', limit=0.0, keep_single=False):
-    def f(w): i = _active().vertex_groups.active_index; k = w <= limit; k = k if group_select_mode == 'ALL' else k & (np.arange(w.shape[1]) == i); return np.where(k, 0, w)
-    _weights(f)
-@op('object.vertex_group_limit_total', 'ACTIVE')
-def _(group_select_mode='ALL', limit=4): _weights(lambda w: w if w.shape[1] <= limit else np.where(w < np.sort(w, 1)[:, [-limit]], 0, w))

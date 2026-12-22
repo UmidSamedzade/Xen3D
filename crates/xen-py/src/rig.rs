@@ -14,10 +14,11 @@ impl State {
             || d.meshes.iter().any(|x| x.1.shape_keys.as_ref().is_some_and(|k| animated(&k.anim)));
         let mut ev = xen_anim::Evaluator::new(&self.doc, frame).lenient(true);
         // Constraints onto surfaces need the evaluated meshes; everything else does without them.
-        let surfaces = self.doc.objects.iter().any(|(_, o)| o.constraints.iter().any(|c| c.kind == "SHRINKWRAP"));
+        let surfaces = self.doc.objects.iter().any(|(_, o)| o.constraints.iter().any(|c| c.kind == "SHRINKWRAP") || o.props.str("parent_type") == "VERTEX" && o.parent_bone.is_none());
+        let shared = if surfaces { Some(xen_eval::world_matrices(&self.doc, frame)?) } else { None };
         let mut world = std::collections::HashMap::new(); let mut pose = std::collections::HashMap::new();
         for (id, o) in self.doc.objects.iter() {
-            world.insert(id, if surfaces { xen_eval::world_matrix(&self.doc, id, frame)? } else { ev.world(id)?.as_mat4() });
+            world.insert(id, match shared.as_ref().and_then(|s| s.get(&id)) { Some(m) => *m, None => ev.world(id)?.as_mat4() });
             if matches!(o.data, ObjectData::Armature(_)) { pose.insert(id, ev.pose(id)?.bones.into_iter().collect()); }
         }
         if write_back { ev.settle_all()?; }

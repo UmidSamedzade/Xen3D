@@ -9,6 +9,7 @@ active_collection = None
 bones_selected = {}               # (armature handle) -> {bone name: True}
 active_bone = {}
 texts = {}
+tools = {}                        # the tool settings
 fake_users = set()
 shown_path = ''
 _seen = -1
@@ -54,7 +55,7 @@ def blend_path():
 def reset():
     """Forget everything that belonged to the previous file."""
     global active, mode, active_collection, version
-    selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); fake_users.clear(); _eval.clear(); problems.clear()
+    selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); tools.clear(); fake_users.clear(); _eval.clear(); problems.clear()
     active, mode, active_collection = None, 'OBJECT', None; version += 1
     from . import _rna
     _rna._live.clear()

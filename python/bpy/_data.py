@@ -74,10 +74,13 @@ class Object:
     @property
     def data(self): 
         if self._doc is not S.doc: S.eval_object(self)
-        v = self._get('data'); return wrap(self._doc, v.h) if v else None
+        v = self._get('data')
+        if v: return wrap(self._doc, v.h)
+        i = self._custom_get('_xen:image'); return wrap(self._doc, i.h) if isinstance(i, X.Handle) else None
     @data.setter
     def data(self, v):
         old = self._get('data')
+        if old is None and self._get('type') == 'EMPTY' and (v is None or isinstance(v, cls('Image'))): self._custom_del('_xen:image') if v is None else self._custom_set('_xen:image', v); return
         if old is None and v is not None: raise TypeError("bpy_struct: item.attr = val: an empty cannot take object data; make a new object with it")
         if old is not None and (not isinstance(v, X.Struct) or v._h is None or v._h >> 56 != old.h >> 56): raise TypeError(f'bpy_struct: item.attr = val: Object.data expected a {kind_of(old.h)} type, not {type(v).__name__}')
         self._set('data', v)
@@ -94,8 +97,8 @@ class Object:
     @parent_type.setter
     def parent_type(self, v):
         if v not in ('OBJECT', 'ARMATURE', 'LATTICE', 'VERTEX', 'VERTEX_3', 'BONE'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in Object.parent_type')
-        if v in ('LATTICE', 'VERTEX', 'VERTEX_3'): raise X.Error(f'not supported by Xen3D: Object.parent_type {v}')
-        self.__dict__['_ptype'] = v
+        if v in ('LATTICE', 'VERTEX_3'): raise X.Error(f'not supported by Xen3D: Object.parent_type {v}')
+        self.__dict__['_ptype'] = v; self._set('parent_type', v)
         if v != 'BONE': self._set('parent_bone', '')
     @property
     def parent_bone(self): return self._get('parent_bone')
@@ -221,19 +224,16 @@ class Modifiers(bpy_prop_collection):
     def __init__(self, o): self._o = o
     def _names(self): return [n for n, _ in X.modifier_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Modifier'), self._o, ('mod', n), _object=self._o) for n, k in X.modifier_names(self._o)]
-    def new(self, name, type):
-        if type == 'SURFACE_DEFORM' and False: pass
-        n = X.modifier_new(self._o, name, type); return self[n]
+    def new(self, name, type): n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); return self[n]
     def remove(self, m): X.modifier_remove(self._o, m.name); forget(self._o, ('mod', m.name))
     def clear(self):
         for n in self._names(): X.modifier_remove(self._o, n)
         forget(self._o, ('mod',))
     def move(self, from_index, to_index): X.modifier_move(self._o, from_index, to_index)
     @property
-    def active(self): i = self._items(); return next((m for m in i if m.__dict__.get('_active')), i[-1] if i else None)
+    def active(self): i = self._items(); n = self._o._custom_get('_xen:active_mod'); return next((m for m in i if m.name == n), i[-1] if i else None)
     @active.setter
-    def active(self, m):
-        for x in self._items(): x.__dict__['_active'] = x == m
+    def active(self, m): self._o._custom_set('_xen:active_mod', m.name) if m is not None else self._o._custom_del('_xen:active_mod')
 
 
 @impl('BevelModifier')
@@ -342,9 +342,9 @@ class VertexGroups(bpy_prop_collection):
         while self._names(): X.group_remove(self._m, 0)
         self._m.__dict__.pop('_vg', None)
     @property
-    def active_index(self): return min(self._m.__dict__.get('_vga', 0), max(len(self) - 1, 0)) if self._m is not None else 0
+    def active_index(self): return min(int(self._m._custom_get('_xen:vga') or 0), max(len(self) - 1, 0)) if self._m is not None else 0
     @active_index.setter
-    def active_index(self, i): self._m.__dict__['_vga'] = i
+    def active_index(self, i): self._m._custom_set('_xen:vga', int(i))
     @property
     def active(self): return self[self.active_index] if len(self) else None
     @active.setter
@@ -359,6 +359,7 @@ class VertexGroup:
     def name(self): return self._n
     @name.setter
     def name(self, v): c = self._m.__dict__.get('_vg', {}); c.pop(self._n, None); n = X.group_rename(self._m, self.index, v); self._n = n; c[n] = self
+    lock_weight = property(lambda self: self._n in (self._m._custom_get('_xen:locks') or '').split('\n'), lambda self, v: self._m._custom_set('_xen:locks', '\n'.join(sorted(set((self._m._custom_get('_xen:locks') or '').split('\n')) - {'', self._n} | ({self._n} if v else set())))))
     def add(self, index, weight, type):
         if type not in ('REPLACE', 'ADD', 'SUBTRACT'): raise TypeError(f'VertexGroup.add(): enum "{type}" not found in (\'REPLACE\', \'ADD\', \'SUBTRACT\')')
         X.group_assign(self._m, self.index, [index] if isinstance(index, int) else index if hasattr(index, 'dtype') else list(index), weight, type)
@@ -845,6 +846,7 @@ class ShapeKey:
     @relative_key.setter
     def relative_key(self, k): self._set('relative_key', k.name)
     frame = property(lambda self: 10.0 * KeyBlocks(self._m).find(self.name))
+    lock_shape = property(lambda self: self.name in (self._m._custom_get('_xen:keylock') or '').split('\n'), lambda self, v: self._m._custom_set('_xen:keylock', '\n'.join(sorted(set((self._m._custom_get('_xen:keylock') or '').split('\n')) - {'', self.name} | ({self.name} if v else set())))))
     id_data = property(lambda self: self._m.shape_keys)
     def _repr_path(self): return f'key_blocks["{self.name}"]'
     def __repr__(self): return f"bpy.data.shape_keys['Key'].key_blocks[\"{self.name}\"]"

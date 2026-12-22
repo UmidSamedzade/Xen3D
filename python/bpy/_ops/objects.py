@@ -116,12 +116,37 @@ def _(location=True, rotation=True, scale=True, properties=True, isolate_users=F
 def _(type='OBJECT', xmirror=False, keep_transform=False):
     p = _active()
     if p is None: raise RuntimeError('Error: Operation requires an active object')
-    if type not in ('OBJECT', 'ARMATURE', 'ARMATURE_NAME', 'ARMATURE_AUTO', 'BONE'): raise RuntimeError(f'not supported by Xen3D: object.parent_set type {type}')
+    if type == 'PATH_CONST' or type == 'CURVE':
+        if p.type != 'CURVE': raise RuntimeError('Error: the active object must be a curve')
+        for o in _sel():
+            if o == p: continue
+            if type == 'PATH_CONST':
+                o.location -= p.location; o.constraints.new('FOLLOW_PATH').target = p; p.data.use_path = True
+            else:
+                w = o.matrix_world.copy(); o.parent = p; o.matrix_parent_inverse = p.matrix_world.inverted_safe()
+                if keep_transform: o.matrix_world = w
+                o.modifiers.new('CurveDeform', 'CURVE').object = p
+        S.touch(); return
+    if type not in ('OBJECT', 'ARMATURE', 'ARMATURE_NAME', 'ARMATURE_AUTO', 'ARMATURE_ENVELOPE', 'BONE', 'BONE_RELATIVE', 'VERTEX', 'VERTEX_TRI'): raise RuntimeError(f'not supported by Xen3D: object.parent_set type {type}')
+    if type.startswith('VERTEX'):
+        if type == 'VERTEX_TRI': raise RuntimeError('not supported by Xen3D: parenting to three vertices')
+        if p.type != 'MESH': raise RuntimeError(f'not supported by Xen3D: vertex parents on {p.type.lower()} objects')
+        e = p.evaluated_get(_ctx().evaluated_depsgraph_get()).data; co = X.mesh_array(e, 'v.co').reshape(-1, 3)
+        if len(co) < (3 if type == 'VERTEX_TRI' else 1): raise RuntimeError('Error: the parent does not have enough vertices')
+        m = np.array(p.matrix_world, 'f8'); at = co @ m[:3, :3].T + m[:3, 3]
     if type.startswith('ARMATURE') and p.type != 'ARMATURE': raise RuntimeError('Error: the active object must be an armature')
     for o in _sel():
         if o == p: continue
         w = o.matrix_world.copy(); o.parent = p; o.parent_type = 'OBJECT'
-        if type == 'BONE':
+        if type.startswith('VERTEX'):
+            near = np.argsort(((at - np.array(o.matrix_world.to_translation())) ** 2).sum(1), kind='stable')
+            o.parent_type = 'VERTEX' if type == 'VERTEX' else 'VERTEX_3'; o.parent_vertices = [int(near[0]), 0, 0] if type == 'VERTEX' else [int(x) for x in near[:3]]
+            o.matrix_parent_inverse = Matrix(); S.touch(); o.matrix_parent_inverse = (o.matrix_world @ o.matrix_basis.inverted_safe()).inverted_safe()
+        elif type == 'BONE_RELATIVE':
+            b = p.data.bones.active
+            if b is None: raise RuntimeError('Error: No active bone')
+            b.use_relative_parent = True; o.parent_type = 'BONE'; o.parent_bone = b.name; o.matrix_parent_inverse = p.matrix_world.inverted_safe()
+        elif type == 'BONE':
             b = p.data.bones.active
             if b is None: raise RuntimeError('Error: No active bone')
             o.parent_type = 'BONE'; o.parent_bone = b.name; pb = p.pose.bones[b.name]; o.matrix_parent_inverse = (p.matrix_world @ pb.matrix @ Matrix.Translation((0, b.length, 0))).inverted_safe()

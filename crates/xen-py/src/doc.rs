@@ -167,7 +167,10 @@ impl State {
     /// What the parent contributes, from the cached matrices: the parent's world matrix, at the tail of the parent bone if there is one.
     pub fn parent_matrix(&self, o: &Object) -> Option<Mat4> {
         let p = o.parent.filter(|p| self.doc.objects.contains(*p))?; let w = self.world_of(p);
-        let Some(b) = &o.parent_bone else { return Some(w) };
+        let Some(b) = &o.parent_bone else {
+            // A vertex parent only moves the child: what it contributes follows from where the child is now.
+            return Some(if o.props.str("parent_type") == "VERTEX" { self.world.get(&self.doc.objects.iter().find(|x| std::ptr::eq(x.1, o))?.0).map_or(w, |m| *m * o.trs.matrix().inverse() * o.parent_inverse.inverse()) } else { w });
+        };
         let Some(ObjectData::Armature(a)) = self.doc.objects.get(p).map(|x| x.data) else { return Some(w) };
         let Some(bone) = self.doc.armatures.get(a).and_then(|a| a.bone(b)) else { return Some(w) };
         Some(w * self.pose_matrix(p, b) * Mat4::from_translation(Vec3::Y * bone.head.distance(bone.tail)))
@@ -208,7 +211,7 @@ fn field(st: &State, id: Option<DataRef>, loc: &Loc, n: &str) -> Option<PropValu
                     let o = d.objects.get(i)?;
                     if let Some(v) = trs_get(&o.trs, n) { return Some(v); } if let Some(v) = n.strip_prefix("delta_").and_then(|n| trs_get(&o.delta, n)) { return Some(v); }
                     Some(match n {
-                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { "OBJECT" }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
+                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { match o.props.str("parent_type") { "" | "BONE" => "OBJECT", t => t } }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
                         "matrix_world" => mat_value(&st.world_of(i)), "matrix_local" => mat_value(&match st.parent_matrix(o) { Some(p) => p.inverse() * st.world_of(i), None => st.world_of(i) }),
                         "type" => s(match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Armature(_) => "ARMATURE", ObjectData::Curve(c) => match d.curves.get(c).map(|c| c.kind.as_str()) { Some("FONT") => "FONT", Some("HAIR") => "CURVES", Some("SURFACE") => "SURFACE", _ => "CURVE" }, ObjectData::Block(b) => match d.blocks.get(b).map(|b| b.kind.as_str()) { Some("MetaBall") => "META", Some("Volume") => "VOLUME", Some("PointCloud") => "POINTCLOUD", _ => "LATTICE" } }),
                         _ => return None,

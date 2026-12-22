@@ -42,6 +42,7 @@ pub fn evaluate_object_noted(doc: &Document, id: Id<Object>, opt: &EvalOptions) 
     let mut f = Frame::new(doc, opt, false)?; let o = f.object(id)?.name.clone(); let mut want = vec![id]; want.extend(f.needs(id)); let made = f.meshes(&want)?;
     let i = instance(&f, id, &made, f.matrix(id), false, hash2(hash(&o), 0) as f32 / u32::MAX as f32)?.ok_or_else(|| XenError::invalid(format!("object '{o}' has no geometry")))?; Ok((i, f.report))
 }
+pub fn world_matrices(doc: &Document, frame: f32) -> Result<std::collections::HashMap<Id<Object>, Mat4>> { let host = Surfaces::default(); let mut ev = Evaluator::new(doc, frame).lenient(true).with_geometry(&host); doc.objects.iter().map(|(id, _)| Ok((id, ev.world(id)?.as_mat4()))).collect() }
 pub fn world_matrix(doc: &Document, id: Id<Object>, frame: f32) -> Result<Mat4> { let host = Surfaces::default(); Evaluator::new(doc, frame).with_geometry(&host).world(id).map(|m| m.as_mat4()) }
 
 /// Writes the modifier's result into the object's mesh and removes the modifier, as Blender's Apply: it acts on the

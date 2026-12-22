@@ -12,6 +12,8 @@ pub trait Geometry {
     fn nearest(&self, ev: &mut Evaluator, object: Id<Object>, p: DVec3, vertices_only: bool) -> Result<Option<SurfaceHit>>;
     /// Hits along the ray, nearest first.
     fn ray(&self, ev: &mut Evaluator, object: Id<Object>, origin: DVec3, dir: DVec3) -> Result<Vec<SurfaceHit>>;
+    /// The evaluated mesh, for objects parented to one of its vertices.
+    fn mesh(&self, ev: &mut Evaluator, object: Id<Object>) -> Result<Arc<Mesh>>;
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceHit { pub position: DVec3, /// Shading normal: the face's own, or the smooth one of a smooth face.
@@ -309,7 +311,13 @@ impl<'a> Evaluator<'a> {
     /// The parent's matrix with the parent inverse; None without a parent.
     pub(crate) fn parent_matrix(&mut self, id: Id<Object>) -> Result<Option<DMat4>> {
         let o = self.object(id)?; let Some(p) = o.parent else { return Ok(None) }; let inv = o.parent_inverse.as_dmat4(); let bone = o.parent_bone.clone(); let name = o.name.clone();
-        if o.props.str("parent_type").starts_with("VERTEX") { self.problem(XenError::unsupported(format!("vertex parenting of object '{name}'; parent it to a bone or an empty")))?; }
+        let kind = o.props.str("parent_type").to_string(); let index = o.props.get("parent_vertices").and_then(|v| v.as_floats().and_then(|f| f.first().copied())).unwrap_or(0.0) as usize;
+        if kind == "VERTEX_3" || kind == "LATTICE" { self.problem(XenError::unsupported(format!("{kind} parenting of object '{name}'; parent it to one vertex, a bone or an empty")))?; }
+        if kind == "VERTEX" && bone.as_ref().is_none_or(|b| b.is_empty()) {
+            // Only the vertex's place counts, not the parent's turn or size.
+            let at = match self.geometry { Some(g) => { let m = g.mesh(self, p)?; m.positions.get(index).copied() } None => None };
+            return Ok(Some(match at { Some(v) => DMat4::from_translation(self.world(p)?.transform_point3(v.as_dvec3())) * inv, None => { self.problem(XenError::invalid(format!("object '{name}' is parented to vertex {index}, which its parent does not have")))?; self.world(p)? * inv } }));
+        }
         if !self.base.objects.contains(p) { return Err(XenError::not_found(format!("the parent of object '{name}' (it was deleted; clear the parent)"))); }
         let along = self.object(id)?.props.get("parent_bone_head_tail_factor").and_then(|v| v.as_f64()).unwrap_or(1.0);
         let mut m = self.world(p)?;

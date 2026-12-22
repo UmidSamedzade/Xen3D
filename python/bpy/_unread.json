@@ -744,7 +744,7 @@
 "PoseBone.use_transform_at_custom_shape",
 "RemeshModifier.octree_depth",
 "RemeshModifier.use_remove_disconnected",
-"RemeshModifier.voxel_size",
+
 "RenderSettings.anisotropic_filter",
 "RenderSettings.compositor_denoise_device",
 "RenderSettings.compositor_denoise_final_quality",
