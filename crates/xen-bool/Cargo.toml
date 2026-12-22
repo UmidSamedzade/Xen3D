@@ -1,0 +1,22 @@
+[package]
+name = "xen-bool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xen-core.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[features]
+# Prints the time of each stage.
+timing = []
+
+[lints.clippy]
+needless_range_loop = "allow"
+type_complexity = "allow"
+possible_missing_else = "allow"
+collapsible_if = "allow"
