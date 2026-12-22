@@ -45,33 +45,48 @@ impl Shade {
     }
 }
 
-/// Triangles split as Blender splits them (measured), since weights depend on it: quads from their first corner unless that
-/// folds one half over, larger polygons by clipping every second corner that is an ear. `Mesh::loop_tris` still differs from
-/// Blender on polygons of many corners (18 of 500 triangles in the first bone-heat fixture), enough to change the weights.
-fn triangles(m: &Mesh, pos: &[DVec3]) -> Vec<[u32; 3]> {
-    let mut out = Vec::with_capacity(m.corners_len().saturating_sub(2 * m.faces_len()));
-    for f in 0..m.faces_len() {
-        let v = &m.corner_vert[m.face(f)]; let n = v.len(); if n == 3 { out.push([v[0], v[1], v[2]]); continue; } if n < 3 { continue; } let p: Vec<DVec3> = v.iter().map(|i| pos[*i as usize]).collect(); let area = |a: usize, b: usize, c: usize| (p[b] - p[a]).cross(p[c] - p[a]);
-        if n == 4 { if area(0, 1, 2).dot(area(0, 2, 3)) >= 0.0 { out.extend([[v[0], v[1], v[2]], [v[0], v[2], v[3]]]); } else { out.extend([[v[0], v[1], v[3]], [v[1], v[2], v[3]]]); } continue; }
-        let up = (0..n).map(|i| p[i].cross(p[(i + 1) % n])).sum::<DVec3>().normalize_or_zero(); let turn = |a: usize, b: usize, c: usize| area(a, b, c).dot(up);
-        let mut left: Vec<usize> = (0..n).collect(); let (mut i, mut miss) = (0, 0);
-        while left.len() > 3 {
-            let k = left.len(); i %= k; let (a, b, c) = (left[(i + k - 1) % k], left[i], left[(i + 1) % k]);
-            // With no ear left (a broken polygon) take the corner as it is.
-            if miss < k && (turn(a, b, c) <= 0.0 || left.iter().any(|&q| q != a && q != b && q != c && turn(a, b, q) >= 0.0 && turn(b, c, q) >= 0.0 && turn(c, a, q) >= 0.0)) { i += 1; miss += 1; continue; }
-            out.push([v[a], v[b], v[c]]); left.remove(i); i += 1; miss = 0;
+/// Orders vertices so that a factor of their matrix stays sparse: halves first, then the line between them, and so on within each half.
+fn dissect(v: &mut [u32], pos: &[DVec3], start: &[u32], col: &[u32], side: &mut [u32], mark: &mut u32) {
+    if v.len() <= 48 { return; } let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY); for i in v.iter() { lo = lo.min(pos[*i as usize]); hi = hi.max(pos[*i as usize]); }
+    let d = hi - lo; let a = if d.x >= d.y && d.x >= d.z { 0 } else if d.y >= d.z { 1 } else { 2 }; let h = v.len() / 2; v.select_nth_unstable_by(h, |x, y| pos[*x as usize][a].total_cmp(&pos[*y as usize][a]).then(x.cmp(y)));
+    *mark += 1; for i in &v[..h] { side[*i as usize] = *mark; } let (l, r) = v.split_at_mut(h);
+    let (mut own, mut line) = (vec![], vec![]); for i in r.iter() { let at = *i as usize; if col[start[at] as usize..start[at + 1] as usize].iter().any(|k| side[*k as usize] == *mark) { line.push(*i); } else { own.push(*i); } }
+    let k = own.len(); r[..k].copy_from_slice(&own); r[k..].copy_from_slice(&line); dissect(l, pos, start, col, side, mark); dissect(&mut r[..k], pos, start, col, side, mark);
+}
+/// A symmetric matrix as L D L', columns of L below the diagonal. Row by row along the elimination tree (T. Davis, "Algorithm 849", 2005).
+struct Factor { begin: Vec<usize>, row: Vec<u32>, val: Vec<f64>, diag: Vec<f64> }
+/// Entries of L beyond which its memory (12 bytes each) is not worth it.
+const MOST: usize = 60_000_000;
+impl Factor {
+    /// None: too large, or not positive definite.
+    fn new(diag: &[f64], rows: &dyn Fn(usize) -> (std::ops::Range<usize>, usize), to: &[u32], by: &[f64], most: usize) -> Option<Self> {
+        const NONE: u32 = u32::MAX; let n = diag.len(); let (mut up, mut seen, mut count) = (vec![NONE; n], vec![NONE; n], vec![0usize; n]); let mut total = 0;
+        for k in 0..n { seen[k] = k as u32; let (r, o) = rows(k); for j in &to[r] { let mut i = *j as usize - o; if i > k { continue; } while seen[i] != k as u32 { if up[i] == NONE { up[i] = k as u32; } count[i] += 1; total += 1; seen[i] = k as u32; i = up[i] as usize; } } if total > most { return None; } }
+        let mut begin = Vec::with_capacity(n + 1); begin.push(0); for c in &count { begin.push(begin[begin.len() - 1] + c); } let (mut row, mut val, mut d) = (vec![0u32; total], vec![0.0; total], vec![0.0; n]);
+        let mut fill = begin.clone(); let mut y = vec![0.0; n]; let (mut path, mut stack) = (vec![0u32; n], vec![0u32; n]); seen.fill(NONE);
+        for k in 0..n {
+            let mut top = n; seen[k] = k as u32; let mut dk = diag[k]; let (r, o) = rows(k);
+            for (j, w) in to[r.clone()].iter().zip(&by[r]) { let mut i = *j as usize - o; if i > k { continue; } y[i] += w; let mut m = 0; while seen[i] != k as u32 { path[m] = i as u32; m += 1; seen[i] = k as u32; i = up[i] as usize; } while m > 0 { m -= 1; top -= 1; stack[top] = path[m]; } }
+            for i in &stack[top..] { let i = *i as usize; let v = std::mem::take(&mut y[i]); let e = fill[i]; for (j, l) in row[begin[i]..e].iter().zip(&val[begin[i]..e]) { y[*j as usize] -= l * v; } let l = v / d[i]; dk -= l * v; row[e] = k as u32; val[e] = l; fill[i] = e + 1; }
+            if !(dk > 0.0 && dk.is_finite()) { return None; } d[k] = dk;
         }
-        out.push([v[left[0]], v[left[1]], v[left[2]]]);
+        Some(Self { begin, row, val, diag: d })
     }
-    out
+    /// Solves for four right sides at once.
+    fn solve(&self, x: &mut [[f64; 4]]) {
+        let n = self.diag.len(); let col = |j: usize| { let r = self.begin[j]..self.begin[j + 1]; self.row[r.clone()].iter().zip(&self.val[r]) };
+        for j in 0..n { let v = x[j]; if v == [0.0; 4] { continue; } for (i, l) in col(j) { let t = &mut x[*i as usize]; for q in 0..4 { t[q] -= l * v[q]; } } }
+        for j in (0..n).rev() { let mut v = x[j].map(|a| a / self.diag[j]); for (i, l) in col(j) { let t = &x[*i as usize]; for q in 0..4 { v[q] -= l * t[q]; } } x[j] = v; }
+    }
 }
 
 /// Bone-heat weights for the deform bones. `arm_to_mesh` takes armature space to the mesh's. Errors when there is nothing to weight.
-pub fn automatic_weights(m: &Mesh, arm: &Armature, arm_to_mesh: Mat4) -> Result<AutoWeights> {
+pub fn automatic_weights(m: &Mesh, arm: &Armature, arm_to_mesh: Mat4) -> Result<AutoWeights> { weights(m, arm, arm_to_mesh, MOST) }
+fn weights(m: &Mesh, arm: &Armature, arm_to_mesh: Mat4, most: usize) -> Result<AutoWeights> {
     let a = arm_to_mesh.as_dmat4(); let bones: Vec<&Bone> = arm.bones.iter().filter(|b| b.use_deform).collect(); let n = m.verts_len();
     if bones.is_empty() { return Err(XenError::invalid(format!("armature '{}' has no deform bones; set use_deform on the bones that should move the mesh", arm.name))); } if n == 0 { return Err(XenError::invalid(format!("mesh '{}' has no vertices", m.name))); }
     let segs: Vec<(DVec3, DVec3)> = bones.iter().map(|b| (a.transform_point3(b.head.as_dvec3()), a.transform_point3(b.tail.as_dvec3()))).collect(); let pos: Vec<DVec3> = m.positions.iter().map(|p| p.as_dvec3()).collect();
-    let tv = triangles(m, &pos);
+    let tv: Vec<[u32; 3]> = m.loop_tris().iter().map(|t| t.corners.map(|c| m.corner_vert[c as usize])).collect();
     let shade = Shade::new(tv.iter().map(|v| { let [p, q, r] = v.map(|i| pos[i as usize]); Tri { a: p, e: q - p, f: r - p, v: *v } }).collect());
     let near = |p: DVec3, (h, t): (DVec3, DVec3)| { let d = t - h; let l = d.length_squared(); h + d * if l > 0.0 { ((p - h).dot(d) / l).clamp(0.0, 1.0) } else { 0.0 } };
     // Even mean of the unit normals of the triangles around each vertex.
@@ -101,21 +116,43 @@ pub fn automatic_weights(m: &Mesh, arm: &Armature, arm_to_mesh: Mat4) -> Result<
     let diag: Vec<f64> = (0..n).map(|v| heat[v] - val[start[v] as usize..start[v + 1] as usize].iter().sum::<f64>()).collect(); let pre: Vec<f64> = diag.iter().map(|d| if *d > 0.0 { 1.0 / d } else { 1.0 }).collect();
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
     // Heat does not leave a connected part, so each bone is solved only on the parts it warms. `order` lists the vertices part by part.
-    let mut order: Vec<u32> = (0..n as u32).collect(); order.sort_by_key(|v| part[*v as usize]); let mut place = vec![0u32; n]; for (i, v) in order.iter().enumerate() { place[*v as usize] = i as u32; }
-    let mut jobs: Vec<(usize, std::ops::Range<usize>)> = vec![]; let mut at = 0; while at < n { let e = at + order[at..].partition_point(|v| part[*v as usize] <= part[order[at] as usize]); let mut hot = vec![false; bones.len()]; for v in &order[at..e] { for b in &src[*v as usize].1 { hot[*b as usize] = true; } } jobs.extend((0..bones.len()).filter(|b| hot[*b]).map(|b| (b, at..e))); at = e; }
+    let mut order: Vec<u32> = (0..n as u32).collect(); order.sort_by_key(|v| part[*v as usize]);
+    let (mut side, mut mark, mut at) = (vec![0u32; n], 0, 0); while at < n { let e = at + order[at..].partition_point(|v| part[*v as usize] <= part[order[at] as usize]); dissect(&mut order[at..e], &pos, &start, &col, &mut side, &mut mark); at = e; }
+    let mut place = vec![0u32; n]; for (i, v) in order.iter().enumerate() { place[*v as usize] = i as u32; }
+    let mut jobs: Vec<(usize, std::ops::Range<usize>)> = vec![]; let mut parts = vec![]; let mut at = 0; while at < n { let e = at + order[at..].partition_point(|v| part[*v as usize] <= part[order[at] as usize]); let mut hot = vec![false; bones.len()]; let first = jobs.len(); for v in &order[at..e] { for b in &src[*v as usize].1 { hot[*b as usize] = true; } } jobs.extend((0..bones.len()).filter(|b| hot[*b]).map(|b| (b, at..e))); parts.push((at..e, first..jobs.len())); at = e; }
     let (diag, pre): (Vec<f64>, Vec<f64>) = order.iter().map(|v| (diag[*v as usize], pre[*v as usize])).unzip(); let mut begin = Vec::with_capacity(n + 1); begin.push(0usize); let (mut to, mut by) = (Vec::with_capacity(col.len()), Vec::with_capacity(col.len()));
     for v in &order { for k in start[*v as usize] as usize..start[*v as usize + 1] as usize { to.push(place[col[k] as usize]); by.push(val[k]); } begin.push(to.len()); }
-    let sol: Vec<Vec<f64>> = jobs.par_iter().map(|(b, range)| {
-        // Preconditioned conjugate gradients.
+    let rhs = |b: usize, range: &std::ops::Range<usize>| -> Vec<f64> { order[range.clone()].iter().map(|v| { let s = &src[*v as usize].1; if s.contains(&(b as u16)) { heat[*v as usize] / s.len() as f64 } else { 0.0 } }).collect() };
+    // One factor serves all bones of a part.
+    let direct: Vec<Option<Vec<Vec<f64>>>> = parts.par_iter().map(|(range, js)| {
+        let o = range.start; let f = Factor::new(&diag[range.clone()], &|k| (begin[o + k]..begin[o + k + 1], o), &to, &by, most)?;
+        Some(jobs[js.clone()].par_chunks(4).flat_map_iter(|js| { let mut x = vec![[0.0; 4]; range.len()]; for (q, (b, r)) in js.iter().enumerate() { for (x, v) in x.iter_mut().zip(rhs(*b, r)) { x[q] = v; } } f.solve(&mut x); (0..js.len()).map(|q| x.iter().map(|x| x[q]).collect()).collect::<Vec<Vec<f64>>>() }).collect())
+    }).collect();
+    let sol: Vec<Vec<f64>> = parts.par_iter().zip(direct).flat_map(|((_, js), done)| done.unwrap_or_else(|| jobs[js.clone()].par_iter().map(|(b, range)| {
+        // Too large a part for that: preconditioned conjugate gradients.
         let (o, n) = (range.start, range.len()); let (diag, pre) = (&diag[range.clone()], &pre[range.clone()]);
         let mul = |x: &[f64], q: &mut [f64]| for v in 0..n { let mut s = diag[v] * x[v]; let r = begin[o + v]..begin[o + v + 1]; for (j, w) in to[r.clone()].iter().zip(&by[r]) { s += w * x[*j as usize - o]; } q[v] = s; };
-        let rhs: Vec<f64> = order[range.clone()].iter().map(|v| { let s = &src[*v as usize].1; if s.contains(&(*b as u16)) { heat[*v as usize] / s.len() as f64 } else { 0.0 } }).collect(); let mut x = vec![0.0; n]; let goal = dot(&rhs, &rhs) * 1e-16; if goal == 0.0 { return x; }
+        let rhs = rhs(*b, range); let mut x = vec![0.0; n]; let goal = dot(&rhs, &rhs) * 1e-16; if goal == 0.0 { return x; }
         let mut r = rhs; let mut z: Vec<f64> = r.iter().zip(pre).map(|(a, b)| a * b).collect(); let mut p = z.clone(); let mut q = vec![0.0; n]; let mut rz = dot(&r, &z);
         for _ in 0..4 * n + 100 { mul(&p, &mut q); let pq = dot(&p, &q); if pq <= 0.0 { break; } let a = rz / pq; for v in 0..n { x[v] += a * p[v]; r[v] -= a * q[v]; } if dot(&r, &r) <= goal { break; } for v in 0..n { z[v] = r[v] * pre[v]; } let k = dot(&r, &z); let f = k / rz; rz = k; for v in 0..n { p[v] = z[v] + f * p[v]; } } x
-    }).collect();
+    }).collect())).collect();
     // Traces fade out between 5% and 2.5%, so far bones do not hold on by a thread.
     let fade = |w: f64| if w < 0.025 { 0.0 } else if w < 0.05 { (w - 0.025) / 0.025 * 0.05 } else { w.min(1.0) };
     let mut weights: Vec<VertWeights> = vec![SmallVec::new(); n]; for ((b, r), s) in jobs.iter().zip(&sol) { for (v, x) in order[r.clone()].iter().zip(s) { let k = fade(*x); if k > 0.0 { weights[*v as usize].push((*b as u16, k as f32)); } } }
     let weights = weights.into_iter().enumerate().map(|(v, mut w)| { if w.is_empty() { let (_, s) = find(v, false); w.push((s[0], 1.0)); } w }).collect();
     Ok(AutoWeights { bones: bones.iter().map(|b| b.name.clone()).collect(), weights, unseen })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn both_solvers_agree() {
+        // Two loose tubes, one long enough to be split several times, with bones along both.
+        let at = |t: f32| Vec3::new((t * 0.9).sin(), 0.0, t); let bone = |i: usize, x: f32| Bone { name: format!("b{x}{i}"), head: at(i as f32 * 0.5) + Vec3::X * x, tail: at((i + 1) as f32 * 0.5) + Vec3::X * x, use_deform: true, ..Default::default() };
+        let arm = Armature { bones: (0..8).map(|i| bone(i, 0.0)).chain((0..2).map(|i| bone(i, 9.0))).collect(), ..Default::default() }; let (mut p, mut f) = (vec![], vec![]);
+        for (x, rings) in [(0.0f32, 80u32), (9.0, 20)] { let s = p.len() as u32; for j in 0..rings { for i in 0..16 { let a = i as f32 / 16.0 * std::f32::consts::TAU; p.push(at(j as f32 * 0.05) + Vec3::new(x + a.cos() * 0.3, a.sin() * 0.3, 0.0)); } } for j in 0..rings - 1 { for i in 0..16 { let k = (i + 1) % 16; f.push([s + j * 16 + i, s + j * 16 + k, s + j * 16 + 16 + k, s + j * 16 + 16 + i]); } } }
+        let m = Mesh::from_polygons("t", p, &[], &f).unwrap(); let (a, b) = (weights(&m, &arm, Mat4::IDENTITY, MOST).unwrap(), weights(&m, &arm, Mat4::IDENTITY, 0).unwrap()); assert!(a.weights.iter().any(|w| w.len() > 2));
+        for (v, (x, y)) in a.weights.iter().zip(&b.weights).enumerate() { for (g, w) in x { let o = y.iter().find(|k| k.0 == *g).map_or(0.0, |k| k.1); assert!((w - o).abs() < 1e-5, "vertex {v}, bone {g}: {w} {o}"); } assert_eq!(x.len(), y.len(), "vertex {v}"); }
+    }
 }

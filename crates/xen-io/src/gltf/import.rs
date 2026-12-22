@@ -745,5 +745,5 @@ fn push_curve(curves: &mut Vec<FCurve>, path: &str, index: u32, group: &str, slo
         let handle = if cubic { "FREE" } else { "AUTO_CLAMPED" };
         Keyframe { frame: f, value: v, handle_left: left, handle_right: right, interpolation: interpolation.into(), easing: "AUTO".into(), handle_left_type: handle.into(), handle_right_type: handle.into() }
     }).collect();
-    curves.push(FCurve { data_path: path.into(), array_index: index, group: group.into(), slot: slot.into(), extrapolation: "CONSTANT".into(), mute: false, keys, cycles: false });
+    curves.push(FCurve { data_path: path.into(), array_index: index, group: group.into(), slot: slot.into(), extrapolation: "CONSTANT".into(), mute: false, keys, cycles: false, ..Default::default() });
 }

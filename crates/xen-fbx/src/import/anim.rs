@@ -47,7 +47,7 @@ fn curve(path: String, index: u32, group: &str, slot: &str, frames: &[f32], valu
         if i > 0 { let p = [keys[i - 1].frame, keys[i - 1].value]; keys[i].handle_left = third(p); }
         if i + 1 < keys.len() { let n = [keys[i + 1].frame, keys[i + 1].value]; keys[i].handle_right = third(n); }
     }
-    FCurve { data_path: path, array_index: index, group: group.into(), slot: slot.into(), extrapolation: "CONSTANT".into(), mute: false, keys, cycles: false }
+    FCurve { data_path: path, array_index: index, group: group.into(), slot: slot.into(), extrapolation: "CONSTANT".into(), mute: false, keys, cycles: false, ..Default::default() }
 }
 
 fn escape(s: &str) -> String { s.replace('\\', "\\\\").replace('"', "\\\"") }

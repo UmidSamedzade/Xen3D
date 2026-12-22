@@ -22,7 +22,7 @@ fn armature(j: &J) -> Armature {
 fn worst(a: &[Vec3], b: &[Vec3]) -> f32 { assert_eq!(a.len(), b.len()); a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0, |m, x| if x.is_nan() { f32::INFINITY } else { m.max(x) }) }
 fn curve(j: &J) -> FCurve {
     let keys = l(&j["keys"]).iter().map(|k| Keyframe { frame: f(&k[0]), value: f(&k[1]), handle_left: [f(&k[2]), f(&k[3])], handle_right: [f(&k[4]), f(&k[5])], interpolation: s(&k[6]), easing: s(&k[7]), handle_left_type: s(&k[8]), handle_right_type: s(&k[9]) }).collect();
-    FCurve { data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: s(&j["extrapolation"]), mute: false, keys, cycles: j["cycles"] == true }
+    FCurve { data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: s(&j["extrapolation"]), mute: false, keys, cycles: j["cycles"] == true, auto_smoothing: s(&j["smooth"]) }
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn fcurves() {
 fn automatic_handles() {
     let (d, mut bad, mut n) = (data(), vec![], 0);
     for (i, j) in l(&d["curves"]).iter().enumerate() {
-        let c = curve(j); if s(&j["smooth"]) == "NONE" || !c.keys.iter().all(|k| k.handle_left_type == k.handle_right_type) { continue; } n += 1; let mut r = c.clone();
+        let c = curve(j); n += 1; let mut r = c.clone();
         for k in &mut r.keys { for (h, t) in [(&mut k.handle_left, &k.handle_left_type), (&mut k.handle_right, &k.handle_right_type)] { if t.starts_with("AUTO") || t == "VECTOR" { *h = [k.frame, k.value]; } } } recalc_handles(&mut r);
         let w = r.keys.iter().zip(&c.keys).map(|(a, b)| (0..2).map(|x| (a.handle_left[x] - b.handle_left[x]).abs().max((a.handle_right[x] - b.handle_right[x]).abs())).fold(0.0, f32::max)).fold(0.0, f32::max);
         if w > 1e-3 { bad.push(format!("{i}: {w:.1e}, extrapolation {}: {}", c.extrapolation, c.keys.iter().zip(&r.keys).map(|(k, r)| format!("\n    ({:.2}, {:.2}) {} {} {} left {:.2?} here {:.2?}, right {:.2?} here {:.2?}", k.frame, k.value, k.interpolation, k.handle_left_type, k.handle_right_type, k.handle_left, r.handle_left, k.handle_right, r.handle_right)).collect::<String>())); }

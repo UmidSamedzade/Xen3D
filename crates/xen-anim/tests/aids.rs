@@ -38,7 +38,7 @@ fn linear_extrapolation_follows_the_end_handles() {
     // Blender 5.2.1: values at frames 30 and -4, handles automatic.
     for (kind, linear, want) in [("BEZIER", true, [-13.8, -3.75]), ("SINE", true, [-13.8, -3.75]), ("LINEAR", true, [-10.2, -2.5]), ("CONSTANT", true, [-3.0, 0.0]), ("BEZIER", false, [-3.0, 0.0])] {
         let key = |frame: f32, value: f32| Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation: kind.into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into() };
-        let mut c = FCurve { data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: if linear { "LINEAR" } else { "CONSTANT" }.into(), mute: false, cycles: false, keys: vec![key(1.0, 0.0), key(11.0, 5.0), key(21.0, -3.0)] };
+        let mut c = FCurve { data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: if linear { "LINEAR" } else { "CONSTANT" }.into(), mute: false, cycles: false, keys: vec![key(1.0, 0.0), key(11.0, 5.0), key(21.0, -3.0)], ..Default::default() };
         recalc_handles(&mut c); for (f, w) in [30.0, -4.0].into_iter().zip(want) { let v = eval_fcurve(&c, f); assert!((v - w).abs() < 1e-4, "{kind} at {f}: {v} for {w}"); }
     }
 }

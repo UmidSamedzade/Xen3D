@@ -1,4 +1,4 @@
-//! Times evaluation: cargo run --release -p xen-eval --example speed. Best of three (after a warm-up), in milliseconds.
+//! Times evaluation: cargo run --release -p xen-eval --example eval_speed. Best of three (after a warm-up), in milliseconds.
 use std::time::Instant;
 use xen_core::*;
 use xen_eval::*;
@@ -26,4 +26,12 @@ fn main() {
     best("one bone turned (skin of 100k redone)", || { x += 0.01; let mut p = xen_anim::path::new_pose_bone(); p.trs.quat = Quat::from_rotation_x(x); d.objects.get_mut(rig).unwrap().pose.insert("b3.0".into(), p); evaluate(&d, &o).unwrap(); });
     best("one matrix", || { world_matrix(&d, skin, 1.0).unwrap(); }); best("pose of 100 bones with ten IK chains", || { xen_anim::solve_pose_at(&d, rig, 1.0).unwrap(); });
     best("automatic weights, 100k vertices, 100 bones", || { let (m, a) = (d.meshes.get(m).unwrap(), d.armatures.get(a).unwrap()); xen_anim::automatic_weights(m, a, Mat4::IDENTITY).unwrap(); });
+    // One connected body: a tube of 100k vertices that winds through 100 bones.
+    let at = |t: f32| Vec3::new((t * 0.7).sin() * 1.5, (t * 0.45).cos() * 1.5, t); let bones: Vec<Bone> = (0..100).map(|i| bone(format!("s{i}"), (i > 0).then(|| format!("s{}", i - 1)), at(i as f32 * 0.2), at((i + 1) as f32 * 0.2))).collect(); let arm = Armature { name: "snake".into(), bones, rest_position: false, props: PropBag::new("types/Armature"), anim: Default::default(), custom: Default::default() };
+    let pos = (0..rings * n).map(|k| { let (j, i) = (k / n, k % n); let a = i as f32 / n as f32 * std::f32::consts::TAU; at(j as f32 * 0.02) + Vec3::new(a.cos(), a.sin(), 0.0) * (0.25 + 0.05 * (j as f32 * 0.05).sin()) }).collect(); let faces: Vec<Vec<u32>> = (0..rings - 1).flat_map(|j| (0..n).map(move |i| vec![j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i])).collect();
+    let snake = Mesh::from_polygons("snake", pos, &[], &faces).unwrap(); best("automatic weights, one connected mesh of 100k vertices", || { xen_anim::automatic_weights(&snake, &arm, Mat4::IDENTITY).unwrap(); });
+    // A plate with 200 holes, a cutter and a modifier each.
+    let mut d = Document::new(); let p = d.add_mesh(xen_mesh::prim::cube(2.0).unwrap()); let p = d.add_object("plate", ObjectData::Mesh(p)); let o = EvalOptions::of(&d);
+    for i in 0..200 { let c = d.add_mesh(xen_mesh::prim::cylinder(32, 0.04, 3.0, xen_mesh::prim::Cap::Ngon).unwrap()); let c = d.add_object(&format!("h{i}"), ObjectData::Mesh(c)); d.objects.get_mut(c).unwrap().trs.location = Vec3::new((i % 15) as f32 * 0.13 - 0.91, (i / 15) as f32 * 0.13 - 0.85, 0.0); let mut m = Modifier::new(&format!("H{i}"), "BOOLEAN").unwrap(); m.props.set("object", PropValue::Ref(DataRef::Object(c))).unwrap(); m.props.set("operation", "DIFFERENCE").unwrap(); d.objects.get_mut(p).unwrap().modifiers.push(m); }
+    best("200 holes, 200 modifiers", || { clear_cache(); evaluate_object(&d, p, &o).unwrap(); });
 }

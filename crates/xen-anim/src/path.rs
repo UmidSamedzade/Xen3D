@@ -42,7 +42,7 @@ pub fn format(t: &[Tok]) -> String {
 
 static DEFAULT_BONE: LazyLock<PoseBone> = LazyLock::new(new_pose_bone);
 /// A pose bone as Blender makes it: quaternion rotation, "types/PoseBone" properties.
-pub fn new_pose_bone() -> PoseBone { PoseBone { trs: Trs { mode: RotationMode::Quaternion, ..Trs::default() }, props: PropBag::new("types/PoseBone"), ..Default::default() } }
+pub fn new_pose_bone() -> PoseBone { PoseBone::default() }
 /// The pose bone, or the defaults when it was never touched.
 pub fn pose_bone<'a>(o: &'a Object, name: &str) -> &'a PoseBone { o.pose.get(name).unwrap_or(&DEFAULT_BONE) }
 /// Reads a pose bone's property, with Blender's default where the bag has no schema.
@@ -232,14 +232,14 @@ pub fn write(b: BlockMut, t: &[Tok], v: &PropValue) -> std::result::Result<(), S
 /// The datablock a reference names; None is the scene.
 pub fn block(d: &Document, id: Option<DataRef>) -> Option<Block<'_>> {
     Some(match id {
-        None => Block::Scene(&d.scene), Some(DataRef::Object(i)) => Block::Object(d.objects.get(i)?), Some(DataRef::Mesh(i)) => Block::Mesh(d.meshes.get(i)?), Some(DataRef::Material(i)) => Block::Material(d.materials.get(i)?), Some(DataRef::Image(i)) => Block::Image(d.images.get(i)?),
+        None | Some(DataRef::Scene) => Block::Scene(&d.scene), Some(DataRef::Object(i)) => Block::Object(d.objects.get(i)?), Some(DataRef::Mesh(i)) => Block::Mesh(d.meshes.get(i)?), Some(DataRef::Material(i)) => Block::Material(d.materials.get(i)?), Some(DataRef::Image(i)) => Block::Image(d.images.get(i)?),
         Some(DataRef::Light(i)) => Block::Light(d.lights.get(i)?), Some(DataRef::Camera(i)) => Block::Camera(d.cameras.get(i)?), Some(DataRef::World(i)) => Block::World(d.worlds.get(i)?), Some(DataRef::Armature(i)) => Block::Armature(d.armatures.get(i)?), Some(DataRef::Action(i)) => Block::Action(d.actions.get(i)?),
         Some(DataRef::Curve(i)) => Block::Curve(d.curves.get(i)?), Some(DataRef::Collection(i)) => Block::Collection(d.collections.get(i)?), Some(DataRef::NodeGroup(i)) => Block::NodeGroup(d.node_groups.get(i)?),
     })
 }
 pub fn block_mut(d: &mut Document, id: Option<DataRef>) -> Option<BlockMut<'_>> {
     Some(match id {
-        None => BlockMut::Scene(&mut d.scene), Some(DataRef::Object(i)) => BlockMut::Object(d.objects.get_mut(i)?), Some(DataRef::Mesh(i)) => BlockMut::Mesh(d.mesh_mut(i)?), Some(DataRef::Material(i)) => BlockMut::Material(d.materials.get_mut(i)?), Some(DataRef::Image(i)) => BlockMut::Image(d.images.get_mut(i)?),
+        None | Some(DataRef::Scene) => BlockMut::Scene(&mut d.scene), Some(DataRef::Object(i)) => BlockMut::Object(d.objects.get_mut(i)?), Some(DataRef::Mesh(i)) => BlockMut::Mesh(d.mesh_mut(i)?), Some(DataRef::Material(i)) => BlockMut::Material(d.materials.get_mut(i)?), Some(DataRef::Image(i)) => BlockMut::Image(d.images.get_mut(i)?),
         Some(DataRef::Light(i)) => BlockMut::Light(d.lights.get_mut(i)?), Some(DataRef::Camera(i)) => BlockMut::Camera(d.cameras.get_mut(i)?), Some(DataRef::World(i)) => BlockMut::World(d.worlds.get_mut(i)?), Some(DataRef::Armature(i)) => BlockMut::Armature(d.armatures.get_mut(i)?), Some(DataRef::Action(i)) => BlockMut::Action(d.actions.get_mut(i)?),
         Some(DataRef::Curve(i)) => BlockMut::Curve(d.curves.get_mut(i)?), Some(DataRef::Collection(i)) => BlockMut::Collection(d.collections.get_mut(i)?), Some(DataRef::NodeGroup(i)) => BlockMut::NodeGroup(d.node_groups.get_mut(i)?),
     })

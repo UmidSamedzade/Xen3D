@@ -11,7 +11,7 @@ fn floats(v: impl IntoIterator<Item = f32>) -> J { J::Array(v.into_iter().map(|x
 impl Ctx<'_> {
     fn name(&self, r: DataRef) -> J {
         let d = self.d; let s = match r { DataRef::Object(i) => d.objects.get(i).map(|x| &x.name), DataRef::Mesh(i) => d.meshes.get(i).map(|x| &x.name), DataRef::Material(i) => d.materials.get(i).map(|x| &x.name), DataRef::Image(i) => d.images.get(i).map(|x| &x.name), DataRef::Light(i) => d.lights.get(i).map(|x| &x.name), DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.name),
-            DataRef::World(i) => d.worlds.get(i).map(|x| &x.name), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.name), DataRef::Action(i) => d.actions.get(i).map(|x| &x.name), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.name), DataRef::Collection(i) => d.collections.get(i).map(|x| &x.name), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.name) };
+            DataRef::World(i) => d.worlds.get(i).map(|x| &x.name), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.name), DataRef::Action(i) => d.actions.get(i).map(|x| &x.name), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.name), DataRef::Collection(i) => d.collections.get(i).map(|x| &x.name), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.name), DataRef::Scene => Some(&d.scene.name) };
         json!(s.expect("a reference to nothing"))
     }
     fn mat(&self, m: Option<Id<Material>>) -> J { m.map_or(J::Null, |m| self.name(DataRef::Material(m))) }

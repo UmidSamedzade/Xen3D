@@ -28,7 +28,9 @@ impl Hash {
     pub fn end(&self) -> Key { (self.0.finish(), self.1.finish()) }
 }
 
-struct Entry { mesh: Arc<Mesh>, bytes: usize, used: u64 }
+/// Remarks about a result, with the place in the group of modifiers they are about.
+pub type Notes = Arc<Vec<(usize, String)>>;
+struct Entry { mesh: Arc<Mesh>, notes: Notes, bytes: usize, used: u64 }
 #[derive(Default)]
 struct Store { made: HashMap<Key, Entry>, bytes: usize, clock: u64, known: HashMap<usize, (Weak<Mesh>, u64)>, purge: usize }
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
@@ -44,10 +46,10 @@ pub fn name(m: &Arc<Mesh>) -> Key {
     if s.known.len() >= s.purge.max(1024) { s.known.retain(|_, v| v.0.strong_count() > 0); s.purge = s.known.len() * 2; }
     let n = s.clock; s.known.insert(at, (Arc::downgrade(m), n)); (n, 0)
 }
-pub fn get(k: Key) -> Option<Arc<Mesh>> { let mut g = store(); let s = g.as_mut()?; s.clock += 1; let c = s.clock; s.made.get_mut(&k).map(|e| { e.used = c; e.mesh.clone() }) }
-pub fn put(k: Key, mesh: &Arc<Mesh>) {
+pub fn get(k: Key) -> Option<(Arc<Mesh>, Notes)> { let mut g = store(); let s = g.as_mut()?; s.clock += 1; let c = s.clock; s.made.get_mut(&k).map(|e| { e.used = c; (e.mesh.clone(), e.notes.clone()) }) }
+pub fn put(k: Key, mesh: &Arc<Mesh>, notes: &Notes) {
     let bytes = size(mesh); if bytes > LIMIT / 2 { return; } let mut g = store(); let Some(s) = g.as_mut() else { return }; s.clock += 1; let used = s.clock;
-    s.bytes += bytes; if let Some(old) = s.made.insert(k, Entry { mesh: mesh.clone(), bytes, used }) { s.bytes -= old.bytes; }
+    s.bytes += bytes; if let Some(old) = s.made.insert(k, Entry { mesh: mesh.clone(), notes: notes.clone(), bytes, used }) { s.bytes -= old.bytes; }
     if s.bytes > LIMIT {
         // Down to three quarters, oldest first, so this does not run at every insertion.
         let mut all: Vec<(u64, Key)> = s.made.iter().map(|(k, e)| (e.used, *k)).collect(); all.sort_unstable();
@@ -59,7 +61,7 @@ static STRANDS: Mutex<Vec<(Key, Arc<Strands>)>> = Mutex::new(vec![]);
 pub fn strands(k: Key) -> Option<Arc<Strands>> { let mut s = STRANDS.lock().unwrap_or_else(|e| e.into_inner()); let i = s.iter().position(|e| e.0 == k)?; let e = s.remove(i); let r = e.1.clone(); s.push(e); Some(r) }
 pub fn put_strands(k: Key, v: &Arc<Strands>) { let mut s = STRANDS.lock().unwrap_or_else(|e| e.into_inner()); s.push((k, v.clone())); if s.len() > 64 { s.remove(0); } }
 /// Forgets everything finished.
-pub fn clear() { *store() = None; STRANDS.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+pub fn clear() { *store() = None; crate::kept::clear(); STRANDS.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
 fn size(m: &Mesh) -> usize {
     let attr = |a: &Attribute| match &a.data { AttrData::Bool(v) => v.len(), AttrData::Int(v) => v.len() * 4, AttrData::Float(v) => v.len() * 4, AttrData::Float2(v) => v.len() * 8, AttrData::Float3(v) => v.len() * 12, _ => m.corners_len().max(m.verts_len()) * 16 };
     400 + m.positions.len() * 12 + m.edges.len() * 8 + m.face_offsets.len() * 4 + m.corner_vert.len() * 8 + m.attributes.values().map(attr).sum::<usize>() + m.weights.len() * 48 + m.shape_keys.as_ref().map_or(0, |k| k.keys.iter().map(|k| k.positions.len() * 12).sum())

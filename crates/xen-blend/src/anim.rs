@@ -34,7 +34,7 @@ impl<'a> Loader<'a> {
             let plain = m.has("data>before_mode") && m.int("data>before_mode") == 1 && m.int("data>after_mode") == 1 && m.int("data>before_cycles") == 0 && m.int("data>after_cycles") == 0 && (m.int("flag") & 8 == 0);
             if t == "CYCLES" && plain { cycles = true; } else { self.note(format!("{what}: its {t} modifier is not imported")); }
         }
-        Ok(FCurve { array_index: c.int("array_index").max(0) as u32, group: c.to("grp").map(|g| g.str("name")).unwrap_or_default(), slot: slot.into(), extrapolation: map::text(c, "FCurve", "extrapolation"), mute: map::flag(c, "FCurve", "mute"), keys: self.keys(c, &what)?, cycles, data_path: path })
+        Ok(FCurve { array_index: c.int("array_index").max(0) as u32, group: c.to("grp").map(|g| g.str("name")).unwrap_or_default(), slot: slot.into(), extrapolation: map::text(c, "FCurve", "extrapolation"), mute: map::flag(c, "FCurve", "mute"), keys: self.keys(c, &what)?, cycles, data_path: path, ..Default::default() })
     }
     fn keys(&self, c: &View<'a>, what: &str) -> Result<Vec<Keyframe>> {
         let n = usize::try_from(c.int("totvert")).map_err(|_| invalid("negative key count"))?;
@@ -70,7 +70,7 @@ impl<'a> Loader<'a> {
             }
             let keys = self.keys(&c, &w)?; let mute = map::flag(&c, "FCurve", "mute");
             if d.int("flag") & 64 != 0 { self.note(format!("{w} uses 'self', which is not supported")); }
-            o.drivers.push(Driver { data_path: path, array_index: c.int("array_index").max(0) as u32, kind: map::name_of("parts/Driver", "type", d.int("type")).into(), expression: d.str("expression"), vars, keys, polynomial, mute });
+            o.drivers.push(Driver { data_path: path, array_index: c.int("array_index").max(0) as u32, kind: map::name_of("parts/Driver", "type", d.int("type")).into(), expression: d.str("expression"), vars, keys, polynomial, mute, ..Default::default() });
         }
         Ok(o)
     }

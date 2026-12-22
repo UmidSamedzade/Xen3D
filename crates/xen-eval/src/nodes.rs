@@ -46,19 +46,13 @@ impl Col {
 fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 impl Hair {
-    /// Attributes beside position and radius are number lists in `props` under their names. Their type may stand beside them
-    /// as "<name>.type" = "POINT INT"; else it is told by the number of values, points before strands.
     pub fn new(c: &Curve) -> Hair {
         let mut h = Hair { offsets: vec![0], ..Default::default() }; for s in &c.splines { h.pos.extend(s.points.iter().map(|p| p.co)); h.radius.extend(s.points.iter().map(|p| p.radius)); h.offsets.push(h.pos.len() as u32); h.cyclic.push(s.cyclic); }
-        h.smooth = c.splines.iter().any(|s| s.kind.contains("CATMULL")) || matches!(c.props.get("curve_type"), Some(PropValue::Floats(k)) if k.contains(&0.0)); let (np, nc) = (h.pos.len(), c.splines.len());
-        for (k, v) in &c.props.values {
-            let PropValue::Floats(v) = v else { continue }; if k == "curve_type" || v.is_empty() { continue; }
-            let hint = c.props.get(&format!("{k}.type")).and_then(|v| v.as_str()).and_then(|t| t.split_once(' '));
-            let (on, kind) = match hint { Some((d, t)) => (if d == "CURVE" { On::Curve } else { On::Point }, t), None => match [(np, On::Point), (nc, On::Curve)].into_iter().find_map(|(n, d)| Some((d, match v.len() { l if l == n => "FLOAT", l if l == n * 3 => "FLOAT_VECTOR", l if l == n * 4 => "QUATERNION", _ => return None }))) { Some(x) => x, None => continue } };
-            let g = |i: usize| v[i] as f32; let width = match kind { "FLOAT_VECTOR" => 3, "QUATERNION" | "FLOAT_COLOR" => 4, "FLOAT" | "INT" | "BOOLEAN" => 1, _ => continue }; let n = h.len(on); if v.len() != n * width { continue; }
-            let col = match kind { "INT" => I(v.iter().map(|x| *x as i32).collect()), "BOOLEAN" => B(v.iter().map(|x| *x != 0.0).collect()), "FLOAT" => F(v.iter().map(|x| *x as f32).collect()), "FLOAT_VECTOR" => V((0..n).map(|i| Vec3::new(g(3 * i), g(3 * i + 1), g(3 * i + 2))).collect()), "FLOAT_COLOR" => C((0..n).map(|i| Vec3::new(g(4 * i), g(4 * i + 1), g(4 * i + 2))).collect()),
-                _ => Q((0..n).map(|i| Quat::from_xyzw(g(4 * i + 1), g(4 * i + 2), g(4 * i + 3), g(4 * i)).normalize()).collect()) };
-            h.attrs.insert(k.clone(), (on, col));
+        h.smooth = c.splines.iter().any(|s| s.kind.contains("CATMULL")) || matches!(c.props.get("curve_type"), Some(PropValue::Floats(k)) if k.contains(&0.0));
+        for k in c.attribute_names() {
+            let Some((on, data)) = c.attribute(k) else { continue };
+            let col = match data { AttrData::Int(v) => I(v), AttrData::Bool(v) => B(v), AttrData::Float(v) => F(v), AttrData::Float3(v) => V(v), AttrData::Color(v) => C(v.iter().map(|c| Vec3::new(c[0], c[1], c[2])).collect()), AttrData::Quat(v) => Q(v.iter().map(|q| Quat::from_xyzw(q[1], q[2], q[3], q[0]).normalize()).collect()), _ => continue };
+            h.attrs.insert(k.to_string(), (if on == CurveDomain::Curve { On::Curve } else { On::Point }, col));
         }
         h
     }

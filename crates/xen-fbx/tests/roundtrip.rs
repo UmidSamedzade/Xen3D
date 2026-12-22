@@ -8,7 +8,7 @@ fn key(frame: f32, value: f32) -> Keyframe {
     Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "AUTO".into(), handle_right_type: "AUTO".into() }
 }
 fn curve(path: &str, index: u32, keys: &[(f32, f32)]) -> FCurve {
-    FCurve { data_path: path.into(), array_index: index, group: String::new(), slot: "OBSlot".into(), extrapolation: "CONSTANT".into(), mute: false, keys: keys.iter().map(|&(f, v)| key(f, v)).collect(), cycles: false }
+    FCurve { data_path: path.into(), array_index: index, group: String::new(), slot: "OBSlot".into(), extrapolation: "CONSTANT".into(), mute: false, keys: keys.iter().map(|&(f, v)| key(f, v)).collect(), cycles: false, ..Default::default() }
 }
 fn bone(name: &str, parent: Option<&str>, head: Vec3, tail: Vec3, roll: f32) -> Bone {
     Bone { name: name.into(), parent: parent.map(Into::into), use_connect: false, head, tail, roll, use_deform: true, head_radius: 0.1, tail_radius: 0.05, envelope_distance: 0.25, inherit_scale: "FULL".into(), use_inherit_rotation: true, use_local_location: true, collections: vec![], props: PropBag::new("types/Bone"), custom: Default::default() }
@@ -284,7 +284,7 @@ fn constraints_drivers_cycles_and_easing_are_baked() {
     copy.props.set_raw("target", PropValue::Ref(DataRef::Object(a)));
     doc.objects.get_mut(b).unwrap().constraints.push(copy);
     let driven = doc.add_object("Driven", ObjectData::Empty);
-    doc.objects.get_mut(driven).unwrap().anim.drivers.push(Driver { data_path: "location".into(), array_index: 1, kind: "SCRIPTED".into(), expression: "frame * 2".into(), vars: vec![], keys: vec![], polynomial: vec![], mute: false });
+    doc.objects.get_mut(driven).unwrap().anim.drivers.push(Driver { data_path: "location".into(), array_index: 1, kind: "SCRIPTED".into(), expression: "frame * 2".into(), vars: vec![], keys: vec![], polynomial: vec![], mute: false, ..Default::default() });
     doc.scene.settings.get_mut("Scene").unwrap().set("frame_start", 1i64).unwrap();
     doc.scene.settings.get_mut("Scene").unwrap().set("frame_end", 11i64).unwrap();
     write(&doc, &file, &FbxExport { bake_anim_simplify_factor: 0.0, axis_forward: "Y".into(), axis_up: "Z".into(), ..Default::default() });

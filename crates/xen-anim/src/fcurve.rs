@@ -88,42 +88,68 @@ fn elastic(e: i32, u: f64, c: f64, d: f64) -> f64 {
     }
 }
 
-/// Recomputes AUTO, AUTO_CLAMPED, VECTOR and ALIGNED handles, as Blender does after an edit (smoothing "Continuous Acceleration").
-/// Keys must be in frame order. Matches Blender where the two handles of each key are of the same type; for mixed types it is only close.
+/// Recomputes AUTO, AUTO_CLAMPED, VECTOR and ALIGNED handles, as Blender does after an edit, for any mix of types and both kinds of smoothing.
+/// Keys must be in frame order.
 pub fn recalc_handles(c: &mut FCurve) {
     let n = c.keys.len(); if n == 0 { return; }
-    if !c.cycles || n < 2 { smooth(&mut c.keys, c.extrapolation == "LINEAR"); return; }
-    // A repeating curve has no ends: solve several rounds of it and keep one from the middle.
+    // A single key keeps the handles it has; only new ones, still on the key, get the usual length.
+    if n == 1 { let k = &mut c.keys[0]; let p = [k.frame, k.value]; if computed(&k.handle_left_type) && k.handle_left == p { k.handle_left = [p[0] - 1.0, p[1]]; } if computed(&k.handle_right_type) && k.handle_right == p { k.handle_right = [p[0] + 1.0, p[1]]; } return; }
+    let alone = c.auto_smoothing == "NONE"; let lay = |k: &mut [Keyframe], linear: bool| if alone { local(k, linear, ALONE); align(k); } else { smooth(k, linear); };
+    let both = |k: &Keyframe| auto(&k.handle_left_type) && auto(&k.handle_right_type); if !c.cycles || !both(&c.keys[0]) || !both(&c.keys[n - 1]) { lay(&mut c.keys, c.extrapolation == "LINEAR"); return; }
+    // A repeating curve whose end keys are automatic has no ends: solve several rounds of it and keep one from the middle.
     let m = n - 1; let (dx, dy) = (c.keys[m].frame - c.keys[0].frame, c.keys[m].value - c.keys[0].value); let side = 12usize.div_ceil(m); let mut long = Vec::with_capacity((2 * side + 1) * m + 1);
     for r in 0..2 * side + 1 { let f = r as f32 - side as f32; for k in &c.keys[..m] { let mut k = k.clone(); for h in [&mut k.handle_left, &mut k.handle_right] { h[0] += dx * f; h[1] += dy * f; } k.frame += dx * f; k.value += dy * f; long.push(k); } }
     // Where rounds meet, what arrives is the last key's handle and what leaves the first's.
-    let (hl, tl, p) = (c.keys[m].handle_left, c.keys[m].handle_left_type.clone(), [c.keys[m].frame, c.keys[m].value]); for r in 0..=2 * side { let k = &mut long[r * m]; k.handle_left = [k.frame + hl[0] - p[0], k.value + hl[1] - p[1]]; k.handle_left_type = tl.clone(); }
-    let mut end = long[0].clone(); end.frame += dx * (2 * side + 1) as f32; end.value += dy * (2 * side + 1) as f32; long.push(end); smooth(&mut long, true);
+    let joint = [&c.keys[0], &c.keys[m]].iter().any(|k| k.handle_left_type == "AUTO_CLAMPED" || k.handle_right_type == "AUTO_CLAMPED");
+    let (hl, tl, p) = (c.keys[m].handle_left, c.keys[m].handle_left_type.clone(), [c.keys[m].frame, c.keys[m].value]); for r in 0..=2 * side { let k = &mut long[r * m]; k.handle_left = [k.frame + hl[0] - p[0], k.value + hl[1] - p[1]]; k.handle_left_type = tl.clone(); if joint { k.handle_left_type = "AUTO_CLAMPED".into(); k.handle_right_type = "AUTO_CLAMPED".into(); } }
+    let mut end = long[0].clone(); end.frame += dx * (2 * side + 1) as f32; end.value += dy * (2 * side + 1) as f32; long.push(end); lay(&mut long, true);
     for (i, k) in c.keys.iter_mut().enumerate() { let s = &long[side * m + i]; if computed(&k.handle_left_type) { k.handle_left = [k.frame + s.handle_left[0] - s.frame, k.value + s.handle_left[1] - s.value]; } if computed(&k.handle_right_type) { k.handle_right = [k.frame + s.handle_right[0] - s.frame, k.value + s.handle_right[1] - s.value]; } }
-    // The outer handle of a VECTOR end key does not look round to the other end: it continues the inner one.
-    let flip = |k: &Keyframe, h: [f32; 2]| [2.0 * k.frame - h[0], 2.0 * k.value - h[1]];
-    if c.keys[0].handle_left_type == "VECTOR" { c.keys[0].handle_left = flip(&c.keys[0], c.keys[0].handle_right); }
-    if c.keys[m].handle_right_type == "VECTOR" { c.keys[m].handle_right = flip(&c.keys[m], c.keys[m].handle_left); }
     align(&mut c.keys);
 }
 fn computed(t: &str) -> bool { t == "VECTOR" || t.starts_with("AUTO") }
+/// Measured in Blender: how far automatic handles reach with smoothing "None", but no more than five times as far as the one opposite.
+const ALONE: f64 = 1.0 / 2.5614;
+fn auto(t: &str) -> bool { t.starts_with("AUTO") }
+fn at(k: &[Keyframe], i: usize) -> (f64, f64) { (k[i].frame as f64, k[i].value as f64) }
+fn put(a: f64, b: f64) -> [f32; 2] { [a as f32, b as f32] }
+/// How far the computed handles of key i reach to each side: a third of the span, at an end that of the other side.
+fn reach(k: &[Keyframe], i: usize) -> (f64, f64) { let x = k[i].frame as f64; let l = i.checked_sub(1).map(|j| x - k[j].frame as f64); let r = (i + 1 < k.len()).then(|| k[i + 1].frame as f64 - x); (l.or(r).unwrap_or(3.0) / 3.0, r.or(l).unwrap_or(3.0) / 3.0) }
+/// The handles each key gets from its neighbours' positions alone. This is all there is with smoothing "None".
+/// `part`: the part of the span that automatic handles reach over.
+fn local(k: &mut [Keyframe], linear: bool, part: f64) {
+    let n = k.len();
+    for i in 0..n {
+        let (x, y) = at(k, i); let sl = |p: (f64, f64)| if p.0 == x { 0.0 } else { (p.1 - y) / (p.0 - x) }; let (l, r) = (i.checked_sub(1).map(|j| at(k, j)), (i + 1 < n).then(|| at(k, i + 1))); let (dl, dr) = reach(k, i); let most = if part > 0.34 { 5.0 * dl.min(dr) } else { f64::INFINITY }; let wide = |t: &str, d: f64| if auto(t) { d.clamp(-most, most) * 3.0 * part } else { d };
+        let both = auto(&k[i].handle_left_type) && auto(&k[i].handle_right_type);
+        let mean = match (l, r) { (Some(a), Some(b)) => (sl(a) + sl(b)) * 0.5, (Some(a), None) | (None, Some(a)) if linear || !both => sl(a), _ => 0.0 };
+        let peak = matches!((l, r), (Some(a), Some(b)) if (a.1 - y) * (b.1 - y) >= 0.0);
+        // Held back by a neighbour's value, AUTO_CLAMPED turns the handle opposite along with it, whatever its type.
+        let top = |t: &str, own: Option<(f64, f64)>, d: f64| match own { Some(p) if t == "AUTO_CLAMPED" && !peak && d != 0.0 => (p.1 - y).abs() / wide(t, d), _ => f64::INFINITY }; let top = top(&k[i].handle_left_type, l, dl).min(top(&k[i].handle_right_type, r, dr));
+        if mean.abs() > top { let s = mean.clamp(-top, top); let turn = |p: [f32; 2], t: &str, d: f64| { let d = if computed(t) { wide(t, d) } else { p[0] as f64 - x }; put(x + d, y + s * d) }; let q = &mut k[i]; q.handle_left = turn(q.handle_left, &q.handle_left_type, -dl); q.handle_right = turn(q.handle_right, &q.handle_right_type, dr); continue; }
+        let slope = |t: &str, own: Option<(f64, f64)>, other: Option<(f64, f64)>| match t { "VECTOR" => Some(own.or(other).map_or(0.0, sl)), "AUTO_CLAMPED" if peak => Some(0.0), "AUTO" | "AUTO_CLAMPED" => Some(mean), _ => None };
+        let (a, b) = (slope(&k[i].handle_left_type, l, r), slope(&k[i].handle_right_type, r, l)); let (dl, dr) = (wide(&k[i].handle_left_type, dl), wide(&k[i].handle_right_type, dr)); if let Some(s) = a { k[i].handle_left = put(x - dl, y - s * dl); } if let Some(s) = b { k[i].handle_right = put(x + dr, y + s * dr); }
+    }
+}
 fn smooth(k: &mut [Keyframe], linear: bool) {
-    let n = k.len(); let auto = |s: &str| s.starts_with("AUTO"); let at = |k: &[Keyframe], i: usize| (k[i].frame as f64, k[i].value as f64);
-    let known = |x: &Keyframe| !auto(&x.handle_left_type) && !auto(&x.handle_right_type);
-    // Slopes of the automatic keys. `free`: to be solved for; `lim`: the range that does not overshoot.
+    let n = k.len(); local(k, linear, 1.0 / 3.0); align(k);
+    // Keys whose slope is solved for: automatic on both sides, or at an end on the inner one; not peaks, which AUTO_CLAMPED keeps where they are.
+    let clamped = |x: &Keyframe| x.handle_left_type == "AUTO_CLAMPED" || x.handle_right_type == "AUTO_CLAMPED";
+    let member: Vec<bool> = k.iter().enumerate().map(|(i, x)| (i == 0 || auto(&x.handle_left_type)) && (i + 1 == n || auto(&x.handle_right_type)) && !(clamped(x) && i > 0 && i + 1 < n && (k[i - 1].value - x.value) as f64 * (k[i + 1].value - x.value) as f64 >= 0.0)).collect();
+    // `free`: to be solved for; `lim`: the range that does not overshoot.
     let mut slope = vec![0.0; n]; let mut free = vec![false; n]; let mut lim = vec![(f64::NEG_INFINITY, f64::INFINITY); n];
     for i in 0..n {
-        if known(&k[i]) { continue; } let (x, y) = at(k, i); let sl = |p: (f64, f64)| if p.0 == x { 0.0 } else { (p.1 - y) / (p.0 - x) };
-        let (l, r) = (i.checked_sub(1).map(|j| at(k, j)), (i + 1 < n).then(|| at(k, i + 1)));
-        (slope[i], free[i]) = match (l, r) { (Some(a), Some(b)) => ((sl(a) + sl(b)) * 0.5, true), (Some(a), None) | (None, Some(a)) if linear => (sl(a), true), _ => (0.0, false) };
-        if k[i].handle_left_type == "AUTO_CLAMPED" || k[i].handle_right_type == "AUTO_CLAMPED" {
-            if let (Some(a), Some(b)) = (l, r) { if (a.1 - y) * (b.1 - y) >= 0.0 { slope[i] = 0.0; free[i] = false; } else { let top = 3.0 * sl(a).abs().min(sl(b).abs()); lim[i] = if sl(a) > 0.0 { (0.0, top) } else { (-top, 0.0) }; slope[i] = slope[i].clamp(lim[i].0, lim[i].1); } }
+        if !member[i] { continue; } let (x, y) = at(k, i); let sl = |p: (f64, f64)| if p.0 == x { 0.0 } else { (p.1 - y) / (p.0 - x) };
+        let (l, r) = (i.checked_sub(1).map(|j| at(k, j)), (i + 1 < n).then(|| at(k, i + 1))); let both = auto(&k[i].handle_left_type) && auto(&k[i].handle_right_type);
+        (slope[i], free[i]) = match (l, r) { (Some(a), Some(b)) => ((sl(a) + sl(b)) * 0.5, true), (Some(a), None) | (None, Some(a)) if linear || !both => (sl(a), true), _ => (0.0, false) };
+        if clamped(&k[i]) {
+            if let (Some(a), Some(b)) = (l, r) { let top = 3.0 * sl(a).abs().min(sl(b).abs()); lim[i] = if sl(a) > 0.0 { (0.0, top) } else { (-top, 0.0) }; slope[i] = slope[i].clamp(lim[i].0, lim[i].1); }
             else if let (Some(a), true) = (l.or(r), free[i]) { let top = 3.0 * sl(a); lim[i] = (top.min(0.0), top.max(0.0)); }
         }
     }
     // The handle of key o that faces key j: its reach along time and its rise. A handle too long for the span is cut as if
-    // it shared the span with a handle of one third.
-    let facing = |k: &[Keyframe], o: usize, left: bool, h: f64| { let (x, y) = at(k, o); let p = if left { k[o].handle_right } else { k[o].handle_left }; let (a, b) = ((p[0] as f64 - x).abs(), p[1] as f64 - y); let f = (h / (a + h / 3.0)).min(1.0); (a * f, b * f) };
+    // it shared the span with a handle of one third, and beside an AUTO_CLAMPED one it stays between the values of the two keys.
+    let within = |v: f64, rise: f64| v.clamp(rise.min(0.0), rise.max(0.0));
+    let facing = |k: &[Keyframe], o: usize, left: bool, h: f64| { let (x, y) = at(k, o); let p = if left { k[o].handle_right } else { k[o].handle_left }; let (a, b) = ((p[0] as f64 - x).abs(), p[1] as f64 - y); let f = (h / (a + h / 3.0)).min(1.0); let b = if clamped(&k[o]) { within(b * f, at(k, if left { o + 1 } else { o - 1 }).1 - y) } else { b * f }; (a * f, b) };
     let vector = |x: &Keyframe, left: bool| if left { x.handle_right_type == "VECTOR" } else { x.handle_left_type == "VECTOR" };
     // Slopes that keep the acceleration continuous across each free key, and zero at the ends and towards VECTOR handles.
     let mut i = 0;
@@ -135,10 +161,10 @@ fn smooth(k: &mut [Keyframe], linear: bool) {
             for j in s..e {
                 let q = j - s; if let Some(p) = pinned[q] { d[q] = p; continue; } let mut diag = 0.0; let (x, y) = at(k, j);
                 for (o, left) in [(j.checked_sub(1), true), ((j + 1 < n).then_some(j + 1), false)] {
-                    let Some(o) = o else { continue }; 
+                    let Some(o) = o else { continue };
                     let (xo, yo) = at(k, o); let h = (xo - x).abs(); if h == 0.0 { continue; } let rise = if left { y - yo } else { yo - y };
-                    if known(&k[o]) && vector(&k[o], left) { diag += 1.5 / h; d[q] += 1.5 * rise / (h * h); }
-                    else if known(&k[o]) { let (u, v) = facing(k, o, left, h); diag += 3.0 * (h - u) / (h * h); d[q] += 3.0 * (rise + if left { -v } else { v }) / (h * h); }
+                    if vector(&k[o], left) { diag += 1.5 / h; d[q] += 1.5 * rise / (h * h); }
+                    else if !member[o] { let (u, v) = facing(k, o, left, h); diag += 3.0 * (h - u) / (h * h); d[q] += 3.0 * (rise + if left { -v } else { v }) / (h * h); }
                     else { diag += 2.0 / h; d[q] += 3.0 * rise / (h * h); if o < s || o >= e { d[q] -= slope[o] / h; } else if left { a[q] = 1.0 / h; } else { cc[q] = 1.0 / h; } }
                 }
                 if diag == 0.0 { d[q] = slope[j]; } else { b[q] = diag; }
@@ -149,22 +175,25 @@ fn smooth(k: &mut [Keyframe], linear: bool) {
             if !again { slope[s..e].copy_from_slice(&v); break; }
         }
     }
-    let reach = |k: &[Keyframe], i: usize| { let x = k[i].frame as f64; let l = i.checked_sub(1).map(|j| x - k[j].frame as f64); let r = (i + 1 < n).then(|| k[i + 1].frame as f64 - x); (l.or(r).unwrap_or(3.0) / 3.0, r.or(l).unwrap_or(3.0) / 3.0) };
-    let put = |a: f64, b: f64| [a as f32, b as f32];
-    for i in 0..n { let (x, y) = at(k, i); let (dl, dr) = reach(k, i); if auto(&k[i].handle_left_type) { k[i].handle_left = put(x - dl, y - slope[i] * dl); } if auto(&k[i].handle_right_type) { k[i].handle_right = put(x + dr, y + slope[i] * dr); } }
+    for i in (0..n).filter(|&i| member[i]) { let (x, y) = at(k, i); let (dl, dr) = reach(k, i); if auto(&k[i].handle_left_type) { k[i].handle_left = put(x - dl, y - slope[i] * dl); } if auto(&k[i].handle_right_type) { k[i].handle_right = put(x + dr, y + slope[i] * dr); } }
+    align(k);
     // VECTOR handles point at the neighbour's handle that faces them, or at the neighbour when that is VECTOR as well.
     for i in 0..n {
         let (x, y) = at(k, i); let (dl, dr) = reach(k, i);
-        let aim = |o: usize, left: bool| { let (xo, yo) = at(k, o); let h = (xo - x).abs(); let (a, b) = if vector(&k[o], left) { (0.0, 0.0) } else { facing(k, o, left, h) }; let run = if left { xo + a - x } else { xo - a - x }; if run == 0.0 { 0.0 } else { (yo + b - y) / run } };
-        let l = i.checked_sub(1).map(|o| aim(o, true)); let r = (i + 1 < n).then(|| aim(i + 1, false)); let (l, r) = (l.or(r).unwrap_or(0.0), r.or(l).unwrap_or(0.0));
-        if k[i].handle_left_type == "VECTOR" { k[i].handle_left = put(x - dl, y - l * dl); } if k[i].handle_right_type == "VECTOR" { k[i].handle_right = put(x + dr, y + r * dr); }
+        let aim = |o: usize, left: bool| { let (xo, yo) = at(k, o); let h = (xo - x).abs(); let (a, b) = if vector(&k[o], left) { (0.0, 0.0) } else { facing(k, o, left, h) }; let run = if left { xo + a - x } else { xo - a - x }; let s = if run == 0.0 { 0.0 } else { (yo + b - y) / run }; let d = if left { -dl } else { dr }; if clamped(&k[i]) && d != 0.0 { within(s * d, yo - y) / d } else { s } };
+        let v = |t: &str| t == "VECTOR"; let (tl, tr) = (k[i].handle_left_type.clone(), k[i].handle_right_type.clone());
+        let mut l = (v(&tl) && i > 0).then(|| aim(i - 1, true)); let mut r = (v(&tr) && i + 1 < n).then(|| aim(i + 1, false));
+        // Outside the ends there is nothing to aim at: go on from the inner side. An automatic inner handle there aims as well.
+        if i == 0 && n > 1 && v(&tl) && auto(&tr) { r = Some(aim(1, false)); } if i > 0 && i + 1 == n && v(&tr) && auto(&tl) { l = Some(aim(i - 1, true)); }
+        if i == 0 && n > 1 && computed(&tl) && (v(&tr) || v(&tl) && auto(&tr)) { l = r; } if i + 1 == n && n > 1 && computed(&tr) && (v(&tl) || v(&tr) && auto(&tl)) { r = l; }
+        if let Some(l) = l { k[i].handle_left = put(x - dl, y - l * dl); } if let Some(r) = r { k[i].handle_right = put(x + dr, y + r * dr); }
+        align(&mut k[i..=i]); // the next key sees it turned
     }
-    align(k);
 }
 /// An ALIGNED handle beside one that was computed turns to continue it, keeping its length.
 fn align(k: &mut [Keyframe]) {
     for x in k.iter_mut() {
         let p = [x.frame, x.value]; let turn = |own: [f32; 2], other: [f32; 2]| { let d = [(p[0] - other[0]) as f64, (p[1] - other[1]) as f64]; let l = d[0].hypot(d[1]); let r = ((own[0] - p[0]) as f64).hypot((own[1] - p[1]) as f64); if l == 0.0 { own } else { [(p[0] as f64 + d[0] / l * r) as f32, (p[1] as f64 + d[1] / l * r) as f32] } };
-        if x.handle_left_type == "ALIGNED" && computed(&x.handle_right_type) { x.handle_left = turn(x.handle_left, x.handle_right); } else if x.handle_right_type == "ALIGNED" && computed(&x.handle_left_type) { x.handle_right = turn(x.handle_right, x.handle_left); }
+        if x.handle_left_type == "ALIGNED" && computed(&x.handle_right_type) { x.handle_left = turn(x.handle_left, x.handle_right); } else if x.handle_right_type == "ALIGNED" && (computed(&x.handle_left_type) || x.handle_left_type == "ALIGNED") { x.handle_right = turn(x.handle_right, x.handle_left); }
     }
 }

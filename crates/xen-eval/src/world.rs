@@ -1,22 +1,21 @@
 //! One frame of a document: first every transform, pose and driven value, then the meshes, level by level.
-use crate::{nodes, cache::{self, Hash, Key}, EvalOptions};
+use crate::{nodes, cache::{self, Hash, Key, Notes}, kept, EvalOptions};
 use rayon::prelude::*;
 use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc};
 use xen_anim::{Evaluator, Geometry, Pose, Report, SurfaceHit};
-use xen_bool::{boolean, BoolOp, BoolOptions};
+use xen_bool::{boolean_report, BoolOp, BoolOptions, BoolReport};
 use xen_core::{glam::DVec3, *};
 use xen_mesh::curve::{curve_to_mesh_with, text_to_mesh_with, Refs};
 use xen_mesh::query::{Bvh, Hit, KdTree};
 
 #[derive(Clone)]
 pub struct Made { pub mesh: Arc<Mesh>, pub key: Key }
+#[derive(Clone)]
 pub struct Frame {
     /// With animated and driven values written in.
     pub doc: Arc<Document>,
     pub world: HashMap<Id<Object>, Mat4>,
-    poses: HashMap<Id<Object>, Pose>,
-    /// Shape-key values that differ from the stored ones.
-    shapes: HashMap<Id<Arc<Mesh>>, (Vec<f32>, f32)>,
+    poses: HashMap<Id<Object>, Arc<Pose>>,
     pub render: bool,
     pub lenient: bool,
     pub report: Report,
@@ -29,18 +28,18 @@ const PLACE_KINDS: [&str; 6] = ["ARMATURE", "CAST", "HOOK", "LATTICE", "SCREW", 
 impl Frame {
     /// Every transform of the document at `opt.frame`.
     pub fn new(doc: &Document, opt: &EvalOptions, lenient: bool) -> Result<Self> {
+        if let Some(f) = kept::frame(doc, opt, lenient) { return Ok(f); }
         let host = Surfaces::default(); let mut ev = Evaluator::new(doc, opt.frame).lenient(lenient).with_geometry(&host); ev.settle_all()?;
         let mut world = HashMap::with_capacity(doc.objects.len()); let mut poses = HashMap::new();
         for (id, o) in doc.objects.iter() {
-            world.insert(id, ev.world(id)?.as_mat4()); if matches!(o.data, ObjectData::Armature(_)) { poses.insert(id, ev.pose(id)?); }
+            world.insert(id, ev.world(id)?.as_mat4()); if matches!(o.data, ObjectData::Armature(_)) { poses.insert(id, Arc::new(ev.pose(id)?)); }
         }
-        let shapes = doc.meshes.iter().filter_map(|(i, _)| ev.shapes(i).map(|s| (i, (s.values.clone(), s.eval_time)))).collect();
         if !lenient && !ev.report.cycles.is_empty() { return Err(XenError::invalid(format!("dependency cycle: {}", ev.report.cycles.join("; ")))); }
-        let report = std::mem::take(&mut ev.report); Ok(Self { doc: Arc::new(ev.document()), world, poses, shapes, render: opt.render, lenient, report })
+        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.document()), world, poses, render: opt.render, lenient, report }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
     }
     pub fn object(&self, id: Id<Object>) -> Result<&Object> { self.doc.objects.get(id).ok_or_else(|| XenError::not_found(format!("object {id:?} (it was deleted)"))) }
     pub fn matrix(&self, id: Id<Object>) -> Mat4 { self.world.get(&id).copied().unwrap_or(Mat4::IDENTITY) }
-    pub fn pose(&self, id: Id<Object>) -> Option<&Pose> { self.poses.get(&id) }
+    pub fn pose(&self, id: Id<Object>) -> Option<&Pose> { self.poses.get(&id).map(|p| &**p) }
     fn active<'a>(&self, o: &'a Object) -> impl Iterator<Item = &'a Modifier> + use<'a> { let r = self.render; o.modifiers.iter().filter(move |m| if r { m.show_render } else { m.show_viewport }) }
 
     /// Objects of a collection and its children.
@@ -111,34 +110,60 @@ impl Frame {
     fn base(&self, id: Id<Object>) -> Result<Made> {
         match self.object(id)?.data {
             ObjectData::Mesh(i) => {
-                let m = self.doc.meshes.get(i).ok_or_else(|| XenError::not_found("its mesh (it was deleted)"))?; let name = cache::name(m); let Some(k) = &m.shape_keys else { return Ok(Made { mesh: m.clone(), key: name }) };
-                let (values, time) = self.shapes.get(&i).cloned().unwrap_or_else(|| (k.keys.iter().map(|k| k.value).collect(), k.eval_time));
+                let m = self.doc.meshes.get(i).ok_or_else(|| XenError::not_found("its mesh (it was deleted)"))?; let name = cache::name(m); if m.shape_keys.is_none() { return Ok(Made { mesh: m.clone(), key: name }); }
+                let ShapeValues { values, eval_time: time } = self.doc.shape_values(i).unwrap_or_default();
                 let key = Hash::new("shapes").key(name).add(&values.iter().map(|v| v.to_bits()).collect::<Vec<_>>()).add(&time.to_bits()).end();
                 cached(key, || {
                     let mut o = Mesh { shape_keys: None, ..(**m).clone() }; let p = xen_anim::mix_shape_keys_with(m, &values, time);
-                    if p != o.positions { let before = Mesh { shape_keys: None, ..(**m).clone() }; o.positions = p; xen_anim::retarget_custom_normals(&before, &mut o); } Ok(o)
-                })
+                    if p != o.positions { let before = Mesh { shape_keys: None, ..(**m).clone() }; o.positions = p; xen_anim::retarget_custom_normals(&before, &mut o); } Ok((o, vec![]))
+                }).map(|r| r.0)
             }
             ObjectData::Curve(i) => {
                 let c = self.doc.curves.get(i).ok_or_else(|| XenError::not_found("its curve (it was deleted)"))?;
                 let other = |o: Option<Id<Object>>| match self.doc.objects.get(o?)?.data { ObjectData::Curve(b) => self.doc.curves.get(b), _ => None };
                 let refs = Refs { bevel: other(c.bevel_object.or_else(|| c.props.object("bevel_object"))), taper: other(c.props.object("taper_object")), follow: other(c.props.object("follow_curve")), font: None };
-                cached(Hash::new("curve").add(c).add(&(refs.bevel, refs.taper, refs.follow)).end(), || { let mut m = if c.kind == "FONT" { text_to_mesh_with(c, &refs)? } else { curve_to_mesh_with(c, &refs)? }; if m.materials.is_empty() { m.materials = c.materials.clone(); } Ok(m) })
+                cached(Hash::new("curve").add(c).add(&(refs.bevel, refs.taper, refs.follow)).end(), || { let mut m = if c.kind == "FONT" { text_to_mesh_with(c, &refs)? } else { curve_to_mesh_with(c, &refs)? }; if m.materials.is_empty() { m.materials = c.materials.clone(); } Ok((m, vec![])) }).map(|r| r.0)
             }
             _ => Err(XenError::invalid("has no mesh")),
         }
     }
-    /// The finished mesh, and in lenient mode the modifiers left out and why.
+    /// The finished mesh, with remarks, and in lenient mode the modifiers left out and why.
     fn make(&self, id: Id<Object>, done: &HashMap<Id<Object>, Made>) -> Result<(Made, Vec<String>)> {
         let o = self.object(id)?; let mut out = vec![]; let named = |e: XenError, m: &str| wrap(e, &format!("object '{}'{m}", o.name));
         let mut now = match self.base(id) { Ok(m) => m, Err(e) if self.lenient => { let e = named(e, ""); return Ok((Made { mesh: Arc::new(Mesh { name: o.name.clone(), ..Default::default() }), key: Hash::new("none").add(&e.to_string()).end() }, vec![e.to_string()])) } Err(e) => return Err(named(e, "")) };
-        for m in self.active(o) {
-            match self.step(id, m, &now, done) { Ok(Some(n)) => now = n, Ok(None) => {} Err(e) => { let e = named(e, &format!(", modifier '{}'", m.name)); if !self.lenient { return Err(e); } out.push(format!("{e}; the modifier was left out")); } }
+        let mods: Vec<&Modifier> = self.active(o).collect(); let mut i = 0;
+        while i < mods.len() {
+            // Cutters of one kind in a row are cut in one go; if that cannot be done, each says for itself what is wrong.
+            let mut n = 1; if batches(mods[i]) { while i + n < mods.len() && same_cut(mods[i], mods[i + n]) { n += 1; } }
+            let r = if n > 1 { self.cuts(id, &mods[i..i + n], &now, done).or_else(|_| { n = 1; self.step(id, mods[i], &now, done) }) } else { self.step(id, mods[i], &now, done) };
+            match r {
+                Ok(Some((m, notes))) => { now = m; out.extend(notes.iter().map(|(k, t)| format!("object '{}', modifier '{}': {t}", o.name, mods[i + k].name))); } Ok(None) => {}
+                Err(e) => { let e = named(e, &format!(", modifier '{}'", mods[i].name)); if !self.lenient { return Err(e); } out.push(format!("{e}; the modifier was left out")); }
+            } i += n;
         }
         Ok((now, out))
     }
+    /// Booleans with the same operation and options, in one go when that surely gives what one after another gives.
+    fn cuts(&self, id: Id<Object>, mods: &[&Modifier], now: &Made, done: &HashMap<Id<Object>, Made>) -> Result<Option<(Made, Notes)>> {
+        let from = self.matrix(id).as_dmat4().inverse(); let p = &mods[0].props; let mut h = Hash::new("BOOLEAN"); h.key(now.key).add(&self.render); let mut others: Vec<(&Mesh, Mat4)> = vec![]; let mut ends = Vec::with_capacity(mods.len());
+        for m in mods {
+            for o in self.operands(id, m) { let Some(k) = done.get(&o) else { return Err(XenError::invalid(format!("its operand '{}' depends on this object", self.object(o)?.name))) }; let to = (from * self.matrix(o).as_dmat4()).as_mat4(); h.key(k.key).mat(&to); others.push((&k.mesh, to)); }
+            ends.push(others.len()); h.add(&others.len());
+        }
+        if others.is_empty() { return Ok(None); }
+        let op = match p.str("operation") { "UNION" => BoolOp::Union, "INTERSECT" => BoolOp::Intersect, "DIFFERENCE" => BoolOp::Difference, x => return Err(XenError::invalid(format!("operation '{x}'"))) };
+        let opt = BoolOptions { self_intersect: p.bool("use_self"), hole_tolerant: p.bool("use_hole_tolerant"), material_transfer: p.str("material_mode") == "TRANSFER", ..Default::default() };
+        h.add(&p.str("operation")).add(&(opt.self_intersect, opt.hole_tolerant, opt.material_transfer));
+        cached(h.end(), || {
+            let note = |k: usize, r: &BoolReport| remarks(r).into_iter().map(move |t| (k, t)).collect::<Vec<_>>();
+            // Open or crossing surfaces have no plain inside; for those the order may count.
+            if let Ok((m, r)) = boolean_report(&now.mesh, &others, op, &opt) && (mods.len() == 1 || !r.uncertain && !r.self_crossing && r.open_operands.is_empty() && r.backward_tris == 0) { return Ok((m, note(0, &r))); }
+            let mut mesh = (*now.mesh).clone(); let mut notes = vec![]; let mut start = 0;
+            for (k, &end) in ends.iter().enumerate() { if end > start { let (m, r) = boolean_report(&mesh, &others[start..end], op, &opt)?; notes.extend(note(k, &r)); mesh = m; } start = end; } Ok((mesh, notes))
+        }).map(Some)
+    }
     /// One modifier; None: it changes nothing.
-    pub fn step(&self, id: Id<Object>, m: &Modifier, now: &Made, done: &HashMap<Id<Object>, Made>) -> Result<Option<Made>> {
+    pub fn step(&self, id: Id<Object>, m: &Modifier, now: &Made, done: &HashMap<Id<Object>, Made>) -> Result<Option<(Made, Notes)>> {
         let own = self.matrix(id); let to_own = |o: Id<Object>| own.as_dmat4().inverse() * self.matrix(o).as_dmat4(); let p = &m.props; let mut h = Hash::new(&m.kind); h.key(now.key).add(&self.render);
         match m.kind.as_str() {
             "ARMATURE" => {
@@ -147,15 +172,9 @@ impl Frame {
                 let arm = self.doc.armatures.get(ai).ok_or_else(|| XenError::not_found("the armature's data"))?; let pose = self.pose(a).ok_or_else(|| XenError::not_found("the armature's pose"))?; let to = to_own(a).as_mat4();
                 let opt = xen_anim::SkinOptions { preserve_volume: p.bool("use_deform_preserve_volume"), vertex_groups: p.bool("use_vertex_groups"), envelopes: p.bool("use_bone_envelopes"), mask: p.str("vertex_group").into(), invert_mask: p.bool("invert_vertex_group") };
                 h.mat(&to).add(&opt).add(&arm.bones); for b in pose.bones.values() { h.mat(b); }
-                cached(h.end(), || xen_anim::skin_with(&now.mesh, arm, pose, to, &opt)).map(Some)
+                cached(h.end(), || Ok((xen_anim::skin_with(&now.mesh, arm, pose, to, &opt)?, vec![]))).map(Some)
             }
-            "BOOLEAN" => {
-                let ops = self.operands(id, m); if ops.is_empty() { return Ok(None); } let mut others: Vec<(&Mesh, Mat4)> = Vec::with_capacity(ops.len());
-                for o in &ops { let Some(k) = done.get(o) else { return Err(XenError::invalid(format!("its operand '{}' depends on this object", self.object(*o)?.name))) }; let to = to_own(*o).as_mat4(); h.key(k.key).mat(&to); others.push((&k.mesh, to)); }
-                let op = match p.str("operation") { "UNION" => BoolOp::Union, "INTERSECT" => BoolOp::Intersect, "DIFFERENCE" => BoolOp::Difference, x => return Err(XenError::invalid(format!("operation '{x}'"))) };
-                let opt = BoolOptions { self_intersect: p.bool("use_self"), hole_tolerant: p.bool("use_hole_tolerant"), material_transfer: p.str("material_mode") == "TRANSFER", ..Default::default() };
-                h.add(&p.str("operation")).add(&(opt.self_intersect, opt.hole_tolerant, opt.material_transfer)); cached(h.end(), || boolean(&now.mesh, &others, op, &opt)).map(Some)
-            }
+            "BOOLEAN" => self.cuts(id, &[m], now, done),
             "NODES" => Err(XenError::unsupported("geometry nodes on a mesh (they work on hair curves)")),
             _ => {
                 let mut sure = true; h.props(&p.values);
@@ -167,14 +186,21 @@ impl Frame {
                     }
                 }
                 // Few modifiers look at where the object is; those that do are kept under a key with its place.
-                let key = h.end(); let here = h.mat(&own).end(); if sure { if let Some(mesh) = cache::get(key) { return Ok(Some(Made { mesh, key })); } if let Some(mesh) = cache::get(here) { return Ok(Some(Made { mesh, key: here })); } }
-                let ctx = Ctx { frame: self, own, done, placed: Default::default() }; let mesh = Arc::new(xen_modify::apply(&now.mesh, m, &ctx)?); if !sure { return Ok(Some(Made { key: cache::name(&mesh), mesh })); }
-                let key = if ctx.placed.into_inner() { here } else { key }; cache::put(key, &mesh); Ok(Some(Made { mesh, key }))
+                let key = h.end(); let here = h.mat(&own).end(); if sure { if let Some((mesh, notes)) = cache::get(key) { return Ok(Some((Made { mesh, key }, notes))); } if let Some((mesh, notes)) = cache::get(here) { return Ok(Some((Made { mesh, key: here }, notes))); } }
+                let ctx = Ctx { frame: self, own, done, placed: Default::default() }; let (mesh, notes) = xen_modify::apply_report(&now.mesh, m, &ctx)?; let mesh = Arc::new(mesh); let notes: Notes = Arc::new(notes.into_iter().map(|t| (0, t)).collect()); if !sure { return Ok(Some((Made { key: cache::name(&mesh), mesh }, notes))); }
+                let key = if ctx.placed.into_inner() { here } else { key }; cache::put(key, &mesh, &notes); Ok(Some((Made { mesh, key }, notes)))
             }
         }
     }
 }
-fn cached(key: Key, make: impl FnOnce() -> Result<Mesh>) -> Result<Made> { if let Some(mesh) = cache::get(key) { return Ok(Made { mesh, key }); } let mesh = Arc::new(make()?); cache::put(key, &mesh); Ok(Made { mesh, key }) }
+fn cached(key: Key, make: impl FnOnce() -> Result<(Mesh, Vec<(usize, String)>)>) -> Result<(Made, Notes)> { if let Some((mesh, notes)) = cache::get(key) { return Ok((Made { mesh, key }, notes)); } let (mesh, notes) = make()?; let (mesh, notes) = (Arc::new(mesh), Arc::new(notes)); cache::put(key, &mesh, &notes); Ok((Made { mesh, key }, notes)) }
+/// Taking away or adding several solids one after another gives what doing it at once gives; intersecting does not go by the same rule.
+fn batches(m: &Modifier) -> bool { m.kind == "BOOLEAN" && matches!(m.props.str("operation"), "DIFFERENCE" | "UNION") }
+fn same_cut(a: &Modifier, b: &Modifier) -> bool { batches(b) && a.props.str("operation") == b.props.str("operation") && a.props.str("material_mode") == b.props.str("material_mode") && ["use_self", "use_hole_tolerant"].iter().all(|k| a.props.bool(k) == b.props.bool(k)) }
+fn remarks(r: &BoolReport) -> Vec<String> {
+    let mut out = vec![]; if r.uncertain { out.push(format!("inside and outside contradict each other where these surfaces meet, so parts were kept or dropped by winding number alone; check the result ({} open edges, {} edges with more than two faces)", r.open_edges, r.non_manifold_edges)); }
+    if r.backward_tris > 0 { out.push(format!("{} triangles along the cut face against their polygon", r.backward_tris)); } out
+}
 /// The same error with the place it happened in front.
 pub(crate) fn wrap(e: XenError, at: &str) -> XenError { match e { XenError::Invalid(m) => XenError::Invalid(format!("{at}: {m}")), XenError::NotFound(m) => XenError::NotFound(format!("{at}: {m}")), XenError::Unsupported(m) => XenError::Unsupported(format!("{at}: {m}")), e => e } }
 
@@ -205,10 +231,10 @@ impl Surfaces {
         if let Some(s) = self.made.borrow().get(&o) { return Ok(s.clone()); }
         let doc = ev.base(); let mut own = Evaluator::new(doc, ev.frame()); own.settle_all()?; let mut world = HashMap::new(); let mut poses = HashMap::new();
         // Only what the target's modifiers may read; a target that itself depends on Shrinkwrap is an error there.
-        let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), shapes: doc.meshes.iter().filter_map(|(i, _)| own.shapes(i).map(|s| (i, (s.values.clone(), s.eval_time)))).collect(), render: false, lenient: false, report: Report::default() };
+        let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), render: false, lenient: false, report: Report::default() };
         let (mut left, mut seen) = (vec![o], HashSet::new());
         while let Some(x) = left.pop() {
-            if !seen.insert(x) { continue; } world.insert(x, own.world(x)?.as_mat4()); let ob = f.object(x)?; if matches!(ob.data, ObjectData::Armature(_)) { poses.insert(x, own.pose(x)?); }
+            if !seen.insert(x) { continue; } world.insert(x, own.world(x)?.as_mat4()); let ob = f.object(x)?; if matches!(ob.data, ObjectData::Armature(_)) { poses.insert(x, Arc::new(own.pose(x)?)); }
             for m in &ob.modifiers { for v in m.props.values.values() { match v { PropValue::Ref(DataRef::Object(t)) if doc.objects.contains(*t) => left.push(*t), PropValue::Ref(DataRef::Collection(c)) => left.extend(f.members(*c)), _ => {} } } }
         }
         f.world = world; f.poses = poses; let mesh = f.meshes(&[o])?.remove(&o).ok_or_else(|| XenError::invalid(format!("Shrinkwrap target '{}' has no mesh", ev.object(o).map(|o| o.name.as_str()).unwrap_or(""))))?.mesh;

@@ -126,8 +126,7 @@ pub fn object_basis(o: &Object) -> DMat4 {
 }
 
 /// Shape-key values after animation and drivers.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ShapeState { pub values: Vec<f32>, pub eval_time: f32 }
+pub use xen_core::ShapeValues as ShapeState;
 
 /// Copies of the datablocks that animation or drivers changed, over the untouched document.
 #[derive(Default)]
@@ -184,7 +183,7 @@ impl<'a> Evaluator<'a> {
         let gone = || "its datablock was deleted".to_string(); let v = PropValue::Float(v);
         macro_rules! cow { ($map:ident, $pool:ident, $i:expr, $kind:ident) => {{ if !self.over.$map.contains_key(&$i) { let x = self.base.$pool.get($i).ok_or_else(gone)?.clone(); self.over.$map.insert($i, x); } BlockMut::$kind(self.over.$map.get_mut(&$i).ok_or_else(gone)?) }} }
         let b = match id {
-            None => BlockMut::Scene(self.over.scene.get_or_insert_with(|| self.base.scene.clone())),
+            None | Some(DataRef::Scene) => BlockMut::Scene(self.over.scene.get_or_insert_with(|| self.base.scene.clone())),
             Some(DataRef::Object(i)) => cow!(objects, objects, i, Object), Some(DataRef::Material(i)) => cow!(materials, materials, i, Material), Some(DataRef::Light(i)) => cow!(lights, lights, i, Light), Some(DataRef::Camera(i)) => cow!(cameras, cameras, i, Camera), Some(DataRef::World(i)) => cow!(worlds, worlds, i, World),
             Some(DataRef::Armature(i)) => cow!(armatures, armatures, i, Armature), Some(DataRef::Curve(i)) => cow!(curves, curves, i, Curve), Some(DataRef::NodeGroup(i)) => cow!(groups, node_groups, i, NodeGroup), Some(DataRef::Collection(i)) => cow!(collections, collections, i, Collection),
             // Shape keys: only the values are kept apart; copying every key's points each frame would be slow.
@@ -414,7 +413,7 @@ impl<'a> Evaluator<'a> {
         let mut d = self.base.clone(); let o = &self.over;
         macro_rules! put { ($($m:ident $p:ident),*) => { $(for (i, x) in &o.$m { if let Some(y) = d.$p.get_mut(*i) { *y = x.clone(); } })* } }
         put!(objects objects, materials materials, lights lights, cameras cameras, worlds worlds, armatures armatures, curves curves, groups node_groups, collections collections);
-        if let Some(s) = &o.scene { d.scene = s.clone(); } d.scene.frame = self.frame; d
+        if let Some(s) = &o.scene { d.scene = s.clone(); } d.scene.frame = self.frame; d.animated_shapes.extend(o.shapes.iter().map(|(i, s)| (*i, s.clone()))); d
     }
 }
 
@@ -440,7 +439,7 @@ pub fn eval_driver(ev: &mut Evaluator, d: &Driver) -> Result<f64> {
         k => return Err(XenError::invalid(format!("unknown driver type '{k}'"))),
     };
     let x = if !d.polynomial.is_empty() { d.polynomial.iter().rev().fold(0.0, |a, c| a * x + *c as f64) } else { x };
-    Ok(if d.keys.is_empty() { x } else { fcurve::eval_keys(&d.keys, x, true) })
+    Ok(if d.keys.is_empty() { x } else { fcurve::eval_keys(&d.keys, x, d.extrapolation == "LINEAR") })
 }
 fn target_object(t: &DriverTarget) -> Result<Id<Object>> { match t.id { Some(DataRef::Object(i)) => Ok(i), _ => Err(XenError::not_found("its target object is not set")) } }
 fn target_matrix(ev: &mut Evaluator, t: &DriverTarget, space: &str) -> Result<DMat4> {

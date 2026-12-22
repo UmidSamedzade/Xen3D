@@ -4,6 +4,7 @@
 #![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention)]
 mod cache;
 mod joints;
+mod kept;
 mod nodes;
 mod world;
 
@@ -25,20 +26,29 @@ impl EvalOptions {
 
 /// The scene as renderers and exporters read it. Objects hidden from renders are included and marked;
 /// without `render`, those hidden in the viewport are left out.
-pub fn evaluate(doc: &Document, opt: &EvalOptions) -> Result<EvalScene> { scene(Frame::new(doc, opt, false)?).map(|r| r.0) }
+pub fn evaluate(doc: &Document, opt: &EvalOptions) -> Result<EvalScene> { whole(doc, opt, false).map(|r| r.0) }
+/// As `evaluate`, with remarks in `Report::problems` about results that are valid but may not be what was meant, such as a bevel that its clamp made much narrower.
+pub fn evaluate_noted(doc: &Document, opt: &EvalOptions) -> Result<(EvalScene, Report)> { whole(doc, opt, false) }
 /// As `evaluate`, but leaves out what cannot be evaluated and says what that was.
-pub fn evaluate_report(doc: &Document, opt: &EvalOptions) -> Result<(EvalScene, Report)> { scene(Frame::new(doc, opt, true)?) }
+pub fn evaluate_report(doc: &Document, opt: &EvalOptions) -> Result<(EvalScene, Report)> { whole(doc, opt, true) }
+fn whole(doc: &Document, opt: &EvalOptions, lenient: bool) -> Result<(EvalScene, Report)> {
+    if let Some(r) = kept::scene(doc, opt, lenient) { return Ok(r); } let r = scene(Frame::new(doc, opt, lenient)?)?; kept::put_scene(doc, opt, lenient, &r); Ok(r)
+}
 
 /// One object with its modifiers, whatever its visibility.
-pub fn evaluate_object(doc: &Document, id: Id<Object>, opt: &EvalOptions) -> Result<EvalInstance> {
+pub fn evaluate_object(doc: &Document, id: Id<Object>, opt: &EvalOptions) -> Result<EvalInstance> { evaluate_object_noted(doc, id, opt).map(|r| r.0) }
+/// As `evaluate_object`, with remarks as in `evaluate_noted`, also about the objects it depends on.
+pub fn evaluate_object_noted(doc: &Document, id: Id<Object>, opt: &EvalOptions) -> Result<(EvalInstance, Report)> {
     let mut f = Frame::new(doc, opt, false)?; let o = f.object(id)?.name.clone(); let mut want = vec![id]; want.extend(f.needs(id)); let made = f.meshes(&want)?;
-    instance(&f, id, &made, f.matrix(id), false, hash2(hash(&o), 0) as f32 / u32::MAX as f32)?.ok_or_else(|| XenError::invalid(format!("object '{o}' has no geometry")))
+    let i = instance(&f, id, &made, f.matrix(id), false, hash2(hash(&o), 0) as f32 / u32::MAX as f32)?.ok_or_else(|| XenError::invalid(format!("object '{o}' has no geometry")))?; Ok((i, f.report))
 }
 pub fn world_matrix(doc: &Document, id: Id<Object>, frame: f32) -> Result<Mat4> { let host = Surfaces::default(); Evaluator::new(doc, frame).with_geometry(&host).world(id).map(|m| m.as_mat4()) }
 
 /// Writes the modifier's result into the object's mesh and removes the modifier, as Blender's Apply: it acts on the
 /// stored mesh, so apply the first modifier first.
-pub fn apply_modifier(doc: &mut Document, id: Id<Object>, name: &str) -> Result<()> {
+pub fn apply_modifier(doc: &mut Document, id: Id<Object>, name: &str) -> Result<()> { apply_modifier_noted(doc, id, name).map(|_| ()) }
+/// As `apply_modifier`, with remarks as in `evaluate_noted`.
+pub fn apply_modifier_noted(doc: &mut Document, id: Id<Object>, name: &str) -> Result<Report> {
     let o = doc.objects.get(id).ok_or_else(|| XenError::not_found("the object (it was deleted)"))?; let at = format!("cannot apply modifier '{name}' of object '{}'", o.name);
     let Some(k) = o.modifiers.iter().position(|m| m.name == name) else { return Err(XenError::not_found(format!("modifier '{name}' of object '{}'; it has: {}", o.name, o.modifiers.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")))) };
     let ObjectData::Mesh(mesh) = o.data else { return Err(XenError::invalid(format!("{at}: only mesh objects can take it; convert to a mesh first"))) };
@@ -47,8 +57,8 @@ pub fn apply_modifier(doc: &mut Document, id: Id<Object>, name: &str) -> Result<
     let stored = doc.meshes.get(mesh).ok_or_else(|| XenError::not_found("the object's mesh"))?; if stored.shape_keys.as_ref().is_some_and(|k| !k.keys.is_empty()) { return Err(XenError::invalid(format!("{at}: the mesh has shape keys; remove them first"))); }
     let (title, custom) = (stored.name.clone(), stored.custom.clone());
     let mut only = doc.clone(); if let Some(o) = only.objects.get_mut(id) { let m = o.modifiers.swap_remove(k); o.modifiers = vec![m]; }
-    let mut f = Frame::new(&only, &EvalOptions { frame: doc.scene.frame, render: false }, false)?; let made = f.meshes(&[id])?.remove(&id).ok_or_else(|| XenError::invalid(at))?; drop((f, only));
-    let new = Mesh { name: title, custom, ..(*made.mesh).clone() }; if let Some(m) = doc.meshes.get_mut(mesh) { *m = Arc::new(new); } if let Some(o) = doc.objects.get_mut(id) { o.modifiers.remove(k); } Ok(())
+    let mut f = Frame::new(&only, &EvalOptions { frame: doc.scene.frame, render: false }, false)?; let made = f.meshes(&[id])?.remove(&id).ok_or_else(|| XenError::invalid(at))?; let report = std::mem::take(&mut f.report); drop((f, only));
+    let new = Mesh { name: title, custom, ..(*made.mesh).clone() }; if let Some(m) = doc.meshes.get_mut(mesh) { *m = Arc::new(new); } if let Some(o) = doc.objects.get_mut(id) { o.modifiers.remove(k); } Ok(report)
 }
 
 fn scene(mut f: Frame) -> Result<(EvalScene, Report)> {
@@ -76,7 +86,7 @@ fn unfold(f: &mut Frame, id: Id<Object>, at: Mat4, hidden: bool, inside: &mut Ve
         "COLLECTION" => {
             let Some(DataRef::Collection(c)) = o.props.get("instance_collection").and_then(|v| v.as_ref()) else { return Ok(()) };
             if inside.contains(&c) { let e = format!("dependency cycle: collection '{}' instances itself through '{}'", f.doc.collections.get(c).map(|c| c.name.as_str()).unwrap_or(""), o.name); if f.lenient { f.report.cycles.push(e); return Ok(()); } return Err(XenError::invalid(e)); }
-            inside.push(c); for (i, k) in f.members(c).into_iter().enumerate() { path.push((id, i as u32)); let r = unfold(f, k, m, hidden, inside, path, out); path.pop(); r?; } inside.pop(); Ok(())
+            let m = m * Mat4::from_translation(-f.doc.collections.get(c).map_or(Vec3::ZERO, |c| c.instance_offset)); inside.push(c); for (i, k) in f.members(c).into_iter().enumerate() { path.push((id, i as u32)); let r = unfold(f, k, m, hidden, inside, path, out); path.pop(); r?; } inside.pop(); Ok(())
         }
         k => { let e = XenError::unsupported(format!("object '{}': instancing on {k}", o.name)); if f.lenient { f.report.problems.push(e.to_string()); Ok(()) } else { Err(e) } }
     }

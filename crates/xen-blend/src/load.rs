@@ -249,7 +249,7 @@ impl<'a> Loader<'a> {
         let children = v.list("children")?.iter().filter_map(|c| match self.data_ref(c.owner, c.ptr("collection")) { Some(DataRef::Collection(i)) => Some(i), _ => None }).collect();
         if vec3(v.floats("dupli_ofs")) != Vec3::ZERO { self.note(format!("collection '{name}' has an instance offset {:?}, kept as the custom property 'instance_offset'", v.floats::<3>("dupli_ofs"))); }
         let mut custom = self.custom(v, "id.properties"); let off: [f32; 3] = v.floats("dupli_ofs"); if off != [0.0; 3] { custom.insert("instance_offset".into(), off.into()); }
-        Ok(Collection { objects, children, hide_render: map::flag(v, "Collection", "hide_render"), hide_viewport: map::flag(v, "Collection", "hide_viewport"), custom, name })
+        Ok(Collection { objects, children, hide_render: map::flag(v, "Collection", "hide_render"), hide_viewport: map::flag(v, "Collection", "hide_viewport"), custom, name, ..Default::default() })
     }
     fn image(&self, v: &View<'a>) -> Result<Image> {
         let name = v.id_name(); let what = format!("image '{name}'"); let mut props = PropBag::new("types/Image"); self.fill(&mut props, v, &what);
