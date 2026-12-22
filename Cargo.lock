@@ -3146,6 +3146,7 @@ dependencies = [
  "xen-anim",
  "xen-bool",
  "xen-core",
+ "xen-geo",
  "xen-mesh",
  "xen-modify",
 ]
@@ -3167,8 +3168,16 @@ dependencies = [
 name = "xen-geo"
 version = "0.1.0"
 dependencies = [
+ "indexmap",
  "rayon",
+ "xen-bool",
  "xen-core",
+ "xen-io",
+ "xen-mesh",
+ "xen-modify",
+ "xen-sdf",
+ "xen-shade",
+ "xen-uv",
 ]
 
 [[package]]
@@ -3247,6 +3256,7 @@ dependencies = [
  "xen-core",
  "xen-eval",
  "xen-fbx",
+ "xen-geo",
  "xen-gpu",
  "xen-io",
  "xen-mesh",

@@ -4,11 +4,11 @@ use crate::{nodes::*, value::PropValue};
 use std::{collections::BTreeMap, sync::LazyLock};
 
 #[derive(Default)]
-struct Table { keys: BTreeMap<String, Vec<String>>, sockets: BTreeMap<String, BTreeMap<String, (usize, usize)>>, lists: Vec<Vec<Socket>>, multi: std::collections::BTreeSet<(String, String)>, menus: BTreeMap<String, Vec<String>> }
+struct Table { keys: BTreeMap<String, Vec<String>>, sockets: BTreeMap<String, BTreeMap<String, (usize, usize)>>, lists: Vec<Vec<Socket>>, multi: std::collections::BTreeSet<(String, String)>, off: Vec<Vec<String>>, menus: BTreeMap<String, Vec<String>> }
 static TABLE: LazyLock<Table> = LazyLock::new(|| {
     let j: serde_json::Value = serde_json::from_str(include_str!("../../../schema/geometry_sockets.json")).unwrap_or_default(); let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string(); let mut t = Table::default(); let mut many = vec![];
     for l in j["lists"].as_array().into_iter().flatten() {
-        let mut m = vec![]; t.lists.push(l.as_array().into_iter().flatten().map(|x| { if x[6].as_i64() == Some(1) { m.push(s(&x[1])); } Socket { name: s(&x[0]), identifier: s(&x[1]), kind: s(&x[2]), default: PropValue::from_json(&x[3]), hide_value: x[5].as_i64() == Some(1) } }).collect()); many.push(m);
+        let mut m = vec![]; t.off.push(l.as_array().into_iter().flatten().filter(|x| x[4].as_i64() == Some(0)).map(|x| s(&x[1])).collect()); t.lists.push(l.as_array().into_iter().flatten().map(|x| { if x[6].as_i64() == Some(1) { m.push(s(&x[1])); } Socket { name: s(&x[0]), identifier: s(&x[1]), kind: s(&x[2]), default: PropValue::from_json(&x[3]), hide_value: x[5].as_i64() == Some(1) } }).collect()); many.push(m);
     }
     for (k, v) in j["nodes"].as_object().into_iter().flatten() {
         t.keys.insert(k.clone(), v["keys"].as_array().into_iter().flatten().map(s).collect());
@@ -59,12 +59,14 @@ pub fn lists(idname: &str) -> &'static [&'static str] {
 }
 pub const ZONE_INPUTS: [(&str, &str); 4] = [("GeometryNodeRepeatInput", "GeometryNodeRepeatOutput"), ("GeometryNodeSimulationInput", "GeometryNodeSimulationOutput"), ("GeometryNodeForeachGeometryElementInput", "GeometryNodeForeachGeometryElementOutput"), ("NodeClosureInput", "NodeClosureOutput")];
 
+fn combination(n: &Node, keys: &[String]) -> String { keys.iter().map(|k| match n.props.get(k) { Some(PropValue::Bool(b)) => if *b { "True".into() } else { "False".into() }, Some(PropValue::Str(s)) => s.clone(), _ => String::new() }).collect::<Vec<String>>().join("|") }
+/// Identifiers of inputs and of outputs that the settings switch off.
+pub fn disabled(n: &Node) -> (&'static [String], &'static [String]) { let t = &*TABLE; let f = |i: usize| t.off.get(i).map_or(&[][..], |v| v.as_slice()); t.sockets.get(&n.idname).zip(t.keys.get(&n.idname)).and_then(|(s, k)| s.get(&combination(n, k))).map_or((&[], &[]), |(i, o)| (f(*i), f(*o))) }
 /// The sockets the node should have; `pair`: the output node of a zone input. None: they do not follow anything here (groups, plain nodes).
 pub fn sockets(n: &Node, pair: Option<&Node>) -> Option<(Vec<Socket>, Vec<Socket>)> {
     let id = n.idname.as_str(); let zone = ZONE_INPUTS.iter().any(|z| z.0 == id); if id.starts_with("ShaderNode") || id.starts_with("NodeGroup") || id == "GeometryNodeGroup" { return None; }
     let t = &*TABLE; let keys = t.keys.get(id)?; if keys.is_empty() && lists(id).is_empty() && !zone { return None; }
-    let name: Vec<String> = keys.iter().map(|k| match n.props.get(k) { Some(PropValue::Bool(b)) => if *b { "True".into() } else { "False".into() }, Some(PropValue::Str(s)) => s.clone(), _ => String::new() }).collect();
-    let (i, o) = t.sockets.get(id)?.get(&name.join("|"))?; let (mut ins, mut outs) = (t.lists[*i].clone(), t.lists[*o].clone());
+    let (i, o) = t.sockets.get(id)?.get(&combination(n, keys))?; let (mut ins, mut outs) = (t.lists[*i].clone(), t.lists[*o].clone());
     // Items stand in front of the empty last socket.
     let put = |v: &mut Vec<Socket>, at: &str, new: Vec<Socket>| { let k = v.iter().position(|s| s.identifier == at).unwrap_or(v.len()); v.splice(k..k, new); };
     let make = |l: Vec<Item>, id: &dyn Fn(i64) -> String| -> Vec<Socket> { l.into_iter().map(|i| { let kind = socket_kind(&i.ty).to_string(); Socket { identifier: id(i.id), default: zero(&kind), name: i.name, kind, hide_value: false } }).collect() };

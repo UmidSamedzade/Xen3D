@@ -4,8 +4,8 @@
 #![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention)]
 mod cache;
 mod joints;
+pub mod geo;
 mod kept;
-mod nodes;
 mod world;
 
 pub use cache::clear as clear_cache;
@@ -51,13 +51,13 @@ pub fn apply_modifier(doc: &mut Document, id: Id<Object>, name: &str) -> Result<
 pub fn apply_modifier_noted(doc: &mut Document, id: Id<Object>, name: &str) -> Result<Report> {
     let o = doc.objects.get(id).ok_or_else(|| XenError::not_found("the object (it was deleted)"))?; let at = format!("cannot apply modifier '{name}' of object '{}'", o.name);
     let Some(k) = o.modifiers.iter().position(|m| m.name == name) else { return Err(XenError::not_found(format!("modifier '{name}' of object '{}'; it has: {}", o.name, o.modifiers.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")))) };
-    let ObjectData::Mesh(mesh) = o.data else { return Err(XenError::invalid(format!("{at}: only mesh objects can take it; convert to a mesh first"))) };
+    if o.modifiers[k].kind == "NODES" && o.modifiers[k].node_group.is_none() { return Err(XenError::invalid(format!("{at}: it has no node group"))); } let ObjectData::Mesh(mesh) = o.data else { return Err(XenError::invalid(format!("{at}: only mesh objects can take it; convert to a mesh first"))) };
     if !o.modifiers[k].show_viewport { return Err(XenError::invalid(format!("{at}: it is switched off (show_viewport)"))); }
     let users = doc.objects.iter().filter(|x| x.1.data == ObjectData::Mesh(mesh)).count(); if users > 1 { return Err(XenError::invalid(format!("{at}: its mesh is shared by {users} objects; make it single-user first"))); }
     let stored = doc.meshes.get(mesh).ok_or_else(|| XenError::not_found("the object's mesh"))?; if stored.shape_keys.as_ref().is_some_and(|k| !k.keys.is_empty()) { return Err(XenError::invalid(format!("{at}: the mesh has shape keys; remove them first"))); }
     let (title, custom) = (stored.name.clone(), stored.custom.clone());
     let mut only = doc.clone(); if let Some(o) = only.objects.get_mut(id) { let m = o.modifiers.swap_remove(k); o.modifiers = vec![m]; }
-    let mut f = Frame::new(&only, &EvalOptions { frame: doc.scene.frame, render: false }, false)?; let made = f.meshes(&[id])?.remove(&id).ok_or_else(|| XenError::invalid(at))?; let report = std::mem::take(&mut f.report); drop((f, only));
+    let mut f = Frame::new(&only, &EvalOptions { frame: doc.scene.frame, render: false }, false)?; let made = f.meshes(&[id])?.remove(&id).ok_or_else(|| XenError::invalid(at))?; if f.rests.get(id).is_some_and(|g| g.mesh.is_none()) { return Err(XenError::invalid("cannot apply the modifier: its nodes give no mesh (Realize Instances may help)")); } let report = std::mem::take(&mut f.report); drop((f, only));
     let new = Mesh { name: title, custom, ..(*made.mesh).clone() }; if let Some(m) = doc.meshes.get_mut(mesh) { *m = Arc::new(new); } if let Some(o) = doc.objects.get_mut(id) { o.modifiers.remove(k); } Ok(report)
 }
 
@@ -65,12 +65,12 @@ fn scene(mut f: Frame) -> Result<(EvalScene, Report)> {
     let doc = f.doc.clone(); let all: Vec<(Id<Object>, bool)> = doc.scene_objects().into_iter().filter(|(o, _)| f.render || !doc.objects.get(*o).is_some_and(|o| o.props.bool("hide_viewport"))).collect();
     // What to show: object, where, hidden, random. Instanced collections are unfolded.
     let mut shown: Vec<(Id<Object>, Mat4, bool, f32)> = vec![]; for (o, hidden) in all { unfold(&mut f, o, Mat4::IDENTITY, hidden, &mut vec![], &mut vec![], &mut shown)?; }
-    let mut want: Vec<Id<Object>> = shown.iter().map(|s| s.0).collect(); for s in &shown { if f.is_hair(s.0) { want.extend(f.needs(s.0)); } } want.sort_unstable(); want.dedup(); let made = f.meshes(&want)?;
+    let mut want: Vec<Id<Object>> = shown.iter().map(|s| s.0).collect(); want.sort_unstable(); want.dedup(); let made = f.meshes(&want)?;
     let (mut instances, mut lights) = (Vec::with_capacity(shown.len()), vec![]);
     for (id, matrix, hidden, random) in shown {
         let o = f.object(id)?;
         if let ObjectData::Light(l) = o.data { let light = doc.lights.get(l).ok_or_else(|| XenError::not_found(format!("the light of '{}'", o.name)))?.clone(); lights.push(EvalLight { object: id, light, matrix, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), more: Default::default() }); continue; }
-        if let Some(i) = instance(&f, id, &made, matrix, hidden, random)? { instances.push(i); }
+        if let Some(i) = instance(&f, id, &made, matrix, hidden, random)? { instances.push(i); } geo::expand(&f, id, &made, matrix, hidden, random, &mut instances, &mut lights)?;
     }
     let camera = match doc.scene.camera.and_then(|c| Some((c, doc.objects.get(c)?))) { Some((c, o)) => match o.data { ObjectData::Camera(k) => doc.cameras.get(k).map(|k| camera(&f, c, k)), _ => None }, None => None };
     Ok((EvalScene { frame: doc.scene.frame, instances, lights, camera, doc }, f.report))
@@ -93,10 +93,9 @@ fn unfold(f: &mut Frame, id: Id<Object>, at: Mat4, hidden: bool, inside: &mut Ve
 }
 
 fn instance(f: &Frame, id: Id<Object>, made_all: &std::collections::HashMap<Id<Object>, Made>, matrix: Mat4, hidden: bool, random: f32) -> Result<Option<EvalInstance>> {
-    let o = f.object(id)?; let made = made_all.get(&id).cloned(); let mut strands = None;
+    let o = f.object(id)?; let made = made_all.get(&id).cloned(); let mut strands = made.as_ref().filter(|_| f.is_hair(id)).map(|m| geo::hair_strands(f, id, m));
     let mesh = match (made, o.data) {
         (Some(m), _) => m.mesh,
-        (None, ObjectData::Curve(c)) => { let Some(c) = f.doc.curves.get(c) else { return Ok(None) }; if c.kind != "HAIR" { return Ok(None); } strands = Some(f.strands(id, c, made_all)?); Arc::new(Mesh { name: c.name.clone(), materials: c.materials.clone(), ..Default::default() }) }
         _ => return Ok(None),
     };
     let slots = mesh.materials.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1)); let materials: Vec<_> = (0..slots).map(|s| f.doc.slot_material(o, &mesh, s)).collect();

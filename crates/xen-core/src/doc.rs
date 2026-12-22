@@ -119,8 +119,9 @@ impl Default for World { fn default() -> Self { Self { use_nodes: true, props: P
 /// `kind`: ShaderNodeTree or GeometryNodeTree. The interface lists the group's own sockets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct NodeGroup { pub name: String, pub kind: String, pub tree: NodeTree, pub inputs: Vec<crate::nodes::Socket>, pub outputs: Vec<crate::nodes::Socket>, pub anim: AnimData, pub custom: CustomProps }
-impl Default for NodeGroup { fn default() -> Self { Self { kind: "ShaderNodeTree".into(), name: Default::default(), tree: Default::default(), inputs: Default::default(), outputs: Default::default(), anim: Default::default(), custom: Default::default() } } }
+pub struct NodeGroup { pub name: String, pub kind: String, pub tree: NodeTree, pub inputs: Vec<crate::nodes::Socket>, pub outputs: Vec<crate::nodes::Socket>, pub anim: AnimData, pub custom: CustomProps, /// What else its sockets and panels say, by item: "Socket_2.description", "Socket_3.attribute_domain", "Panel_4.name".
+    pub interface: BTreeMap<String, PropValue> }
+impl Default for NodeGroup { fn default() -> Self { Self { kind: "ShaderNodeTree".into(), name: Default::default(), tree: Default::default(), inputs: Default::default(), outputs: Default::default(), anim: Default::default(), custom: Default::default(), interface: Default::default() } } }
 /// `kind`: POINT SUN SPOT AREA; `props.schema` "types/Light_<KIND>": energy (W; sun: W/m2), color, shape, size, size_y, spread, spot_size, spot_blend, shadow_soft_size, angle ...
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

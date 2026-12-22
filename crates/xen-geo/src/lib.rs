@@ -7,5 +7,6 @@ pub mod curves;
 pub mod field;
 pub mod geo;
 pub mod grid;
+pub mod join;
 pub mod nodes;
 pub mod run;

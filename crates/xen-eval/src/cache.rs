@@ -61,7 +61,7 @@ static STRANDS: Mutex<Vec<(Key, Arc<Strands>)>> = Mutex::new(vec![]);
 pub fn strands(k: Key) -> Option<Arc<Strands>> { let mut s = STRANDS.lock().unwrap_or_else(|e| e.into_inner()); let i = s.iter().position(|e| e.0 == k)?; let e = s.remove(i); let r = e.1.clone(); s.push(e); Some(r) }
 pub fn put_strands(k: Key, v: &Arc<Strands>) { let mut s = STRANDS.lock().unwrap_or_else(|e| e.into_inner()); s.push((k, v.clone())); if s.len() > 64 { s.remove(0); } }
 /// Forgets everything finished.
-pub fn clear() { *store() = None; crate::kept::clear(); STRANDS.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+pub fn clear() { *store() = None; crate::kept::clear(); crate::geo::clear(); STRANDS.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
 fn size(m: &Mesh) -> usize {
     let attr = |a: &Attribute| match &a.data { AttrData::Bool(v) => v.len(), AttrData::Int(v) => v.len() * 4, AttrData::Float(v) => v.len() * 4, AttrData::Float2(v) => v.len() * 8, AttrData::Float3(v) => v.len() * 12, _ => m.corners_len().max(m.verts_len()) * 16 };
     400 + m.positions.len() * 12 + m.edges.len() * 8 + m.face_offsets.len() * 4 + m.corner_vert.len() * 8 + m.attributes.values().map(attr).sum::<usize>() + m.weights.len() * 48 + m.shape_keys.as_ref().map_or(0, |k| k.keys.iter().map(|k| k.positions.len() * 12).sum())

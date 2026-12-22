@@ -1,5 +1,5 @@
 //! One frame of a document: first every transform, pose and driven value, then the meshes, level by level.
-use crate::{nodes, cache::{self, Hash, Key, Notes}, kept, EvalOptions};
+use crate::{cache::{self, Hash, Key, Notes}, kept, EvalOptions};
 use rayon::prelude::*;
 use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc};
 use xen_anim::{Evaluator, Geometry, Pose, Report, SurfaceHit};
@@ -19,6 +19,8 @@ pub struct Frame {
     pub render: bool,
     pub lenient: bool,
     pub report: Report,
+    /// What geometry nodes left beside the mesh.
+    pub rests: crate::geo::Rests,
 }
 
 /// Where an object pointer only gives a place, not a surface.
@@ -28,19 +30,19 @@ const PLACE_KINDS: [&str; 6] = ["ARMATURE", "CAST", "HOOK", "LATTICE", "SCREW", 
 impl Frame {
     /// Every transform of the document at `opt.frame`.
     pub fn new(doc: &Document, opt: &EvalOptions, lenient: bool) -> Result<Self> {
-        if let Some(f) = kept::frame(doc, opt, lenient) { return Ok(f); }
+        if let Some(f) = kept::frame(doc, opt, lenient) { return Ok(Self { rests: Default::default(), ..f }); }
         let host = Surfaces::default(); let mut ev = Evaluator::new(doc, opt.frame).lenient(lenient).with_geometry(&host); ev.settle_all()?;
         let mut world = HashMap::with_capacity(doc.objects.len()); let mut poses = HashMap::new();
         for (id, o) in doc.objects.iter() {
             world.insert(id, ev.world(id)?.as_mat4()); if matches!(o.data, ObjectData::Armature(_)) { poses.insert(id, Arc::new(ev.pose(id)?)); }
         }
         if !lenient && !ev.report.cycles.is_empty() { return Err(XenError::invalid(format!("dependency cycle: {}", ev.report.cycles.join("; ")))); }
-        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.document()), world, poses, render: opt.render, lenient, report }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
+        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.document()), world, poses, render: opt.render, lenient, report, rests: Default::default() }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
     }
     pub fn object(&self, id: Id<Object>) -> Result<&Object> { self.doc.objects.get(id).ok_or_else(|| XenError::not_found(format!("object {id:?} (it was deleted)"))) }
     pub fn matrix(&self, id: Id<Object>) -> Mat4 { self.world.get(&id).copied().unwrap_or(Mat4::IDENTITY) }
     pub fn pose(&self, id: Id<Object>) -> Option<&Pose> { self.poses.get(&id).map(|p| &**p) }
-    fn active<'a>(&self, o: &'a Object) -> impl Iterator<Item = &'a Modifier> + use<'a> { let r = self.render; o.modifiers.iter().filter(move |m| if r { m.show_render } else { m.show_viewport }) }
+    pub fn active<'a>(&self, o: &'a Object) -> impl Iterator<Item = &'a Modifier> + use<'a> { let r = self.render; o.modifiers.iter().filter(move |m| if r { m.show_render } else { m.show_viewport }) }
 
     /// Objects of a collection and its children.
     pub fn members(&self, c: Id<Collection>) -> Vec<Id<Object>> {
@@ -54,8 +56,7 @@ impl Frame {
         for m in self.active(o) {
             if PLACE_KINDS.contains(&m.kind.as_str()) { continue; }
             if m.kind == "BOOLEAN" { out.extend(self.operands(id, m)); continue; }
-            // Objects set inside a node group count as well.
-            if let Some(g) = m.node_group.and_then(|g| self.doc.node_groups.get(g)) { for s in g.tree.nodes.values().flat_map(|n| &n.inputs).chain(&g.inputs) { if let PropValue::Ref(DataRef::Object(t)) = &s.default { if self.has_mesh(*t) { out.push(*t); } } } }
+            if m.kind == "NODES" { out.extend(crate::geo::needs(self, id, m)); continue; }
             for (k, v) in &m.props.values { if let PropValue::Ref(DataRef::Object(t)) = v { if !PLACES.contains(&k.as_str()) && self.has_mesh(*t) { out.push(*t); } } }
         }
         out.sort_unstable(); out.dedup(); out
@@ -65,29 +66,12 @@ impl Frame {
         else { m.props.object("object").filter(|o| *o != own && self.has_mesh(*o)).into_iter().collect() }
     }
     pub fn is_hair(&self, id: Id<Object>) -> bool { matches!(self.doc.objects.get(id).map(|o| o.data), Some(ObjectData::Curve(c)) if self.doc.curves.get(c).is_some_and(|c| c.kind == "HAIR")) }
-    /// Hair after its modifiers.
-    pub fn strands(&self, id: Id<Object>, c: &Curve, done: &HashMap<Id<Object>, Made>) -> Result<Arc<Strands>> {
-        let o = self.object(id)?; let own = self.matrix(id).as_dmat4().inverse(); let mods: Vec<&Modifier> = self.active(o).collect(); let mut h = Hash::new("strands"); h.curve(c).add(&self.render);
-        for m in &mods { h.add(&m.kind).props(&m.props.values).add(&m.node_group.and_then(|g| self.doc.node_groups.get(g))); } if !mods.is_empty() { h.mat(&self.matrix(id)); for n in self.needs(id) { h.mat(&self.matrix(n)); if let Some(d) = done.get(&n) { h.key(d.key); } } }
-        let key = h.end(); if let Some(s) = cache::strands(key) { return Ok(s); } let mut hair = nodes::Hair::new(c);
-        for m in mods {
-            let r = match (m.kind.as_str(), m.node_group.and_then(|g| self.doc.node_groups.get(g))) {
-                ("NODES", None) => continue,
-                ("NODES", Some(g)) => {
-                    let place = |o: Id<Object>, near: bool| if near { (own * self.matrix(o).as_dmat4()).as_mat4() } else { self.matrix(o) };
-                    let shape = |o: Id<Object>, near: bool| Ok(done.get(&o).map(|d| nodes::Shape { mesh: d.mesh.clone(), to: if near { place(o, true) } else { Mat4::IDENTITY } }));
-                    nodes::run(g, &m.props, hair, &nodes::Host { shape: &shape, place: &place, render: self.render }).map_err(|e| wrap(e, &format!("object '{}', modifier '{}'", o.name, m.name)))?
-                }
-                (k, _) => return Err(XenError::unsupported(format!("object '{}', modifier '{}': {k} on hair curves", o.name, m.name))),
-            }; hair = r;
-        }
-        let s = Arc::new(Strands { offsets: hair.offsets, points: hair.pos, radii: hair.radius, material: None, root_uv: vec![] }); cache::put_strands(key, &s); Ok(s)
-    }
-    fn has_mesh(&self, id: Id<Object>) -> bool { match self.doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(_)) => true, Some(ObjectData::Curve(c)) => self.doc.curves.get(c).is_some_and(|c| c.kind != "HAIR"), _ => false } }
+    pub fn has_mesh(&self, id: Id<Object>) -> bool { match self.doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(_)) => true, Some(ObjectData::Curve(c)) => self.doc.curves.get(c).is_some_and(|c| c.kind != "HAIR"), _ => false } }
 
+    pub fn has_shape(&self, id: Id<Object>) -> bool { self.has_mesh(id) || self.is_hair(id) }
     /// Finished meshes of these objects (those that have one) and of all they depend on.
     pub fn meshes(&mut self, wanted: &[Id<Object>]) -> Result<HashMap<Id<Object>, Made>> {
-        let mut needs: HashMap<Id<Object>, Vec<Id<Object>>> = HashMap::new(); let mut left: Vec<Id<Object>> = wanted.iter().copied().filter(|o| self.has_mesh(*o)).collect(); let mut order = vec![];
+        let mut needs: HashMap<Id<Object>, Vec<Id<Object>>> = HashMap::new(); let mut left: Vec<Id<Object>> = wanted.iter().copied().filter(|o| self.has_shape(*o)).collect(); let mut order = vec![];
         while let Some(o) = left.pop() { if needs.contains_key(&o) { continue; } let n = self.needs(o); left.extend(&n); needs.insert(o, n); order.push(o); }
         order.sort_unstable(); let mut done: HashMap<Id<Object>, Made> = HashMap::with_capacity(order.len());
         while !order.is_empty() {
@@ -119,7 +103,7 @@ impl Frame {
                 }).map(|r| r.0)
             }
             ObjectData::Curve(i) => {
-                let c = self.doc.curves.get(i).ok_or_else(|| XenError::not_found("its curve (it was deleted)"))?;
+                let c = self.doc.curves.get(i).ok_or_else(|| XenError::not_found("its curve (it was deleted)"))?; if c.kind == "HAIR" { return Ok(crate::geo::hair(c)); }
                 let other = |o: Option<Id<Object>>| match self.doc.objects.get(o?)?.data { ObjectData::Curve(b) => self.doc.curves.get(b), _ => None };
                 let refs = Refs { bevel: other(c.bevel_object.or_else(|| c.props.object("bevel_object"))), taper: other(c.props.object("taper_object")), follow: other(c.props.object("follow_curve")), font: None };
                 cached(Hash::new("curve").add(c).add(&(refs.bevel, refs.taper, refs.follow)).end(), || { let mut m = if c.kind == "FONT" { text_to_mesh_with(c, &refs)? } else { curve_to_mesh_with(c, &refs)? }; if m.materials.is_empty() { m.materials = c.materials.clone(); } Ok((m, vec![])) }).map(|r| r.0)
@@ -175,7 +159,7 @@ impl Frame {
                 cached(h.end(), || Ok((xen_anim::skin_with(&now.mesh, arm, pose, to, &opt)?, vec![]))).map(Some)
             }
             "BOOLEAN" => self.cuts(id, &[m], now, done),
-            "NODES" => Err(XenError::unsupported("geometry nodes on a mesh (they work on hair curves)")),
+            "NODES" => crate::geo::step(self, id, m, now, done), k if self.is_hair(id) => Err(XenError::unsupported(format!("{k} on hair curves"))),
             _ => {
                 let mut sure = true; h.props(&p.values);
                 for v in p.values.values() {
@@ -231,7 +215,7 @@ impl Surfaces {
         if let Some(s) = self.made.borrow().get(&o) { return Ok(s.clone()); }
         let doc = ev.base(); let mut own = Evaluator::new(doc, ev.frame()); own.settle_all()?; let mut world = HashMap::new(); let mut poses = HashMap::new();
         // Only what the target's modifiers may read; a target that itself depends on Shrinkwrap is an error there.
-        let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), render: false, lenient: false, report: Report::default() };
+        let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), render: false, rests: Default::default(), lenient: false, report: Report::default() };
         let (mut left, mut seen) = (vec![o], HashSet::new());
         while let Some(x) = left.pop() {
             if !seen.insert(x) { continue; } world.insert(x, own.world(x)?.as_mat4()); let ob = f.object(x)?; if matches!(ob.data, ObjectData::Armature(_)) { poses.insert(x, Arc::new(own.pose(x)?)); }

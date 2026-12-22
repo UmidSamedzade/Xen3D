@@ -24,6 +24,7 @@ xen-mesh.workspace = true
 xen-io.workspace = true
 xen-render.workspace = true
 xen-eval.workspace = true
+xen-geo = { path = "../xen-geo" }
 xen-fbx.workspace = true
 xen-blend.workspace = true
 xen-gpu.workspace = true

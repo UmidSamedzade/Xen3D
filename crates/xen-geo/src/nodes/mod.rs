@@ -6,7 +6,7 @@ pub mod attrs;
 //M mod curve_ops;
 //M mod files;
 mod func;
-mod inputs;
+pub mod inputs;
 mod inst;
 //M mod lists;
 //M mod mesh;
