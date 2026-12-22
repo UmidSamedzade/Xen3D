@@ -1,0 +1,16 @@
+[package]
+name = "xen-fbx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xen-core.workspace = true
+xen-anim.workspace = true
+xen-mesh.workspace = true
+xen-modify.workspace = true
+rayon.workspace = true
+ufbx.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
