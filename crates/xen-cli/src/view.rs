@@ -93,7 +93,7 @@ impl State {
 
     fn read(&self, doc: &Document, frame: f32) -> Res<(EvalScene, Preview)> {
         let (scene, problems) = load::evaluate_lenient(&shown_copy(doc), Some(frame))?;
-        for p in problems { eprintln!("xen: not evaluated: {p}"); }
+        for p in problems { eprintln!("xen: note: {p}"); }
         let preview = Preview::new(&scene)?;
         Ok((scene, preview))
     }

@@ -20,12 +20,12 @@ margins, and denoising at 16 samples, where outlines stay slightly stepped.
 
 | Job | Blender | Xen3D | Faster by |
 |---|---|---|---|
-| start-up to the first line of a script | 1.79 s | 0.22 s | 8x |
-| 200 holes in a plate | 1.76 s | 0.061 s | 29x |
-| bevel of that result (boolean and bevel) | 3.62 s | 0.072 s | 50x |
-| subdivision, 8k to 520k faces | 1.52 s | 0.068 s | 22x |
-| decimate 131k faces to 10 % | 0.80 s | 0.133 s | 6x |
-| GPU still, 1600x1152, 96 samples, denoised | 7.20 s | 4.55 s | 1.6x |
+| start-up to the first line of a script | 1.90 s | 0.13 s | 14x |
+| 200 holes in a plate | 1.81 s | 0.064 s | 28x |
+| bevel of that result (boolean and bevel) | 3.71 s | 0.072 s | 51x |
+| subdivision, 8k to 520k faces | 1.58 s | 0.076 s | 21x |
+| decimate 131k faces to 10 % | 0.82 s | 0.134 s | 6x |
+| GPU still, 1600x1152, 96 samples, denoised | 7.17 s | 4.59 s | 1.6x |
 
 All jobs, with the machine and the targets that were missed: [BENCHMARKS.md](docs/BENCHMARKS.md).
 

@@ -103,7 +103,7 @@ pub fn scene_text(j: &Value) -> String {
     if let Some(f) = j["file"].as_str() { line(&mut s, f.to_string()); }
     line(&mut s, format!("frame {} of {}..{}, camera {}, world {}", j["frame"], j["frame_range"][0], j["frame_range"][1], j["camera"].as_str().unwrap_or("none"), j["world"].as_str().unwrap_or("none")));
     if !j["total_tris"].is_null() { line(&mut s, format!("{} triangles, bounds {}", j["total_tris"], j["bounds"])); }
-    for e in j["evaluation_problems"].as_array().into_iter().flatten() { line(&mut s, format!("not evaluated: {}", e.as_str().unwrap_or(""))); }
+    for e in j["evaluation_problems"].as_array().into_iter().flatten() { line(&mut s, format!("note: {}", e.as_str().unwrap_or(""))); }
     line(&mut s, "objects:".into());
     for o in j["objects"].as_array().into_iter().flatten() {
         let mut t = format!("  {} [{}]", o["name"].as_str().unwrap_or(""), o["type"].as_str().unwrap_or(""));
