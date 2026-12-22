@@ -8,6 +8,7 @@ __pycache__/
 /private/
 /docs/AGENT_NEEDS.md
 /docs/CONTRACTS.md
+/docs/CONTRACTS2.md
 .env*
 *.blend
 *.fbx
