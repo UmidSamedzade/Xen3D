@@ -2,3 +2,6 @@ Xen3D
 Copyright 2026 UmidSamedzade
 
 Licensed under the Apache License, Version 2.0.
+
+xen-blend: approximate arc cosine from OpenImageIO (fmath.h), Copyright Contributors to the OpenImageIO project, BSD-3-Clause.
+xen-fbx: links ufbx, Copyright Samuli Raivio, MIT / public domain.
