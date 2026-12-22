@@ -62,3 +62,60 @@ fn node_tree_links_by_name() {
     assert_eq!(t.links.len(), 2); assert!(Node::new("ShaderNodeTexNoice").unwrap_err().to_string().contains("ShaderNodeTexNoise"));
     let j = serde_json::to_string(&t).unwrap(); assert_eq!(serde_json::from_str::<NodeTree>(&j).unwrap(), t);
 }
+
+/// Removes, one at a time, every field of every struct in a saved document: each file must still open, as one written before the field existed would.
+#[test]
+fn files_without_newer_fields_still_open() {
+    use serde_json::Value;
+    let mut d = Document::new(); let mat = d.new_material("m"); let w = d.new_world("w"); d.scene.world = Some(w); d.new_light("l", "SPOT").unwrap(); let cam = d.new_camera("c");
+    let mut m = cube(); m.materials = vec![Some(mat)]; m.set_uv("UVMap", vec![]).unwrap(); m.vertex_groups = vec!["g".into()]; m.weights = vec![SmallVec::from_slice(&[(0, 0.5)]); 8]; m.shape_keys = Some(ShapeKeys { keys: vec![ShapeKey { positions: m.positions.clone(), ..Default::default() }], ..Default::default() });
+    let mesh = d.add_mesh(m); let o = d.add_object("o", ObjectData::Mesh(mesh)); d.scene.camera = Some(d.add_object("cam", ObjectData::Camera(cam)));
+    let ob = d.objects.get_mut(o).unwrap(); ob.modifiers.push(Modifier::new("b", "BEVEL").unwrap()); ob.constraints.push(Constraint { targets: vec![ConstraintTarget::default()], ..Default::default() }); ob.pose.insert("b".into(), PoseBone::default());
+    ob.anim.drivers.push(Driver { vars: vec![DriverVar { targets: vec![DriverTarget::default()], ..Default::default() }], keys: vec![Keyframe::default()], ..Default::default() });
+    d.actions.insert(Action { curves: vec![FCurve { keys: vec![Keyframe::default()], ..Default::default() }], ..Default::default() }); d.armatures.insert(Armature { bones: vec![Bone::default()], ..Default::default() }); d.curves.insert(Curve { splines: vec![Spline { points: vec![SplinePoint::default()], ..Default::default() }], ..Default::default() }); d.images.insert(Image::generated("i", 1, 1, [1.0; 4], false)); d.node_groups.insert(NodeGroup { inputs: vec![Socket::default()], ..Default::default() });
+    let t = &mut d.materials.get_mut(mat).unwrap().tree; let n = t.add("ShaderNodeValToRGB", None).unwrap(); t.nodes[&n].props.set_raw("mapping", PropValue::Curves(CurveMap { curves: vec![vec![CurvePoint::default()]], ..Default::default() })); t.link_named(&n, "Color", "Principled BSDF", "Base Color").unwrap();
+    let full = serde_json::to_value(&d).unwrap(); let open = |v: &Value| serde_json::from_value::<Document>(v.clone());
+    assert_eq!(serde_json::to_value(open(&full).unwrap()).unwrap(), full);
+    // Struct fields are lower case; ids and pool slots are the frame of the file, not data that grows.
+    fn fields(v: &Value, at: &str, out: &mut Vec<String>) { match v {
+        Value::Object(o) => for (k, x) in o { let p = format!("{at}/{}", k.replace('~', "~0").replace('/', "~1")); if !o.contains_key("generation") && !["slots", "order"].contains(&k.as_str()) { out.push(p.clone()); } fields(x, &p, out); }
+        Value::Array(a) => for (i, x) in a.iter().enumerate() { fields(x, &format!("{at}/{i}"), out); }, _ => {} } }
+    let mut all = vec![]; fields(&full, "", &mut all); assert!(all.len() > 500, "{}", all.len()); let mut bad = vec![];
+    for p in &all { let (up, key) = p.rsplit_once('/').unwrap(); let key = key.replace("~1", "/").replace("~0", "~"); if key.chars().next().is_some_and(|c| c.is_uppercase()) && full.pointer(up).and_then(|v| v.as_object()).is_some_and(|o| o.len() == 1) && !up.ends_with("nodes") && !up.ends_with("settings") && !up.ends_with("attributes") { continue; }
+        let mut v = full.clone(); v.pointer_mut(up).and_then(|v| v.as_object_mut()).unwrap().remove(&key); if let Err(e) = open(&v) { bad.push(format!("{p}: {e}")); } }
+    assert!(bad.is_empty(), "{} of {} fields are needed:\n{}", bad.len(), all.len(), bad.join("\n"));
+    let bare: Document = serde_json::from_str("{}").unwrap(); assert_eq!(bare.scene.get("RenderSettings").i32("resolution_x"), 1920); assert!(bare.collections.get(bare.scene.root).is_some()); let old: Scene = serde_json::from_str(r#"{"settings":{}}"#).unwrap(); assert_eq!(old.get("CyclesRenderSettings").i32("samples"), 4096);
+    let l: Spline = serde_json::from_str("{}").unwrap(); assert_eq!((l.order, l.resolution), (4, 12)); let k: Constraint = serde_json::from_str("{}").unwrap(); assert_eq!(k.influence, 1.0);
+}
+#[test]
+fn enums_accept_what_any_state_offers() {
+    let ok = |t: &str, k: &str, v: &str| PropBag::new(format!("types/{t}")).set(k, v).unwrap(); for v in ["NONE", "BOTH", "FULL", "HALF", "FRONT", "BACK"] { ok("Curve", "fill_mode", v); ok("TextCurve", "fill_mode", v); }
+    ok("ColorManagedViewSettings", "view_transform", "Standard"); ok("ColorManagedViewSettings", "look", "AgX - Punchy"); ok("UnitSettings", "length_unit", "MILLIMETERS"); ok("RenderSettings", "engine", "CYCLES"); assert!(PropBag::new("types/Curve").set("fill_mode", "SOME").is_err());
+    // No default may be refused by its own list.
+    let mut bad = vec![]; for t in ["shader_nodes", "geometry_nodes", "modifiers", "constraints", "types"] { for n in schema::type_names(t) { for (k, p) in &schema::type_def(&format!("{t}/{n}")).unwrap().props { if p.kind == "ENUM" && !p.items.is_empty() && let PropValue::Str(s) = &p.default && !s.is_empty() && !p.items.contains(s) { bad.push(format!("{t}/{n}.{k} {s}")); } } } } assert!(bad.is_empty(), "{bad:?}");
+}
+#[test]
+fn big_polygons_and_poles_are_quick() {
+    // A million-sided cap over a cone: quadratic code would run for hours.
+    let n = 1_000_000u32; let mut p: Vec<Vec3> = (0..n).map(|i| { let a = std::f32::consts::TAU * i as f32 / n as f32; Vec3::new(a.cos(), a.sin(), 0.0) }).collect(); p.push(Vec3::Z); let mut m = Mesh { positions: p, face_offsets: vec![0, n], corner_vert: (0..n).rev().collect(), ..Default::default() };
+    for i in 0..n { m.corner_vert.extend([i, (i + 1) % n, n]); m.face_offsets.push(m.corner_vert.len() as u32); } m.rebuild_edges(); m.validate().unwrap(); assert_eq!(m.edges_len(), 2 * n as usize); assert_eq!(m.loop_tris().len(), 2 * n as usize - 2); assert!((m.volume() - std::f64::consts::PI / 3.0).abs() < 1e-4);
+    let mut s = vec![false; m.edges_len()]; s[0] = true; m.set_attr("sharp_edge", Domain::Edge, AttrData::Bool(s)).unwrap(); assert_eq!(m.corner_normals().len(), m.corners_len()); assert_eq!(m.vertex_normals().len(), m.verts_len()); m.flip_faces(None); m.validate().unwrap();
+    // The tip itself, with angles that f32 can still tell from zero (a millionth of a turn it cannot).
+    let n = 1000u32; let mut p: Vec<Vec3> = (0..n).map(|i| { let a = std::f32::consts::TAU * i as f32 / n as f32; Vec3::new(a.cos(), a.sin(), 0.0) }).collect(); p.push(Vec3::new(0.0, 0.0, 1.0)); let cone = Mesh::from_polygons("c", p, &[], (0..n).map(|i| vec![i, (i + 1) % n, n])).unwrap(); assert!((cone.vertex_normals()[n as usize] - Vec3::Z).length() < 1e-3);
+}
+#[test]
+fn bad_meshes_are_reported_not_crashed_on() {
+    let why = |m: &Mesh| m.validate().unwrap_err().to_string(); let mut m = cube(); m.corner_vert[5] = 99; m.rebuild_edges(); assert!(why(&m).contains("99"), "{}", why(&m)); let mut m = cube(); m.edges.push([1, 0]); assert!(why(&m).contains("edge 12"), "{}", why(&m)); let mut m = cube(); m.edges[3] = [2, 2]; assert!(why(&m).contains("edge 3"));
+    let mut m = cube(); m.corner_edge[7] = 0; assert!(why(&m).contains("names edge 0") || why(&m).contains("face 1")); let mut m = cube(); m.face_offsets[2] = 5; assert!(why(&m).contains("face 1")); let mut m = cube(); m.positions[3].x = f32::NAN; assert!(why(&m).contains("vertex 3"));
+    assert!(Mesh::from_polygons("r", vec![Vec3::ZERO; 50], &[], [(0..40).chain([7]).collect::<Vec<u32>>()]).unwrap_err().to_string().contains("vertex 7 twice"));
+}
+
+/// Blender 5.2.1's own edge lists (tests/make_edges.py): plain, with edges given beforehand (some loose, some twice), above and below 1000 faces.
+#[test]
+fn edges_come_in_blenders_order() {
+    let d: serde_json::Value = serde_json::from_str(include_str!("edges.json")).unwrap(); let pairs = |v: &serde_json::Value| -> Vec<[u32; 2]> { serde_json::from_value(v.clone()).unwrap() }; let n = d.as_array().unwrap(); assert!(n.len() >= 12);
+    for c in n { let f: Vec<Vec<u32>> = serde_json::from_value(c["faces"].clone()).unwrap(); let nv = c["nv"].as_u64().unwrap() as usize; let given = pairs(&c["given"]); let m = Mesh::from_polygons("e", vec![Vec3::ZERO; nv], &given, f).unwrap(); m.validate().unwrap(); assert!(m.edges == pairs(&c["edges"]), "{}", c["name"]); }
+    // Attributes stay with the edges that had them.
+    let c = &n[1]; let given = pairs(&c["given"]); let mut m = Mesh { positions: vec![Vec3::ZERO; c["nv"].as_u64().unwrap() as usize], edges: given.clone(), ..Default::default() }; m.set_attr("mark", Domain::Edge, AttrData::Int((1..=given.len() as i32).collect())).unwrap(); let f: Vec<Vec<u32>> = serde_json::from_value(c["faces"].clone()).unwrap(); m.face_offsets = vec![0]; for f in f { m.corner_vert.extend(f); m.face_offsets.push(m.corner_vert.len() as u32); } m.rebuild_edges(); m.validate().unwrap();
+    let Some(AttrData::Int(mark)) = m.attr("mark").map(|a| &a.data) else { panic!() }; for (e, k) in m.edges.iter().zip(mark) { if *k > 0 { assert_eq!(*e, given[*k as usize - 1]); } else { assert!(e[0] < e[1]); } }
+}

@@ -1,10 +1,10 @@
 //! Rebuilding meshes with provenance: an operation lists the new elements and where each came from, and [`Builder::finish`] carries every
 //! attribute, weight and shape key over in one pass.
 use rayon::prelude::*;
-use xen_core::*;
+/// The edge between two vertices; and no source: attributes take their default value.
+pub use xen_core::topology::{EdgeMap, NONE};
+use xen_core::{topology::link, *};
 
-/// No source: attributes take their default value.
-pub const NONE: u32 = u32::MAX;
 /// Set on a source index: same values, but a new element rather than the old one moved (see [`tracked`]).
 pub const COPY: u32 = 1 << 31;
 const MIX: u32 = 1 << 30;
@@ -14,22 +14,6 @@ pub(crate) const PAR: usize = 8192;
 
 /// Marks a source as a copy.
 #[inline] pub fn copy(i: u32) -> u32 { if i == NONE { NONE } else { i | COPY } }
-
-/// Vertex pair -> edge. Edges hang on whichever end has fewer uses, so a pole with a million spokes costs no more than a grid.
-pub struct EdgeMap { head: Vec<u32>, next: Vec<u32>, uses: Vec<u32>, pub edges: Vec<[u32; 2]> }
-impl EdgeMap {
-    pub fn with_uses(uses: Vec<u32>, cap: usize) -> Self { Self { head: vec![NONE; uses.len()], next: Vec::with_capacity(cap), edges: Vec::with_capacity(cap), uses } }
-    pub fn new(m: &Mesh) -> Self {
-        let mut uses = vec![0u32; m.verts_len()]; for e in &m.edges { uses[e[0] as usize] += 1; uses[e[1] as usize] += 1; }
-        let mut s = Self::with_uses(uses, m.edges_len()); for e in &m.edges { s.push(e[0], e[1]); } s
-    }
-    #[inline] fn key(&self, a: u32, b: u32) -> usize { let (x, y) = (self.uses[a as usize], self.uses[b as usize]); (if x < y || (x == y && a < b) { a } else { b }) as usize }
-    #[inline] fn find(&self, k: usize, a: u32, b: u32) -> u32 { let mut e = self.head[k]; while e != NONE { let [x, y] = self.edges[e as usize]; if (x == a && y == b) || (x == b && y == a) { return e; } e = self.next[e as usize]; } NONE }
-    #[inline] pub fn get(&self, a: u32, b: u32) -> Option<u32> { let e = self.find(self.key(a, b), a, b); (e != NONE).then_some(e) }
-    fn push(&mut self, a: u32, b: u32) -> u32 { let k = self.key(a, b); let e = self.edges.len() as u32; self.edges.push([a, b]); self.next.push(self.head[k]); self.head[k] = e; e }
-    /// The edge, and whether it is new.
-    #[inline] pub fn get_or_add(&mut self, a: u32, b: u32) -> (u32, bool) { let k = self.key(a, b); let e = self.find(k, a, b); if e != NONE { return (e, false); } let e = self.edges.len() as u32; self.edges.push([a, b]); self.next.push(self.head[k]); self.head[k] = e; (e, true) }
-}
 
 /// A list of lists in one block.
 #[derive(Clone, Debug, Default)]
@@ -111,7 +95,7 @@ impl<'a> Builder<'a> {
         // Edges: the listed ones first, then what the faces add, in corner order.
         let (edges, from, corner_edge) = {
             let mut at: Vec<u32> = vec![NONE; if edges.is_empty() { 0 } else { src.edges_len() }]; for (i, &e) in edge_from.iter().enumerate() { let e = e as usize; if e < at.len() && at[e] == NONE { at[e] = i as u32; } }
-            link(positions.len(), &edges, &offsets, &corner_vert, |c| src.corner_edge.get(corner_from[c] as usize).and_then(|&e| at.get(e as usize)).copied().unwrap_or(NONE))
+            link(positions.len(), true, &edges, &offsets, &corner_vert, |c| src.corner_edge.get(corner_from[c] as usize).and_then(|&e| at.get(e as usize)).copied().unwrap_or(NONE))
         }; let efrom: Vec<u32> = from.into_iter().map(|i| if i == NONE { NONE } else { edge_from[i as usize] }).collect();
         let mut attributes = IndexMap::with_capacity(src.attributes.len());
         for (n, a) in &src.attributes {
@@ -143,25 +127,8 @@ fn gather(d: &AttrData, codes: &[u32], mixes: &[Mix]) -> AttrData {
     per!(Bool, Int, Float, Float2, Float3, Color, ByteColor, Quat, Str)
 }
 
-/// Edges of a face list: the listed ones first (loops and repeats go), then what faces add in corner order. Returns them, the listed edge each
-/// came from (or NONE), and the edge of each corner. `hint` guesses the listed edge of a corner, which saves a search when right.
-fn link(nv: usize, listed: &[[u32; 2]], offsets: &[u32], corner_vert: &[u32], hint: impl Fn(usize) -> u32) -> (Vec<[u32; 2]>, Vec<u32>, Vec<u32>) {
-    let nc = corner_vert.len(); let mut uses = vec![0u32; nv]; for &v in corner_vert { uses[v as usize] += 1; } for e in listed { uses[e[0] as usize] += 1; uses[e[1] as usize] += 1; }
-    let cap = listed.len().max(nc / 2 + 16); let mut map = EdgeMap::with_uses(uses, cap); let mut from = Vec::with_capacity(cap); let mut now = Vec::with_capacity(listed.len());
-    for (i, e) in listed.iter().enumerate() { if e[0] == e[1] { now.push(NONE); continue; } let (x, new) = map.get_or_add(e[0], e[1]); if new { from.push(i as u32); } now.push(x); }
-    let mut ce = Vec::with_capacity(nc);
-    for w in offsets.windows(2) { let (s, z) = (w[0] as usize, w[1] as usize); for c in s..z {
-        let (a, b) = (corner_vert[c], corner_vert[if c + 1 == z { s } else { c + 1 }]);
-        if let Some(&e) = now.get(hint(c) as usize) && e != NONE { let [x, y] = map.edges[e as usize]; if (x == a && y == b) || (x == b && y == a) { ce.push(e); continue; } }
-        let (e, new) = map.get_or_add(a, b); if new { from.push(NONE); } ce.push(e);
-    } }
-    (map.edges, from, ce)
-}
-/// `Mesh::rebuild_edges`, faster: existing edges keep their order and attributes, new ones follow.
-pub fn rebuild_edges(m: &mut Mesh) {
-    let (e, old, ce) = link(m.verts_len(), &m.edges, &m.face_offsets, &m.corner_vert, |c| m.corner_edge.get(c).copied().unwrap_or(NONE)); m.corner_edge = ce; m.edges = e;
-    for a in m.attributes.values_mut().filter(|a| a.domain == Domain::Edge) { a.data = gather(&a.data, &old, &[]); }
-}
+/// See [`Mesh::rebuild_edges`].
+pub fn rebuild_edges(m: &mut Mesh) { m.rebuild_edges() }
 
 const ID: &str = ".xen_id";
 /// Old index -> new index in each domain; u32::MAX: gone.

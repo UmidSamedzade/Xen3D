@@ -8,21 +8,44 @@ use xen_core::*;
 struct Pt { p: Vec3, radius: f32, tilt: f32 }
 struct Line { pts: Vec<Pt>, cyclic: bool, bezier: bool, /// Where each control point's stretch starts, for `bevel_factor_mapping_*` SEGMENTS.
     knots: Vec<usize>, /// Way in and out at the open ends of Bezier splines.
-    ends: Option<[Vec3; 2]>, smooth: bool, material: i32 }
+    ends: Option<[Vec3; 2]>, smooth: bool, material: i32, /// Steps between control points.
+    res: usize }
 fn want(p: &PropBag, key: &str, ok: &[&str]) -> Result<()> { let v = p.str(key); if v.is_empty() || ok.contains(&v) { Ok(()) } else { Err(XenError::unsupported(format!("curve {key} {v}"))) } }
 
-/// As Blender's conversion: extrude, bevel_depth, bevel_resolution, fill mode, caps, offset, tilt, radius. `bevel` is the bevel object's curve.
-pub fn curve_to_mesh(c: &Curve, bevel: Option<&Curve>) -> Result<Mesh> {
-    if c.kind == "HAIR" { return Err(XenError::unsupported("meshes from hair curves")); }
-    want(&c.props, "twist_mode", &["MINIMUM", "Z_UP"])?; want(&c.props, "bevel_mode", &["ROUND", "OBJECT"])?; if c.props.f32("twist_smooth") != 0.0 { return Err(XenError::unsupported("curve twist_smooth")); }
-    if !matches!(c.props.get("taper_object"), None | Some(PropValue::None)) { return Err(XenError::unsupported("curve taper_object")); }
-    let mut lines = vec![]; for (i, s) in c.splines.iter().enumerate() { if s.points.iter().any(|p| !p.co.is_finite()) { return Err(XenError::invalid(format!("spline {i} has a point that is not finite"))); } lines.push(sample(s)?); }
-    let obj = match bevel { Some(b) if c.props.str("bevel_mode") == "OBJECT" => { let mut v = vec![]; for s in &b.splines { let l = sample(s)?; let l = tidy(l); if l.pts.len() > 1 { v.push((l.pts.iter().map(|p| Vec2::new(-p.p.x, p.p.y)).collect(), l.cyclic)); } } Some(v) } _ => None }; skin(&c.name, lines, &c.props, obj, &c.materials)
+/// What a curve or text refers to outside itself. Object transforms do not count, as in Blender.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Refs<'a> { /// The curve of `bevel_object`.
+    pub bevel: Option<&'a Curve>, /// The curve of `taper_object`.
+    pub taper: Option<&'a Curve>, /// The curve of `follow_curve` (text).
+    pub follow: Option<&'a Curve>, /// TTF or OTF bytes (text); see [`text_to_mesh`].
+    pub font: Option<&'a [u8]> }
+fn named(p: &PropBag, key: &str) -> bool { !matches!(p.get(key), None | Some(PropValue::None)) && p.get(key) != Some(&PropValue::Str(String::new())) }
+/// The first spline of the taper object as (x, y), 1 throughout when it does not run towards +x; None: no taper.
+fn taper(p: &PropBag, t: Option<&Curve>) -> Result<Option<Vec<Vec2>>> {
+    let Some(t) = t else { return if named(p, "taper_object") { Err(XenError::unsupported("taper_object without its curve: pass it in Refs::taper")) } else { Ok(None) } }; let Some(s) = t.splines.first() else { return Ok(None) }; finite(0, s)?;
+    let v: Vec<Vec2> = sample(s)?.pts.iter().map(|q| q.p.truncate()).collect(); Ok(Some(if v.len() > 1 && v[v.len() - 1].x > v[0].x { v } else { vec![Vec2::Y, Vec2::ONE] }))
 }
-fn tidy(mut l: Line) -> Line { let at: Vec<Vec3> = l.knots.iter().map(|&k| l.pts[k.min(l.pts.len() - 1)].p).collect(); l.pts.dedup_by(|a, b| a.p == b.p); while l.cyclic && l.pts.len() > 1 && l.pts[0].p == l.pts[l.pts.len() - 1].p { l.pts.pop(); } let mut j = 0; l.knots = at.iter().map(|p| { while j + 1 < l.pts.len() && l.pts[j].p != *p { j += 1; } j }).collect(); l }
+/// The taper's height at a place from 0 to 1.
+fn taper_at(v: &[Vec2], f: f32) -> f32 { let (a, b) = (v[0], v[v.len() - 1]); let x = a.x + (b.x - a.x) * f; if f <= 0.0 { return a.y; } if f >= 1.0 { return b.y; } for w in v.windows(2) { if w[1].x > x { let d = w[1].x - w[0].x; return if d > 0.0 { w[0].y + (w[1].y - w[0].y) * ((x - w[0].x) / d).max(0.0) } else { w[1].y }; } } b.y }
+fn finite(i: usize, s: &Spline) -> Result<()> { if s.points.iter().any(|p| !p.co.is_finite()) { Err(XenError::invalid(format!("spline {i} has a point that is not finite"))) } else { Ok(()) } }
+/// As Blender's conversion: extrude, bevel_depth, bevel_resolution, fill mode, caps, offset, tilt, radius. `bevel` is the bevel object's curve.
+pub fn curve_to_mesh(c: &Curve, bevel: Option<&Curve>) -> Result<Mesh> { curve_to_mesh_with(c, &Refs { bevel, ..Default::default() }) }
+/// [`curve_to_mesh`] with a taper object too.
+pub fn curve_to_mesh_with(c: &Curve, refs: &Refs) -> Result<Mesh> {
+    let bevel = refs.bevel; if c.kind == "HAIR" { return Err(XenError::unsupported("meshes from hair curves")); }
+    want(&c.props, "twist_mode", &["MINIMUM", "Z_UP"])?; want(&c.props, "bevel_mode", &["ROUND", "OBJECT"])?;
+    let mut lines = vec![]; for (i, s) in c.splines.iter().enumerate() { finite(i, s)?; lines.push(sample(s)?); }
+    skin(&c.name, lines, &c.props, profile(&c.props, bevel)?, taper(&c.props, refs.taper)?, &c.materials)
+}
+/// The bevel object's outlines, where the props ask for one.
+#[allow(clippy::type_complexity)]
+fn profile(p: &PropBag, bevel: Option<&Curve>) -> Result<Option<Vec<(Vec<Vec2>, bool)>>> { Ok(match bevel { Some(b) if p.str("bevel_mode") == "OBJECT" => { let mut v = vec![]; for (i, s) in b.splines.iter().enumerate() { finite(i, s)?; let l = tidy(sample(s)?); if l.pts.len() > 1 { v.push((l.pts.iter().map(|p| Vec2::new(-p.p.x, p.p.y)).collect(), l.cyclic)); } } Some(v) } _ => None }) }
+/// Closed Bezier splines start at their last control point.
+fn from_last(l: &mut Line) { if l.bezier && l.cyclic && let Some(k) = l.knots.last().copied() { let n = l.pts.len(); l.pts.rotate_left(k); for q in &mut l.knots { *q = (*q + n - k) % n; } l.knots.sort_unstable(); } }
+fn tidy(mut l: Line) -> Line { if l.pts.is_empty() { return l; } let at: Vec<Vec3> = l.knots.iter().map(|&k| l.pts[k.min(l.pts.len() - 1)].p).collect(); l.pts.dedup_by(|a, b| a.p == b.p); while l.cyclic && l.pts.len() > 1 && l.pts[0].p == l.pts[l.pts.len() - 1].p { l.pts.pop(); } let mut j = 0; l.knots = at.iter().map(|p| { while j + 1 < l.pts.len() && l.pts[j].p != *p { j += 1; } j }).collect(); l }
 
 fn sample(s: &Spline) -> Result<Line> {
-    let n = s.points.len(); let res = s.resolution.max(1) as usize; let mut l = Line { pts: vec![], cyclic: s.cyclic && n > 1, bezier: s.kind == "BEZIER", knots: vec![], ends: None, smooth: s.smooth, material: s.material_index as i32 }; if n == 0 { return Ok(l); }
+    let n = s.points.len(); let res = s.resolution.max(1) as usize; let mut l = Line { pts: vec![], cyclic: s.cyclic && n > 1, bezier: s.kind == "BEZIER", knots: vec![], ends: None, smooth: s.smooth, material: s.material_index as i32, res }; if n == 0 { return Ok(l); }
     match s.kind.as_str() {
         "POLY" => { l.pts = s.points.iter().map(|p| Pt { p: p.co, radius: p.radius, tilt: p.tilt }).collect(); l.knots = (0..n).collect(); }
         "BEZIER" => {
@@ -64,6 +87,16 @@ fn section(p: &PropBag, two_d: bool) -> Option<(Vec<Vec2>, bool)> {
     if full { let back: Vec<Vec2> = v.iter().rev().filter(|p| p.x > 0.0).map(|p| Vec2::new(-p.x, p.y)).collect(); v.extend(back); } Some((v, full))
 }
 fn up_for(t: Vec3) -> Vec3 { let u = Vec3::Z - t * t.z; if u.length_squared() > 1e-10 { u.normalize() } else { Vec3::new(0.0, -t.z.signum(), 0.0) } }
+/// Evens out how the rings turn: each pass moves every one halfway to the blend of its neighbours, about its own tangent. Open ends stay.
+fn smooth(tan: &[Vec3], up: &mut Vec<Vec3>, cyclic: bool, passes: usize) {
+    let n = tan.len(); if n < 3 { return; } for _ in 0..passes {
+        let q: Vec<Quat> = tan.iter().zip(up.iter()).map(|(t, u)| Quat::from_mat3(&Mat3::from_cols(*u, t.cross(*u), *t))).collect();
+        let blend = |i: usize, next: Quat| { let m = q[(i + n - 1) % n].slerp(next, 0.5); let (t, u) = (tan[i], up[i]); let to = turn(m * Vec3::Z, t, m * Vec3::X); let a = 0.5 * u.cross(to).dot(t).atan2(u.dot(to)); (u * a.cos() + t.cross(u) * a.sin()).try_normalize().unwrap_or(u) };
+        let mut o: Vec<Vec3> = (0..n).map(|i| if !cyclic && (i == 0 || i == n - 1) { up[i] } else { blend(i, q[(i + 1) % n]) }).collect();
+        // Round a closed curve Blender starts at the last point, so the one before it already sees that one's new turn.
+        if cyclic { let (t, u) = (tan[n - 1], o[n - 1]); o[n - 2] = blend(n - 2, Quat::from_mat3(&Mat3::from_cols(u, t.cross(u), t))); } *up = o;
+    }
+}
 /// The least turn that takes unit a to unit b.
 fn turn(a: Vec3, b: Vec3, v: Vec3) -> Vec3 { let k = a.cross(b); let c = a.dot(b); if c < -0.999_999 { return v; } v * c + k.cross(v) + k * (k.dot(v) / (1.0 + c)) }
 
@@ -79,7 +112,7 @@ impl Out {
 fn inside(p: Vec3, l: &[Pt]) -> bool { let mut c = false; for i in 0..l.len() { let (a, b) = (l[i].p, l[(i + 1) % l.len()].p); if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { c = !c; } } c }
 /// Outlines to fill, each with its material.
 type Rims = Vec<(i32, Vec<Vec3>)>;
-fn skin(name: &str, lines: Vec<Line>, p: &PropBag, obj: Option<Vec<(Vec<Vec2>, bool)>>, materials: &[Option<Id<Material>>]) -> Result<Mesh> {
+fn skin(name: &str, lines: Vec<Line>, p: &PropBag, obj: Option<Vec<(Vec<Vec2>, bool)>>, taper: Option<Vec<Vec2>>, materials: &[Option<Id<Material>>]) -> Result<Mesh> {
     let font = p.schema.ends_with("TextCurve"); let two_d = font || p.str("dimensions") == "2D"; let mut lines: Vec<Line> = lines.into_iter().filter(|l| !l.pts.is_empty()).collect(); let mut o = Out { rule: if p.str("fill_rule") == "NONZERO" { poly::FillRule::NonZero } else { poly::FillRule::EvenOdd }, m: Mesh { name: name.into(), materials: materials.to_vec(), face_offsets: vec![0], ..Default::default() }, uv: vec![], flat: vec![], mat: vec![] };
     let secs = match obj { Some(v) => v, None => section(p, two_d).into_iter().collect() }; let offset = p.f32("offset"); let fill = if two_d { match p.str("fill_mode") { "" | "HALF" => "BOTH", "FULL" => "NONE", m => m } } else { "NONE" }; let (front, back) = (matches!(fill, "BOTH" | "FRONT"), matches!(fill, "BOTH" | "BACK"));
     if two_d { for l in &mut lines { for p in &mut l.pts { p.p.z = 0.0; } } }
@@ -88,7 +121,7 @@ fn skin(name: &str, lines: Vec<Line>, p: &PropBag, obj: Option<Vec<(Vec<Vec2>, b
         if two_d && (front || back) { let loops = groups(&lines); for (mat, g) in loops { o.fill(&g, |q| Vec3::new(q.x as f32, q.y as f32, 0.0), false, true, mat)?; } return finish(o); }
         for l in &lines { let base = o.m.positions.len() as u32; let n = l.pts.len() as u32; o.m.positions.extend(l.pts.iter().map(|p| p.p)); for i in 1..n { o.m.edges.push([base + i - 1, base + i]); } if l.cyclic && n > 2 { o.m.edges.push([base + n - 1, base]); } } return Ok(o.m);
     }
-    let mut lines: Vec<Line> = lines.into_iter().map(|mut l| { if l.bezier && l.cyclic && let Some(k) = l.knots.last().copied() { let n = l.pts.len(); l.pts.rotate_left(k); for q in &mut l.knots { *q = (*q + n - k) % n; } l.knots.sort_unstable(); } tidy(l) }).filter(|l| l.pts.len() > 1).collect();
+    let mut lines: Vec<Line> = lines.into_iter().map(|mut l| { from_last(&mut l); tidy(l) }).filter(|l| l.pts.len() > 1).collect();
     if two_d { // Outer loops run clockwise and holes the other way, so that "left" is always outward.
         let bb: Vec<(Vec3, Vec3)> = lines.iter().map(|l| l.pts.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(p.p), b.max(p.p)))).collect(); let hole: Vec<bool> = (0..lines.len()).map(|i| { let q = lines[i].pts[0].p; (0..lines.len()).filter(|&j| j != i && lines[j].cyclic && q.cmpge(bb[j].0).all() && q.cmple(bb[j].1).all() && inside(q, &lines[j].pts)).count() % 2 == 1 }).collect();
         for (l, h) in lines.iter_mut().zip(hole) { if !l.cyclic { continue; } let a: f64 = (0..l.pts.len()).map(|i| { let (a, b) = (l.pts[i].p, l.pts[(i + 1) % l.pts.len()].p); a.x as f64 * b.y as f64 - a.y as f64 * b.x as f64 }).sum(); if (a > 0.0) != h { l.pts.reverse(); let n = l.pts.len(); for k in &mut l.knots { *k = n - 1 - *k; } l.knots.reverse(); } }
@@ -101,11 +134,13 @@ fn skin(name: &str, lines: Vec<Line>, p: &PropBag, obj: Option<Vec<(Vec<Vec2>, b
             // Starts at the last point; what is left over after one round spreads evenly.
             let at = |k: usize| (k + n - 1) % n; let first = up[at(0)]; for k in 1..n { up[at(k)] = turn(tan[at(k - 1)], tan[at(k)], up[at(k - 1)]); } let end = turn(tan[at(n - 1)], tan[at(0)], up[at(n - 1)]); let t = tan[at(0)]; let gap = end.cross(first).dot(t).atan2(end.dot(first)); for k in 0..n { let a = gap * (k + 1) as f32 / n as f32; let i = at(k); up[i] = up[i] * a.cos() + tan[i].cross(up[i]) * a.sin(); }
         } }
+        if !two_d { smooth(&tan, &mut up, cyc, (l.res as f32 * p.f32("twist_smooth")).clamp(0.0, 1e6) as usize); }
         // In the plane a corner reaches out by 1 / cos of half its turn, to a limit.
         let miter: Vec<f32> = (0..n).map(|i| { let h = tan[i].dot(out[i]); if h > 1.0 / MITRE { 1.0 / h } else { 1.0 } }).collect();
-        let ring = |r: f32, s: Vec2| { let i = r.floor() as usize; let f = r - i as f32; let (i, j) = (i % n, (i + 1) % n); let mix = |a: Vec3, b: Vec3| if f > 0.0 { a.lerp(b, f) } else { a }; let (a, b) = (l.pts[i], l.pts[j]); let num = |a: f32, b: f32| if f > 0.0 { a + (b - a) * f } else { a }; let (p, t, radius, tilt) = (mix(a.p, b.p), mix(tan[i], tan[j]).normalize_or_zero(), num(a.radius, b.radius), num(a.tilt, b.tilt));
+        let steps = if cyc { n } else { n - 1 }; let range = if cyc { None } else { cut(l, steps, p, f0, f1) }; /* closed splines ignore the factors, as in Blender */ let whole = range.is_none();
+        let widen = |r: f32, own: f32| { let Some(t) = &taper else { return own }; let k = (n - 1) as f32; let mut f = r / k; if let (true, Some((a, b))) = (p.bool("use_map_taper"), range) { f = if b > a { (r - a) / (b - a) } else { 0.0 }; } let t = taper_at(t, f); match p.str("taper_radius_mode") { "MULTIPLY" => own * t, "ADD" => own + t, _ => t } };
+        let ring = |r: f32, s: Vec2| { let i = r.floor() as usize; let f = r - i as f32; let (i, j) = (i % n, (i + 1) % n); let mix = |a: Vec3, b: Vec3| if f > 0.0 { a.lerp(b, f) } else { a }; let (a, b) = (l.pts[i], l.pts[j]); let num = |a: f32, b: f32| if f > 0.0 { a + (b - a) * f } else { a }; let (p, t, radius, tilt) = (mix(a.p, b.p), mix(tan[i], tan[j]).normalize_or_zero(), widen(r, num(a.radius, b.radius)), num(a.tilt, b.tilt));
             if two_d { p + Vec3::new(-t.y, t.x, 0.0) * ((s.x * radius + offset) * num(miter[i], miter[j])) + Vec3::Z * (s.y * radius) } else { let q = |i: usize| Quat::from_mat3(&Mat3::from_cols(up[i], tan[i].cross(up[i]), tan[i])); let (u, t) = if f > 0.0 { let q = q(i).slerp(q(j), f); (q * Vec3::X, q * Vec3::Z) } else { (up[i], tan[i]) }; let (sn, cs) = tilt.sin_cos(); let u = u * cs + t.cross(u) * sn; p + (u.cross(t) * s.x + u * s.y) * radius } };
-        let steps = if cyc { n } else { n - 1 }; let range = cut(l, steps, p, f0, f1); let whole = range.is_none();
         for (sec, closed) in &secs {
             let m = sec.len(); if m > 1 {
                 let base = o.m.positions.len() as u32; let mut rows: Vec<f32> = match range { None => (0..n).map(|i| i as f32).collect(), Some((a, b)) => { let mut v = vec![a]; v.extend(((a.floor() as usize + 1)..b.ceil() as usize).map(|i| i as f32)); if b > a { v.push(b); } v } }; rows.dedup(); if rows.len() < 2 { continue; }
@@ -140,19 +175,77 @@ fn finish(mut o: Out) -> Result<Mesh> { crate::edit::rebuild_edges(&mut o.m); o.
 const FONTS: [&str; 10] = ["C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf"];
 /// `font`: TTF or OTF bytes. None takes a plain sans serif from the system (or the file named by XEN_FONT), scaled so capitals are as tall as in
 /// Blender's built-in font; an error says so if there is none.
-pub fn text_to_mesh(c: &Curve, font: Option<&[u8]>) -> Result<Mesh> {
-    let own; let data = match font { Some(f) => f, None => { let named = std::env::var("XEN_FONT").ok(); own = named.iter().map(|s| s.as_str()).chain(FONTS).find_map(|f| std::fs::read(f).ok()).ok_or_else(|| XenError::not_found("a font: this system has none of the usual sans serif fonts; load a .ttf or .otf, or name one in XEN_FONT"))?; &own[..] } };
-    let face = ttf_parser::Face::parse(data, 0).map_err(|e| XenError::invalid(format!("this font cannot be read: {e}")))?; let p = &c.props; want(p, "overflow", &["NONE"])?; want(p, "bevel_mode", &["ROUND"])?; let em = face.units_per_em() as f32; let b = face.global_bounding_box(); let bb = (b.y_max as f32 - b.y_min as f32) / em;
+pub fn text_to_mesh(c: &Curve, font: Option<&[u8]>) -> Result<Mesh> { text_to_mesh_with(c, &Refs { font, ..Default::default() }) }
+/// A glyph set down: where it starts on its row, its width, its row.
+struct Set { glyph: ttf_parser::GlyphId, x: f32, wide: f32, row: usize }
+/// A row of text: which box, how far down in it, the glyphs, how it ended.
+struct Row { frame: usize, line: usize, end: End, glyphs: std::ops::Range<usize> }
+#[derive(Clone, Copy, PartialEq)]
+enum End { Break, /// Wrapped by a glyph, or (true) by the very space it broke at.
+    Wrap(bool) }
+/// [`text_to_mesh`] with everything a text can refer to, text boxes (the "text_boxes" property: x, y, width, height of each) and text on a curve.
+/// Styles of single characters ("body_format") and the overflow mode SCALE are not supported and say so.
+pub fn text_to_mesh_with(c: &Curve, refs: &Refs) -> Result<Mesh> {
+    let font = refs.font; let own; let data = match font { Some(f) => f, None => { let named = std::env::var("XEN_FONT").ok(); own = named.iter().map(|s| s.as_str()).chain(FONTS).find_map(|f| std::fs::read(f).ok()).ok_or_else(|| XenError::not_found("a font: this system has none of the usual sans serif fonts; load a .ttf or .otf, or name one in XEN_FONT"))?; &own[..] } };
+    let face = ttf_parser::Face::parse(data, 0).map_err(|e| XenError::invalid(format!("this font cannot be read: {e}")))?; let p = &c.props; want(p, "overflow", &["NONE", "TRUNCATE"])?; want(p, "bevel_mode", &["ROUND", "OBJECT"])?; let em = face.units_per_em() as f32; let b = face.global_bounding_box(); let bb = (b.y_max as f32 - b.y_min as f32) / em;
+    let plain = match p.get("body_format") { None | Some(PropValue::None) => true, Some(PropValue::Floats(v)) => v.iter().all(|x| *x == 0.0), _ => false }; if !plain { return Err(XenError::unsupported("text with styles of single characters (body_format)")); }
     // Blender scales a font by the height of its bounding box.
     let (unit, asc, desc) = if font.is_none() { let cap = face.glyph_index('H').and_then(|g| face.glyph_bounding_box(g)).map(|r| r.y_max as f32 / em).filter(|h| *h > 0.0).unwrap_or(0.7); (0.682 / cap, 0.8, 0.2) } else { let k = if bb > 0.0 { 1.0 / bb } else { 1.0 }; (k, face.ascender() as f32 / em * k, -face.descender() as f32 / em * k) };
     let num = |k: &str, d: f32| if p.get(k).is_some() { p.f32(k) } else { d }; let size = num("size", 1.0); let (sc, sw, sl, shear) = (num("space_character", 1.0), num("space_word", 1.0), num("space_line", 1.0), p.f32("shear")); let k = unit / em; let res = if p.get("resolution_u").is_some() { p.i32("resolution_u").max(1) as usize } else { 12 };
-    let body = p.str("body"); let rows: Vec<&str> = body.split('\n').collect(); let mut lines = vec![]; let y0 = match p.str("align_y") { "TOP" => -asc, "CENTER" => (desc - asc + (rows.len() - 1) as f32 * sl) * 0.5, "BOTTOM" => desc + (rows.len() - 1) as f32 * sl, _ => 0.0 };
-    for (r, row) in rows.iter().enumerate() {
-        let mut x = 0.0; let mut at = vec![]; for ch in row.chars() { let g = match ch { '\t' | '\r' => face.glyph_index(' '), _ => face.glyph_index(ch) }.ok_or_else(|| XenError::not_found(format!("a glyph for '{ch}' (U+{:04X}) in this font", ch as u32)))?; at.push((g, x)); x += face.glyph_hor_advance(g).unwrap_or(0) as f32 * k * if ch == ' ' { sw } else { 1.0 } + (sc - 1.0) * 0.5; }
-        let left = match p.str("align_x") { "CENTER" => -x * 0.5, "RIGHT" => -x, _ => 0.0 }; let y = y0 - r as f32 * sl; let (ox, oy) = (p.f32("offset_x"), p.f32("offset_y"));
-        for (g, gx) in at { let mut pen = Pen { lines: vec![], cur: vec![], last: Vec2::ZERO, res }; face.outline_glyph(g, &mut pen); pen.flush(); for l in pen.lines { let pts = l.iter().map(|q| { let q = *q * k; Pt { p: Vec3::new((q.x + left + gx + shear * q.y) * size + ox, (q.y + y) * size + oy, 0.0), radius: 1.0, tilt: 0.0 } }).collect(); lines.push(Line { pts, cyclic: true, bezier: false, knots: vec![0], ends: None, smooth: true, material: 0 }); } }
+    let boxes: Vec<[f32; 4]> = match p.get("text_boxes") { None | Some(PropValue::None) => vec![], Some(PropValue::Floats(v)) if v.len() % 4 == 0 && v.iter().all(|x| x.is_finite()) => v.as_chunks::<4>().0.iter().map(|b| [b[0] as f32, b[1] as f32, if size != 0.0 { b[2] as f32 / size } else { 0.0 }, if size != 0.0 { b[3] as f32 / size } else { 0.0 }]).collect(), Some(_) => return Err(XenError::invalid("text_boxes is a flat list of finite numbers: x, y, width, height for each box")) }; let boxes = if boxes.is_empty() { vec![[0.0; 4]] } else { boxes };
+    // Rows: broken at line ends and, in a box with a width, at the last space before the glyph that does not fit.
+    let body: Vec<char> = p.str("body").chars().filter(|c| *c != '\r').collect(); let glyph = |ch: char| face.glyph_index(if ch == '\t' { ' ' } else { ch }).ok_or_else(|| XenError::not_found(format!("a glyph for '{ch}' (U+{:04X}) in this font", ch as u32)));
+    let mut ids = vec![]; for &ch in &body { ids.push(if ch == '\n' { ttf_parser::GlyphId(0) } else { glyph(ch)? }); } let gap = (sc - 1.0) * 0.5; let (mut set, mut rows): (Vec<Set>, Vec<Row>) = (vec![], vec![]); let (mut frame, mut line, mut first, mut x, mut i) = (0usize, 0usize, 0usize, 0f32, 0usize); let (mut start, mut skipped) = (0usize, 0usize); // `start`: the row's first character
+    // One row on, into the next box where this one is full.
+    let down = |frame: &mut usize, line: &mut usize| { *line += 1; let h = boxes[*frame][3]; if h > 0.0 && *frame + 1 < boxes.len() && (*line + 1) as f32 * sl > h + 1e-5 { *frame += 1; *line = 0; } };
+    while i < body.len() {
+        let ch = body[i]; if ch == '\n' { rows.push(Row { frame, line, end: End::Break, glyphs: first..set.len() }); first = set.len(); down(&mut frame, &mut line); x = 0.0; i += 1; start = i; continue; }
+        let bare = if ch == '\t' { ((x / 2.0).floor() + 1.0) * 2.0 - x } else { face.glyph_hor_advance(ids[i]).unwrap_or(0) as f32 * k }; let wide = if ch == ' ' { bare * sw } else { bare }; let w = boxes[frame][2]; // whether it fits does not count space_word
+        if w > 0.0 && x + bare > w && let Some(at) = (start..=i).rev().find(|&j| j > 0 && body[j] == ' ') {
+            set.truncate(first + at - start); rows.push(Row { frame, line, end: End::Wrap(at == i), glyphs: first..set.len() }); first = set.len(); down(&mut frame, &mut line);
+            // Blender leaves an empty row where the space it breaks at is the first thing on its row.
+            if at == start { down(&mut frame, &mut line); skipped += 1; } x = 0.0; i = at + 1; start = i; continue;
+        }
+        set.push(Set { glyph: ids[i], x, wide, row: rows.len() }); x += wide + if ch == '\t' { 0.0 } else { gap }; i += 1;
     }
-    skin(&c.name, lines, p, None, &c.materials)
+    rows.push(Row { frame, line, end: End::Break, glyphs: first..set.len() });
+    // Across: a row's width leaves out the spacing after its last glyph.
+    let width = |r: &Row, set: &[Set]| r.glyphs.clone().last().map_or(0.0, |g| set[g].x + set[g].wide); let space = ids.iter().zip(&body).find(|(_, c)| **c == ' ').map(|(g, _)| *g); let align = p.str("align_x");
+    for r in &rows {
+        let (w, own) = (boxes[r.frame][2], width(r, &set)); let n = r.glyphs.len(); let spare = w - own; let shift = match align { "CENTER" => (w - own) * 0.5, "RIGHT" => w - own, _ => 0.0 }; for g in &mut set[r.glyphs.clone()] { g.x += shift; }
+        match (align, r.end) {
+            ("FLUSH", _) if w > 0.0 && n > 1 => for (j, g) in set[r.glyphs.clone()].iter_mut().enumerate() { g.x += spare * j as f32 / (n - 1) as f32; },
+            // Blender counts one space less when the space it broke at was itself too wide and one more when the row still ends with a space; where that leaves none it divides by zero, and this does not.
+            ("JUSTIFY", End::Wrap(late)) if w > 0.0 => { let k = set[r.glyphs.clone()].iter().filter(|g| Some(g.glyph) == space).count(); let tail = set[r.glyphs.clone()].last().is_some_and(|g| Some(g.glyph) == space); let part = spare / (k + tail as usize).saturating_sub(late as usize).max(1) as f32; let mut add = 0.0; for g in &mut set[r.glyphs.clone()] { g.x += add; if Some(g.glyph) == space { add += part; } } }
+            _ => {}
+        }
+    }
+    // Down, for each box by the rows in it.
+    let mut deep = vec![0usize; boxes.len()]; for r in &rows { deep[r.frame] = deep[r.frame].max(r.line); } let open = boxes.iter().any(|b| b[3] == 0.0); let all = rows.len() + skipped - 1; // a box without a height: the text counts as one block
+    let top: Vec<f32> = boxes.iter().zip(&deep).map(|(b, n)| { let (h, n) = if open { (0.0, all as f32 * sl) } else { (b[3], *n as f32 * sl) }; let on = if open { 0.0 } else { 1.0 }; match p.str("align_y") { "TOP" => on - asc, "CENTER" => (n - h + desc - asc) * 0.5 + on, "BOTTOM" => n - h + desc + on, "BOTTOM_BASELINE" => n - h + on, _ => 0.0 } }).collect();
+    let (ox, oy) = (p.f32("offset_x"), p.f32("offset_y")); let mut lines = vec![]; let boxed = boxes.iter().any(|b| *b != [0.0; 4]);
+    let path = match refs.follow { None if named(p, "follow_curve") => return Err(XenError::unsupported("follow_curve without its curve: pass it in Refs::follow")), None => None, Some(_) if boxed => return Err(XenError::unsupported("text boxes along a follow_curve")), Some(c) => match c.splines.first() { Some(s) => { finite(0, s)?; let mut l = sample(s)?; from_last(&mut l); Path::new(&l) } None => None } };
+    // Along a curve the text is laid from its start, middle or end, and pressed together where it is longer (FLUSH: always fitted).
+    let (lo, hi) = rows.iter().filter(|r| !r.glyphs.is_empty()).fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), r| { let g = &set[r.glyphs.clone()]; (a.min(g[0].x), b.max(g[g.len() - 1].x + g[g.len() - 1].wide + gap)) }); let along = path.as_ref().filter(|_| hi > lo && size != 0.0).map(|q| { let long = q.long / size; if align == "FLUSH" || hi - lo > long { (long / (hi - lo), -lo * long / (hi - lo)) } else { (1.0, match align { "CENTER" => long * 0.5, "RIGHT" => long, _ => 0.0 }) } });
+    for g in &set {
+        let r = &rows[g.row]; let b = boxes[r.frame]; if p.str("overflow") == "TRUNCATE" && b[3] > 0.0 && r.line > 0 && (r.line + 1) as f32 * sl > b[3] + 1e-5 { continue; } let y = top[r.frame] - r.line as f32 * sl;
+        let mut pen = Pen { lines: vec![], cur: vec![], last: Vec2::ZERO, res }; face.outline_glyph(g.glyph, &mut pen); pen.flush(); if pen.lines.is_empty() { continue; }
+        let laid = match (&path, along) { (Some(q), Some((k, add))) => { let at = |x: f32| ((x + ox) * k + add) * size; Some(q.at(at(g.x), at(g.x + g.wide * 0.5))) } _ => None };
+        for l in pen.lines { let pts = l.iter().map(|q| { let q = *q * k; let q = Vec2::new(q.x + shear * q.y, q.y + y); let v = match laid { Some((o, t)) => o + t * (q.x * size) + t.perp() * (q.y * size + oy), None => Vec2::new((q.x + g.x) * size + ox + b[0], q.y * size + oy + b[1]) }; Pt { p: v.extend(0.0), radius: 1.0, tilt: 0.0 } }).collect(); lines.push(Line { pts, cyclic: true, bezier: false, knots: vec![0], ends: None, smooth: true, material: 0, res }); }
+    }
+    skin(&c.name, lines, p, profile(p, refs.bevel)?, taper(p, refs.taper)?, &c.materials)
+}
+/// A curve to set text on: lengths count in space, places and directions as seen from above.
+struct Path { pts: Vec<Vec3>, at: Vec<f32>, cyclic: bool, long: f32 }
+impl Path {
+    fn new(l: &Line) -> Option<Self> { let pts: Vec<Vec3> = l.pts.iter().map(|p| p.p).collect(); if pts.len() < 2 { return None; } let n = pts.len(); let mut at = vec![0.0]; let mut long = 0.0; for i in 0..if l.cyclic { n } else { n - 1 } { long += pts[i].distance(pts[(i + 1) % n]); at.push(long); } (long > 0.0).then_some(Self { pts, at, cyclic: l.cyclic, long }) }
+    /// The step a length falls in and how far into it.
+    fn find(&self, x: f32) -> (usize, f32) { let x = if self.cyclic { x.rem_euclid(self.long) } else { x.clamp(0.0, self.long) }; let i = self.at.partition_point(|a| *a <= x).clamp(1, self.at.len() - 1) - 1; let d = self.at[i + 1] - self.at[i]; (i, if d > 0.0 { (x - self.at[i]) / d } else { 0.0 }) }
+    /// The place at one length and the direction at another. The direction is that of a uniform cubic B-spline over the points, which rounds corners.
+    fn at(&self, x: f32, middle: f32) -> (Vec2, Vec2) {
+        let n = self.pts.len(); let (i, f) = self.find(x); let o = self.pts[i].lerp(self.pts[(i + 1) % n], f); let (i, t) = self.find(middle); let p = |k: isize| if self.cyclic { self.pts[k.rem_euclid(n as isize) as usize] } else { self.pts[k.clamp(0, n as isize - 1) as usize] }; let i = i as isize; let u = 1.0 - t;
+        let d = p(i - 1) * (-0.5 * u * u) + p(i) * (1.5 * t * t - 2.0 * t) + p(i + 1) * (-1.5 * t * t + t + 0.5) + p(i + 2) * (0.5 * t * t); (o.truncate(), d.truncate().try_normalize().unwrap_or(Vec2::X))
+    }
 }
 struct Pen { lines: Vec<Vec<Vec2>>, cur: Vec<Vec2>, last: Vec2, res: usize }
 impl Pen {

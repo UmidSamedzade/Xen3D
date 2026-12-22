@@ -4,14 +4,7 @@ use crate::edit::*;
 use rayon::prelude::*;
 
 /// Reverses the chosen faces in place; corner data stays with its vertex.
-pub(crate) fn flip(m: &mut Mesh, on: &[bool]) {
-    let off = std::mem::take(&mut m.face_offsets); let which: Vec<std::ops::Range<usize>> = off.windows(2).zip(on).filter(|x| *x.1).map(|(w, _)| w[0] as usize..w[1] as usize).collect(); m.face_offsets = off;
-    for r in &which { m.corner_vert[r.start + 1..r.end].reverse(); m.corner_edge[r.clone()].reverse(); }
-    macro_rules! rev { ($($k:ident),+) => { |d: &mut AttrData| match d { $(AttrData::$k(v) => for r in &which { v[r.start + 1..r.end].reverse(); }),+ } } }
-    let f = rev!(Bool, Int, Float, Float2, Float3, Color, ByteColor, Quat, Str);
-    for a in m.attributes.values_mut().filter(|a| a.domain == Domain::Corner) { f(&mut a.data); }
-    if let Some(Attribute { data: AttrData::Float3(v), .. }) = m.attributes.get_mut("custom_normal") { for r in &which { for x in &mut v[r.clone()] { *x = -*x; } } }
-}
+pub(crate) fn flip(m: &mut Mesh, on: &[bool]) { m.flip_faces(Some(on)) }
 pub fn reverse_faces(m: &mut Mesh, faces: Option<&[u32]>) -> Result<()> { let on = flags_or_all(m.faces_len(), faces, "face")?; flip(m, &on); Ok(()) }
 
 /// Makes winding consistent over each connected island and turns it outward: closed islands by their volume, open ones by the face farthest from

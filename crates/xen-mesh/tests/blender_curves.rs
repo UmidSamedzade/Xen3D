@@ -2,7 +2,7 @@
 #![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop)]
 use serde_json::Value;
 use xen_core::*;
-use xen_mesh::{curve, edit, prim::*};
+use xen_mesh::{curve, prim::*};
 
 fn data() -> Value { serde_json::from_str(include_str!("fixtures/curves.json")).unwrap() }
 fn v3(v: &Value) -> Vec3 { let f = |i: usize| v[i].as_f64().unwrap() as f32; Vec3::new(f(0), f(1), f(2)) }
@@ -18,7 +18,7 @@ fn curves_match_blender() {
     let d = data(); let mut bad = vec![]; let cases = d["curves"].as_array().unwrap(); assert!(cases.len() > 100);
     for c in cases {
         let name = c["name"].as_str().unwrap(); let bevel = (!c["bevel"].is_null()).then(|| { let mut b = c["bevel"].clone(); b["props"]["dimensions"] = "2D".into(); curve_of(&b) }); let r = &c["mesh"];
-        let m = match curve::curve_to_mesh(&curve_of(&c["curve"]), bevel.as_ref()) { Ok(m) => m, Err(e) => { bad.push(format!("{name}: {e}")); continue; } }; if let Err(e) = m.validate() { bad.push(format!("{name}: {e}")); }
+        let taper = (!c["taper"].is_null()).then(|| curve_of(&c["taper"])); let m = match curve::curve_to_mesh_with(&curve_of(&c["curve"]), &curve::Refs { bevel: bevel.as_ref(), taper: taper.as_ref(), ..Default::default() }) { Ok(m) => m, Err(e) => { bad.push(format!("{name}: {e}")); continue; } }; if let Err(e) = m.validate() { bad.push(format!("{name}: {e}")); }
         let want: Vec<Vec3> = r["v"].as_array().unwrap().iter().map(v3).collect(); let n = |k: &str| r[k].as_u64().unwrap() as usize; let mut why = vec![];
         if (m.verts_len(), m.edges_len(), m.faces_len()) != (want.len(), n("e"), n("f")) { why.push(format!("v e f {:?} not {:?}", (m.verts_len(), m.edges_len(), m.faces_len()), (want.len(), n("e"), n("f")))); }
         if let Some(e) = same_points(&m.positions, &want, 2e-4) { why.push(format!("points off by {e}")); }
@@ -47,15 +47,27 @@ fn primitives_match_blender() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 fn text(body: &str, set: &[(&str, PropValue)]) -> Curve { let mut c = Curve { name: "t".into(), kind: "FONT".into(), splines: vec![], materials: vec![], bevel_object: None, props: PropBag::new("types/TextCurve"), anim: Default::default(), custom: Default::default() }; c.props.set("body", body).unwrap(); for (k, v) in set { c.props.set(k, v.clone()).unwrap(); } c }
-/// Numbers from Blender with the same Arial; elsewhere the test only checks that text is solid.
+const TINY: &[u8] = include_bytes!("fixtures/tiny.ttf");
+/// Layout, boxes, alignment and text on curves, all in the test's own font (fixtures/make_text.py).
 #[test]
 fn text_matches_blender() {
-    let arial = std::fs::read("C:/Windows/Fonts/arial.ttf").ok(); let f = PropValue::Float; let s = |x: &str| PropValue::Str(x.into());
-    #[allow(clippy::type_complexity)] let cases: Vec<(&str, Vec<(&str, PropValue)>, [usize; 2], [f32; 6], f64)> = vec![
-        ("H", vec![], [12, 10], [0.0587, 0.4703, 0.0, 0.5247, 0.0, 0.0], 0.08975), ("Hi", vec![("size", f(2.0)), ("align_x", s("CENTER"))], [20, 14], [-0.5748, 0.5927, 0.0, 1.0494, 0.0, 0.0], 0.47605), ("A\nB", vec![], [332, 334], [-0.0011, 0.49, -1.0, 0.5247, 0.0, 0.0], 0.19299),
-        ("o", vec![("extrude", f(0.1))], [816, 612], [0.0243, 0.3805, -0.0086, 0.3887, -0.1, 0.1], 0.53154), ("o", vec![("extrude", f(0.1)), ("bevel_depth", f(0.01)), ("bevel_resolution", PropValue::Int(1))], [1632, 1428], [0.0143, 0.3905, -0.0186, 0.3987, -0.11, 0.11], 0.59385),
-        ("AV", vec![("space_character", f(1.5))], [66, 64], [-0.0011, 1.2221, 0.0, 0.5247, 0.0, 0.0], 0.15078), ("A B", vec![("space_word", f(2.0))], [332, 334], [-0.0011, 1.3461, 0.0, 0.5247, 0.0, 0.0], 0.19299), ("H", vec![("align_y", s("CENTER"))], [12, 10], [0.0587, 0.4703, -0.2541, 0.2706, 0.0, 0.0], 0.08975), ("H", vec![("align_y", s("TOP"))], [12, 10], [0.0587, 0.4703, -0.6636, -0.1389, 0.0, 0.0], 0.08975), ("H", vec![("align_y", s("BOTTOM"))], [12, 10], [0.0587, 0.4703, 0.1553, 0.68, 0.0, 0.0], 0.08975),
-        ("H\nH", vec![("align_y", s("CENTER")), ("space_line", f(1.5))], [24, 20], [0.0587, 0.4703, -1.0041, 1.0206, 0.0, 0.0], 0.1795), ("HH", vec![("align_x", s("RIGHT"))], [24, 20], [-1.0, -0.0591, 0.0, 0.5247, 0.0, 0.0], 0.1795), ("H", vec![("shear", f(0.2))], [12, 10], [0.0587, 0.5752, 0.0, 0.5247, 0.0, 0.0], 0.08975), ("H", vec![("offset", f(0.02))], [12, 10], [0.0387, 0.4903, -0.02, 0.5447, 0.0, 0.0], 0.14731), ("o", vec![("resolution_u", PropValue::Int(2))], [34, 34], [0.0243, 0.3805, -0.0086, 0.3887, 0.0, 0.0], 0.06108)];
-    if let Some(font) = &arial { let mut bad = vec![]; for (b, set, n, bb, area) in cases { let m = curve::text_to_mesh(&text(b, &set), Some(font)).unwrap(); let (lo, hi) = m.bounds().unwrap(); let got = [lo.x, hi.x, lo.y, hi.y, lo.z, hi.z]; let a: f64 = (0..m.faces_len()).map(|f| m.face_area(f)).sum(); if [m.verts_len(), m.faces_len()] != n || got.iter().zip(bb).any(|(a, b)| (a - b).abs() > 2e-4) || (a - area).abs() > area * 1e-3 { bad.push(format!("{b:?} {set:?}: {} {} {got:?} {a}; want {n:?} {bb:?} {area}", m.verts_len(), m.faces_len())); } } assert!(bad.is_empty(), "{}", bad.join("\n")); }
-    let mut m = curve::text_to_mesh(&text("Boo 8%", &[("extrude", f(0.1)), ("bevel_depth", f(0.005))]), None).unwrap(); xen_mesh::ops::remove_doubles(&mut m, None, 1e-6).unwrap(); let r = xen_mesh::check::lint(&m); assert!(r.closed && r.volume > 0.0 && r.inconsistent_edges == 0 && r.inverted_shells == 0, "{:?}", r.problems); let _ = edit::NONE;
+    let d: Value = serde_json::from_str(include_str!("fixtures/text.json")).unwrap(); let cases = d.as_array().unwrap(); assert!(cases.len() > 500); let mut bad = vec![];
+    for (i, c) in cases.iter().enumerate() {
+        let mut t = text(c["body"].as_str().unwrap(), &[]); for (k, v) in c["set"].as_object().unwrap() { t.props.set(k, PropValue::from_json(v)).unwrap(); } let boxes: Vec<f64> = c["boxes"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); if !boxes.is_empty() { t.props.set_raw("text_boxes", PropValue::Floats(boxes)); }
+        let follow = c["follow"].as_object().map(|f| Curve { splines: vec![Spline { kind: f["kind"].as_str().unwrap().into(), cyclic: f["cyclic"].as_bool().unwrap(), resolution: 4, points: f["pts"].as_array().unwrap().iter().map(|p| SplinePoint { co: v3(p), handle_left_type: "AUTO".into(), handle_right_type: "AUTO".into(), ..Default::default() }).collect(), ..Default::default() }], ..Default::default() });
+        let name = format!("{i} {} {} {} {}", c["body"], c["set"], c["boxes"], c["follow"]); let m = match curve::text_to_mesh_with(&t, &curve::Refs { font: Some(TINY), follow: follow.as_ref(), ..Default::default() }) { Ok(m) => m, Err(e) => { bad.push(format!("{name}: {e}")); continue; } }; m.validate().unwrap();
+        let want: Vec<Vec3> = c["v"].as_array().unwrap().iter().map(v3).collect(); let area: f64 = (0..m.faces_len()).map(|f| m.face_area(f)).sum(); let wa = c["area"].as_f64().unwrap();
+        if m.verts_len() != want.len() || m.faces_len() as u64 != c["f"].as_u64().unwrap() { bad.push(format!("{name}: {} points {} faces, not {} {}", m.verts_len(), m.faces_len(), want.len(), c["f"])); } else if let Some(e) = same_points(&m.positions, &want, 2e-4) { bad.push(format!("{name}: off by {e}")); } else if (area - wa).abs() > wa * 1e-3 + 1e-6 { bad.push(format!("{name}: area {area} not {wa}")); }
+    }
+    assert!(bad.is_empty(), "{} of {}\n{}", bad.len(), cases.len(), bad.join("\n"));
+}
+#[test]
+fn what_text_cannot_do_is_said() {
+    let go = |c: &Curve| curve::text_to_mesh(c, Some(TINY)); let no = |set: &[(&str, PropValue)], raw: &[(&str, PropValue)]| { let mut c = text("I", set); for (k, v) in raw { c.props.set_raw(k, v.clone()); } go(&c).unwrap_err().to_string() }; let s = |x: &str| PropValue::Str(x.into());
+    assert!(no(&[], &[("body_format", PropValue::Floats(vec![1.0]))]).contains("body_format")); assert!(no(&[("overflow", s("SCALE"))], &[]).contains("SCALE")); assert!(no(&[], &[("follow_curve", s("path"))]).contains("follow_curve")); assert!(no(&[], &[("taper_object", s("t"))]).contains("taper_object")); assert!(no(&[], &[("text_boxes", PropValue::Floats(vec![1.0]))]).contains("text_boxes")); assert!(go(&text("Z", &[])).unwrap_err().to_string().contains("U+005A"));
+    let mut c = Curve { splines: vec![Spline { points: vec![SplinePoint::default(), SplinePoint { co: Vec3::X, ..Default::default() }], ..Default::default() }], ..Default::default() }; c.props.set_raw("dimensions", "3D"); c.props.set_raw("bevel_depth", PropValue::Float(0.1)); c.props.set_raw("twist_mode", "TANGENT"); assert!(curve::curve_to_mesh(&c, None).unwrap_err().to_string().contains("TANGENT"));
+}
+#[test]
+fn text_is_solid() {
+    let f = PropValue::Float; let mut m = curve::text_to_mesh(&text("AoH iV", &[("extrude", f(0.1)), ("bevel_depth", f(0.005))]), Some(TINY)).unwrap(); xen_mesh::ops::remove_doubles(&mut m, None, 1e-6).unwrap(); let r = xen_mesh::check::lint(&m); assert!(r.closed && r.volume > 0.0 && r.inconsistent_edges == 0 && r.inverted_shells == 0, "{:?}", r.problems);
 }

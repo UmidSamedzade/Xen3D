@@ -9,20 +9,26 @@ pub enum DataRef {
     Armature(Id<Armature>), Action(Id<Action>), Curve(Id<Curve>), Collection(Id<Collection>), NodeGroup(Id<NodeGroup>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorStop { pub position: f32, pub color: [f32; 4] }
 /// `interpolation`: CONSTANT LINEAR EASE CARDINAL B_SPLINE; `color_mode`: RGB HSV HSL.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorRamp { pub stops: Vec<ColorStop>, pub interpolation: String, pub color_mode: String, pub hue_interpolation: String }
 impl Default for ColorRamp {
     fn default() -> Self { Self { stops: vec![ColorStop { position: 0.0, color: [0.0, 0.0, 0.0, 1.0] }, ColorStop { position: 1.0, color: [1.0; 4] }], interpolation: "LINEAR".into(), color_mode: "RGB".into(), hue_interpolation: "NEAR".into() } }
 }
 /// `handle`: AUTO AUTO_CLAMPED VECTOR.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CurvePoint { pub x: f32, pub y: f32, pub handle: String }
+impl Default for CurvePoint { fn default() -> Self { Self { x: 0.0, y: 0.0, handle: "AUTO".into() } } }
 /// One curve a channel: RGB Curves has 4 (R G B combined), Vector Curves 3, Float Curve 1.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CurveMap { pub curves: Vec<Vec<CurvePoint>>, pub use_clip: bool, pub clip_min: [f32; 2], pub clip_max: [f32; 2], pub extend: String }
+impl Default for CurveMap { fn default() -> Self { Self { curves: vec![], use_clip: true, clip_min: [0.0; 2], clip_max: [1.0; 2], extend: "EXTRAPOLATED".into() } } }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum PropValue {
@@ -68,6 +74,7 @@ impl From<DataRef> for PropValue { fn from(v: DataRef) -> Self { Self::Ref(v) } 
 /// Property values over schema defaults. `schema` is "<table>/<type>", e.g. "modifiers/BEVEL", "types/CyclesRenderSettings",
 /// "shader_nodes/ShaderNodeMath". Only changed values are stored; reads fall back to Blender's default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PropBag { pub schema: String, pub values: BTreeMap<String, PropValue> }
 
 impl PropBag {

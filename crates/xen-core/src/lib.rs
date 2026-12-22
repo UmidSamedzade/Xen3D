@@ -1,4 +1,5 @@
 //! Xen3D's data model. Semantics follow Blender: Z up, metres, right-handed, corner-domain UVs, named attributes and sockets.
+#![allow(clippy::possible_missing_else)] // several short statements share a line here
 pub mod doc;
 pub mod error;
 pub mod eval;
@@ -6,6 +7,9 @@ pub mod mesh;
 pub mod nodes;
 pub mod pool;
 pub mod schema;
+pub mod shading;
+pub mod tessellate;
+pub mod topology;
 pub mod value;
 
 pub use doc::*;

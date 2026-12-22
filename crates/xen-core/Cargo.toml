@@ -13,4 +13,5 @@ indexmap.workspace = true
 smallvec.workspace = true
 bytemuck.workspace = true
 thiserror.workspace = true
+robust = "1"
 

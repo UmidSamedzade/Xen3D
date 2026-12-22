@@ -179,7 +179,7 @@
 "type": "ENUM"
 },
 "session_uid": {
-"default": 143,
+"default": 144,
 "readonly": true,
 "type": "INT"
 },
@@ -1066,7 +1066,7 @@ false
 "type": "FLOAT"
 },
 "session_uid": {
-"default": 149,
+"default": 151,
 "readonly": true,
 "type": "INT"
 },
@@ -1179,7 +1179,13 @@ false
 "display_device": {
 "default": "sRGB",
 "items": [
-"NONE"
+"NONE",
+"sRGB",
+"Display P3",
+"Rec.1886",
+"Rec.2020",
+"Rec.2100-PQ",
+"Rec.2100-HLG"
 ],
 "type": "ENUM"
 },
@@ -1214,7 +1220,35 @@ false
 "look": {
 "default": "None",
 "items": [
-"NONE"
+"NONE",
+"None",
+"AgX - Punchy",
+"AgX - Greyscale",
+"AgX - Very High Contrast",
+"AgX - High Contrast",
+"AgX - Medium High Contrast",
+"AgX - Base Contrast",
+"AgX - Medium Low Contrast",
+"AgX - Low Contrast",
+"AgX - Very Low Contrast",
+"Very High Contrast",
+"High Contrast",
+"Medium High Contrast",
+"Medium Contrast",
+"Medium Low Contrast",
+"Low Contrast",
+"Very Low Contrast",
+"ACES 1.3 - Reference Gamut Compression",
+"ACES 2.0 - Reference Gamut Compression",
+"False Color - Punchy",
+"False Color - Greyscale",
+"False Color - Very High Contrast",
+"False Color - High Contrast",
+"False Color - Medium High Contrast",
+"False Color - Base Contrast",
+"False Color - Medium Low Contrast",
+"False Color - Low Contrast",
+"False Color - Very Low Contrast"
 ],
 "type": "ENUM"
 },
@@ -1234,7 +1268,16 @@ false
 "view_transform": {
 "default": "AgX",
 "items": [
-"NONE"
+"NONE",
+"Standard",
+"ACES 1.3",
+"ACES 2.0",
+"Khronos PBR Neutral",
+"AgX",
+"Filmic",
+"Filmic Log",
+"False Color",
+"Raw"
 ],
 "type": "ENUM"
 },
@@ -1344,7 +1387,9 @@ false
 "FULL",
 "BACK",
 "FRONT",
-"HALF"
+"HALF",
+"NONE",
+"BOTH"
 ],
 "type": "ENUM"
 },
@@ -1513,7 +1558,7 @@ false
 "type": "INT"
 },
 "session_uid": {
-"default": 152,
+"default": 154,
 "readonly": true,
 "type": "INT"
 },
@@ -1744,7 +1789,10 @@ false
 },
 "denoiser": {
 "default": "OPENIMAGEDENOISE",
-"items": [],
+"items": [
+"OPTIX",
+"OPENIMAGEDENOISE"
+],
 "type": "ENUM"
 },
 "denoising_input_passes": {
@@ -1912,7 +1960,11 @@ false
 },
 "preview_denoiser": {
 "default": "AUTO",
-"items": [],
+"items": [
+"AUTO",
+"OPTIX",
+"OPENIMAGEDENOISE"
+],
 "type": "ENUM"
 },
 "preview_denoising_input_passes": {
@@ -2000,7 +2052,11 @@ false
 },
 "sampling_pattern": {
 "default": "AUTOMATIC",
-"items": [],
+"items": [
+"AUTOMATIC",
+"TABULATED_SOBOL",
+"BLUE_NOISE"
+],
 "type": "ENUM"
 },
 "scrambling_distance": {
@@ -3112,7 +3168,7 @@ false
 "type": "INT"
 },
 "session_uid": {
-"default": 154,
+"default": 156,
 "readonly": true,
 "type": "INT"
 },
@@ -3541,7 +3597,7 @@ false
 "type": "POINTER"
 },
 "session_uid": {
-"default": 161,
+"default": 163,
 "readonly": true,
 "type": "INT"
 },
@@ -3827,7 +3883,7 @@ false
 "type": "POINTER"
 },
 "session_uid": {
-"default": 155,
+"default": 157,
 "readonly": true,
 "type": "INT"
 },
@@ -4095,7 +4151,7 @@ false
 "type": "POINTER"
 },
 "session_uid": {
-"default": 159,
+"default": 161,
 "readonly": true,
 "type": "INT"
 },
@@ -4383,7 +4439,7 @@ false
 "type": "POINTER"
 },
 "session_uid": {
-"default": 157,
+"default": 159,
 "readonly": true,
 "type": "INT"
 },
@@ -5190,7 +5246,7 @@ false
 "type": "BOOLEAN"
 },
 "users": {
-"default": 1,
+"default": 2,
 "readonly": true,
 "type": "INT"
 },
@@ -5831,11 +5887,11 @@ false
 "type": "POINTER"
 },
 "name": {
-"default": "o",
+"default": "p",
 "type": "STRING"
 },
 "name_full": {
-"default": "o",
+"default": "p",
 "readonly": true,
 "type": "STRING"
 },
@@ -5964,7 +6020,7 @@ false
 "type": "COLLECTION"
 },
 "session_uid": {
-"default": 141,
+"default": 143,
 "readonly": true,
 "type": "INT"
 },
@@ -6047,7 +6103,7 @@ false
 "type": "POINTER"
 },
 "tag": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "track_axis": {
@@ -6152,7 +6208,7 @@ false
 "type": "BOOLEAN"
 },
 "users": {
-"default": 1,
+"default": 0,
 "readonly": true,
 "type": "INT"
 },
@@ -6707,7 +6763,9 @@ false
 "engine": {
 "default": "BLENDER_EEVEE",
 "items": [
-"BLENDER_EEVEE"
+"BLENDER_EEVEE",
+"BLENDER_WORKBENCH",
+"CYCLES"
 ],
 "type": "ENUM"
 },
@@ -6722,7 +6780,7 @@ false
 "type": "STRING"
 },
 "filepath": {
-"default": "/tmp\\",
+"default": "",
 "type": "STRING"
 },
 "film_transparent": {
@@ -7761,7 +7819,9 @@ false
 "FULL",
 "BACK",
 "FRONT",
-"HALF"
+"HALF",
+"NONE",
+"BOTH"
 ],
 "type": "ENUM"
 },
@@ -7992,7 +8052,7 @@ false
 "type": "INT"
 },
 "session_uid": {
-"default": 153,
+"default": 155,
 "readonly": true,
 "type": "INT"
 },
@@ -8147,14 +8207,33 @@ false
 "length_unit": {
 "default": "METERS",
 "items": [
-"DEFAULT"
+"DEFAULT",
+"ADAPTIVE",
+"KILOMETERS",
+"METERS",
+"CENTIMETERS",
+"MILLIMETERS",
+"MICROMETERS",
+"MILES",
+"FEET",
+"INCHES",
+"THOU"
 ],
 "type": "ENUM"
 },
 "mass_unit": {
 "default": "KILOGRAMS",
 "items": [
-"DEFAULT"
+"DEFAULT",
+"ADAPTIVE",
+"TONNES",
+"KILOGRAMS",
+"GRAMS",
+"MILLIGRAMS",
+"CENTUM_WEIGHTS",
+"STONES",
+"POUNDS",
+"OUNCES"
 ],
 "type": "ENUM"
 },
@@ -8182,14 +8261,25 @@ false
 "temperature_unit": {
 "default": "KELVIN",
 "items": [
-"DEFAULT"
+"DEFAULT",
+"ADAPTIVE",
+"KELVIN",
+"CELSIUS",
+"FAHRENHEIT"
 ],
 "type": "ENUM"
 },
 "time_unit": {
 "default": "SECONDS",
 "items": [
-"DEFAULT"
+"DEFAULT",
+"ADAPTIVE",
+"DAYS",
+"HOURS",
+"MINUTES",
+"SECONDS",
+"MILLISECONDS",
+"MICROSECONDS"
 ],
 "type": "ENUM"
 },
@@ -8351,7 +8441,40 @@ false
 "studio_light": {
 "default": "Default",
 "items": [
-"DEFAULT"
+"DEFAULT",
+"Default",
+"basic.sl",
+"outdoor.sl",
+"paint.sl",
+"rim.sl",
+"studio.sl",
+"basic_bright.exr",
+"basic_dark.exr",
+"basic_grey.exr",
+"basic_side.exr",
+"brush_thumbnail_preview.exr",
+"ceramic_dark.exr",
+"ceramic_lightbulb.exr",
+"check_gradient.exr",
+"check_normal+y.exr",
+"check_reflection_horizontal.exr",
+"check_reflection_vertical.exr",
+"check_rim_dark.exr",
+"check_rim_light.exr",
+"clay_brown.exr",
+"clay_green.exr",
+"clay_studio.exr",
+"clay_warm.exr",
+"fullmetal.exr",
+"hard_surface_grey.exr",
+"hard_surface_red.exr",
+"metal_bronze.exr",
+"metal_carpaint.exr",
+"pearl.exr",
+"red_wax.exr",
+"resin.exr",
+"toon_dark.exr",
+"toon_light.exr"
 ],
 "type": "ENUM"
 },
@@ -8859,7 +8982,7 @@ false
 "type": "ENUM"
 },
 "session_uid": {
-"default": 150,
+"default": 152,
 "readonly": true,
 "type": "INT"
 },

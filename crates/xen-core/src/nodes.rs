@@ -3,10 +3,12 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// `kind`: VALUE INT BOOLEAN VECTOR ROTATION MATRIX RGBA SHADER STRING OBJECT IMAGE GEOMETRY COLLECTION MATERIAL MENU ...
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Socket { pub name: String, pub identifier: String, pub kind: String, pub default: PropValue, pub hide_value: bool }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Node {
     /// Blender's class name, e.g. "ShaderNodeBsdfPrincipled".
     pub idname: String,
@@ -22,10 +24,12 @@ pub struct Node {
 }
 
 /// Socket numbers index `inputs`/`outputs` counting every socket, disabled ones too, as Blender's Python does.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Link { pub from_node: String, pub from_socket: usize, pub to_node: String, pub to_socket: usize }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NodeTree { pub nodes: IndexMap<String, Node>, pub links: Vec<Link>, pub active: Option<String> }
 
 impl Node {

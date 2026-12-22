@@ -4,7 +4,6 @@ use indexmap::IndexMap;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
-use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Domain { Point, Edge, Face, Corner }
@@ -13,7 +12,9 @@ pub enum Domain { Point, Edge, Face, Corner }
 pub enum AttrData { Bool(Vec<bool>), Int(Vec<i32>), Float(Vec<f32>), Float2(Vec<Vec2>), Float3(Vec<Vec3>), Color(Vec<[f32; 4]>), ByteColor(Vec<[u8; 4]>), Quat(Vec<[f32; 4]>), Str(Vec<String>) }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Attribute { pub domain: Domain, pub data: AttrData }
+impl Default for Attribute { fn default() -> Self { Self { domain: Domain::Point, data: AttrData::Float(vec![]) } } }
 
 macro_rules! each { ($s:expr, $v:ident => $e:expr) => { match $s { AttrData::Bool($v) => $e, AttrData::Int($v) => $e, AttrData::Float($v) => $e, AttrData::Float2($v) => $e, AttrData::Float3($v) => $e, AttrData::Color($v) => $e, AttrData::ByteColor($v) => $e, AttrData::Quat($v) => $e, AttrData::Str($v) => $e } } }
 macro_rules! rebuild { ($s:expr, $v:ident => $e:expr) => { match $s { AttrData::Bool($v) => AttrData::Bool($e), AttrData::Int($v) => AttrData::Int($e), AttrData::Float($v) => AttrData::Float($e), AttrData::Float2($v) => AttrData::Float2($e), AttrData::Float3($v) => AttrData::Float3($e), AttrData::Color($v) => AttrData::Color($e), AttrData::ByteColor($v) => AttrData::ByteColor($e), AttrData::Quat($v) => AttrData::Quat($e), AttrData::Str($v) => AttrData::Str($e) } } }
@@ -61,8 +62,11 @@ impl AttrData {
 pub type VertWeights = SmallVec<[(u16, f32); 4]>;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShapeKey { pub name: String, pub value: f32, pub slider_min: f32, pub slider_max: f32, pub mute: bool, pub relative_to: usize, pub vertex_group: String, pub positions: Vec<Vec3> }
+impl Default for ShapeKey { fn default() -> Self { Self { name: String::new(), value: 0.0, slider_min: 0.0, slider_max: 1.0, mute: false, relative_to: 0, vertex_group: String::new(), positions: vec![] } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShapeKeys { pub relative: bool, pub eval_time: f32, pub keys: Vec<ShapeKey>, pub anim: crate::doc::AnimData }
 
 /// Polygon mesh, laid out as Blender's: face i owns corners face_offsets[i]..face_offsets[i + 1].
@@ -71,6 +75,7 @@ pub struct ShapeKeys { pub relative: bool, pub eval_time: f32, pub keys: Vec<Sha
 /// "uv_seam" Edge Bool, "crease_edge" Edge Float, "crease_vert" Point Float, "bevel_weight_edge" Edge Float, "bevel_weight_vert" Point Float,
 /// "custom_normal" Corner Float3 (object space, unit; zero length: automatic). UV maps are Corner Float2, listed in `uv_maps`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mesh {
     pub name: String,
     pub positions: Vec<Vec3>,
@@ -113,10 +118,10 @@ impl Mesh {
         for (i, f) in faces.into_iter().enumerate() {
             let f = f.as_ref();
             if f.len() < 3 { return Err(XenError::invalid(format!("face {i} has {} vertices; at least 3 are needed", f.len()))); }
-            for (k, &v) in f.iter().enumerate() {
+            for &v in f {
                 if v as usize >= m.positions.len() { return Err(XenError::invalid(format!("face {i} uses vertex {v}, but there are {}", m.positions.len()))); }
-                if f[..k].contains(&v) { return Err(XenError::invalid(format!("face {i} uses vertex {v} twice"))); }
             }
+            if let Some(k) = repeated(f) { return Err(XenError::invalid(format!("face {i} uses vertex {} twice", f[k]))); }
             m.corner_vert.extend_from_slice(f);
             m.face_offsets.push(m.corner_vert.len() as u32);
         }
@@ -128,20 +133,9 @@ impl Mesh {
 
     /// Recomputes `edges` and `corner_edge` from the corners. Existing edges keep their order and attributes; new ones follow in corner order.
     pub fn rebuild_edges(&mut self) {
-        let key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
-        let mut map: HashMap<(u32, u32), u32> = HashMap::with_capacity(self.corner_vert.len());
-        let mut old = Vec::with_capacity(self.edges.len()); let mut edges = Vec::with_capacity(self.corner_vert.len().max(self.edges.len()));
-        for (i, e) in self.edges.iter().enumerate() { map.entry(key(e[0], e[1])).or_insert_with(|| { edges.push(*e); old.push(i as u32); edges.len() as u32 - 1 }); }
-        self.corner_edge = vec![0; self.corner_vert.len()];
-        for f in 0..self.faces_len() {
-            let r = self.face(f);
-            for c in r.clone() {
-                let (a, b) = (self.corner_vert[c], self.corner_vert[if c + 1 == r.end { r.start } else { c + 1 }]);
-                self.corner_edge[c] = *map.entry(key(a, b)).or_insert_with(|| { edges.push([a, b]); old.push(u32::MAX); edges.len() as u32 - 1 });
-            }
-        }
+        let (edges, old, corner) = crate::topology::link(self.verts_len(), false, &self.edges, &self.face_offsets, &self.corner_vert, |c| self.corner_edge.get(c).copied().unwrap_or(u32::MAX));
         for a in self.attributes.values_mut().filter(|a| a.domain == Domain::Edge) { a.data = a.data.gather(&old); }
-        self.edges = edges;
+        self.edges = edges; self.corner_edge = corner;
     }
 
     pub fn attr(&self, name: &str) -> Option<&Attribute> { self.attributes.get(name) }
@@ -169,12 +163,8 @@ impl Mesh {
     pub fn face_normals(&self) -> Vec<Vec3> { (0..self.faces_len()).into_par_iter().with_min_len(1024).map(|f| self.face_normal(f)).collect() }
     pub fn face_area(&self, f: usize) -> f64 { newell(self.face_verts(f).iter().map(|&v| self.positions[v as usize])).length() * 0.5 }
     pub fn face_center(&self, f: usize) -> Vec3 { let v = self.face_verts(f); v.iter().map(|&i| self.positions[i as usize]).sum::<Vec3>() / v.len() as f32 }
-    /// Angle-weighted, as Blender's vertex normals.
-    pub fn vertex_normals(&self) -> Vec<Vec3> {
-        let fnorm = self.face_normals(); let mut n = vec![Vec3::ZERO; self.verts_len()];
-        for f in 0..self.faces_len() { let r = self.face(f); for c in r.clone() { n[self.corner_vert[c] as usize] += fnorm[f] * self.corner_angle(&r, c); } }
-        n.iter().zip(&self.positions).map(|(n, p)| n.try_normalize().or(p.try_normalize()).unwrap_or(Vec3::Z)).collect()
-    }
+    /// Angle-weighted, as Blender's, except where the faces cancel out: there, and for loose vertices, the direction from the origin, or +Z.
+    pub fn vertex_normals(&self) -> Vec<Vec3> { crate::shading::vertex_normals(self) }
     pub fn corner_angle(&self, r: &std::ops::Range<usize>, c: usize) -> f32 {
         let p = |c: usize| self.positions[self.corner_vert[c] as usize];
         let (a, b) = (if c == r.start { r.end - 1 } else { c - 1 }, if c + 1 == r.end { r.start } else { c + 1 });
@@ -189,52 +179,15 @@ impl Mesh {
     }
     pub fn corner_faces(&self) -> Vec<u32> { let mut o = Vec::with_capacity(self.corners_len()); for f in 0..self.faces_len() { o.resize(self.face_offsets[f + 1] as usize, f as u32); } o }
 
-    /// Shading normals a corner: smooth fans split at sharp edges, sharp faces, borders and non-manifold edges; then "custom_normal" where set.
+    /// Shading normals a corner, as Blender's: smooth fans split at sharp edges, sharp faces, borders, non-manifold and badly wound edges (without any
+    /// sharp edge or face, plain vertex normals); then "custom_normal" where set. Where a fan cancels out, the face's own normal instead of Blender's zero.
     pub fn corner_normals(&self) -> Vec<Vec3> {
-        let fnorm = self.face_normals(); let faces = self.corner_faces(); let ec = self.edge_corners();
-        let sharp_f = self.bools("sharp_face", Domain::Face); let sharp_e = self.bools("sharp_edge", Domain::Edge);
-        let is_sharp = |f: u32| sharp_f.is_some_and(|s| s[f as usize]);
-        let next = |c: u32| { let r = self.face(faces[c as usize] as usize); if c as usize + 1 == r.end { r.start as u32 } else { c + 1 } };
-        let prev = |c: u32| { let r = self.face(faces[c as usize] as usize); if c as usize == r.start { r.end as u32 - 1 } else { c - 1 } };
-        // Union corners at the same vertex across every smooth edge.
-        let mut parent: Vec<u32> = (0..self.corners_len() as u32).collect();
-        fn root(p: &mut [u32], mut i: u32) -> u32 { while p[i as usize] != i { p[i as usize] = p[p[i as usize] as usize]; i = p[i as usize]; } i }
-        for (e, (c, n)) in ec.iter().enumerate() {
-            if *n != 2 || sharp_e.is_some_and(|s| s[e]) { continue; }
-            let [a, b] = *c;
-            if is_sharp(faces[a as usize]) || is_sharp(faces[b as usize]) || self.corner_vert[a as usize] == self.corner_vert[b as usize] { continue; }
-            for (x, y) in [(a, next(b)), (next(a), b)] { let (x, y) = (root(&mut parent, x), root(&mut parent, y)); if x != y { parent[x.max(y) as usize] = x.min(y); } }
-        }
-        let _ = prev;
-        let mut sum = vec![Vec3::ZERO; self.corners_len()];
-        for f in 0..self.faces_len() { let r = self.face(f); for c in r.clone() { let k = root(&mut parent, c as u32); sum[k as usize] += fnorm[f] * self.corner_angle(&r, c); } }
-        let custom = self.vec3s("custom_normal", Domain::Corner);
-        (0..self.corners_len()).map(|c| {
-            if let Some(n) = custom.and_then(|v| v[c].try_normalize()) { return n; }
-            let f = faces[c] as usize;
-            if is_sharp(f as u32) { return fnorm[f]; }
-            let k = root(&mut parent, c as u32); sum[k as usize].try_normalize().unwrap_or(fnorm[f])
-        }).collect()
+        let mut n = crate::shading::automatic(self); if let Some(c) = self.vec3s("custom_normal", Domain::Corner) { n.par_iter_mut().zip(c).with_min_len(4096).for_each(|(n, c)| if let Some(c) = c.try_normalize() { *n = c; }); } n
     }
 
-    /// Triangles of every face: quads split along the diagonal that keeps both halves facing with the face (the shorter one when both do), larger polygons by ear clipping.
-    pub fn loop_tris(&self) -> Vec<LoopTri> {
-        let per: Vec<SmallVec<[LoopTri; 2]>> = (0..self.faces_len()).into_par_iter().with_min_len(1024).map(|f| {
-            let r = self.face(f); let s = r.start as u32; let face = f as u32; let t = |a: u32, b: u32, c: u32| LoopTri { corners: [s + a, s + b, s + c], face };
-            let p = |i: usize| self.positions[self.corner_vert[r.start + i] as usize];
-            match r.len() {
-                0..=2 => SmallVec::new(),
-                3 => SmallVec::from_slice(&[t(0, 1, 2)]),
-                4 => {
-                    let n = newell((0..4).map(p)).as_vec3(); let ok = |a, b, c| (p(b) - p(a)).cross(p(c) - p(a)).dot(n) > 0.0;
-                    let (d02, d13) = (ok(0, 1, 2) && ok(0, 2, 3), ok(0, 1, 3) && ok(1, 2, 3));
-                    if d13 && (!d02 || p(1).distance_squared(p(3)) < p(0).distance_squared(p(2)) * 0.99999) { SmallVec::from_slice(&[t(0, 1, 3), t(1, 2, 3)]) } else { SmallVec::from_slice(&[t(0, 1, 2), t(0, 2, 3)]) }
-                }
-                _ => ear_clip(&(0..r.len()).map(p).collect::<Vec<_>>()).into_iter().map(|[a, b, c]| t(a, b, c)).collect(),
-            }
-        }).collect();
-        per.into_iter().flatten().collect()
-    }
+    /// Triangles of every face as Blender draws them: quads split from corner 0 to 2 unless that folds them, larger polygons by ear clipping in
+    /// about n log n.
+    pub fn loop_tris(&self) -> Vec<LoopTri> { crate::tessellate::loop_tris(self) }
 
     /// Transforms positions, shape keys and custom normals. A mirroring matrix does not flip the faces; call `flip_faces`.
     pub fn transform(&mut self, m: &Mat4) {
@@ -246,19 +199,15 @@ impl Mesh {
 
     /// Reverses the winding of the chosen faces (all when None), keeping corner data with its vertex.
     pub fn flip_faces(&mut self, which: Option<&[bool]>) {
-        let mut from: Vec<u32> = (0..self.corners_len() as u32).collect();
-        for f in 0..self.faces_len() { if which.is_none_or(|w| w[f]) { let r = self.face(f); from[r.start + 1..r.end].reverse(); } }
-        self.corner_vert = from.iter().map(|&c| self.corner_vert[c as usize]).collect();
-        for a in self.attributes.values_mut().filter(|a| a.domain == Domain::Corner) { a.data = a.data.gather(&from); }
-        if let Some(Attribute { data: AttrData::Float3(v), .. }) = self.attributes.get_mut("custom_normal") { for f in 0..self.face_offsets.len().saturating_sub(1) { if which.is_none_or(|w| w[f]) { for x in &mut v[self.face_offsets[f] as usize..self.face_offsets[f + 1] as usize] { *x = -*x; } } } }
-        self.rebuild_edges();
+        let on: Vec<std::ops::Range<usize>> = (0..self.faces_len()).filter(|&f| which.is_none_or(|w| w[f])).map(|f| self.face(f)).collect(); let linked = self.corner_edge.len() == self.corner_vert.len();
+        for r in &on { self.corner_vert[r.start + 1..r.end].reverse(); if linked { self.corner_edge[r.clone()].reverse(); } }
+        self.attributes.values_mut().filter(|a| a.domain == Domain::Corner).for_each(|a| each!(&mut a.data, v => for r in &on { v[r.start + 1..r.end].reverse(); }));
+        if let Some(Attribute { data: AttrData::Float3(v), .. }) = self.attributes.get_mut("custom_normal") { for r in &on { for x in &mut v[r.clone()] { *x = -*x; } } }
+        if !linked { self.rebuild_edges(); }
     }
 
-    /// Signed; meaningful for closed meshes (positive: faces point out).
-    pub fn volume(&self) -> f64 {
-        let Some(o) = self.positions.first().map(|p| p.as_dvec3()) else { return 0.0 };
-        self.loop_tris().iter().map(|t| { let [a, b, c] = t.corners.map(|c| self.positions[self.corner_vert[c as usize] as usize].as_dvec3() - o); a.dot(b.cross(c)) }).sum::<f64>() / 6.0
-    }
+    /// Signed; meaningful for closed meshes (positive: faces point out). Warped quads count as split from corner 0 to 2.
+    pub fn volume(&self) -> f64 { crate::tessellate::volume(self) }
     pub fn area(&self) -> f64 { (0..self.faces_len()).map(|f| self.face_area(f)).sum() }
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> { let f = *self.positions.first()?; Some(self.positions.iter().fold((f, f), |(a, b), p| (a.min(*p), b.max(*p)))) }
 
@@ -299,21 +248,19 @@ impl Mesh {
     pub fn validate(&self) -> Result<()> {
         let bad = |m: String| Err(XenError::invalid(format!("mesh '{}': {m}", self.name)));
         let (nv, ne, nc) = (self.verts_len(), self.edges_len(), self.corners_len());
-        if let Some(i) = self.positions.iter().position(|p| !p.is_finite()) { return bad(format!("vertex {i} is not finite")); }
+        if let Some(i) = self.positions.par_iter().with_min_len(4096).position_first(|p| !p.is_finite()) { return bad(format!("vertex {i} is not finite")); }
         if self.corner_edge.len() != nc { return bad(format!("{} corner edges for {nc} corners", self.corner_edge.len())); }
         if self.faces_len() > 0 && (self.face_offsets[0] != 0 || *self.face_offsets.last().unwrap_or(&0) as usize != nc) { return bad("face offsets do not span the corners".into()); }
         if self.faces_len() == 0 && nc != 0 { return bad("corners without faces".into()); }
-        let mut seen = std::collections::HashSet::with_capacity(ne);
-        for (i, e) in self.edges.iter().enumerate() { if e[0] == e[1] || e.iter().any(|&v| v as usize >= nv) { return bad(format!("edge {i} is {e:?}")); } if !seen.insert((e[0].min(e[1]), e[0].max(e[1]))) { return bad(format!("edge {i} {e:?} is a duplicate")); } }
-        for f in 0..self.faces_len() {
-            if self.face_offsets[f + 1] < self.face_offsets[f] + 3 { return bad(format!("face {f} has under 3 corners")); }
-            let r = self.face(f); let v = self.face_verts(f);
-            for (k, &a) in v.iter().enumerate() {
-                if a as usize >= nv || v[..k].contains(&a) { return bad(format!("face {f} has a bad or repeated vertex {a}")); }
-                let b = v[(k + 1) % v.len()]; let e = self.corner_edge[r.start + k] as usize;
-                if e >= ne || !(self.edges[e] == [a, b] || self.edges[e] == [b, a]) { return bad(format!("face {f} corner {k} names edge {e}, which is not {a}-{b}")); }
-            }
-        }
+        if let Some(i) = self.edges.par_iter().with_min_len(4096).position_first(|e| e[0] == e[1] || e.iter().any(|&v| v as usize >= nv)) { return bad(format!("edge {i} is {:?}", self.edges[i])); }
+        let mut key: Vec<(u64, u32)> = self.edges.par_iter().with_min_len(4096).enumerate().map(|(i, e)| ((e[0].min(e[1]) as u64) << 32 | e[0].max(e[1]) as u64, i as u32)).collect(); key.par_sort_unstable();
+        if let Some(i) = key.par_windows(2).with_min_len(4096).filter(|w| w[0].0 == w[1].0).map(|w| w[1].1 as usize).min() { return bad(format!("edge {i} {:?} is a duplicate", self.edges[i])); }
+        if let Some(f) = self.face_offsets.par_windows(2).with_min_len(4096).position_first(|w| (w[1] as u64) < w[0] as u64 + 3) { return bad(format!("face {f} has under 3 corners")); }
+        let wrong = (0..self.faces_len()).into_par_iter().with_min_len(1024).find_map_first(|f| {
+            let v = self.face_verts(f); let s = self.face(f).start; if let Some(k) = v.iter().position(|a| *a as usize >= nv).or_else(|| repeated(v)) { return Some(format!("face {f} has a bad or repeated vertex {}", v[k])); }
+            (0..v.len()).find_map(|k| { let (a, b) = (v[k], v[if k + 1 == v.len() { 0 } else { k + 1 }]); let e = self.corner_edge[s + k] as usize; (e >= ne || !(self.edges[e] == [a, b] || self.edges[e] == [b, a])).then(|| format!("face {f} corner {k} names edge {e}, which is not {a}-{b}")) })
+        });
+        if let Some(w) = wrong { return bad(w); }
         for (n, a) in &self.attributes { if a.data.len() != self.domain_len(a.domain) { return bad(format!("attribute '{n}' has {} values for {}", a.data.len(), self.domain_len(a.domain))); } }
         if let Some(u) = self.uv_maps.iter().find(|u| self.uv(u).is_none()) { return bad(format!("UV map '{u}' has no data")); }
         if !self.weights.is_empty() && self.weights.len() != nv { return bad(format!("{} weight entries for {nv} vertices", self.weights.len())); }
@@ -321,6 +268,12 @@ impl Mesh {
         if let Some(k) = self.shape_keys.iter().flat_map(|k| &k.keys).find(|k| k.positions.len() != nv) { return bad(format!("shape key '{}' has {} points for {nv} vertices", k.name, k.positions.len())); }
         Ok(())
     }
+}
+
+/// The first place where a face names a vertex again.
+fn repeated(v: &[u32]) -> Option<usize> {
+    if v.len() <= 32 { return (1..v.len()).find(|&k| v[..k].contains(&v[k])); }
+    let mut s: Vec<(u32, usize)> = v.iter().copied().zip(0..).collect(); s.sort_unstable(); s.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| w[1].1).min()
 }
 
 /// Twice the area vector of a polygon, in f64 about its first point.
@@ -331,29 +284,5 @@ pub fn newell(mut pts: impl Iterator<Item = Vec3>) -> DVec3 {
     n
 }
 
-/// Triangulates a simple polygon in 3D by its Newell plane. Always returns n - 2 triangles, even for degenerate input.
-pub fn ear_clip(pts: &[Vec3]) -> Vec<[u32; 3]> {
-    let n = pts.len(); if n < 3 { return vec![]; }
-    let nor = newell(pts.iter().copied()).normalize_or(DVec3::Z); let (u, v) = nor.any_orthonormal_pair();
-    let q: Vec<glam::DVec2> = pts.iter().map(|p| { let p = p.as_dvec3() - pts[0].as_dvec3(); glam::DVec2::new(p.dot(u), p.dot(v)) }).collect();
-    let orient = |a: usize, b: usize, c: usize| (q[b] - q[a]).perp_dot(q[c] - q[a]);
-    let mut idx: Vec<usize> = (0..n).collect(); let mut out = Vec::with_capacity(n - 2);
-    while idx.len() > 3 {
-        let m = idx.len(); let mut best: Option<(f64, usize)> = None;
-        for i in 0..m {
-            let (a, b, c) = (idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]); let area = orient(a, b, c);
-            if area <= 0.0 { continue; }
-            let blocked = idx.iter().any(|&p| p != a && p != b && p != c && q[p] != q[a] && q[p] != q[b] && q[p] != q[c] && orient(a, b, p) >= 0.0 && orient(b, c, p) >= 0.0 && orient(c, a, p) >= 0.0);
-            if blocked { continue; }
-            // Prefer the best-shaped ear: slivers shade badly.
-            let l = q[a].distance_squared(q[b]) + q[b].distance_squared(q[c]) + q[c].distance_squared(q[a]); let score = area / l.max(1e-300);
-            if best.is_none_or(|x| score > x.0) { best = Some((score, i)); }
-        }
-        // No valid ear (collinear or self-crossing rest): cut the flattest corner so the count still comes out right.
-        let i = best.map(|b| b.1).unwrap_or_else(|| (0..m).min_by(|&i, &j| { let g = |i: usize| orient(idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]).abs(); g(i).total_cmp(&g(j)) }).unwrap_or(0));
-        out.push([idx[(i + m - 1) % m] as u32, idx[i] as u32, idx[(i + 1) % m] as u32]);
-        idx.remove(i);
-    }
-    out.push([idx[0] as u32, idx[1] as u32, idx[2] as u32]);
-    out
-}
+/// Triangulates a simple polygon in 3D by its Newell plane, best-shaped ears first. Always returns n - 2 triangles, even for degenerate input.
+pub fn ear_clip(pts: &[Vec3]) -> Vec<[u32; 3]> { crate::tessellate::ear_clip(&crate::tessellate::project(pts)) }

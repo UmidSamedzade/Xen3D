@@ -3,6 +3,8 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
+// Every struct reads with its defaults for fields a file lacks, so files from older builds keep opening.
+
 pub type CustomProps = BTreeMap<String, PropValue>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -10,7 +12,9 @@ pub enum ObjectData { #[default] Empty, Mesh(Id<Arc<Mesh>>), Curve(Id<Curve>), L
 
 /// One modifier; `props.schema` is "modifiers/<KIND>", e.g. "modifiers/BEVEL". Object pointers are PropValue::Ref.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Modifier { pub name: String, pub kind: String, pub show_viewport: bool, pub show_render: bool, pub props: PropBag, pub node_group: Option<Id<NodeGroup>> }
+impl Default for Modifier { fn default() -> Self { Self { show_viewport: true, show_render: true, name: Default::default(), kind: Default::default(), props: Default::default(), node_group: Default::default() } } }
 impl Modifier {
     pub fn new(name: &str, kind: &str) -> Result<Self> {
         let s = format!("modifiers/{kind}");
@@ -19,16 +23,21 @@ impl Modifier {
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ConstraintTarget { pub object: Option<Id<Object>>, pub bone: String, pub weight: f32 }
+impl Default for ConstraintTarget { fn default() -> Self { Self { weight: 1.0, object: Default::default(), bone: Default::default() } } }
 /// `props.schema` is "constraints/<KIND>". `targets` serves the ARMATURE constraint; others use props "target" and "subtarget".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Constraint { pub name: String, pub kind: String, pub mute: bool, pub influence: f32, pub props: PropBag, pub targets: Vec<ConstraintTarget> }
+impl Default for Constraint { fn default() -> Self { Self { influence: 1.0, name: Default::default(), kind: Default::default(), mute: Default::default(), props: Default::default(), targets: Default::default() } } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum RotationMode { Quaternion, AxisAngle, Xyz, Xzy, Yxz, Yzx, Zxy, Zyx }
 
 /// Location, rotation, scale with Blender's Euler convention: "XYZ" applies X first.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Trs { pub location: Vec3, pub mode: RotationMode, pub euler: Vec3, pub quat: Quat, pub axis_angle: [f32; 4], pub scale: Vec3 }
 impl Default for Trs { fn default() -> Self { Self { location: Vec3::ZERO, mode: RotationMode::Xyz, euler: Vec3::ZERO, quat: Quat::IDENTITY, axis_angle: [0.0, 0.0, 1.0, 0.0], scale: Vec3::ONE } } }
 impl RotationMode {
@@ -60,9 +69,11 @@ impl Trs {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PoseBone { pub trs: Trs, pub constraints: Vec<Constraint>, pub props: PropBag, pub custom: CustomProps }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Object {
     pub name: String,
     pub data: ObjectData,
@@ -83,6 +94,7 @@ pub struct Object {
     pub anim: AnimData,
     pub custom: CustomProps,
 }
+impl Default for Object { fn default() -> Self { Self::new("", ObjectData::Empty) } }
 impl Object {
     pub fn new(name: &str, data: ObjectData) -> Self {
         Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: BTreeMap::new(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), anim: AnimData::default(), custom: CustomProps::new() }
@@ -90,23 +102,34 @@ impl Object {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Material { pub name: String, pub use_nodes: bool, pub tree: NodeTree, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+impl Default for Material { fn default() -> Self { Self { use_nodes: true, props: PropBag::new("types/Material"), name: Default::default(), tree: Default::default(), anim: Default::default(), custom: Default::default() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct World { pub name: String, pub use_nodes: bool, pub tree: NodeTree, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+impl Default for World { fn default() -> Self { Self { use_nodes: true, props: PropBag::new("types/World"), name: Default::default(), tree: Default::default(), anim: Default::default(), custom: Default::default() } } }
 /// `kind`: ShaderNodeTree or GeometryNodeTree. The interface lists the group's own sockets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NodeGroup { pub name: String, pub kind: String, pub tree: NodeTree, pub inputs: Vec<crate::nodes::Socket>, pub outputs: Vec<crate::nodes::Socket>, pub custom: CustomProps }
+impl Default for NodeGroup { fn default() -> Self { Self { kind: "ShaderNodeTree".into(), name: Default::default(), tree: Default::default(), inputs: Default::default(), outputs: Default::default(), custom: Default::default() } } }
 /// `kind`: POINT SUN SPOT AREA; `props.schema` "types/Light_<KIND>": energy (W; sun: W/m2), color, shape, size, size_y, spread, spot_size, spot_blend, shadow_soft_size, angle ...
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Light { pub name: String, pub kind: String, pub props: PropBag, pub use_nodes: bool, pub tree: NodeTree, pub anim: AnimData, pub custom: CustomProps }
+impl Default for Light { fn default() -> Self { Self { kind: "POINT".into(), props: PropBag::new("types/Light_POINT"), name: Default::default(), use_nodes: Default::default(), tree: Default::default(), anim: Default::default(), custom: Default::default() } } }
 /// "types/Camera": type PERSP/ORTHO, lens, sensor_width, sensor_height, sensor_fit, ortho_scale, clip_start, clip_end, shift_x, shift_y. `dof` is "types/DOF".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Camera { pub name: String, pub props: PropBag, pub dof: PropBag, pub anim: AnimData, pub custom: CustomProps }
+impl Default for Camera { fn default() -> Self { Self { props: PropBag::new("types/Camera"), dof: PropBag::new("types/DOF"), name: Default::default(), anim: Default::default(), custom: Default::default() } } }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Pixels { U8(Arc<Vec<u8>>), F32(Arc<Vec<f32>>) }
 /// Always RGBA, rows bottom to top as `Image.pixels`. Values are stored as in the file (encoded in `colorspace`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Image {
     pub name: String,
     pub filepath: String,
@@ -126,6 +149,8 @@ pub struct Image {
     pub props: PropBag,
     pub custom: CustomProps,
 }
+/// No pixels.
+impl Default for Image { fn default() -> Self { Self { pixels: None, ..Self::generated("", 0, 0, [0.0; 4], false) } } }
 impl Image {
     pub fn generated(name: &str, width: u32, height: u32, color: [f32; 4], float: bool) -> Self {
         let n = width as usize * height as usize;
@@ -140,10 +165,14 @@ impl Image {
 
 /// Rest bone in armature space. Y runs head to tail; `roll` is Blender's, about Y.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Bone { pub name: String, pub parent: Option<String>, pub use_connect: bool, pub head: Vec3, pub tail: Vec3, pub roll: f32, pub use_deform: bool, pub head_radius: f32, pub tail_radius: f32, pub envelope_distance: f32, pub inherit_scale: String, pub use_inherit_rotation: bool, pub use_local_location: bool, pub collections: Vec<String>, pub props: PropBag, pub custom: CustomProps }
+impl Default for Bone { fn default() -> Self { Self { name: String::new(), parent: None, use_connect: false, head: Vec3::ZERO, tail: Vec3::Y, roll: 0.0, use_deform: true, head_radius: 0.1, tail_radius: 0.1, envelope_distance: 0.25, inherit_scale: "FULL".into(), use_inherit_rotation: true, use_local_location: true, collections: vec![], props: PropBag::new("types/Bone"), custom: CustomProps::new() } } }
 /// Parents come before children (keep it so: `sort_bones`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Armature { pub name: String, pub bones: Vec<Bone>, pub rest_position: bool, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+impl Default for Armature { fn default() -> Self { Self { props: PropBag::new("types/Armature"), name: Default::default(), bones: Default::default(), rest_position: Default::default(), anim: Default::default(), custom: Default::default() } } }
 impl Armature {
     pub fn bone(&self, name: &str) -> Option<&Bone> { self.bones.iter().find(|b| b.name == name) }
     /// Stable parents-first order. Bones in a parent cycle, or with a missing parent, become roots.
@@ -160,36 +189,56 @@ impl Armature {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2], pub handle_right: [f32; 2], pub interpolation: String, pub easing: String, pub handle_left_type: String, pub handle_right_type: String }
+impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+impl Default for FCurve { fn default() -> Self { Self { extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Action { pub name: String, pub curves: Vec<FCurve>, pub frame_range: Option<[f32; 2]>, pub custom: CustomProps }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DriverTarget { pub id: Option<DataRef>, pub data_path: String, pub bone: String, pub transform_type: String, pub transform_space: String, pub rotation_mode: String }
+impl Default for DriverTarget { fn default() -> Self { Self { transform_type: "LOC_X".into(), transform_space: "WORLD_SPACE".into(), rotation_mode: "AUTO".into(), id: Default::default(), data_path: Default::default(), bone: Default::default() } } }
 /// `kind`: SINGLE_PROP TRANSFORMS ROTATION_DIFF LOC_DIFF.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DriverVar { pub name: String, pub kind: String, pub targets: Vec<DriverTarget> }
+impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".into(), name: Default::default(), targets: Default::default() } } }
 /// `kind`: SCRIPTED AVERAGE SUM MIN MAX. `curve` shapes the result like Blender's driver F-curve (keys or none: identity).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool }
+impl Default for Driver { fn default() -> Self { Self { kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AnimData { pub action: Option<Id<Action>>, pub action_slot: String, pub drivers: Vec<Driver> }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SplinePoint { pub co: Vec3, pub handle_left: Vec3, pub handle_right: Vec3, pub handle_left_type: String, pub handle_right_type: String, pub w: f32, pub radius: f32, pub tilt: f32 }
+impl Default for SplinePoint { fn default() -> Self { Self { handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: 1.0, radius: 1.0, co: Default::default(), handle_left: Default::default(), handle_right: Default::default(), tilt: Default::default() } } }
 /// `kind`: POLY BEZIER NURBS.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Spline { pub kind: String, pub points: Vec<SplinePoint>, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32, pub smooth: bool, pub material_index: u32 }
+impl Default for Spline { fn default() -> Self { Self { kind: "POLY".into(), order: 4, resolution: 12, smooth: true, points: Default::default(), cyclic: Default::default(), use_endpoint: Default::default(), use_bezier: Default::default(), material_index: Default::default() } } }
 /// `kind`: CURVE or FONT ("types/Curve" / "types/TextCurve": dimensions, bevel_depth, extrude, body, size ...) or HAIR.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Curve { pub name: String, pub kind: String, pub splines: Vec<Spline>, pub materials: Vec<Option<Id<Material>>>, pub bevel_object: Option<Id<Object>>, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+impl Default for Curve { fn default() -> Self { Self { kind: "CURVE".into(), props: PropBag::new("types/Curve"), name: Default::default(), splines: Default::default(), materials: Default::default(), bevel_object: Default::default(), anim: Default::default(), custom: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Collection { pub name: String, pub objects: Vec<Id<Object>>, pub children: Vec<Id<Collection>>, pub hide_render: bool, pub hide_viewport: bool, pub custom: CustomProps }
 
 /// Render and scene settings, each over Blender's defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Scene {
     pub name: String,
     pub root: Id<Collection>,
@@ -204,11 +253,19 @@ pub struct Scene {
 pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
 impl Scene {
     /// `kind` is one of SCENE_SETTINGS.
-    pub fn get(&self, kind: &str) -> &PropBag { &self.settings[kind] }
+    pub fn get(&self, kind: &str) -> &PropBag {
+        // Files from before a kind existed lack it: Blender's defaults then.
+        static PLAIN: std::sync::LazyLock<BTreeMap<String, PropBag>> = std::sync::LazyLock::new(plain_settings);
+        self.settings.get(kind).or_else(|| PLAIN.get(kind)).unwrap_or_else(|| panic!("'{kind}' is not one of SCENE_SETTINGS"))
+    }
 }
+fn plain_settings() -> BTreeMap<String, PropBag> { SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect() }
+/// The scene of a new document, whose root collection is the first one made.
+impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), custom: Default::default() } } }
 
 /// Everything. Always holds a scene.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Document {
     pub scene: Scene,
     pub objects: Pool<Object>, pub meshes: Pool<Arc<Mesh>>, pub materials: Pool<Material>, pub images: Pool<Image>, pub lights: Pool<Light>, pub cameras: Pool<Camera>, pub worlds: Pool<World>,
@@ -222,8 +279,7 @@ impl Document {
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        let settings = SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect();
-        Self { scene: Scene { name: "Scene".into(), root, camera: None, world: None, frame: 1.0, settings, custom: Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), filepath: None }
+        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), filepath: None }
     }
     pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
     /// Copy on write: evaluated scenes that share the mesh are not disturbed.
