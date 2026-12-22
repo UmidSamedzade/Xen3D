@@ -256,6 +256,7 @@ pub(crate) fn mesh(values: &[f32], dims: [usize; 3], origin: DVec3, voxel: f64, 
     let face_offsets: Vec<u32> = (0..=nq as u32).into_par_iter().map(|i| i * 4).collect();
     let mut m = Mesh { positions, edges, face_offsets, corner_vert, corner_edge, ..Default::default() };
     if !doubles.is_empty() { separate(&mut m, &doubles); }
+    crate::contour::turn_quads(&mut m);
     Ok(m)
 }
 

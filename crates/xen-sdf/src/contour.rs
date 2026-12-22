@@ -295,6 +295,23 @@ fn flat_around(v: &[Vec3; 4], p: Vec3, voxel: f32) -> bool {
     (0..4).all(|i| { let e = v[(i + 1) % 4] - v[i]; e.cross(p - v[i]).dot(n) > voxel * voxel * 0.02 && e.cross(v[(i + 2) % 4] - v[(i + 1) % 4]).dot(n) > 0.0 })
 }
 
+/// Whether a quad is better cut from corner 1 to 3 than from 0 to 2: along the diagonal that keeps both halves facing with it, the shorter one when both do.
+pub(crate) fn other_diagonal(q: [Vec3; 4]) -> bool {
+    let p = |i: usize| q[i];
+    let n = xen_core::newell(q.into_iter()).as_vec3(); let ok = |a: usize, b: usize, d: usize| (p(b) - p(a)).cross(p(d) - p(a)).dot(n) > 0.0;
+    let (d02, d13) = (ok(0, 1, 2) && ok(0, 2, 3), ok(0, 1, 3) && ok(1, 2, 3));
+    d13 && (!d02 || p(1).distance_squared(p(3)) < p(0).distance_squared(p(2)) * 0.99999)
+}
+/// Meshes are drawn, here and in Blender, with quads cut from corner 0 to 2: starts each quad where that is its better diagonal.
+pub(crate) fn turn_quads(m: &mut Mesh) {
+    let Mesh { positions, face_offsets, corner_vert, corner_edge, .. } = m; let positions = &*positions;
+    let at = |c: &[u32]| other_diagonal(std::array::from_fn(|i| positions[c[i] as usize]));
+    if corner_edge.len() == corner_vert.len() && corner_vert.len() == (face_offsets.len() - 1) * 4 && face_offsets.windows(2).all(|w| w[1] - w[0] == 4) {
+        corner_vert.par_chunks_mut(4).zip(corner_edge.par_chunks_mut(4)).with_min_len(4096).for_each(|(c, e)| if at(c) { c.rotate_left(1); e.rotate_left(1); }); return;
+    }
+    for w in face_offsets.windows(2) { let r = w[0] as usize..w[1] as usize; if r.len() == 4 && at(&corner_vert[r.clone()]) { corner_vert[r.clone()].rotate_left(1); if let Some(e) = corner_edge.get_mut(r) { e.rotate_left(1); } } }
+}
+
 /// Fills `edges` and `corner_edge`, numbering edges as `Mesh::rebuild_edges` does (first use in corner order), in linear time.
 pub(crate) fn build_edges(m: &mut Mesh) {
     let nc = m.corner_vert.len();
@@ -380,6 +397,7 @@ pub(crate) fn contour(l: &Lattice, field: Option<&Field>) -> Mesh {
     if safe.len() == before { break m; }
     attempt += 1;
     };
+    turn_quads(&mut m);
     build_edges(&mut m);
     m
 }

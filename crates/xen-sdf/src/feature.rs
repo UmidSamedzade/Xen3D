@@ -5,7 +5,7 @@ use crate::contour::solve_qef;
 use crate::node::Field;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
-use xen_core::{newell, DVec3, Mesh, SmallVec, Vec3};
+use xen_core::{DVec3, Mesh, SmallVec, Vec3};
 
 const NONE: u32 = u32::MAX;
 /// Middles this far from the surface, in voxels, are worth a change.
@@ -147,14 +147,11 @@ impl Surface<'_> {
         if self.merge(v, w) { self.changed.insert(w); for &i in &self.at[w as usize] { let t = self.faces[i as usize]; let c = corners(&t); for k in 0..c.len() { again.push((c[k], c[(k + 1) % c.len()])); } } }
     }
 
-    /// The triangles of a face, a quad cut as `Mesh::loop_tris` cuts it.
+    /// The triangles of a face, a quad cut where `turn_quads` will have it cut.
     fn face_tris(&self, c: &[u32]) -> SmallVec<[Corners; 2]> {
         let t = |a: usize, b: usize, d: usize| [c[a], c[b], c[d]].map(|v| (v, self.p(v)));
         if c.len() == 3 { return SmallVec::from_slice(&[t(0, 1, 2)]); }
-        let p = |i: usize| self.pos[c[i] as usize];
-        let n = newell((0..4).map(p)).as_vec3(); let ok = |a: usize, b: usize, d: usize| (p(b) - p(a)).cross(p(d) - p(a)).dot(n) > 0.0;
-        let (d02, d13) = (ok(0, 1, 2) && ok(0, 2, 3), ok(0, 1, 3) && ok(1, 2, 3));
-        if d13 && (!d02 || p(1).distance_squared(p(3)) < p(0).distance_squared(p(2)) * 0.99999) { SmallVec::from_slice(&[t(0, 1, 3), t(1, 2, 3)]) } else { SmallVec::from_slice(&[t(0, 1, 2), t(0, 2, 3)]) }
+        if crate::contour::other_diagonal(std::array::from_fn(|i| self.pos[c[i] as usize])) { SmallVec::from_slice(&[t(0, 1, 3), t(1, 2, 3)]) } else { SmallVec::from_slice(&[t(0, 1, 2), t(0, 2, 3)]) }
     }
     fn face_keys(&self, i: u32) -> impl Iterator<Item = [i32; 3]> {
         let c = corners(&self.faces[i as usize]);
