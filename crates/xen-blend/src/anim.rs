@@ -29,12 +29,24 @@ impl<'a> Loader<'a> {
     }
     fn fcurve(&self, c: &View<'a>, slot: &str, what: &str) -> Result<FCurve> {
         let path = c.str("rna_path"); let mut cycles = false; let what = format!("{what}, curve '{path}'");
+        let mut modifiers = vec![];
         for m in c.list("modifiers")? {
-            let t = map::name_of("parts/FModifier", "type", m.int("type")); if m.int("flag") & 1 != 0 { self.note(format!("{what}: a muted {t} modifier is not imported")); continue; }
-            let plain = m.has("data>before_mode") && m.int("data>before_mode") == 1 && m.int("data>after_mode") == 1 && m.int("data>before_cycles") == 0 && m.int("data>after_cycles") == 0 && (m.int("flag") & 8 == 0);
-            if t == "CYCLES" && plain { cycles = true; } else { self.note(format!("{what}: its {t} modifier is not imported")); }
+            let Some(m) = self.fmodifier(&m, &what)? else { continue };
+            // A CYCLES modifier has no differences from the defaults when both sides repeat plainly.
+            if m.kind == "CYCLES" && !cycles && modifiers.is_empty() && !m.mute && !m.props.bool("use_restricted_range") && !m.props.bool("use_influence") && ["mode_before", "mode_after"].iter().all(|k| m.props.str(k) == "REPEAT") && m.props.i32("cycles_before") == 0 && m.props.i32("cycles_after") == 0 { cycles = true; } else { modifiers.push(m); }
         }
-        Ok(FCurve { array_index: c.int("array_index").max(0) as u32, group: c.to("grp").map(|g| g.str("name")).unwrap_or_default(), slot: slot.into(), extrapolation: map::text(c, "FCurve", "extrapolation"), mute: map::flag(c, "FCurve", "mute"), keys: self.keys(c, &what)?, cycles, data_path: path, ..Default::default() })
+        Ok(FCurve { array_index: c.int("array_index").max(0) as u32, group: c.to("grp").map(|g| g.str("name")).unwrap_or_default(), slot: slot.into(), extrapolation: map::text(c, "FCurve", "extrapolation"), mute: map::flag(c, "FCurve", "mute"), keys: self.keys(c, &what)?, cycles, modifiers, data_path: path, auto_smoothing: map::text(c, "FCurve", "auto_smoothing") })
+    }
+    fn fmodifier(&self, m: &View<'a>, what: &str) -> Result<Option<FModifier>> {
+        let t = map::name_of("parts/FModifier", "type", m.int("type")); let schema = format!("types/FModifier_{t}");
+        if schema::type_def(&schema).is_none() { self.note(format!("{what}: a curve modifier of type {} is not imported", m.int("type"))); return Ok(None); }
+        let mut o = FModifier { kind: t.into(), props: PropBag::new(schema), ..Default::default() }; self.fill(&mut o.props, m, what); o.mute = o.props.bool("mute");
+        match t {
+            "GENERATOR" => { let c = cast::<f32>(m.raw("data>coefficients").unwrap_or(&[]), usize::try_from(m.int("data>arraysize")).unwrap_or(0), "curve modifier")?; o.props.set_raw("coefficients", PropValue::Floats(c.into_iter().map(|x| x as f64).collect())); }
+            "ENVELOPE" => if let Some(e) = m.to("data") { o.points = e.array("data", usize::try_from(e.int("totvert")).unwrap_or(0))?.iter().map(|p| [p.f32("time"), p.f32("min"), p.f32("max")]).collect(); },
+            _ => {}
+        }
+        Ok(Some(o))
     }
     fn keys(&self, c: &View<'a>, what: &str) -> Result<Vec<Keyframe>> {
         let n = usize::try_from(c.int("totvert")).map_err(|_| invalid("negative key count"))?;
@@ -55,7 +67,8 @@ impl<'a> Loader<'a> {
         let Some(a) = v.to("adt") else { return Ok(AnimData::default()) }; let mut o = AnimData::default();
         if let Some(DataRef::Action(i)) = self.data_ref(v.owner, a.ptr("action")) { o.action = Some(i); }
         if let Some(b) = self.f.find(v.owner, a.ptr("action")) { o.action_slot = self.slots(&self.f.view(b)?)?.get(&a.int("slot_handle")).cloned().unwrap_or_default(); }
-        if a.ptr("nla_tracks.first") != 0 { self.note(format!("{what} has NLA tracks: not imported")); }
+        let t = |p: &str| map::text(&a, "AnimData", p); o.use_nla = map::flag(&a, "AnimData", "use_nla"); o.influence = a.f32("act_influence"); (o.blend, o.hold) = (t("action_blend_type"), t("action_extrapolation"));
+        for t in a.list("nla_tracks")? { o.nla.push(NlaTrack { name: t.str("name"), mute: track_flag(&t, "mute"), solo: track_flag(&t, "is_solo"), strips: self.strips(&t, 0, what)? }); }
         for c in a.list("drivers")? {
             let path = format!("{prefix}{}", c.str("rna_path")); let w = format!("{what}, driver of '{path}'"); let Some(d) = c.to("driver") else { return Err(invalid(format!("{w} is missing"))) };
             let mut polynomial = vec![];
@@ -70,9 +83,20 @@ impl<'a> Loader<'a> {
             }
             let keys = self.keys(&c, &w)?; let mute = map::flag(&c, "FCurve", "mute");
             if d.int("flag") & 64 != 0 { self.note(format!("{w} uses 'self', which is not supported")); }
-            o.drivers.push(Driver { data_path: path, array_index: c.int("array_index").max(0) as u32, kind: map::name_of("parts/Driver", "type", d.int("type")).into(), expression: d.str("expression"), vars, keys, polynomial, mute, ..Default::default() });
+            o.drivers.push(Driver { data_path: path, array_index: c.int("array_index").max(0) as u32, kind: map::name_of("parts/Driver", "type", d.int("type")).into(), expression: d.str("expression"), vars, keys, polynomial, mute, extrapolation: map::text(&c, "FCurve", "extrapolation") });
         }
         Ok(o)
+    }
+    fn strips(&self, t: &View<'a>, depth: u32, what: &str) -> Result<Vec<NlaStrip>> {
+        if depth > 32 { return Err(invalid(format!("the NLA strips of {what} nest too deeply"))); }
+        t.list("strips")?.iter().map(|s| {
+            let name = s.str("name"); let w = format!("{what}, NLA strip '{name}'"); let mut props = PropBag::new("types/NlaStrip"); self.fill(&mut props, s, &w);
+            for k in ["action", "frame_start", "frame_end", "frame_start_raw", "frame_end_raw", "frame_start_ui", "action_frame_start", "last_slot_identifier"] { props.values.remove(k); }
+            let action = match self.data_ref(s.owner, s.ptr("act")) { Some(DataRef::Action(i)) => Some(i), _ => None };
+            let slot = match self.f.find(s.owner, s.ptr("act")) { Some(b) => self.slots(&self.f.view(b)?)?.get(&s.int("action_slot_handle")).cloned(), None => None }.unwrap_or_default();
+            if s.ptr("modifiers.first") != 0 { self.note(format!("{w}: its curve modifiers are not imported")); }
+            Ok(NlaStrip { kind: map::name_of("parts/NlaStrip", "type", s.int("type")).into(), action, slot, frame_start: s.f32("start"), frame_end: s.f32("end"), action_start: s.f32("actstart"), action_end: s.f32("actend"), mute: props.bool("mute"), curves: s.list("fcurves")?.iter().map(|c| self.fcurve(c, "", &w)).collect::<Result<_>>()?, strips: self.strips(s, depth + 1, what)?, props, name })
+        }).collect()
     }
     fn driver_target(&self, t: &View<'a>, what: &str) -> DriverTarget {
         let mut path = t.str("rna_path"); let mut id = self.data_ref(t.owner, t.ptr("id"));
@@ -103,3 +127,4 @@ impl<'a> Loader<'a> {
         Ok(())
     }
 }
+fn track_flag(t: &View, k: &str) -> bool { map::props("types/NlaTrack").iter().find(|p| p.name == k).and_then(|p| p.read(t, &|_| None).ok().flatten()).and_then(|x| x.as_bool()).unwrap_or(false) }

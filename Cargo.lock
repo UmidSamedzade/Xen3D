@@ -3075,10 +3075,14 @@ name = "xen-blend"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam",
+ "indexmap",
  "rayon",
  "serde_json",
  "smallvec",
+ "xen-anim",
  "xen-core",
+ "xen-io",
  "zstd",
 ]
 

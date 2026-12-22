@@ -29,8 +29,8 @@ pub struct BlendFile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Num { I8, U8, I16, U16, I32, U32, I64, U64, F32, F64, Other }
-fn num(t: &str) -> Num {
+pub(crate) enum Num { I8, U8, I16, U16, I32, U32, I64, U64, F32, F64, Other }
+pub(crate) fn num(t: &str) -> Num {
     match t { "char" | "uchar" | "bool" => Num::U8, "int8_t" => Num::I8, "short" => Num::I16, "ushort" => Num::U16, "int" => Num::I32, "uint32_t" => Num::U32, "int64_t" => Num::I64, "uint64_t" => Num::U64, "float" => Num::F32, "double" => Num::F64, _ => Num::Other }
 }
 
@@ -138,8 +138,8 @@ impl BlendFile {
     pub fn id_blocks(&self, code: &[u8; 2]) -> Vec<u32> { (0..self.blocks.len() as u32).filter(|&i| { let c = self.blocks[i as usize].code; c[..2] == code[..] && c[2..] == [0, 0] }).collect() }
 }
 
-type Dna = (Vec<String>, Vec<Option<u32>>, Vec<Struct>);
-fn parse_dna(d: &[u8]) -> Result<Dna> {
+pub(crate) type Dna = (Vec<String>, Vec<Option<u32>>, Vec<Struct>);
+pub(crate) fn parse_dna(d: &[u8]) -> Result<Dna> {
     let mut c = Cur { d, p: 0 };
     c.tag(b"SDNA")?; c.tag(b"NAME")?; let names = c.strings()?; c.tag(b"TYPE")?; let types = c.strings()?;
     c.tag(b"TLEN")?; let sizes: Vec<usize> = types.iter().map(|_| c.u16()).collect::<Result<_>>()?; c.align();

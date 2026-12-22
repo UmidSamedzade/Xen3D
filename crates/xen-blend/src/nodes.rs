@@ -48,11 +48,11 @@ impl<'a> Loader<'a> {
 
     /// The tree, and the kinds of nodes in it that Blender 5.2's tables do not have.
     pub fn tree(&self, t: &View<'a>, what: &str) -> Result<(NodeTree, Vec<String>)> {
-        let geometry = t.str("idname") == "GeometryNodeTree" || t.int("type") == 3; let mut o = NodeTree::default(); let mut unknown = vec![];
+        let own = match t.str("idname").as_str() { "GeometryNodeTree" => "geometry_nodes", "CompositorNodeTree" => "compositor_nodes", _ if t.int("type") == 3 => "geometry_nodes", _ => "shader_nodes" }; let mut o = NodeTree::default(); let mut unknown = vec![];
         let mut sockets: HashMap<u64, usize> = HashMap::new(); let mut names: HashMap<u64, String> = HashMap::new();
         for n in t.list("nodes")? {
             let (idname, name) = (n.str("idname"), n.str("name")); let w = format!("{what}, node '{name}'");
-            let table = [if geometry { "geometry_nodes" } else { "shader_nodes" }, "shader_nodes", "geometry_nodes"].into_iter().find(|t| schema::type_def(&format!("{t}/{idname}")).is_some());
+            let table = [own, "shader_nodes", "geometry_nodes"].into_iter().find(|t| schema::type_def(&format!("{t}/{idname}")).is_some());
             if table.is_none() { self.note(format!("{w} has the type {idname}, which Xen3D does not know: only its sockets are imported")); unknown.push(idname.clone()); }
             let mut props = PropBag::new(format!("{}/{idname}", table.unwrap_or("shader_nodes"))); let key = props.schema.clone(); self.fill(&mut props, &n, &w); self.node_storage(&n, &idname, &mut props, &w)?;
             let items = if idname == "GeometryNodeMenuSwitch" { self.switch_items(&n) } else { None }; let group = match self.data_ref(n.owner, n.ptr("id")) { Some(DataRef::NodeGroup(g)) => Some(g), _ => None };
@@ -88,11 +88,7 @@ impl<'a> Loader<'a> {
     fn node_storage(&self, n: &View<'a>, idname: &str, props: &mut PropBag, what: &str) -> Result<()> {
         let Some(s) = n.to("storage") else { return Ok(()) };
         match s.kind() {
-            "ColorBand" => {
-                let k = |p, f| map::name_of("parts/ColorRamp", p, s.int(f)).to_string();
-                let stops = (0..s.int("tot").clamp(0, 32)).filter_map(|i| s.sub(&format!("data[{i}]"))).map(|c| ColorStop { position: c.f32("pos"), color: [c.f32("r"), c.f32("g"), c.f32("b"), c.f32("a")] }).collect();
-                props.set_raw("color_ramp", PropValue::Ramp(ColorRamp { stops, interpolation: k("interpolation", "ipotype"), color_mode: k("color_mode", "color_mode"), hue_interpolation: k("hue_interpolation", "ipotype_hue") }));
-            }
+            "ColorBand" => props.set_raw("color_ramp", PropValue::Ramp(color_band(&s))),
             "CurveMapping" => props.set_raw("mapping", PropValue::Curves(self.curve_mapping(&s)?)),
             "NodeImageLayer" | "NodeShaderScript" | "NodeScript" => self.note(format!("{what}: script code is not imported")),
             _ => {}
@@ -113,13 +109,12 @@ impl<'a> Loader<'a> {
 
     pub fn node_group(&self, t: &View<'a>) -> Result<NodeGroup> {
         let name = t.id_name(); let what = format!("node group '{name}'"); let (tree, _) = self.tree(t, &what)?; let (mut inputs, mut outputs) = (vec![], vec![]);
-        if t.ptr("adt") != 0 && (t.ptr("adt>action") != 0 || t.ptr("adt>drivers.first") != 0) { self.note(format!("{what}: animation of a node group is not imported")); }
         if let Some(root) = t.sub("tree_interface.root_panel") { self.interface(t, &root, 0, &what, &mut inputs, &mut outputs)?; }
         // Before 4.0 the interface was two socket lists.
         if inputs.is_empty() && outputs.is_empty() && self.f.version < 400 {
             for (list, o) in [("inputs", &mut inputs), ("outputs", &mut outputs)] { for s in t.list(list)? { let kind = map::name_of("parts/NodeSocket", "type", s.int("type")); o.push(Socket { name: s.str("name"), identifier: s.str("identifier"), kind: kind.into(), default: self.socket_value(kind, s.to("default_value"), &|_| None, &what), hide_value: map::flag(&s, "NodeSocket", "hide_value") }); } }
         }
-        Ok(NodeGroup { kind: if t.str("idname") == "GeometryNodeTree" { "GeometryNodeTree" } else { "ShaderNodeTree" }.into(), tree, inputs, outputs, anim: AnimData::default(), custom: self.custom(t, "id.properties"), name })
+        Ok(NodeGroup { kind: t.str("idname"), tree, inputs, outputs, anim: self.anim(t, "", &what)?, custom: self.custom(t, "id.properties"), name })
     }
     fn interface(&self, t: &View<'a>, panel: &View<'a>, depth: u32, what: &str, inputs: &mut Vec<Socket>, outputs: &mut Vec<Socket>) -> Result<()> {
         if depth > 32 { return Err(invalid(format!("the interface panels of {what} nest too deeply"))); }
@@ -135,4 +130,9 @@ impl<'a> Loader<'a> {
         }
         Ok(())
     }
+}
+pub(crate) fn color_band(s: &View) -> ColorRamp {
+    let k = |p, f| map::name_of("parts/ColorRamp", p, s.int(f)).to_string();
+    let stops = (0..s.int("tot").clamp(0, 32)).filter_map(|i| s.sub(&format!("data[{i}]"))).map(|c| ColorStop { position: c.f32("pos"), color: [c.f32("r"), c.f32("g"), c.f32("b"), c.f32("a")] }).collect();
+    ColorRamp { stops, interpolation: k("interpolation", "ipotype"), color_mode: k("color_mode", "color_mode"), hue_interpolation: k("hue_interpolation", "ipotype_hue") }
 }

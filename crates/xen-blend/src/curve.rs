@@ -10,7 +10,7 @@ impl<'a> Loader<'a> {
         if font { if let Some(s) = v.array("strinfo", usize::try_from(v.int("len_wchar")).unwrap_or(0)).ok().filter(|s| s.iter().any(|c| c.int("flag") & 63 != 0 || c.f32("kern") != 0.0 || c.int("mat_nr") != 0)) { self.note(format!("{what}: body_format (style, material and kerning of single letters, {} letters) is not imported", s.len())); }
             let boxes = v.array("tb", usize::try_from(v.int("totbox")).unwrap_or(0))?; props.set_raw("text_boxes", PropValue::Floats(boxes.iter().flat_map(|b| ["x", "y", "w", "h"].map(|k| b.f32(k) as f64)).collect())); }
         if v.ptr("key") != 0 { self.note(format!("{what}: shape keys of curves are not imported")); }
-        if props.str("bevel_mode") == "PROFILE" { self.note(format!("{what}: its custom bevel profile is not imported")); }
+        if let Some(p) = v.to("bevel_profile").filter(|_| props.str("bevel_mode") == "PROFILE") { props.set_raw("bevel_profile", PropValue::Curves(profile(&p)?)); }
         let mut splines = vec![];
         for n in v.list("nurb")? {
             let kind = map::name_of("parts/Spline", "type", n.int("type") & 7); if kind.is_empty() { self.note(format!("{what}: a spline of type {} is not imported", n.int("type"))); continue; }

@@ -1,7 +1,7 @@
 """Minimal reader of an uncompressed .blend file's block list and struct table, from the file's own self-description. Used by probe.py."""
 import struct, re
 class Field:
-    __slots__ = ('name', 'type', 'ptr', 'dims', 'count', 'offset', 'size')
+    __slots__ = ('name', 'full', 'type', 'ptr', 'dims', 'count', 'offset', 'size')
 class Blend:
     def __init__(self, data):
         self.data = data
@@ -35,7 +35,7 @@ class Blend:
             t, nf = struct.unpack_from('<HH', d, p); p += 4; off = 0; fs = []
             for _ in range(nf):
                 ft, fn = struct.unpack_from('<HH', d, p); p += 4; f = Field(); full = names[fn]
-                f.type = self.types[ft]; f.ptr = full.count('*'); f.dims = [int(x) for x in re.findall(r'\[(\d+)\]', full)]
+                f.full = full; f.type = self.types[ft]; f.ptr = full.count('*'); f.dims = [int(x) for x in re.findall(r'\[(\d+)\]', full)]
                 f.name = re.match(r'[(*]*(\w+)', full).group(1); f.count = 1
                 for x in f.dims: f.count *= x
                 f.offset = off; f.size = (8 if f.ptr else self.sizes[ft]) * f.count; off += f.size; fs.append(f)

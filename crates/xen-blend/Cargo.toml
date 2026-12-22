@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 xen-core.workspace = true
+xen-anim.workspace = true
+xen-io.workspace = true
+glam.workspace = true
+indexmap.workspace = true
 rayon.workspace = true
 zstd.workspace = true
 serde_json.workspace = true

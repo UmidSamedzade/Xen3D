@@ -45,10 +45,28 @@ impl<'a> Loader<'a> {
 
     // --- custom properties
     pub fn custom(&self, v: &View<'a>, field: &str) -> CustomProps {
-        let mut o = CustomProps::new(); if let Some(g) = v.to(field) { self.group(&g, "", 0, &mut o); }
+        let mut o = CustomProps::new(); let Some(g) = v.to(field) else { return o }; let Ok(items) = g.list("data.group") else { self.note("custom properties are damaged"); return o };
+        for p in items {
+            let name = p.str("name"); let v = match p.int("type") {
+                // Dictionaries, lists of them and whole numbers travel as JSON (python/bpy/_rna.py).
+                6 | 9 => self.json(&p, 0).map(|j| PropValue::Str(format!("\u{1}json:{j}"))), 5 if matches!(p.int("subtype"), 1 | 10) => self.json(&p, 0).map(|j| PropValue::Str(format!("\u{1}json:{j}"))), _ => self.idprop(&p) };
+            let Some(v) = v else { self.note(format!("custom property '{name}' has a type Xen3D cannot hold")); continue };
+            if let Some(u) = p.to("ui_data") {
+                let mut j = serde_json::Map::new(); let whole = u.kind() == "IDPropertyUIDataInt"; if whole || u.kind() == "IDPropertyUIDataFloat" { for k in ["min", "max", "soft_min", "soft_max", "step", "precision", "default_value"] { if let Some(x) = u.num(k, 0) { j.insert(if k == "default_value" { "default" } else { k }.into(), if whole { (x as i64).into() } else { x.into() }); } } }
+                let t = u.str("base.description"); if !t.is_empty() { j.insert("description".into(), t.into()); } if !j.is_empty() { o.insert(format!("_xen:ui:{name}"), serde_json::Value::from(j).to_string().into()); }
+            }
+            o.insert(name, v);
+        }
         // Before 5.0 add-on settings shared this place.
-        if self.f.version < 500 { o.retain(|k, _| k != "cycles" && !k.starts_with("cycles.") && !k.starts_with("cycles_")); }
+        if self.f.version < 500 { o.retain(|k, _| k != "cycles" && !k.starts_with("cycles_")); }
         o
+    }
+    fn json(&self, p: &View<'a>, depth: u32) -> Option<serde_json::Value> {
+        use serde_json::Value as J; if depth > 32 { return None; }
+        Some(match p.int("type") {
+            6 => J::Object(p.list("data.group").ok()?.iter().filter_map(|q| Some((q.str("name"), self.json(q, depth + 1)?))).collect()), 9 => J::Array(p.array("data.pointer", usize::try_from(p.int("len")).ok()?).ok()?.iter().map(|q| self.json(q, depth + 1)).collect::<Option<_>>()?),
+            t => { let sub = p.int("subtype"); match self.idprop(p)? { PropValue::Int(i) => i.into(), PropValue::Float(f) => f.into(), PropValue::Bool(b) => b.into(), PropValue::Str(s) => s.into(), PropValue::Floats(v) => J::Array(v.into_iter().map(|x| if t == 5 && sub == 1 { (x as i64).into() } else if t == 5 && sub == 10 { (x != 0.0).into() } else { x.into() }).collect()), PropValue::Ref(_) => J::String(p.to("data.pointer")?.id_name()), _ => J::Null } }
+        })
     }
     /// Groups flatten to "group.name".
     pub fn group(&self, g: &View<'a>, prefix: &str, depth: u32, o: &mut CustomProps) {
@@ -89,7 +107,7 @@ impl<'a> Loader<'a> {
         let name = v.id_name(); let mut o = Object::new(&name, ObjectData::Empty);
         if v.ptr("data") != 0 {
             o.data = match self.data_ref(v.owner, v.ptr("data")) {
-                Some(DataRef::Mesh(i)) => ObjectData::Mesh(i), Some(DataRef::Curve(i)) => ObjectData::Curve(i), Some(DataRef::Light(i)) => ObjectData::Light(i), Some(DataRef::Camera(i)) => ObjectData::Camera(i), Some(DataRef::Armature(i)) => ObjectData::Armature(i),
+                Some(DataRef::Mesh(i)) => ObjectData::Mesh(i), Some(DataRef::Curve(i)) => ObjectData::Curve(i), Some(DataRef::Light(i)) => ObjectData::Light(i), Some(DataRef::Camera(i)) => ObjectData::Camera(i), Some(DataRef::Armature(i)) => ObjectData::Armature(i), Some(DataRef::Block(i)) => ObjectData::Block(i),
                 _ if v.int("type") == 0 => ObjectData::Empty,
                 _ => { let k = self.f.find(v.owner, v.ptr("data")).map(|b| kind_name(&self.f.blocks[b as usize].code)).unwrap_or("missing"); self.note(format!("object '{name}' holds {k} data, which is not imported: it is an empty here")); ObjectData::Empty }
             };
@@ -121,8 +139,8 @@ impl<'a> Loader<'a> {
         let slots = usize::try_from(v.int("totcol")).unwrap_or(0);
         if let (Some(bits), Ok(m)) = (v.raw("matbits"), self.materials(v, "mat", slots)) { for (i, m) in m.into_iter().enumerate() { if bits.get(i).is_some_and(|b| *b != 0) { o.material_overrides.insert(i as u32, m); } } }
         o.custom = self.custom(v, "id.properties"); self.cycles_extra(v, &mut o.props); o.anim = self.anim(v, "", &format!("object '{name}'"))?;
-        for (field, what) in [("particlesystem.first", "particle systems"), ("soft", "a soft body"), ("rigidbody_object", "rigid body settings"), ("rigidbody_constraint", "a rigid body constraint"), ("shader_fx.first", "grease pencil effects"), ("light_linking", "light linking")] { if v.ptr(field) != 0 { self.note(format!("object '{name}' has {what}: not imported")); } }
-        if v.to("pd").is_some_and(|p| p.int("forcefield") != 0 || p.int("deflect") != 0) { self.note(format!("object '{name}' has a force field or collision settings: not imported")); }
+        self.object_groups(v, &mut o, &format!("object '{name}'"))?;
+        if v.ptr("shader_fx.first") != 0 { self.note(format!("object '{name}' has grease pencil effects: not imported")); }
         Ok(o)
     }
     /// Add-on settings kept as raw named values, e.g. "cycles.is_caustics_caster".
@@ -147,13 +165,15 @@ impl<'a> Loader<'a> {
             "MULTIRES" => self.note(format!("{what}: sculpted multires detail is not imported")),
             "SURFACE_DEFORM" | "MESH_DEFORM" | "LAPLACIANDEFORM" => self.note(format!("{what}: its binding is not imported; it has to be bound again")),
             "CORRECTIVE_SMOOTH" if m.props.str("rest_source") == "BIND" => self.note(format!("{what}: its bound rest shape is not imported; it has to be bound again")),
-            "CLOTH" | "SOFT_BODY" | "FLUID" | "DYNAMIC_PAINT" | "OCEAN" | "PARTICLE_SYSTEM" | "PARTICLE_INSTANCE" | "EXPLODE" | "COLLISION" => self.note(format!("{what} is a {kind} simulation: its caches and detailed settings are not imported")),
+            "CLOTH" | "FLUID" | "DYNAMIC_PAINT" => { self.modifier_groups(v, &mut m, &what)?; self.note(format!("{what}: its simulation cache is not imported")); }
+            "PARTICLE_SYSTEM" => if let Some(p) = v.to("psys") { m.props.set_raw("particle_system", p.str("name")); },
+            "EXPLODE" => { let g = v.f.view(v.owner).map(|o| self.group_names(&o)).unwrap_or_default(); self.fill_groups(&mut m.props, v, &what, &g); }
             _ => {}
         }
         for (field, key) in [("curfalloff", "falloff_curve"), ("cmap_curve", "map_curve"), ("curve_profile", "custom_profile"), ("custom_profile", "custom_profile")] {
             let Some(c) = v.to(field) else { continue };
             if c.kind() == "CurveMapping" { m.props.set_raw(key, PropValue::Curves(self.curve_mapping(&c)?)); }
-            else if c.kind() == "CurveProfile" { let pts = c.array("path", usize::try_from(c.int("path_len")).unwrap_or(0))?; m.props.set_raw(key, PropValue::Curves(CurveMap { curves: vec![pts.iter().map(|p| CurvePoint { x: p.f32("x"), y: p.f32("y"), handle: (match p.int("h1") { 2 => "VECTOR", 0 => "FREE", 3 => "ALIGNED", _ => "AUTO" }).into() }).collect()], use_clip: true, clip_min: [0.0; 2], clip_max: [1.0; 2], extend: "HORIZONTAL".into() })); }
+            else if c.kind() == "CurveProfile" { m.props.set_raw(key, PropValue::Curves(profile(&c)?)); }
         }
         Ok(Some(m))
     }
@@ -247,9 +267,7 @@ impl<'a> Loader<'a> {
         let name = if root { "Scene Collection".into() } else { v.id_name() };
         let objects = v.list("gobject")?.iter().filter_map(|c| self.object_ref(c, "ob")).collect();
         let children = v.list("children")?.iter().filter_map(|c| match self.data_ref(c.owner, c.ptr("collection")) { Some(DataRef::Collection(i)) => Some(i), _ => None }).collect();
-        if vec3(v.floats("dupli_ofs")) != Vec3::ZERO { self.note(format!("collection '{name}' has an instance offset {:?}, kept as the custom property 'instance_offset'", v.floats::<3>("dupli_ofs"))); }
-        let mut custom = self.custom(v, "id.properties"); let off: [f32; 3] = v.floats("dupli_ofs"); if off != [0.0; 3] { custom.insert("instance_offset".into(), off.into()); }
-        Ok(Collection { objects, children, hide_render: map::flag(v, "Collection", "hide_render"), hide_viewport: map::flag(v, "Collection", "hide_viewport"), custom, name, ..Default::default() })
+        Ok(Collection { objects, children, hide_render: map::flag(v, "Collection", "hide_render"), hide_viewport: map::flag(v, "Collection", "hide_viewport"), custom: self.custom(v, "id.properties"), name, instance_offset: vec3(v.floats("dupli_ofs")) })
     }
     fn image(&self, v: &View<'a>) -> Result<Image> {
         let name = v.id_name(); let what = format!("image '{name}'"); let mut props = PropBag::new("types/Image"); self.fill(&mut props, v, &what);
@@ -300,7 +318,9 @@ impl<'a> Loader<'a> {
         }
         if v.int("view_settings.flag") & 1 != 0 && let Some(c) = v.to("view_settings.curve_mapping") { let c = self.curve_mapping(&c)?; if let Some(b) = d.scene.settings.get_mut("ColorManagedViewSettings") { b.set_raw("curve_mapping", PropValue::Curves(c)); } }
         d.scene.custom = self.custom(v, "id.properties");
-        for (f, w) in [("adt>action", "scene animation"), ("adt>drivers.first", "scene drivers"), ("ed>seqbase.first", "video sequences"), ("nodetree", "compositor nodes"), ("compositing_node_group", "compositor nodes"), ("rigidbody_world", "the rigid body world"), ("set", "the background scene")] { if v.ptr(f) != 0 { self.note(format!("{w} of the scene: not imported")); } }
+        d.scene.anim = self.anim(v, "", "the scene")?; d.scene.nested = self.groups(v, crate::blocks::SCENE, "the scene", &[]);
+        if let Some(DataRef::NodeGroup(g)) = self.data_ref(v.owner, v.ptr("compositing_node_group")) { d.scene.compositor = Some(g); }
+        for (f, w) in [("ed>seqbase.first", "video sequences"), ("nodetree", "the compositor nodes of an old file"), ("set", "the background scene")] { if v.ptr(f) != 0 { self.note(format!("{w} of the scene: not imported")); } }
         if let Some(c) = v.to("master_collection") { *d.collections.get_mut(d.scene.root).ok_or_else(|| XenError::invalid("the document has no root collection"))? = self.collection(&c, true)?; }
         // View layer switches change what is rendered, and the document has no view layers.
         let layers = v.list("view_layers")?; if layers.len() > 1 { self.note(format!("{} view layers: only '{}' is imported", layers.len(), layers[0].str("name"))); }
@@ -342,15 +362,16 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     for b in f.id_blocks(b"CU") { let v = f.view(b)?; if v.list("nurb")?.iter().any(|n| n.int("pntsv") > 1) { l.note(format!("surface '{}' is not imported", v.id_name())); } else { cu.push(b); } }
     let hair = f.id_blocks(b"CV"); let curves: Vec<u32> = cu.iter().chain(&hair).copied().collect();
     let mut nt = vec![];
-    for b in f.id_blocks(b"NT") { let v = f.view(b)?; let k = v.str("idname"); if k == "ShaderNodeTree" || k == "GeometryNodeTree" { nt.push(b); } else { l.note(format!("node group '{}' is a {k}: not imported", v.id_name())); } }
+    for b in f.id_blocks(b"NT") { let v = f.view(b)?; let k = v.str("idname"); if matches!(k.as_str(), "ShaderNodeTree" | "GeometryNodeTree" | "CompositorNodeTree") { nt.push(b); } else { l.note(format!("node group '{}' is a {k}: not imported", v.id_name())); } }
     macro_rules! hand { ($v:expr, $k:ident, $first:expr) => { for (i, b) in $v.iter().enumerate() { l.refs.insert(*b, DataRef::$k(Id::from_raw((i + $first) as u32, 1))); } } }
     hand!(ob, Object, 0); hand!(me, Mesh, 0); hand!(ma, Material, 0); hand!(im, Image, 0); hand!(la, Light, 0); hand!(ca, Camera, 0); hand!(wo, World, 0); hand!(ar, Armature, 0); hand!(ac, Action, 0); hand!(curves, Curve, 0); hand!(gr, Collection, 1); hand!(nt, NodeGroup, 0);
+    let pool: Vec<u32> = [b"LT", b"MB", b"VO", b"PT", b"TE", b"PA"].iter().flat_map(|c| f.id_blocks(c)).collect(); hand!(pool, Block, 0);
     let l = &l; let mut d = Document::new();
     fn all<'a, T: Send>(l: &Loader<'a>, b: &[u32], f: impl Fn(&View<'a>) -> Result<T> + Sync) -> Result<Vec<T>> { b.par_iter().map(|&i| f(&l.f.view(i)?)).collect() }
     macro_rules! put { ($pool:ident, $b:expr, $f:expr) => { for x in all(l, $b, $f)? { d.$pool.insert(x); } } }
     let ((meshes, objects), (hairs, rest)) = rayon::join(|| rayon::join(|| all(l, &me, |v| l.mesh(v)), || all(l, &ob, |v| l.object(v))), || rayon::join(|| all(l, &curves, |v| if v.kind() == "Curves" { l.hair(v) } else { l.curve(v) }), || all(l, &ac, |v| l.action(v))));
     for m in meshes? { d.meshes.insert(std::sync::Arc::new(m)); } for o in objects? { d.objects.insert(o); } for c in hairs? { d.curves.insert(c); } for a in rest? { d.actions.insert(a); }
-    put!(materials, &ma, |v| l.material(v)); put!(images, &im, |v| l.image(v)); put!(lights, &la, |v| l.light(v)); put!(cameras, &ca, |v| l.camera(v)); put!(worlds, &wo, |v| l.world(v)); put!(armatures, &ar, |v| l.armature(v)); put!(collections, &gr, |v| l.collection(v, false)); put!(node_groups, &nt, |v| l.node_group(v));
+    put!(materials, &ma, |v| l.material(v)); put!(images, &im, |v| l.image(v)); put!(lights, &la, |v| l.light(v)); put!(cameras, &ca, |v| l.camera(v)); put!(worlds, &wo, |v| l.world(v)); put!(armatures, &ar, |v| l.armature(v)); put!(collections, &gr, |v| l.collection(v, false)); put!(node_groups, &nt, |v| l.node_group(v)); put!(blocks, &pool, |v| l.any_block(v));
     l.prefix_tree_actions(&mut d, &ma, &wo, &la)?;
     let scenes = f.id_blocks(b"SC"); let current = f.blocks.iter().position(|b| &b.code == b"GLOB").and_then(|g| f.view(g as u32).ok()).map(|g| g.ptr("curscene")).and_then(|p| f.find(u32::MAX, p));
     if let Some(&s) = current.as_ref().filter(|c| scenes.contains(c)).or(scenes.first()) {
@@ -363,11 +384,13 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     for b in f.blocks.iter().enumerate().filter(|b| b.1.code[2..] == [0, 0]) {
         let v = || f.view(b.0 as u32).map(|v| v.id_name()).unwrap_or_default();
         match &b.1.code[..2] {
-            b"TX" | b"TE" | b"LT" | b"MB" | b"SK" | b"LP" | b"VO" | b"GD" | b"GP" | b"PT" | b"SO" | b"PA" | b"MC" | b"MS" | b"CF" | b"LS" => n.push(format!("{} '{}' is not imported", kind_name(&b.1.code), v())),
+            b"SK" | b"LP" | b"GD" | b"GP" | b"SO" | b"MC" | b"MS" | b"CF" | b"LS" => n.push(format!("{} '{}' is not imported", kind_name(&b.1.code), v())),
             b"ID" => { let x = f.view(b.0 as u32)?; n.push(format!("'{}' is linked from another file ({}): not imported", x.str(if x.kind() == "ID" { "name" } else { "id.name" }), x.to(if x.kind() == "ID" { "lib" } else { "id.lib" }).map(|l| l.str(if l.has("filepath") { "filepath" } else { "name" })).unwrap_or_default())); }
             _ => {}
         }
     }
+    let texts: serde_json::Map<String, serde_json::Value> = f.id_blocks(b"TX").iter().map(|b| { let v = f.view(*b)?; let l: Vec<String> = v.list("lines")?.iter().map(|x| x.str("line")).collect(); Ok((v.id_name(), serde_json::json!({ "text": l.join("\n"), "module": v.int("flags") & 16 != 0 }))) }).collect::<Result<_>>()?;
+    if !texts.is_empty() { d.scene.custom.insert("_xen:state".into(), serde_json::json!({ "texts": texts }).to_string().into()); }
     n.push("window layout, workspaces, brushes and tool settings are not imported".into());
     let mut seen = HashSet::new(); n.retain(|x| seen.insert(x.clone())); n.sort(); Ok((d, n))
 }
@@ -383,4 +406,9 @@ fn no_loops<T>(what: &str, items: impl Iterator<Item = (Id<T>, String, Vec<Id<T>
         }
     }
     Ok(())
+}
+/// A bevel profile's points, as one curve.
+pub(crate) fn profile(c: &View) -> Result<CurveMap> {
+    let pts = c.array("path", usize::try_from(c.int("path_len")).unwrap_or(0))?; let h = |x: i64| match x { 2 => "VECTOR", 0 => "FREE", 3 => "ALIGNED", _ => "AUTO" };
+    Ok(CurveMap { curves: vec![pts.iter().map(|p| CurvePoint { x: p.f32("x"), y: p.f32("y"), handle: h(p.int("h1")).into() }).collect()], use_clip: true, clip_min: [0.0; 2], clip_max: [1.0; 2], extend: "HORIZONTAL".into() })
 }

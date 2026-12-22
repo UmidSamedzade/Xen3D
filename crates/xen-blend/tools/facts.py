@@ -2,7 +2,7 @@
 examples/blendfacts.rs writes the same from xen-blend; tools/compare.py compares the two.
 Run: blender -b --factory-startup --python tools/facts.py -- schema-folder file.blend OUT [more file/OUT pairs]"""
 import bpy, json, os, sys, time, numpy as np
-A = sys.argv[sys.argv.index('--') + 1:]; SCHEMA = {n: json.load(open(os.path.join(A[0], n + '.json'))) for n in ('types', 'modifiers', 'constraints', 'shader_nodes', 'geometry_nodes')}
+A = sys.argv[sys.argv.index('--') + 1:]; SCHEMA = {n: json.load(open(os.path.join(A[0], n + '.json'))) for n in ('types', 'modifiers', 'constraints', 'shader_nodes', 'geometry_nodes', 'compositor_nodes')}
 F, ARR, BIN = {}, {}, None
 def val(v):
     if v is None or isinstance(v, (bool, int, str)): return v
@@ -32,20 +32,49 @@ def custom(key, o):
     def group(p, g):
         for k in g.keys():
             v = g[k]
+            if isinstance(v, list): v = json.dumps([x.to_dict() for x in v], sort_keys=True)
             if hasattr(v, 'keys') and not isinstance(v, bpy.types.bpy_struct): group(p + k + '.', v)
             else: put(f'{key}.custom.{p}{k}', list(v) if hasattr(v, 'to_list') else v)
     try: group('', o)
     except TypeError: pass
 def anim(key, o):
     a = getattr(o, 'animation_data', None); put(key + '.action', a.action if a else None); put(key + '.slot', a.action_slot.identifier if a and a.action and a.action_slot else '')
+    if a: nla(key, a)
     for i, c in enumerate(a.drivers if a else []):
         d = c.driver; k = f'{key}.driver{i}'
         for n, v in (('path', c.data_path), ('index', c.array_index), ('type', d.type), ('expression', d.expression), ('mute', c.mute)): put(f'{k}.{n}', v)
-        g = [m for m in c.modifiers if m.type == 'GENERATOR' and not m.mute]; put(k + '.polynomial', list(g[0].coefficients) if g else []); keys(k, c)
+        g = [m for m in c.modifiers if m.type == 'GENERATOR' and not m.mute]; put(k + '.polynomial', list(g[0].coefficients) if g else []); put(k + '.extrapolation', c.extrapolation); keys(k, c)
         for j, v in enumerate(d.variables):
             put(f'{k}.var{j}', [v.name, v.type])
             for t, x in enumerate(v.targets):
                 put(f'{k}.var{j}.{t}', [x.id.user.name if isinstance(x.id, bpy.types.Key) else x.id.name if x.id and not isinstance(x.id, bpy.types.Scene) else None, ('shape_keys.' if isinstance(x.id, bpy.types.Key) and x.data_path else '') + x.data_path, x.bone_target, x.transform_type, x.transform_space, x.rotation_mode])
+def fmods(k, c):
+    put(k + '.mods', [x for m in c.modifiers for x in (m.type, m.mute)])
+    for i, m in enumerate(c.modifiers): props(f'{k}.mod{i}', m, 'types', 'FModifier_' + m.type, ('active', 'is_valid', 'show_expanded', 'type', 'control_points', 'name', 'blend_in', 'blend_out')); put(f'{k}.mod{i}.points', [x for p in m.control_points for x in (p.frame, p.min, p.max)]) if m.type == 'ENVELOPE' else None
+def nla(key, a):
+    put(key + '.nla', [x for t in a.nla_tracks for x in (t.name, t.mute, t.is_solo, len(t.strips))]); put(key + '.blend', [a.action_blend_type, a.action_extrapolation, a.action_influence, a.use_nla])
+    for i, t in enumerate(a.nla_tracks):
+        for j, s in enumerate(t.strips):
+            k = f'{key}.nla{i}.{j}'; put(k, [s.name, s.type, s.action.name if s.action else None, s.action_slot.identifier if s.action_slot else '', s.frame_start, s.frame_end, s.action_frame_start, s.action_frame_end, s.mute])
+            props(k, s, 'types', 'NlaStrip', ('active', 'action', 'action_slot', 'action_slot_handle', 'last_slot_identifier', 'frame_start', 'frame_end', 'frame_start_raw', 'frame_end_raw', 'frame_start_ui', 'frame_end_ui', 'action_frame_start', 'action_frame_end', 'select', 'mute', 'strip_time'))
+def inner(k, o, t, skip=()): props(k, o, 'types', t, ('is_active', 'name', 'texture', 'tension_stiffness_max', 'rotation_estimate', 'scale_estimate', 'location_mass_center', *skip))
+def nested(k, o):
+    for n, t in (('rigid_body', 'RigidBodyObject'), ('rigid_body_constraint', 'RigidBodyConstraint'), ('soft_body', 'SoftBodySettings'), ('field', 'FieldSettings'), ('collision', 'CollisionSettings')):
+        x = getattr(o, n)
+        if x is None or n == 'field' and x.type == 'NONE': continue
+        inner(f'{k}.nested.{n}', x, t, ('source_object', 'texture', 'use_max_distance') if n == 'field' else ()); w = getattr(x, 'effector_weights', None)
+        if w: inner(f'{k}.nested.{n}.effector_weights', w, 'EffectorWeights')
+    l = o.light_linking; put(k + '.light_linking', [x.name if x else None for x in (l.receiver_collection, l.blocker_collection)])
+    put(k + '.particles', [x for p in o.particle_systems for x in (p.name, p.settings.name)])
+    for i, p in enumerate(o.particle_systems): inner(f'{k}.ps{i}', p, 'ParticleSystem', ('settings', 'active_particle_target_index', 'child_seed', 'is_edited', 'is_editable', 'is_global_hair', 'has_multiple_caches'))
+    for i, m in enumerate(o.modifiers):
+        for n, t in (('settings', 'ClothSettings'), ('collision_settings', 'ClothCollisionSettings'), ('domain_settings', 'FluidDomainSettings'), ('flow_settings', 'FluidFlowSettings'), ('effector_settings', 'FluidEffectorSettings'), ('brush_settings', 'DynamicPaintBrushSettings')):
+            x = getattr(m, n, None)
+            if x is None or m.type == 'COLLISION' or m.type == 'SOFT_BODY': continue
+            inner(f'{k}.modifier{i}.nested.{n}', x, t, ('color_grid', 'density_grid', 'flame_grid', 'heat_grid', 'temperature_grid', 'velocity_grid', 'cache_directory', 'use_flip_particles', 'guide_parent', 'cache_mesh_format', 'cache_particle_format', 'openvdb_data_depth', 'color_ramp_field', 'cache_frame_pause_data', 'cache_frame_pause_noise', 'cache_frame_pause_mesh', 'cache_frame_pause_particles', 'cache_frame_pause_guide', 'color_ramp', 'use_color_ramp', 'paint_ramp', 'velocity_ramp')); w = getattr(x, 'effector_weights', None)
+            if w: inner(f'{k}.modifier{i}.nested.{n}.effector_weights', w, 'EffectorWeights')
+        c = getattr(m, 'canvas_settings', None)
+        for j, x in enumerate(c.canvas_surfaces if c else []): inner(f'{k}.modifier{i}.nested.canvas_settings.canvas_surfaces.{j}', x, 'DynamicPaintSurface', ('is_cache_user', 'show_preview', 'surface_type'))
 def keys(k, c):
     n = len(c.keyframe_points); a = np.zeros((n, 6), 'f4')
     for i, f in enumerate(('co', 'handle_left', 'handle_right')):
@@ -61,12 +90,12 @@ def cons(key, cs):
 def ramp(key, r): put(key, [r.interpolation, r.color_mode, r.hue_interpolation] + [x for e in r.elements for x in (e.position, *e.color)])
 def mapping(key, m): put(key, [m.use_clip, m.extend, m.clip_min_x, m.clip_min_y, m.clip_max_x, m.clip_max_y] + [x for c in m.curves for p in c.points for x in (p.location[0], p.location[1], p.handle_type)])
 VALUE = ('VALUE', 'INT', 'BOOLEAN', 'VECTOR', 'RGBA', 'STRING', 'ROTATION', 'OBJECT', 'IMAGE', 'COLLECTION', 'MATERIAL', 'MENU', 'INT_VECTOR')
-def tree(key, t, geometry=False):
+def tree(key, t, geometry=False, compositor=False):
     put(key + '.nodes', [n.name for n in t.nodes] if t else []); put(key + '.active', t.nodes.active.name if t and t.nodes.active else None); links = []
     for n in t.nodes if t else []:
         k = f'{key}[{n.name}]'; put(k, [n.bl_idname, n.label, n.mute]); put(k + '.location', list(n.location_absolute)) if n.parent is None else None
-        table = next((x for x in (('geometry_nodes', 'shader_nodes') if geometry else ('shader_nodes', 'geometry_nodes')) if n.bl_idname in SCHEMA[x]), None)
-        if table: props(k, n, table, n.bl_idname, ('active_item', 'active_index', 'node_tree', 'socket_idname', 'sun_direction', 'bytecode', 'bytecode_hash', 'script', 'text'))
+        table = next((x for x in (('compositor_nodes', 'shader_nodes', 'geometry_nodes') if compositor else ('geometry_nodes', 'shader_nodes') if geometry else ('shader_nodes', 'geometry_nodes')) if n.bl_idname in SCHEMA[x]), None)
+        if table: props(k, n, table, n.bl_idname, ('active_item', 'active_index', 'node_tree', 'socket_idname', 'sun_direction', 'bytecode', 'bytecode_hash', 'script', 'text', 'matte_id', 'add', 'remove', 'layer', 'view', 'layer_name', 'file_name', 'directory', 'input_whitepoint', 'output_whitepoint', 'has_layers', 'has_views'))
         put(k + '.group', getattr(n, 'node_tree', None))
         if hasattr(n, 'color_ramp'): ramp(k + '.ramp', n.color_ramp)
         if hasattr(n, 'mapping') and isinstance(n.mapping, bpy.types.CurveMapping): mapping(k + '.curves', n.mapping)
@@ -114,7 +143,7 @@ def dump(path, out):
                     if s.item_type == 'SOCKET' and s.in_out == 'INPUT' and hasattr(m.properties.inputs, s.identifier) and hasattr(getattr(m.properties.inputs, s.identifier), 'value'): put(f'{k}.modifier{i}.input.{s.identifier}', getattr(m.properties.inputs, s.identifier).value)
             for c in ('falloff_curve', 'map_curve'):
                 if isinstance(getattr(m, c, None), bpy.types.CurveMapping): mapping(f'{k}.modifier{i}.{c}', getattr(m, c))
-        cons(k, o.constraints); put(k + '.slots', [x for s in o.material_slots for x in (s.link, s.material.name if s.material else None)]); custom(k, o); anim(k, o)
+        nested(k, o); cons(k, o.constraints); put(k + '.slots', [x for s in o.material_slots for x in (s.link, s.material.name if s.material else None)]); custom(k, o); anim(k, o)
         if o.type == 'MESH' and o.data: groups[o.data.name] = [g.name for g in o.vertex_groups]
         for b in o.pose.bones if o.pose else []:
             q = f'{k}/bone/{b.name}'; put(q + '.trs', [*b.location, *b.rotation_euler, *b.rotation_quaternion, *b.rotation_axis_angle, *b.scale]); put(q + '.rotmode', b.rotation_mode)
@@ -125,8 +154,8 @@ def dump(path, out):
     for l in D.lights: k = f'light/{l.name}'; put(k, l.type); props(k, l, 'types', 'Light_' + l.type, ID_SKIP + ('use_nodes', 'type')); tree(k, l.node_tree); custom(k, l); anim(k, l)
     for c in D.cameras: k = f'camera/{c.name}'; props(k, c, 'types', 'Camera', ID_SKIP + ('angle', 'angle_x', 'angle_y', 'custom_bytecode', 'custom_bytecode_hash')); props(k + '.dof', c.dof, 'types', 'DOF'); custom(k, c); anim(k, c)
     for g in D.node_groups:
-        if g.bl_idname not in ('ShaderNodeTree', 'GeometryNodeTree'): continue
-        k = f'group/{g.name}'; put(k, g.bl_idname); tree(k, g, g.bl_idname == 'GeometryNodeTree'); it = [s for s in g.interface.items_tree if s.item_type == 'SOCKET']
+        if g.bl_idname not in ('ShaderNodeTree', 'GeometryNodeTree', 'CompositorNodeTree'): continue
+        k = f'group/{g.name}'; put(k, g.bl_idname); tree(k, g, g.bl_idname == 'GeometryNodeTree', g.bl_idname == 'CompositorNodeTree'); anim(k, g); it = [s for s in g.interface.items_tree if s.item_type == 'SOCKET']
         for side in ('INPUT', 'OUTPUT'):
             ss = [s for s in it if s.in_out == side]; put(f'{k}.{side}', [x for s in ss for x in (s.identifier, s.name)])
             for i, s in enumerate(ss):
@@ -141,7 +170,7 @@ def dump(path, out):
         custom(k, a); anim(k, a)
     for a in D.actions:
         k = f'action/{a.name}'; put(k + '.range', [a.frame_start, a.frame_end] if a.use_frame_range else None); cs = [(b.slot.identifier, c) for l in a.layers for s in l.strips for b in s.channelbags for c in b.fcurves]; put(k + '.count', len(cs))
-        for i, (s, c) in enumerate(cs): put(f'{k}.{i}', [s, c.data_path, c.array_index, c.group.name if c.group else '', c.extrapolation, c.mute]); keys(f'{k}.{i}', c)
+        for i, (s, c) in enumerate(cs): put(f'{k}.{i}', [s, c.data_path, c.array_index, c.group.name if c.group else '', c.extrapolation, c.mute, c.auto_smoothing]); keys(f'{k}.{i}', c); fmods(f'{k}.{i}', c)
         custom(k, a)
     for c in D.curves:
         if any(len(s.points) and s.point_count_v > 1 for s in c.splines): continue
@@ -152,6 +181,26 @@ def dump(path, out):
     for c in D.hair_curves:
         k = f'hair/{c.name}'; n = len(c.points); arr(k + '.position', c.points, 'position', n * 3, 'f4'); put(k, [len(c.curves), n, c.surface, c.surface_uv_map, *[m.name if m else None for m in c.materials]]); l = np.zeros(len(c.curves), 'i4'); c.curves.foreach_get('points_length', l); raw(k + '.lengths', l)
         if 'radius' in c.attributes: arr(k + '.radius', c.attributes['radius'].data, 'value', n, 'f4')
+    B_SKIP = ID_SKIP + ('active_material_index', 'shape_keys', 'texspace_location', 'texspace_size', 'use_auto_texspace', 'users', 'velocity_grid', 'packed_file', 'active_texture', 'active_texture_index', 'material_slot', 'active_instanceweight', 'active_instanceweight_index', 'node_tree', 'use_nodes', 'force_field_1', 'force_field_2', 'effector_weights', 'boids', 'fluid', 'clump_curve', 'roughness_curve', 'twist_curve', 'image_user')
+    def block(k, o, t): props(k, o, 'types', t, B_SKIP); custom(k, o); anim(k, o)
+    for l in D.lattices:
+        k = f'lattice/{l.name}'; block(k, l, 'Lattice'); arr(k + '.points', l.points, 'co_deform', len(l.points) * 3, 'f4'); arr(k + '.rest', l.points, 'co', len(l.points) * 3, 'f4')
+        put(k + '.weights', [x for i, p in enumerate(l.points) for g in p.groups for x in (i, g.group, g.weight)]); s = l.shape_keys
+        for i, b in enumerate(s.key_blocks if s else []): put(f'{k}.key{i}', [b.name, b.value]); arr(f'{k}.key{i}.co', b.data, 'co', len(l.points) * 3, 'f4')
+    for m in D.metaballs: k = f'metaball/{m.name}'; block(k, m, 'MetaBall'); put(k + '.materials', [x.name for x in m.materials]); put(k + '.elements', [x for e in m.elements for x in (e.type, *e.co, *e.rotation, e.radius, e.size_x, e.size_y, e.size_z, e.stiffness, e.use_negative, e.hide)])
+    for v in D.volumes: k = f'volume/{v.name}'; block(k, v, 'Volume'); inner(k + '.render', v.render, 'VolumeRender'); inner(k + '.display', v.display, 'VolumeDisplay')
+    for p in D.pointclouds: k = f'points/{p.name}'; block(k, p, 'PointCloud'); arr(k + '.position', p.points, 'co', len(p.points) * 3, 'f4'); arr(k + '.radius', p.points, 'radius', len(p.points), 'f4')
+    for t in D.textures:
+        k = f'texture/{t.name}'; block(k, t, 'Texture_' + t.type)
+        if t.use_color_ramp: ramp(k + '.color_ramp', t.color_ramp)
+    for p in D.particles:
+        k = f'particles/{p.name}'; block(k, p, 'ParticleSettings'); inner(k + '.effector_weights', p.effector_weights, 'EffectorWeights')
+        for n in ('force_field_1', 'force_field_2'):
+            if getattr(p, n) and getattr(p, n).type != 'NONE': inner(f'{k}.{n}', getattr(p, n), 'FieldSettings', ('source_object', 'texture'))
+    for t in D.texts: put(f'text/{t.name}', [t.as_string(), t.use_module])
+    put('scene.compositor', sc.compositing_node_group); anim('scene', sc); w = sc.rigidbody_world
+    if w: inner('scene.nested.rigidbody_world', w, 'RigidBodyWorld'); inner('scene.nested.rigidbody_world.effector_weights', w.effector_weights, 'EffectorWeights')
+    for c in D.collections: put(f'collection/{c.name}.offset', c.instance_offset)
     lay = sc.view_layers[0]; hid = set()
     def walk(l):
         if l.exclude: hid.add(l.collection.name)
