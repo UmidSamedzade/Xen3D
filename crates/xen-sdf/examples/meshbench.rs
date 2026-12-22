@@ -36,9 +36,12 @@ fn main() {
         let raw = std::fs::read(dir.join(format!("{name}.f32"))).expect("field");
         let values: Vec<f32> = raw.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
         let grid = Grid::new(Vec3::ZERO, voxel, [n; 3], values).expect("grid");
+        // XEN_ONLY=quads or adaptive runs one of them.
+        let only = std::env::var("XEN_ONLY").ok();
         for (label, adaptivity) in [("quads", 0.0), ("adaptive", 0.5)] {
+            if only.as_deref().is_some_and(|o| o != label) { continue; }
             let mut best = f64::INFINITY; let mut mesh = None;
-            for _ in 0..3 { let t = Instant::now(); let m = to_quads(&grid, 0.0, adaptivity).expect("mesh"); best = best.min(t.elapsed().as_secs_f64()); mesh = Some(m); }
+            for _ in 0..7 { let t = Instant::now(); let m = to_quads(&grid, 0.0, adaptivity).expect("mesh"); best = best.min(t.elapsed().as_secs_f64()); mesh = Some(m); }
             let m = mesh.expect("mesh");
             let reference = read_mesh(&dir.join(format!("{name}.{label}.mesh")));
             let r = &case[label];

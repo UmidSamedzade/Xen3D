@@ -12,7 +12,8 @@ const NONE: u32 = u32::MAX;
 const TOL: f64 = 0.04;
 type Tri = [u32; 3];
 
-struct Surface<'a> { f: &'a Field, voxel: f64, pos: Vec<Vec3>, faces: Vec<[u32; 4]>, at: Vec<SmallVec<[u32; 8]>>, changed: HashSet<u32> }
+struct Surface<'a> { f: &'a Field, voxel: f64, pos: Vec<Vec3>, faces: Vec<[u32; 4]>, at: Vec<SmallVec<[u32; 8]>>, changed: HashSet<u32>, /// Vertices that keep their places (safe cells).
+    locked: HashSet<u32> }
 
 fn corners(f: &[u32; 4]) -> &[u32] { &f[..if f[3] == NONE { 3 } else { 4 }] }
 
@@ -85,7 +86,7 @@ impl Surface<'_> {
     fn settle(&mut self, v: u32, again: &mut Vec<(u32, u32)>) {
         let h = self.voxel;
         let p = self.p(v);
-        if self.at[v as usize].is_empty() || self.off(p) <= TOL * h { return; }
+        if self.locked.contains(&v) || self.at[v as usize].is_empty() || self.off(p) <= TOL * h { return; }
         let old = p;
         // The nearest point of the surface, and the point the tangent planes of the ring agree on (a crease or corner).
         let mut near = p;
@@ -181,18 +182,21 @@ impl Surface<'_> {
 
     /// Removes crossings left around `suspects` (vertices of cells holding several sheets, and of changed triangles): each vertex of a
     /// crossing pair is moved within its ring or merged into a neighbour while that lowers the count.
-    fn untangle(&mut self, suspects: &[u32]) {
+    fn untangle(&mut self, suspects: &[u32]) -> Vec<Vec3> {
         let mut mine: Vec<u32> = suspects.iter().flat_map(|&v| self.at[v as usize].iter().copied()).collect();
         mine.par_sort_unstable(); mine.dedup();
-        if mine.is_empty() { return; }
+        if mine.is_empty() { return vec![]; }
         let mut wanted: HashSet<[i32; 3]> = HashSet::new();
         for &i in &mine { wanted.extend(self.face_keys(i)); }
         let mut near: HashMap<[i32; 3], Vec<u32>> = HashMap::with_capacity(wanted.len());
-        for i in 0..self.faces.len() as u32 {
-            if self.faces[i as usize][0] == NONE { continue; }
-            for key in self.face_keys(i) { if wanted.contains(&key) { near.entry(key).or_default().push(i); } }
-        }
-        for _ in 0..6 {
+        // Most faces are nowhere near: find the others in parallel, in face order.
+        let found: Vec<([i32; 3], u32)> = (0..self.faces.len() as u32).into_par_iter().flat_map_iter(|i| {
+            let mut out: SmallVec<[([i32; 3], u32); 8]> = SmallVec::new();
+            if self.faces[i as usize][0] != NONE { out.extend(self.face_keys(i).filter(|k| wanted.contains(k)).map(|k| (k, i))); }
+            out
+        }).collect();
+        for (key, i) in found { near.entry(key).or_default().push(i); }
+        for round in 0.. {
             let mut bad: Vec<u32> = mine.par_iter().flat_map_iter(|&i| {
                 let mut out: SmallVec<[u32; 8]> = SmallVec::new();
                 if self.faces[i as usize][0] != NONE {
@@ -201,15 +205,17 @@ impl Surface<'_> {
                 out
             }).collect();
             bad.par_sort_unstable(); bad.dedup();
-            if bad.is_empty() { return; }
+            if bad.is_empty() { break; }
             let mut changed = false;
-            for &v in &bad { changed |= self.relax(v, &mut near); }
-            if !changed { return; }
+            if round < 6 { for &v in &bad { changed |= self.relax(v, &mut near); } }
+            // What is left is reported: the caller falls back to safe vertices there.
+            if !changed { return bad.iter().map(|&v| self.pos[v as usize]).collect(); }
         }
+        vec![]
     }
 
     fn relax(&mut self, v: u32, near: &mut HashMap<[i32; 3], Vec<u32>>) -> bool {
-        if self.at[v as usize].is_empty() { return false; }
+        if self.locked.contains(&v) || self.at[v as usize].is_empty() { return false; }
         for i in self.at[v as usize].clone() {
             let q = self.faces[i as usize];
             if q[3] != NONE {
@@ -283,6 +289,7 @@ impl Surface<'_> {
 
     /// Collapses v into w if the surface stays manifold. The faces at v must be triangles.
     fn merge(&mut self, v: u32, w: u32) -> bool {
+        if self.locked.contains(&v) { return false; }
         let neighbours = |s: &Self, w: u32| { let mut out: SmallVec<[u32; 16]> = SmallVec::new(); for &i in &s.at[w as usize] { for &x in corners(&s.faces[i as usize]) { if x != w && !out.contains(&x) { out.push(x); } } } out };
         let faces = self.at[v as usize].clone();
         let (mine, theirs) = (neighbours(self, v), neighbours(self, w));
@@ -303,7 +310,7 @@ impl Surface<'_> {
     /// Flips or splits edge (u, v) if it brings the surface closer; the edges around a change are added to `again`.
     fn improve(&mut self, u: u32, v: u32, again: &mut Vec<(u32, u32)>) {
         let tol = TOL * self.voxel;
-        if self.at[u as usize].is_empty() || self.at[v as usize].is_empty() { return; }
+        if self.locked.contains(&u) || self.locked.contains(&v) || self.at[u as usize].is_empty() || self.at[v as usize].is_empty() { return; }
         if self.off((self.p(u) + self.p(v)) * 0.5) > tol { self.open(u, v); }
         let Some((a, b, c, d)) = self.pair(u, v) else { return };
         let (pu, pv, pc, pd) = (self.p(u), self.p(v), self.p(c), self.p(d));
@@ -345,7 +352,8 @@ impl Surface<'_> {
 }
 
 /// `suspects`: vertices where surfaces could cross before any change here.
-pub(crate) fn refine(m: &mut Mesh, f: &Field, voxel: f64, mut suspects: Vec<u32>) {
+/// Returns the places where triangles still cross.
+pub(crate) fn refine(m: &mut Mesh, f: &Field, voxel: f64, mut suspects: Vec<u32>, locked: HashSet<u32>) -> Vec<Vec3> {
     let key = |a: u32, b: u32| (a.min(b), a.max(b));
     let p = |v: u32| m.positions[v as usize].as_dvec3();
     // Edges of triangles that stray from the field; quads are flat and on it.
@@ -360,11 +368,11 @@ pub(crate) fn refine(m: &mut Mesh, f: &Field, voxel: f64, mut suspects: Vec<u32>
         out
     }).collect();
     let loose: Vec<u32> = (0..m.positions.len() as u32).into_par_iter().filter(|&v| f.eval(p(v)).abs() > TOL * voxel).collect();
-    if work.is_empty() && loose.is_empty() && suspects.is_empty() { return; }
+    if work.is_empty() && loose.is_empty() && suspects.is_empty() { return vec![]; }
     let faces: Vec<[u32; 4]> = m.iter_faces().map(|c| [c[0], c[1], c[2], c.get(3).copied().unwrap_or(NONE)]).collect();
     let mut at: Vec<SmallVec<[u32; 8]>> = vec![SmallVec::new(); m.positions.len()];
     for (i, t) in faces.iter().enumerate() { for &v in corners(t) { at[v as usize].push(i as u32); } }
-    let mut s = Surface { f, voxel, pos: std::mem::take(&mut m.positions), faces, at, changed: HashSet::new() };
+    let mut s = Surface { f, voxel, pos: std::mem::take(&mut m.positions), faces, at, changed: HashSet::new(), locked };
     let mut moved = Vec::new();
     for v in loose { s.settle(v, &mut moved); }
     work.extend(moved.into_iter().map(|(a, b)| key(a, b)));
@@ -380,11 +388,12 @@ pub(crate) fn refine(m: &mut Mesh, f: &Field, voxel: f64, mut suspects: Vec<u32>
         work = again.into_iter().map(|(a, b)| key(a, b)).collect();
     }
     suspects.extend((0..s.pos.len() as u32).filter(|&v| s.changed.contains(&v)));
-    s.untangle(&suspects);
+    let left = s.untangle(&suspects);
     m.face_offsets.clear(); m.face_offsets.push(0); m.corner_vert.clear();
     // Collapses leave unused vertices and deleted faces behind.
     let mut index = vec![NONE; s.pos.len()]; let mut positions = Vec::with_capacity(s.pos.len());
     for (v, p) in s.pos.iter().enumerate() { if !s.at[v].is_empty() { index[v] = positions.len() as u32; positions.push(*p); } }
     for t in s.faces.iter().filter(|t| t[0] != NONE) { m.corner_vert.extend(corners(t).iter().map(|&v| index[v as usize])); m.face_offsets.push(m.corner_vert.len() as u32); }
     m.positions = positions;
+    left
 }

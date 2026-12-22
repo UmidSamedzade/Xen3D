@@ -9,17 +9,17 @@
 use crate::lattice::{Lattice, Slot, B};
 use crate::node::{eigen_sym, Field};
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use xen_core::{DVec3, Mesh, Vec3};
 
 /// Corner i of a cell is at (i & 1, i >> 1 & 1, i >> 2). Edge a*4 + j runs along axis a, offset j & 1 on axis a+1 and j >> 1 on a+2.
-const fn edge_corners(e: usize) -> (usize, usize) { let a = e / 4; let lo = ((e & 1) << ((a + 1) % 3)) | ((e >> 1 & 1) << ((a + 2) % 3)); (lo, lo | 1 << a) }
+pub(crate) const fn edge_corners(e: usize) -> (usize, usize) { let a = e / 4; let lo = ((e & 1) << ((a + 1) % 3)) | ((e >> 1 & 1) << ((a + 2) % 3)); (lo, lo | 1 << a) }
 
-fn edge_between(c: usize, d: usize) -> usize { let a = (c ^ d).trailing_zeros() as usize; let lo = c & d; a * 4 + ((lo >> ((a + 1) % 3) & 1) | (lo >> ((a + 2) % 3) & 1) << 1) }
+pub(crate) fn edge_between(c: usize, d: usize) -> usize { let a = (c ^ d).trailing_zeros() as usize; let lo = c & d; a * 4 + ((lo >> ((a + 1) % 3) & 1) | (lo >> ((a + 2) % 3) & 1) << 1) }
 
 /// Segments (pairs of cell edges) where the surface crosses a face: axis `a`, side 0 or 1.
-fn face_segments(v: &[f32; 8], a: usize, side: usize, out: &mut [(usize, usize); 2]) -> usize {
+pub(crate) fn face_segments(v: &[f32; 8], a: usize, side: usize, out: &mut [(usize, usize); 2]) -> usize {
     let (p, q) = (1 << ((a + 1) % 3), 1 << ((a + 2) % 3)); let base = side << a;
     let c = [base, base | p, base | p | q, base | q];
     let inside = c.map(|i| v[i] < 0.0);
@@ -41,7 +41,7 @@ fn face_segments(v: &[f32; 8], a: usize, side: usize, out: &mut [(usize, usize);
 }
 
 /// Patch of every crossing edge, two bits each.
-fn patches_of(v: &[f32; 8]) -> u32 {
+pub(crate) fn patches_of(v: &[f32; 8]) -> u32 {
     let mut parent: [usize; 12] = std::array::from_fn(|i| i);
     fn root(p: &mut [usize; 12], mut i: usize) -> usize { while p[i] != i { p[i] = p[p[i]]; i = p[i]; } i }
     let mut seg = [(0, 0); 2];
@@ -60,7 +60,7 @@ fn patches_of(v: &[f32; 8]) -> u32 {
 }
 
 /// `patches_of` for the sign patterns without an ambiguous face, where the signs alone decide; u32::MAX otherwise.
-static PATCHES: LazyLock<[u32; 256]> = LazyLock::new(|| std::array::from_fn(|m| {
+pub(crate) static PATCHES: LazyLock<[u32; 256]> = LazyLock::new(|| std::array::from_fn(|m| {
     let v: [f32; 8] = std::array::from_fn(|i| if m >> i & 1 == 1 { -1.0 } else { 1.0 });
     let mut seg = [(0, 0); 2];
     if (0..6).any(|k| face_segments(&v, k / 2, k % 2, &mut seg) == 2) { u32::MAX } else { patches_of(&v) }
@@ -166,10 +166,12 @@ fn hermite(l: &Lattice, blocks: &[Block], p: [usize; 3], a: usize) -> (f64, DVec
 }
 
 /// Vertices of a block's cells.
-fn block_verts(l: &Lattice, exact: bool, blocks: &[Block], bi: usize) -> (Vec<Vec3>, Vec<u32>) {
+fn block_verts(l: &Lattice, exact: bool, safe: &HashSet<[usize; 3]>, blocks: &[Block], bi: usize) -> (Vec<Vec3>, Vec<u32>, Vec<u32>) {
     let b = l.block_coords(bi); let blk = &blocks[bi];
     let (mut verts, mut first) = (Vec::with_capacity(blk.cells.len()), Vec::with_capacity(blk.cells.len()));
-    if blk.cells.is_empty() { return (verts, first); }
+    // Vertices where the surface turns sharply or comes in several sheets: fans there can cross.
+    let mut sharp = Vec::new();
+    if blk.cells.is_empty() { return (verts, first, sharp); }
     let (s, _) = load(l, b);
     let mut points: [(DVec3, DVec3); 12] = [(DVec3::ZERO, DVec3::ZERO); 12];
     for c in &blk.cells {
@@ -189,11 +191,12 @@ fn block_verts(l: &Lattice, exact: bool, blocks: &[Block], bi: usize) -> (Vec<Ve
             }
             if n == 0 { break; }
             // In cell units; kept strictly inside the cell.
-            let q = if exact { solve_qef(&points[..n], DVec3::splat(1e-3), DVec3::splat(1.0 - 1e-3)) } else { points[..n].iter().map(|p| p.0).sum::<DVec3>() / n as f64 };
+            let q = if exact && !safe.contains(&base) { solve_qef(&points[..n], DVec3::splat(1e-3), DVec3::splat(1.0 - 1e-3)) } else { points[..n].iter().map(|p| p.0).sum::<DVec3>() / n as f64 };
+            if exact && (c.map != 0 || (1..n).any(|i| (0..i).any(|j| points[i].1.dot(points[j].1) < 0.5))) { sharp.push(verts.len() as u32); }
             verts.push((l.position(base) + q * l.voxel).as_vec3());
         }
     }
-    (verts, first)
+    (verts, first, sharp)
 }
 
 /// Lattice key of the grid edge or face at sample p, axis a.
@@ -331,23 +334,25 @@ pub(crate) fn contour(l: &Lattice, field: Option<&Field>) -> Mesh {
         data || (neg && (pos || border))
     };
     let mut blocks: Vec<Block> = (0..l.slots.len()).into_par_iter().map(|i| if active(i) { block_cells(l, field, l.block_coords(i)) } else { Block::default() }).collect();
-    let made: Vec<(Vec<Vec3>, Vec<u32>)> = (0..blocks.len()).into_par_iter().map(|i| block_verts(l, exact, &blocks, i)).collect();
+    let mut safe: HashSet<[usize; 3]> = HashSet::new();
+    let mut attempt = 0;
+    let mut m = loop {
+    let made: Vec<(Vec<Vec3>, Vec<u32>, Vec<u32>)> = (0..blocks.len()).into_par_iter().map(|i| block_verts(l, exact, &safe, &blocks, i)).collect();
     let mut offsets = Vec::with_capacity(blocks.len() + 1); let mut total = 0u32;
-    for (blk, (v, first)) in blocks.iter_mut().zip(made) {
+    let mut suspects: Vec<u32> = Vec::new();
+    for (blk, (v, first, sharp)) in blocks.iter_mut().zip(made) {
+        suspects.extend(sharp.iter().map(|&i| total + i));
         offsets.push(total); total += v.len() as u32;
         for (c, f) in blk.cells.iter_mut().zip(first) { c.first = f; }
         blk.verts = v;
     }
     offsets.push(total);
-    // Vertices of cells holding more than one sheet: the only places where the fans can cross.
-    let mut suspects: Vec<u32> = if exact { blocks.iter().enumerate().flat_map(|(i, b)| { let base = offsets[i]; b.cells.iter().filter(|c| c.map != 0).flat_map(move |c| { let n = 1 + (0..12).map(|e| c.map >> (2 * e) & 3).max().unwrap_or(0); (0..n).map(move |k| base + c.first + k) }) }).collect() } else { vec![] };
     let mut positions: Vec<Vec3> = Vec::with_capacity(total as usize);
     for blk in &mut blocks { positions.append(&mut blk.verts); }
     let found: Vec<_> = (0..blocks.len()).into_par_iter().flat_map_iter(|i| block_specials(l, &blocks, i)).collect();
     let mut specials = HashMap::new();
     for (keys, p) in found { for k in keys { specials.insert(k, positions.len() as u32); } if exact { suspects.push(positions.len() as u32); } positions.push(p); }
     let faces: Vec<Faces> = (0..blocks.len()).into_par_iter().map(|i| block_faces(l, exact, &blocks, &offsets, &specials, &positions, i)).collect();
-    drop(blocks);
     let mut m = Mesh { face_offsets: vec![0], ..Default::default() };
     let (nf, nc) = faces.iter().fold((0, 0), |a, f| (a.0 + f.sizes.len(), a.1 + f.corners.len()));
     m.face_offsets.reserve(nf); m.corner_vert.reserve(nc);
@@ -359,7 +364,22 @@ pub(crate) fn contour(l: &Lattice, field: Option<&Field>) -> Mesh {
         m.face_offsets.extend(f.sizes.iter().map(|&s| { end += s as u32; end }));
     }
     m.positions = positions;
-    if let Some(f) = field { crate::feature::refine(&mut m, f, l.voxel, suspects); }
+    let Some(f) = field else { break m };
+    // Vertices of safe cells stay where they are and are watched.
+    let locked: HashSet<u32> = if safe.is_empty() { HashSet::new() } else { blocks.iter().enumerate().flat_map(|(i, b)| { let base = offsets[i]; let at = l.block_coords(i); let safe = &safe; b.cells.iter().filter(move |c| { let (x, y, z) = split(c.local); safe.contains(&[at[0] * B + x, at[1] * B + y, at[2] * B + z]) }).flat_map(move |c| { let n = 1 + (0..12).map(|e| c.map >> (2 * e) & 3).max().unwrap_or(0); (0..n).map(move |k| base + c.first + k) }) }).collect() };
+    suspects.extend(locked.iter().copied());
+    let left = crate::feature::refine(&mut m, f, l.voxel, suspects, locked);
+    // Triangles that still cross: put those cells and their neighbours on plain mass points and build again.
+    let before = safe.len();
+    if attempt < 3 {
+        for p in left {
+            let c = ((p.as_dvec3() - l.origin) / l.voxel).floor().to_array().map(|x| x as usize);
+            for o in 0..27 { safe.insert([c[0] + o % 3, c[1] + o / 3 % 3, c[2] + o / 9].map(|x| x.saturating_sub(1))); }
+        }
+    }
+    if safe.len() == before { break m; }
+    attempt += 1;
+    };
     build_edges(&mut m);
     m
 }

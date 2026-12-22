@@ -218,10 +218,9 @@ fn sharp_meshing_is_the_same_on_any_thread_count() {
     assert_eq!(run(1), run(9));
 }
 
-/// Random solids of boxes and balls, sharp meshed: creases, slivers and thin walls at every angle. Always closed and manifold;
-/// a known limit: where sheets thinner than a voxel meet, a few triangle pairs can still cross (9 pairs in 2 of these 24).
+/// Random solids of boxes and balls, sharp meshed: creases, slivers and thin walls at every angle.
 #[test]
-fn random_constructive_solids_are_manifold_and_nearly_uncrossed() {
+fn random_constructive_solids_are_manifold_and_uncrossed() {
     let mut r = Rng(12345);
     let mut crossed = Vec::new();
     for case in 0..24 {
@@ -238,5 +237,5 @@ fn random_constructive_solids_are_manifold_and_nearly_uncrossed() {
         if x > 0 { crossed.push((case, x, m.faces_len())); }
     }
     println!("crossings: {crossed:?}");
-    assert!(crossed.len() <= 2 && crossed.iter().map(|c| c.1).sum::<usize>() <= 9);
+    assert!(crossed.is_empty());
 }

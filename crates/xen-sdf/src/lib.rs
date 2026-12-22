@@ -6,7 +6,8 @@
 //! - [`mesh_node`] meshes a [`Node`] directly, sparsely, keeping sharp edges.
 #![allow(clippy::needless_range_loop)] // loops over the three axes index several arrays at once
 mod contour;
-mod decimate;
+mod cluster;
+mod dense;
 mod feature;
 mod lattice;
 mod meshfield;
@@ -129,13 +130,14 @@ pub fn mesh_to_sdf(m: &Mesh, voxel: f32, band: f32) -> Result<Grid> {
 /// `adaptivity` 0 keeps one vertex a surface cell; up to 1 merges flat regions into triangles, moving the surface by about
 /// `adaptivity` voxels at most.
 pub fn to_quads(grid: &Grid, iso: f32, adaptivity: f32) -> Result<Mesh> {
-    grid.check()?;
+    // Values are checked for finiteness by the meshing pass itself.
+    check_voxel(grid.voxel)?;
+    if grid.dims.iter().try_fold(1usize, |a, &d| a.checked_mul(d)) != Some(grid.values.len()) || !grid.origin.is_finite() { grid.check()?; }
     if !iso.is_finite() { return Err(XenError::invalid("iso value is not finite")); }
     if !(0.0..=1.0).contains(&adaptivity) { return Err(XenError::invalid(format!("adaptivity must be between 0 and 1, got {adaptivity}"))); }
     if grid.values.is_empty() { return Ok(Mesh { face_offsets: vec![0], ..Default::default() }); }
-    let l = Lattice::from_grid(&grid.values, grid.dims, grid.origin.as_dvec3(), grid.voxel as f64, iso);
-    let m = contour::contour(&l, None);
-    Ok(if adaptivity > 0.0 { decimate::decimate(&m, adaptivity as f64 * grid.voxel as f64, (10.0 + 50.0 * adaptivity as f64).to_radians()) } else { m })
+    let m = dense::mesh(&grid.values, grid.dims, grid.origin.as_dvec3(), grid.voxel as f64, iso)?;
+    Ok(if adaptivity > 0.0 { cluster::cluster(&m, grid.origin.as_dvec3(), grid.voxel as f64, adaptivity as f64 * grid.voxel as f64) } else { m })
 }
 
 /// Dihedral angle beyond which `mesh_node` marks an edge sharp.

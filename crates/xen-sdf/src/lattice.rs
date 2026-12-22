@@ -1,5 +1,4 @@
-//! A sample lattice in blocks of 8^3. Sampled fields are sparse: blocks near the surface hold samples, the rest one value.
-//! A dense grid is read in place, its blocks only classified by sign.
+//! A sparse sample lattice: blocks of 8^3 samples near the surface, one value for each block away from it.
 use crate::node::Field;
 use rayon::prelude::*;
 use xen_core::DVec3;
@@ -15,10 +14,7 @@ pub(crate) enum Slot {
     Far(f32),
 }
 
-/// A caller's grid, seen with one layer of outside samples around it.
-struct Dense<'a> { values: &'a [f32], dims: [usize; 3], iso: f32 }
-
-pub(crate) struct Lattice<'a> {
+pub(crate) struct Lattice {
     pub origin: DVec3,
     pub voxel: f64,
     /// Samples an axis.
@@ -27,7 +23,6 @@ pub(crate) struct Lattice<'a> {
     pub nb: [usize; 3],
     pub slots: Vec<Slot>,
     data: Vec<Vec<f32>>,
-    dense: Option<Dense<'a>>,
     /// The outermost samples are forced outside, so every surface closes.
     pub closed: bool,
 }
@@ -35,7 +30,7 @@ pub(crate) struct Lattice<'a> {
 /// Samples further than this many voxels from the surface may be replaced by a bound.
 const MARGIN: f64 = 3.0;
 
-impl<'a> Lattice<'a> {
+impl Lattice {
     pub fn block_index(&self, b: [usize; 3]) -> usize { (b[2] * self.nb[1] + b[1]) * self.nb[0] + b[0] }
     pub fn block_coords(&self, i: usize) -> [usize; 3] { [i % self.nb[0], i / self.nb[0] % self.nb[1], i / (self.nb[0] * self.nb[1])] }
     pub fn position(&self, p: [usize; 3]) -> DVec3 { self.origin + DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) * self.voxel }
@@ -45,14 +40,6 @@ impl<'a> Lattice<'a> {
         let outside = self.voxel as f32;
         let border = self.closed && (y == 0 || y + 1 == self.n[1] || z == 0 || z + 1 == self.n[2]);
         if border { out.fill(outside); return; }
-        if let Some(d) = &self.dense {
-            // Lattice sample p is grid sample p - 1; x == 0 and x == n - 1 are outside.
-            let row = ((z - 1) * d.dims[1] + (y - 1)) * d.dims[0];
-            let (a, b) = (x0.max(1), (x0 + out.len()).min(d.dims[0] + 1));
-            out[..a - x0].fill(outside); out[b.max(a) - x0..].fill(outside);
-            if b > a { for (o, v) in out[a - x0..b - x0].iter_mut().zip(&d.values[row + a - 1..row + b - 1]) { *o = v - d.iso; } }
-            return;
-        }
         let mut k = 0;
         while k < out.len() {
             let x = x0 + k; let run = (B - x % B).min(out.len() - k);
@@ -65,30 +52,6 @@ impl<'a> Lattice<'a> {
         if self.closed { if x0 == 0 { out[0] = outside; } let last = self.n[0] - 1; if last >= x0 && last < x0 + out.len() { out[last - x0] = outside; } }
     }
 
-
-    pub fn from_grid(values: &'a [f32], dims: [usize; 3], origin: DVec3, voxel: f64, iso: f32) -> Self {
-        let n = dims.map(|d| d + 2); let nb = n.map(|x| x.div_ceil(B));
-        let mut l = Lattice { origin: origin - DVec3::splat(voxel), voxel, n, nb, slots: vec![], data: vec![], dense: Some(Dense { values, dims, iso }), closed: true };
-        l.slots = (0..nb[0] * nb[1] * nb[2]).into_par_iter().map(|i| {
-            let b = l.block_coords(i);
-            // Grid samples of the block; a block on the rim also holds outside samples.
-            let lo: [usize; 3] = std::array::from_fn(|a| (b[a] * B).max(1) - 1);
-            let hi: [usize; 3] = std::array::from_fn(|a| (b[a] * B + B - 1).min(dims[a]));
-            let rim = (0..3).any(|a| b[a] == 0 || b[a] * B + B > dims[a]);
-            let (mut neg, mut pos) = (false, rim);
-            for z in lo[2]..hi[2] {
-                for y in lo[1]..hi[1] {
-                    let at = (z * dims[1] + y) * dims[0];
-                    let (mut n, mut p) = (false, false);
-                    for &v in &values[at + lo[0]..at + hi[0].max(lo[0])] { n |= v < iso; p |= v >= iso; }
-                    neg |= n; pos |= p;
-                }
-                if neg && pos { return Slot::Data(0); }
-            }
-            Slot::Far(if neg { -1.0 } else { 1.0 })
-        }).collect();
-        l
-    }
 
     /// Lower bound of the magnitude over a ball of radius `r` about `c`, or None if the surface may come within the margin.
     fn far(&self, f: &Field, c: DVec3, r: f64) -> Option<f32> {
@@ -132,7 +95,7 @@ impl<'a> Lattice<'a> {
 
     pub fn sample(f: &Field, origin: DVec3, voxel: f64, n: [usize; 3], closed: bool) -> Self {
         let nb = n.map(|x| x.div_ceil(B));
-        let mut l = Lattice { origin, voxel, n, nb, slots: vec![Slot::Far(voxel as f32); nb[0] * nb[1] * nb[2]], data: vec![], dense: None, closed };
+        let mut l = Lattice { origin, voxel, n, nb, slots: vec![Slot::Far(voxel as f32); nb[0] * nb[1] * nb[2]], data: vec![], closed };
         let mut todo = Vec::new();
         for (i, far) in l.visit(f, [0; 3], nb.iter().copied().max().unwrap_or(1).next_power_of_two()) { match far { Some(v) => l.slots[i] = Slot::Far(v), None => todo.push(i) } }
         todo.sort_unstable();
