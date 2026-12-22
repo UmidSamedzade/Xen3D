@@ -119,3 +119,35 @@ fn edges_come_in_blenders_order() {
     let c = &n[1]; let given = pairs(&c["given"]); let mut m = Mesh { positions: vec![Vec3::ZERO; c["nv"].as_u64().unwrap() as usize], edges: given.clone(), ..Default::default() }; m.set_attr("mark", Domain::Edge, AttrData::Int((1..=given.len() as i32).collect())).unwrap(); let f: Vec<Vec<u32>> = serde_json::from_value(c["faces"].clone()).unwrap(); m.face_offsets = vec![0]; for f in f { m.corner_vert.extend(f); m.face_offsets.push(m.corner_vert.len() as u32); } m.rebuild_edges(); m.validate().unwrap();
     let Some(AttrData::Int(mark)) = m.attr("mark").map(|a| &a.data) else { panic!() }; for (e, k) in m.edges.iter().zip(mark) { if *k > 0 { assert_eq!(*e, given[*k as usize - 1]); } else { assert!(e[0] < e[1]); } }
 }
+
+/// Blender 5.2.1's own triangles, in its order (tests/make_ngons.py): simple, crossing and turned shapes of up to 150 corners. Not all of the 180 small
+/// lattice loops can match: with no ear left and corners on top of each other its choice is not fully known, so those have a
+/// limit; so do turned combs and boxes of 32 corners and more, where the last bit of the rounding decides which corner of a straight run is convex.
+#[test]
+fn polygons_split_as_in_blender() {
+    #[derive(serde::Deserialize)] struct Case { name: String, v: Vec<[f32; 3]>, t: Vec<[u32; 3]> }
+    let d: Vec<Case> = serde_json::from_str(include_str!("ngons.json")).unwrap(); assert!(d.len() > 400); let (mut bad, mut odd, mut lattice, mut bits) = (vec![], 0, 0, 0);
+    for c in &d { let p: Vec<Vec3> = c.v.iter().map(|p| Vec3::from(*p)).collect(); let n = p.len() as u32; let m = Mesh { positions: p, face_offsets: vec![0, n], corner_vert: (0..n).collect(), ..Default::default() }; let t: Vec<[u32; 3]> = m.loop_tris().iter().map(|t| t.corners).collect(); let l = c.name.starts_with("lattice"); lattice += l as usize; if t != c.t { if l { odd += 1; } else if n >= 32 && c.name.ends_with("True") && !c.name.starts_with(['r', 'o', 'b', 's']) || c.name.starts_with("straight") && n >= 32 && c.name.ends_with("True") { bits += 1; } else { bad.push(&c.name[..]); } } }
+    println!("{odd} of {lattice} lattice loops and {bits} long straight runs differ"); assert!(bad.is_empty(), "{} differ: {bad:?}", bad.len()); assert!(odd <= 41 && bits <= 12, "{odd} lattice loops, {bits} straight runs differ");
+}
+#[test]
+fn tangled_outlines_stay_quick() {
+    // Quadratic work would take minutes here.
+    let n = 200_000; let arm = |k: f64| (0..n / 2).map(move |i| { let a = i as f64 * 0.01; DVec2::new(a.cos(), a.sin()) * (1.0 + a * 0.1) * k }); let spiral: Vec<DVec2> = arm(1.0005).chain(arm(1.0).rev()).collect(); let comb: Vec<DVec2> = (0..n - 2).map(|i| DVec2::new(-(i as f64), if i % 2 == 0 { 3.0 } else { 1.0 })).chain([DVec2::new(-(n as f64 - 3.0), 0.0), DVec2::ZERO]).collect();
+    for (q, name) in [(spiral, "spiral"), (comb, "comb")] { let t0 = std::time::Instant::now(); let t = xen_core::tessellate::ear_clip(&q); assert_eq!(t.len(), n - 2); let a: f64 = t.iter().map(|t| (q[t[1] as usize] - q[t[0] as usize]).perp_dot(q[t[2] as usize] - q[t[0] as usize])).sum::<f64>() * 0.5; let want = xen_core::tessellate::signed_area(&q); assert!((a - want).abs() < want.abs() * 1e-6, "{name} {a} {want}"); println!("{name} {:?}", t0.elapsed()); assert!(t0.elapsed().as_secs() < 20, "{name}"); }
+}
+#[test]
+fn older_files_get_the_defaults_of_newer_fields() {
+    let f: FCurve = serde_json::from_str(r#"{"data_path":"location"}"#).unwrap(); assert_eq!(f.auto_smoothing, "CONT_ACCEL"); let d: Driver = serde_json::from_str("{}").unwrap(); assert_eq!(d.extrapolation, "LINEAR"); let c: Collection = serde_json::from_str(r#"{"name":"c"}"#).unwrap(); assert_eq!(c.instance_offset, Vec3::ZERO);
+    let p: PoseBone = serde_json::from_str("{}").unwrap(); assert_eq!((p.trs.mode, p.props.schema.as_str()), (RotationMode::Quaternion, "types/PoseBone")); // a saved pose bone keeps its own mode
+    let old = serde_json::to_string(&PoseBone { trs: Trs::default(), ..Default::default() }).unwrap(); assert_eq!(serde_json::from_str::<PoseBone>(&old).unwrap().trs.mode, Trs::default().mode); let s = serde_json::to_string(&DataRef::Scene).unwrap(); assert_eq!(serde_json::from_str::<DataRef>(&s).unwrap(), DataRef::Scene);
+}
+#[test]
+fn hair_attributes_keep_their_kind() {
+    let strand = |n| Spline { points: vec![SplinePoint::default(); n], ..Default::default() }; let mut c = Curve { kind: "HAIR".into(), splines: vec![strand(4), strand(4)], props: PropBag::new("types/Curves"), ..Default::default() };
+    // Two strands of four points: eight numbers could be one a point or a quaternion a strand.
+    let q = AttrData::Quat(vec![[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]]); c.set_attribute("turn", CurveDomain::Curve, &q).unwrap(); let i = AttrData::Int((0..8).collect()); c.set_attribute("n", CurveDomain::Point, &i).unwrap();
+    let mut c: Curve = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap(); assert_eq!(c.attribute("turn"), Some((CurveDomain::Curve, q))); assert_eq!(c.attribute("n"), Some((CurveDomain::Point, i))); assert_eq!(c.attribute_names(), ["n", "turn"]);
+    assert!(c.set_attribute("x", CurveDomain::Point, &AttrData::Float(vec![0.0])).unwrap_err().to_string().contains("8 points")); assert!(c.set_attribute("radius", CurveDomain::Point, &AttrData::Float(vec![0.0; 8])).is_err());
+    c.props.set_raw("old", PropValue::Floats(vec![0.5; 24])); assert!(matches!(c.attribute("old"), Some((CurveDomain::Point, AttrData::Float3(_))))); // as older files have them
+}

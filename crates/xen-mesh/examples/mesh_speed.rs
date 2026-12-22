@@ -1,4 +1,4 @@
-//! Timings, best of three. cargo run --release -p xen-mesh --example speed
+//! Timings, best of three. cargo run --release -p xen-mesh --example mesh_speed
 use std::time::Instant;
 use xen_core::*;
 use xen_mesh::{check, normals, ops::*, prim, query::*, tangent};

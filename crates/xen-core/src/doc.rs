@@ -1,4 +1,4 @@
-use crate::{mesh::Mesh, nodes::NodeTree, pool::*, value::*, Result, XenError};
+use crate::{mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, value::*, Result, XenError};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -68,9 +68,11 @@ impl Trs {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PoseBone { pub trs: Trs, pub constraints: Vec<Constraint>, pub props: PropBag, pub custom: CustomProps }
+/// As Blender makes them: at rest, turned by quaternions.
+impl Default for PoseBone { fn default() -> Self { Self { trs: Trs { mode: RotationMode::Quaternion, ..Trs::default() }, constraints: vec![], props: PropBag::new("types/PoseBone"), custom: CustomProps::new() } } }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -194,8 +196,9 @@ pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2],
 impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool }
-impl Default for FCurve { fn default() -> Self { Self { extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
+pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool, /// How automatic handles are laid: CONT_ACCEL or NONE.
+    pub auto_smoothing: String }
+impl Default for FCurve { fn default() -> Self { Self { auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Action { pub name: String, pub curves: Vec<FCurve>, pub frame_range: Option<[f32; 2]>, pub custom: CustomProps }
@@ -212,8 +215,9 @@ impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".i
 /// `kind`: SCRIPTED AVERAGE SUM MIN MAX. `curve` shapes the result like Blender's driver F-curve (keys or none: identity).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool }
-impl Default for Driver { fn default() -> Self { Self { kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
+pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool, /// Beyond `keys`: CONSTANT or LINEAR.
+    pub extrapolation: String }
+impl Default for Driver { fn default() -> Self { Self { extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AnimData { pub action: Option<Id<Action>>, pub action_slot: String, pub drivers: Vec<Driver> }
@@ -232,9 +236,37 @@ impl Default for Spline { fn default() -> Self { Self { kind: "POLY".into(), ord
 #[serde(default)]
 pub struct Curve { pub name: String, pub kind: String, pub splines: Vec<Spline>, pub materials: Vec<Option<Id<Material>>>, pub bevel_object: Option<Id<Object>>, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
 impl Default for Curve { fn default() -> Self { Self { kind: "CURVE".into(), props: PropBag::new("types/Curve"), name: Default::default(), splines: Default::default(), materials: Default::default(), bevel_object: Default::default(), anim: Default::default(), custom: Default::default() } } }
+/// What an attribute of a hair curve belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CurveDomain { Point, Curve }
+impl Curve {
+    pub fn points_len(&self) -> usize { self.splines.iter().map(|s| s.points.len()).sum() }
+    /// Sets an attribute of hair beside position and radius. It is kept in `props`: flat numbers under its name, its kind under "<name>.type".
+    pub fn set_attribute(&mut self, name: &str, on: CurveDomain, data: &AttrData) -> Result<()> {
+        let n = match on { CurveDomain::Point => self.points_len(), CurveDomain::Curve => self.splines.len() };
+        if name.is_empty() || matches!(name, "position" | "radius" | "curve_type") || schema::default_of("types/Curves", name).is_some() { return Err(XenError::invalid(format!("'{name}' cannot be the name of an attribute"))); }
+        if data.len() != n { return Err(XenError::invalid(format!("attribute '{name}' has {} values for {n} {}", data.len(), if on == CurveDomain::Point { "points" } else { "strands" }))); }
+        let f = |x: &f32| *x as f64; let (kind, v): (&str, Vec<f64>) = match data {
+            AttrData::Bool(v) => ("BOOLEAN", v.iter().map(|x| *x as u8 as f64).collect()), AttrData::Int(v) => ("INT", v.iter().map(|x| *x as f64).collect()), AttrData::Float(v) => ("FLOAT", v.iter().map(f).collect()), AttrData::Float2(v) => ("FLOAT2", v.iter().flat_map(|x| x.to_array()).map(|x| x as f64).collect()), AttrData::Float3(v) => ("FLOAT_VECTOR", v.iter().flat_map(|x| x.to_array()).map(|x| x as f64).collect()),
+            AttrData::Color(v) => ("FLOAT_COLOR", v.iter().flatten().map(f).collect()), AttrData::Quat(v) => ("QUATERNION", v.iter().flatten().map(f).collect()), AttrData::ByteColor(_) | AttrData::Str(_) => return Err(XenError::unsupported("byte colours and texts as attributes of hair")) };
+        self.props.set_raw(name, PropValue::Floats(v)); self.props.set_raw(&format!("{name}.type"), PropValue::Str(format!("{} {kind}", if on == CurveDomain::Point { "POINT" } else { "CURVE" }))); Ok(())
+    }
+    /// An attribute of hair. Without a noted kind (older files) it is told by the number of values, points before strands. None: missing, or unfit.
+    pub fn attribute(&self, name: &str) -> Option<(CurveDomain, AttrData)> {
+        let PropValue::Floats(v) = self.props.values.get(name)? else { return None }; if name == "curve_type" || v.is_empty() { return None; } let (np, nc) = (self.points_len(), self.splines.len());
+        let (on, kind) = match self.props.values.get(&format!("{name}.type")).and_then(|t| t.as_str()).and_then(|t| t.split_once(' ')) {
+            Some((d, k)) => (if d == "CURVE" { CurveDomain::Curve } else { CurveDomain::Point }, k),
+            None => [(np, CurveDomain::Point), (nc, CurveDomain::Curve)].into_iter().find_map(|(n, d)| Some((d, match v.len() { l if l == n => "FLOAT", l if l == 3 * n => "FLOAT_VECTOR", l if l == 4 * n => "QUATERNION", l if l == 2 * n => "FLOAT2", _ => return None })))?,
+        };
+        let four = || v.as_chunks::<4>().0.iter().map(|c| [0, 1, 2, 3].map(|i| c[i] as f32)).collect(); let width = match kind { "FLOAT2" => 2, "FLOAT_VECTOR" => 3, "QUATERNION" | "FLOAT_COLOR" => 4, _ => 1 }; if v.len() != width * if on == CurveDomain::Point { np } else { nc } { return None; }
+        Some((on, match kind { "BOOLEAN" => AttrData::Bool(v.iter().map(|x| *x != 0.0).collect()), "INT" => AttrData::Int(v.iter().map(|x| *x as i32).collect()), "FLOAT" => AttrData::Float(v.iter().map(|x| *x as f32).collect()), "FLOAT2" => AttrData::Float2(v.as_chunks::<2>().0.iter().map(|c| glam::Vec2::new(c[0] as f32, c[1] as f32)).collect()), "FLOAT_VECTOR" => AttrData::Float3(v.as_chunks::<3>().0.iter().map(|c| Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32)).collect()), "QUATERNION" => AttrData::Quat(four()), "FLOAT_COLOR" => AttrData::Color(four()), _ => return None }))
+    }
+    pub fn attribute_names(&self) -> Vec<&str> { self.props.values.keys().map(|k| k.as_str()).filter(|k| self.attribute(k).is_some()).collect() }
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Collection { pub name: String, pub objects: Vec<Id<Object>>, pub children: Vec<Id<Collection>>, pub hide_render: bool, pub hide_viewport: bool, pub custom: CustomProps }
+pub struct Collection { pub name: String, pub objects: Vec<Id<Object>>, pub children: Vec<Id<Collection>>, pub hide_render: bool, pub hide_viewport: bool, pub custom: CustomProps, /// The point of the collection that lands on an instancing object.
+    pub instance_offset: Vec3 }
 
 /// Render and scene settings, each over Blender's defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -272,15 +304,23 @@ pub struct Document {
     pub armatures: Pool<Armature>, pub actions: Pool<Action>, pub curves: Pool<Curve>, pub collections: Pool<Collection>, pub node_groups: Pool<NodeGroup>,
     /// The folder "//" paths are relative to, and the file last opened or saved.
     pub filepath: Option<std::path::PathBuf>,
+    /// In an evaluated document: shape-key values that animation or drivers changed. Read them through `shape_values`.
+    #[serde(skip)]
+    pub animated_shapes: BTreeMap<Id<Arc<Mesh>>, ShapeValues>,
 }
+/// One value a key, and the time of absolute keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShapeValues { pub values: Vec<f32>, pub eval_time: f32 }
 impl Default for Document { fn default() -> Self { Self::new() } }
 impl Document {
     /// Empty scene, no world, Blender's default settings (`read_factory_settings(use_empty=True)`).
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), filepath: None }
+        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
     }
+    /// Shape-key values of a mesh, animated ones first. None: it has no keys.
+    pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }
     pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
     /// Copy on write: evaluated scenes that share the mesh are not disturbed.
     pub fn mesh_mut(&mut self, id: Id<Arc<Mesh>>) -> Option<&mut Mesh> { self.meshes.get_mut(id).map(Arc::make_mut) }

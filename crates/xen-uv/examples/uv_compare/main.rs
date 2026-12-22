@@ -1,5 +1,5 @@
 //! Runs the same UV jobs as tests/fixtures/compare.py and measures both sides with the same `stats`.
-//!   cargo run --release -p xen-uv --example compare -- DIR [mesh names]
+//!   cargo run --release -p xen-uv --example uv_compare -- DIR [mesh names]
 use std::time::Instant;
 mod gap;
 use xen_core::{AttrData, Domain, Mesh, Vec2, Vec3};

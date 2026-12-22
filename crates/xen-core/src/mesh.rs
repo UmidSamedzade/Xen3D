@@ -284,5 +284,5 @@ pub fn newell(mut pts: impl Iterator<Item = Vec3>) -> DVec3 {
     n
 }
 
-/// Triangulates a simple polygon in 3D by its Newell plane, best-shaped ears first. Always returns n - 2 triangles, even for degenerate input.
-pub fn ear_clip(pts: &[Vec3]) -> Vec<[u32; 3]> { crate::tessellate::ear_clip(&crate::tessellate::project(pts)) }
+/// Triangulates a simple polygon in 3D by its Newell plane, as Blender draws it. Always returns n - 2 triangles, even for degenerate input.
+pub fn ear_clip(pts: &[Vec3]) -> Vec<[u32; 3]> { crate::tessellate::triangulate_face(pts, false) }

@@ -40,10 +40,10 @@ fn run(c: &Value) -> Result<Mesh> {
     }
     m.validate()?; Ok(std::mem::take(m))
 }
-/// Blender's calc_volume: quads split from corner 1.
+/// Blender's calc_volume, which starts at corner 1: quads split from there, larger faces are cut as if it came first.
 fn solid(m: &Mesh) -> f64 {
     let v = |a: u32, b: u32, c: u32| { let [a, b, c] = [a, b, c].map(|v| m.positions[v as usize].as_dvec3()); a.dot(b.cross(c)) };
-    m.iter_faces().map(|f| match *f { [a, b, c, d] => v(b, c, d) + v(b, d, a), _ => { let p: Vec<Vec3> = f.iter().map(|&v| m.positions[v as usize]).collect(); xen_mesh::poly::triangulate_face(&p, false).iter().map(|t| v(f[t[0] as usize], f[t[1] as usize], f[t[2] as usize])).sum() } }).sum::<f64>() / 6.0
+    m.iter_faces().map(|f| match *f { [a, b, c, d] => v(b, c, d) + v(b, d, a), _ => { let f: Vec<u32> = f[1..].iter().chain(&f[..1]).copied().collect(); let p: Vec<Vec3> = f.iter().map(|&v| m.positions[v as usize]).collect(); xen_mesh::poly::triangulate_face(&p, false).iter().map(|t| v(f[t[0] as usize], f[t[1] as usize], f[t[2] as usize])).sum() } }).sum::<f64>() / 6.0
 }
 fn check(ops: &[&str]) {
     let all: Vec<Value> = serde_json::from_str(include_str!("fixtures/ops.json")).unwrap(); let (mut bad, mut n) = (vec![], 0);

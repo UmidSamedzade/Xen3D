@@ -94,17 +94,19 @@ pub fn dissolve_limit_ex(m: &mut Mesh, opt: &LimitOptions, verts: Option<&[u32]>
             || d.uv && uvs.iter().any(|u| !near(u[a as usize], u[next_corner(m, fb, b) as usize]) || !near(u[b as usize], u[next_corner(m, fa, a) as usize])))
     }).collect();
     let mut seen: Vec<DVec3> = j.area.clone(); let mut heap = BinaryHeap::new();
+    // An edge's lowest entry is enough: once reached it is weighed afresh. The others would only fill the queue.
+    let mut lowest = vec![f64::INFINITY; m.edges_len()];
     let cost = |j: &mut Joiner, e: u32| j.pair(e).map(|(_, _, f, g)| angle(j.area[f as usize], j.area[g as usize]));
     // Blender compares angles strictly; a hair of tolerance keeps truly flat faces in at limit 0.
     let limit_e = limit.max(1e-7);
-    for e in 0..m.edges_len() as u32 { if free[e as usize] && let Some(c) = cost(&mut j, e) && c < limit_e { heap.push(Reverse((Cost(c), e))); } }
+    for e in 0..m.edges_len() as u32 { if free[e as usize] && let Some(c) = cost(&mut j, e) && c < limit_e { lowest[e as usize] = c; heap.push(Reverse((Cost(c), e))); } }
     while let Some(Reverse((c, e))) = heap.pop() {
-        if !free[e as usize] { continue; } let Some(now) = cost(&mut j, e) else { continue }; if now > c.0 + 1e-9 + limit * 1e-6 { if now < limit_e { heap.push(Reverse((Cost(now), e))); } continue; }
+        if !free[e as usize] || c.0 != lowest[e as usize] { continue; } lowest[e as usize] = f64::INFINITY; let Some(now) = cost(&mut j, e) else { continue }; if now > c.0 + 1e-9 + limit * 1e-6 { if now < limit_e { lowest[e as usize] = now; heap.push(Reverse((Cost(now), e))); } continue; }
         let Some((_, _, f, g)) = j.pair(e) else { continue }; let (small, big) = if j.size[f as usize] <= j.size[g as usize] { (f, g) } else { (g, f) };
         let old_small = seen[small as usize]; let drift = (limit * 1e-3).max(1e-9); let list = if j.size[small as usize] < 1 { vec![] } else { j.corners(small) }; let (ns, nb) = (j.area[small as usize], j.area[big as usize]); let sum = ns + nb;
         if !j.join(e, false, false) { free[e as usize] = false; continue; }
         // Look again at the border edges whose angle has changed.
-        let mut look = |j: &mut Joiner, cs: Vec<u32>| for c in cs { if !j.live[c as usize] { continue; } let e = j.edge[c as usize]; if free[e as usize] && let Some(x) = cost(j, e) && x < limit_e { heap.push(Reverse((Cost(x), e))); } };
+        let mut look = |j: &mut Joiner, cs: Vec<u32>| for c in cs { if !j.live[c as usize] { continue; } let e = j.edge[c as usize]; if free[e as usize] && let Some(x) = cost(j, e) && x < limit_e.min(lowest[e as usize]) { lowest[e as usize] = x; heap.push(Reverse((Cost(x), e))); } };
         let r = j.face_of(j.first[big as usize]); if angle(sum, seen[big as usize]) > drift { seen[r as usize] = sum; let cs = j.corners(r); look(&mut j, cs); } else if angle(sum, old_small) > drift { look(&mut j, list); }
     }
     // Vertices between two edges.

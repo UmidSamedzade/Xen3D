@@ -1,6 +1,6 @@
 # Builds the comparison meshes in Blender 5.2.1, runs Blender's UV operators on them and writes meshes, UVs and timings.
 #   blender -b --factory-startup --python compare.py -- OUT_DIR
-# then: cargo run --release -p xen-uv --example compare -- OUT_DIR
+# then: cargo run --release -p xen-uv --example uv_compare -- OUT_DIR
 import bpy, bmesh, json, math, os, random, sys, time
 from mathutils import Vector, Matrix, noise
 

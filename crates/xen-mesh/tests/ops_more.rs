@@ -60,3 +60,20 @@ fn bad_input_is_an_error_not_a_crash() {
     let bad = Mesh::from_polygons("b", vec![Vec3::ZERO, Vec3::ZERO, Vec3::X, Vec3::X * 2.0, Vec3::Y, Vec3::Y], &[[4, 5]], [vec![0u32, 1, 2], vec![0, 2, 3], vec![1, 2, 4, 5]]).unwrap();
     for m in [Mesh::default(), bad] { let all = Geom::all(&m); let run = |f: &dyn Fn(&mut Mesh)| { let mut x = m.clone(); f(&mut x); x.validate().unwrap(); }; run(&|m| { let _ = remove_doubles(m, None, 1e-4); }); run(&|m| { let _ = recalc_face_normals(m, None); }); run(&|m| { let _ = triangulate(m, None, QuadMethod::Beauty, NgonMethod::Beauty); }); run(&|m| { let _ = dissolve_limit(m, 0.1, Delimit::default(), None, None); }); run(&|m| { let _ = dissolve_degenerate(m, None, 1e-4); }); run(&|m| { let _ = extrude_face_region(m, &all.faces, &ExtrudeOptions::default()); }); run(&|m| { let _ = inset_region(m, &all.faces, &o); }); run(&|m| { let _ = inset_individual(m, &all.faces, &o); }); run(&|m| { let _ = subdivide_edges(m, &all.edges, &SubdivideOptions { cuts: 2, ..Default::default() }); }); run(&|m| { let _ = poke(m, &all.faces, 0.1, PokeCenter::MeanWeighted, true); }); run(&|m| { let _ = bisect_plane(m, Vec3::X * 0.5, Vec3::X, false, true, 1e-5); }); run(&|m| { let _ = fill_holes(m, 0); }); run(&|m| { let _ = symmetrize(m, "X", 1e-5); }); run(&|m| { let _ = collapse(m, &all.edges); }); run(&|m| { let _ = xen_mesh::normals::shade_smooth_by_angle(m, 0.5, false); }); lint(&m); }
 }
+/// Faces that already share vertices with others must not be cut along them. closed.json: a cylinder and a torus, bevelled, joined to an ico sphere.
+#[test]
+fn closed_meshes_keep_two_faces_to_an_edge() {
+    #[derive(serde::Deserialize)] struct Case { v: Vec<[f32; 3]>, f: Vec<Vec<u32>> }
+    let c: Case = serde_json::from_str(include_str!("fixtures/closed.json")).unwrap(); let mut list = vec![("closed".to_string(), Mesh::from_polygons("c", c.v.iter().map(|p| Vec3::from(*p)).collect(), &[], &c.f).unwrap())];
+    // Two polygons back to back: whatever diagonals the one takes, the other has to do without.
+    for n in [4u32, 5, 8, 30, 100, 300] { let p = (0..n).map(|i| { let a = i as f64 / n as f64 * TAU; Vec3::new(a.cos() as f32, a.sin() as f32, 0.0) }).collect(); list.push((format!("pillow {n}"), Mesh::from_polygons("p", p, &[], [(0..n).collect::<Vec<_>>(), (0..n).rev().collect()]).unwrap())); }
+    let mut bad = vec![];
+    for (name, m) in list { for (quad, ngon) in [(QuadMethod::Beauty, NgonMethod::Beauty), (QuadMethod::Fixed, NgonMethod::EarClip)] {
+        let src = loaded(m.clone()); assert!(src.edge_corners().iter().all(|x| x.1 == 2)); let mut m = src.clone(); triangulate(&mut m, None, quad, ngon).unwrap(); m.validate().unwrap(); assert_eq!(m.positions, src.positions); assert_eq!(m.faces_len(), src.corners_len() - 2 * src.faces_len(), "{name}");
+        let e = m.edge_corners(); let over = e.iter().filter(|x| x.1 != 2).count(); let wound = e.iter().filter(|(c, n)| *n == 2 && m.corner_vert[c[0] as usize] == m.corner_vert[c[1] as usize]).count(); if over + wound > 0 { bad.push(format!("{name} {quad:?}: {over} edges without two faces, {wound} wound alike")); }
+        // Every triangle still lies in its face: areas and corner data as before.
+        let (a, b) = (src.area(), m.area()); if (a - b).abs() > a * 1e-3 { bad.push(format!("{name}: area {a} -> {b}")); }
+        for (v, uv) in m.corner_vert.iter().zip(m.uv("lin").unwrap()) { let p = m.positions[*v as usize]; assert!(uv.distance(Vec2::new(p.x + p.z, p.y - p.z)) < 1e-5); }
+    } }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

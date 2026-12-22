@@ -6,7 +6,8 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum DataRef {
     Object(Id<Object>), Mesh(Id<Arc<Mesh>>), Material(Id<Material>), Image(Id<Image>), Light(Id<Light>), Camera(Id<Camera>), World(Id<World>),
-    Armature(Id<Armature>), Action(Id<Action>), Curve(Id<Curve>), Collection(Id<Collection>), NodeGroup(Id<NodeGroup>),
+    Armature(Id<Armature>), Action(Id<Action>), Curve(Id<Curve>), Collection(Id<Collection>), NodeGroup(Id<NodeGroup>), /// The document's scene.
+    Scene,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

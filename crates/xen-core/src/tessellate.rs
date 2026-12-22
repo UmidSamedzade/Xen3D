@@ -1,7 +1,7 @@
 //! Polygon triangulation: [`ear_clip`] for the single loop of a face, [`Cdt`] (constrained Delaunay) for outlines with holes, overlaps and crossings.
 use crate::{topology::{EdgeMap, NONE}, *};
 use rayon::prelude::*;
-use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
+use std::collections::HashMap;
 
 pub fn orient(a: DVec2, b: DVec2, c: DVec2) -> f64 { let k = |p: DVec2| robust::Coord { x: p.x, y: p.y }; robust::orient2d(k(a), k(b), k(c)) }
 /// Over 0 when d lies inside the circle through a, b, c (counter-clockwise).
@@ -13,62 +13,86 @@ pub fn project(pts: &[Vec3]) -> Vec<DVec2> {
     pts.iter().map(|p| { let p = p.as_dvec3() - o; DVec2::new(p.dot(u), p.dot(v)) }).collect()
 }
 
-#[derive(PartialEq)] struct Score(f64);
-impl Eq for Score {} impl PartialOrd for Score { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for Score { fn cmp(&self, o: &Self) -> std::cmp::Ordering { self.0.total_cmp(&o.0) } }
+/// A face's corners in f32 in its own plane, rounded as Blender rounds them: that decides which corners of a straight run count as straight.
+fn flat(p: &[Vec3]) -> Vec<Vec2> {
+    let mut n = Vec3::ZERO; let mut a = p.last().copied().unwrap_or_default(); for &b in p { n += Vec3::new((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)); a = b; }
+    let l = n.x * n.x + n.y * n.y + n.z * n.z; let n = if l > 1e-35 { n * (1.0 / l.sqrt()) } else { Vec3::Z }; let d = n.x * n.x + n.y * n.y;
+    let (u, w) = if d > f32::EPSILON { let d = 1.0 / d.sqrt(); let u = Vec2::new(n.y * d, -n.x * d); (u.extend(0.0), Vec3::new(-n.z * u.y, n.z * u.x, n.x * u.y - n.y * u.x)) } else { (Vec3::X * if n.z >= 0.0 { 1.0 } else { -1.0 }, Vec3::Y) };
+    let on = |e: Vec3, x: Vec3| (e.x * x.x + e.y * x.y) + e.z * x.z; p.iter().map(|x| Vec2::new(on(u, *x), on(w, *x))).collect()
+}
 
-/// Triangulates one counter-clockwise loop, best-shaped ears first. Always n - 2 triangles, even for degenerate input. About n log n.
-pub fn ear_clip(q: &[DVec2]) -> Vec<[u32; 3]> {
+/// A set of numbers below n that finds the next member in either direction in a few steps.
+struct Set { levels: Vec<Vec<u64>> }
+impl Set {
+    fn new(n: usize) -> Self { let mut levels = vec![vec![0u64; n.div_ceil(64).max(1)]]; while levels[levels.len() - 1].len() > 1 { let k = levels[levels.len() - 1].len().div_ceil(64); levels.push(vec![0; k]); } Self { levels } }
+    fn put(&mut self, i: u32, on: bool) { let mut i = i as usize; for l in &mut self.levels { let w = &mut l[i / 64]; let bit = 1u64 << (i % 64); if on { *w |= bit; } else { *w &= !bit; if *w != 0 { return; } } i /= 64; } }
+    /// The first member from i on, going round.
+    fn after(&self, i: u32) -> Option<u32> { self.up(i as usize).or_else(|| self.up(0)) }
+    /// The first member from i back, going round.
+    fn before(&self, i: u32) -> Option<u32> { self.down(i as usize).or_else(|| self.down(self.levels[0].len() * 64 - 1)) }
+    fn up(&self, mut i: usize) -> Option<u32> {
+        for h in 0..self.levels.len() {
+            let l = &self.levels[h]; if i / 64 >= l.len() { return None; } let w = l[i / 64] & (!0u64 << (i % 64));
+            if w != 0 { i = i / 64 * 64 + w.trailing_zeros() as usize; for l in self.levels[..h].iter().rev() { i = i * 64 + l[i].trailing_zeros() as usize; } return Some(i as u32); } i = i / 64 + 1;
+        } None
+    }
+    fn down(&self, mut i: usize) -> Option<u32> {
+        for h in 0..self.levels.len() {
+            let l = &self.levels[h]; let w = l[i / 64] & (!0u64 >> (63 - i % 64));
+            if w != 0 { i = i / 64 * 64 + 63 - w.leading_zeros() as usize; for l in self.levels[..h].iter().rev() { i = i * 64 + 63 - l[i].leading_zeros() as usize; } return Some(i as u32); } if i / 64 == 0 { return None; } i = i / 64 - 1;
+        } None
+    }
+}
+
+/// Triangulates one counter-clockwise loop as Blender does. Always n - 2 triangles, even for degenerate input. About n log n.
+pub fn ear_clip(q: &[DVec2]) -> Vec<[u32; 3]> { clip(q, |a, b, c| orient(q[a as usize], q[b as usize], q[c as usize])) }
+/// [`ear_clip`] for a face in 3D.
+fn clip_face(p: &[Vec3]) -> Vec<[u32; 3]> { let q = flat(p); let d: Vec<DVec2> = q.iter().map(|p| p.as_dvec2()).collect(); clip(&d, |a, b, c| { let [a, b, c] = [a, b, c].map(|i| q[i as usize]); ((a.x - c.x) * (b.y - c.y) - (a.y - c.y) * (b.x - c.x)) as f64 }) }
+/// The order of the cuts was measured on Blender 5.2.1 (tests/make_ngons.py). After a cut the search goes on one corner further along, so that every
+/// second corner goes. Where that one is reflex or straight and the one behind it is no ear, the search turns round; and whenever that one was reflex
+/// or straight the next cut is looked for on the other side of this one, going the other way.
+fn clip(q: &[DVec2], area: impl Fn(u32, u32, u32) -> f64) -> Vec<[u32; 3]> {
     let n = q.len(); if n < 3 { return vec![]; } if n == 3 { return vec![[0, 1, 2]]; }
     let mut next: Vec<u32> = (0..n as u32).map(|i| (i + 1) % n as u32).collect(); let mut prev: Vec<u32> = (0..n as u32).map(|i| (i + n as u32 - 1) % n as u32).collect();
-    let mut alive = vec![true; n]; let mut stamp = vec![0u32; n];
-    let area = |a: u32, b: u32, c: u32| orient(q[a as usize], q[b as usize], q[c as usize]);
-    // Only reflex (or straight) corners can block an ear: keep those in a grid.
-    let mut reflex: Vec<bool> = (0..n as u32).map(|i| area(prev[i as usize], i, next[i as usize]) <= 0.0).collect();
-    let (lo, hi) = q.iter().fold((q[0], q[0]), |(a, b), p| (a.min(*p), b.max(*p))); let count = reflex.iter().filter(|r| **r).count();
-    let side = ((count as f64).sqrt() as usize).clamp(1, 1024); let size = (hi - lo).max(DVec2::splat(f64::MIN_POSITIVE));
+    let sign = |a: u32, b: u32, c: u32| { let v = area(a, b, c); (v > 0.0) as i8 - (v < 0.0) as i8 }; let mut turn: Vec<i8> = (0..n as u32).map(|i| sign(prev[i as usize], i, next[i as usize])).collect(); let mut alive = vec![true; n];
+    // Only reflex and straight corners can block an ear: keep those in a grid. From 32 corners on they must also lie in the ear's bounding box, which
+    // tells apart degenerate ears (measured).
+    let small = n < 32;
+    let (lo, hi) = q.iter().fold((q[0], q[0]), |(a, b), p| (a.min(*p), b.max(*p))); let side = ((turn.iter().filter(|t| **t <= 0).count() as f64).sqrt() as usize).clamp(1, if small { 1 } else { 1024 }); let size = (hi - lo).max(DVec2::splat(f64::MIN_POSITIVE));
     let cell = |p: DVec2| { let c = ((p - lo) / size * side as f64).as_uvec2(); (c.x.min(side as u32 - 1) as usize, c.y.min(side as u32 - 1) as usize) };
-    let mut grid: Vec<Vec<u32>> = vec![vec![]; side * side]; for i in 0..n { if reflex[i] { let (x, y) = cell(q[i]); grid[y * side + x].push(i as u32); } }
-    let mut waiting: Vec<Vec<u32>> = vec![vec![]; n]; let mut heap = BinaryHeap::with_capacity(n);
-    let mut out = Vec::with_capacity(n - 2); let mut left = n; let mut cursor = 0u32;
-    // Tests corner i: Ok(score) for an ear, Err(blocker) or Err(NONE) when it is not convex.
-    let test = |i: u32, prev: &[u32], next: &[u32], reflex: &[bool], alive: &[bool], grid: &mut [Vec<u32>]| -> std::result::Result<f64, u32> {
-        let (a, c) = (prev[i as usize], next[i as usize]); let (pa, pb, pc) = (q[a as usize], q[i as usize], q[c as usize]); let ar = orient(pa, pb, pc); if ar <= 0.0 { return Err(NONE); }
-        let ((x0, y0), (x1, y1)) = (cell(pa.min(pb).min(pc)), cell(pa.max(pb).max(pc)));
-        for y in y0..=y1 { for x in x0..=x1 {
-            let g = &mut grid[y * side + x]; let mut k = 0;
-            while k < g.len() {
-                let v = g[k]; if !alive[v as usize] || !reflex[v as usize] { g.swap_remove(k); continue; } k += 1;
-                if v == a || v == i || v == c { continue; } let p = q[v as usize]; if p == pa || p == pb || p == pc { continue; }
-                if orient(pa, pb, p) >= 0.0 && orient(pb, pc, p) >= 0.0 && orient(pc, pa, p) >= 0.0 { return Err(v); }
-            }
-        } }
-        Ok(ar / (pa.distance_squared(pb) + pb.distance_squared(pc) + pc.distance_squared(pa)).max(1e-300))
+    let mut grid: Vec<Vec<u32>> = vec![vec![]; side * side]; for i in 0..n { if turn[i] <= 0 { let (x, y) = cell(q[i]); grid[y * side + x].push(i as u32); } }
+    let (mut ears, mut straight, mut convex) = (Set::new(n), Set::new(n), Set::new(n)); for (i, t) in turn.iter().enumerate() { if *t == 0 { straight.put(i as u32, true); } if *t > 0 { convex.put(i as u32, true); } }
+    // What blocks corner i: Ok for an ear, Err(NONE) when it is not convex. Blockers only ever go away, so a blocked corner waits for its blocker.
+    let test = |i: u32, prev: &[u32], next: &[u32], turn: &[i8], alive: &[bool], grid: &mut [Vec<u32>], held: u32| -> std::result::Result<(), u32> {
+        if turn[i as usize] <= 0 { return Err(NONE); } let (a, c) = (prev[i as usize], next[i as usize]); let (pa, pb, pc) = (q[a as usize], q[i as usize], q[c as usize]);
+        let (b0, b1) = (pa.min(pb).min(pc), pa.max(pb).max(pc)); let inside = |v: u32| v != a && v != i && v != c && (small || (q[v as usize].cmpge(b0).all() && q[v as usize].cmple(b1).all())) && area(a, i, v) >= 0.0 && area(i, c, v) >= 0.0 && area(c, a, v) >= 0.0; if held != NONE && alive[held as usize] && turn[held as usize] <= 0 && inside(held) { return Err(held); }
+        let ((x0, y0), (x1, y1)) = (cell(b0), cell(b1)); let step = size.y / side as f64;
+        for y in y0..=y1 {
+            // Of a long thin triangle only the cells it passes through.
+            let (x0, x1) = if (x1 - x0) * (y1 - y0) < 8 { (x0, x1) } else {
+                let (l, h) = (lo.y + step * (y as f64 - 0.01), lo.y + step * (y as f64 + 1.01)); let (mut u, mut w) = (f64::INFINITY, f64::NEG_INFINITY);
+                for (p, r) in [(pa, pb), (pb, pc), (pc, pa)] { let (p, r) = if p.y <= r.y { (p, r) } else { (r, p) }; if r.y < l || p.y > h { continue; } let at = |t: f64| if r.y > p.y { p.x + (r.x - p.x) * ((t - p.y) / (r.y - p.y)).clamp(0.0, 1.0) } else { p.x }; for x in [at(l), at(h), if r.y <= h { r.x } else { at(h) }, if p.y >= l { p.x } else { at(l) }] { u = u.min(x); w = w.max(x); } }
+                if u > w { continue; } (cell(DVec2::new(u, lo.y)).0.saturating_sub(1).max(x0), (cell(DVec2::new(w, lo.y)).0 + 1).min(x1)) };
+            for x in x0..=x1 { let g = &mut grid[y * side + x]; let mut k = 0; while k < g.len() {
+            let v = g[k]; if !alive[v as usize] || turn[v as usize] > 0 { g.swap_remove(k); continue; } k += 1;
+            if inside(v) { return Err(v); }
+        } } } Ok(())
     };
-    let mut todo: Vec<u32> = (0..n as u32).collect();
-    loop {
-        while let Some(i) = todo.pop() {
-            if !alive[i as usize] { continue; } stamp[i as usize] += 1;
-            match test(i, &prev, &next, &reflex, &alive, &mut grid) { Ok(s) => heap.push((Score(s), Reverse(i), stamp[i as usize])), Err(NONE) => {} Err(b) => waiting[b as usize].push(i) }
+    let mut waiting: Vec<Vec<u32>> = vec![vec![]; n]; let mut held = vec![NONE; n]; let mut todo: Vec<u32> = (0..n as u32).collect(); let mut out = Vec::with_capacity(n - 2); let mut ahead = true; let mut last: Option<(u32, u32)> = None;
+    while out.len() < n - 3 {
+        while let Some(i) = todo.pop() { if !alive[i as usize] { continue; } let r = test(i, &prev, &next, &turn, &alive, &mut grid, held[i as usize]); ears.put(i, r.is_ok()); if let Err(b) = r && b != NONE && b != held[i as usize] { waiting[b as usize].push(i); held[i as usize] = b; } }
+        let (mut s, mut up, mut far, mut back) = (0, true, 0, false);
+        if let Some((a, c)) = last {
+            let go = |i: u32| if ahead { next[i as usize] } else { prev[i as usize] }; s = go(if ahead { c } else { a }); far = s; up = ahead; back = !ahead; let t = go(s);
+            if turn[s as usize] <= 0 { if ears.up(t as usize) != Some(t) { far = t; up = !up; back = false; } ahead = !ahead; }
         }
-        if left == 3 { break; }
-        let i = loop {
-            match heap.pop() {
-                Some((_, Reverse(i), s)) if alive[i as usize] && stamp[i as usize] == s => break i,
-                Some(_) => continue,
-                // Nothing left but straight or crossing corners: cut the flattest of those ahead, so the count still comes out right.
-                None => {
-                    while !alive[cursor as usize] { cursor = next[cursor as usize]; }
-                    let (mut best, mut b, mut i) = (f64::INFINITY, cursor, cursor);
-                    for _ in 0..left.min(256) { let a = area(prev[i as usize], i, next[i as usize]).abs(); if a < best { best = a; b = i; } i = next[i as usize]; }
-                    cursor = next[b as usize]; break b;
-                }
-            }
-        };
-        let (a, c) = (prev[i as usize], next[i as usize]); out.push([a, i, c]); alive[i as usize] = false; left -= 1; next[a as usize] = c; prev[c as usize] = a; if cursor == i { cursor = c; }
-        todo.append(&mut waiting[i as usize]);
-        for v in [a, c] { if reflex[v as usize] && area(prev[v as usize], v, next[v as usize]) > 0.0 { reflex[v as usize] = false; todo.append(&mut waiting[v as usize]); } todo.push(v); }
+        // With no ear left (a loop that crosses or touches itself) a straight corner goes, else a convex one, else whatever is there.
+        let i = (if up { ears.after(s) } else { ears.before(s) }).or_else(|| if back { straight.before(far) } else { straight.after(far) }).or_else(|| if back { convex.before(far) } else { convex.after(far) }).unwrap_or(far);
+        let (a, c) = (prev[i as usize], next[i as usize]); out.push([a, i, c]); alive[i as usize] = false; next[a as usize] = c; prev[c as usize] = a; last = Some((a, c)); for s in [&mut ears, &mut straight, &mut convex] { s.put(i, false); } todo.append(&mut waiting[i as usize]);
+        // Once convex, a corner stays so.
+        for v in [a, c] { let k = v as usize; if turn[k] <= 0 { turn[k] = sign(prev[k], v, next[k]); straight.put(v, turn[k] == 0); if turn[k] > 0 { convex.put(v, true); todo.append(&mut waiting[k]); } } todo.push(v); }
     }
-    let Some(i) = alive.iter().position(|a| *a) else { return out }; let i = i as u32; out.push([i, next[i as usize], next[next[i as usize] as usize]]); out
+    if let Some(i) = alive.iter().position(|a| *a) { let i = i as u32; let j = next[i as usize]; out.push([i, j, next[j as usize]]); } out
 }
 
 /// Flips inner edges until the triangles are (constrained) Delaunay: border edges stay.
@@ -96,7 +120,7 @@ pub fn beautify(p: &[DVec2], tris: &mut [[u32; 3]]) {
 }
 
 /// Triangles of a face in 3D: indices into `pts`.
-pub fn triangulate_face(pts: &[Vec3], beauty: bool) -> Vec<[u32; 3]> { let q = project(pts); let mut t = ear_clip(&q); if beauty { beautify(&q, &mut t); } t }
+pub fn triangulate_face(pts: &[Vec3], beauty: bool) -> Vec<[u32; 3]> { let mut t = clip_face(pts); if beauty { beautify(&project(pts), &mut t); } t }
 
 /// See [`Mesh::loop_tris`].
 pub fn loop_tris(m: &Mesh) -> Vec<LoopTri> {
@@ -110,7 +134,7 @@ pub fn loop_tris(m: &Mesh) -> Vec<LoopTri> {
             match r.len() {
                 0..=2 => {} 3 => put(t(0, 1, 2)),
                 4 => if quad_split(std::array::from_fn(|i| m.positions[m.corner_vert[r.start + i] as usize])) { put(t(0, 1, 3)); put(t(1, 2, 3)); } else { put(t(0, 1, 2)); put(t(0, 2, 3)); },
-                _ => { let p: Vec<Vec3> = m.face_verts(f).iter().map(|&v| m.positions[v as usize]).collect(); for [a, b, c] in ear_clip(&project(&p)) { put(t(a, b, c)); } }
+                _ => { let p: Vec<Vec3> = m.face_verts(f).iter().map(|&v| m.positions[v as usize]).collect(); for [a, b, c] in clip_face(&p) { put(t(a, b, c)); } }
             }
         } });
     out

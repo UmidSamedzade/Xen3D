@@ -136,10 +136,11 @@ impl Bvh {
         let mut v = self.meet(o, |a, b, out| for i in a.first as usize..(a.first + a.count) as usize { for j in b.first as usize..(b.first + b.count) as usize { if tris_meet(&self.tris[i], &o.tris[j]) { out.push((self.face[i], o.face[j])); } } }); v.par_sort_unstable(); v.dedup(); v
     }
     /// Pairs of its own faces that cross (sharing an edge or merely touching does not count), lower index first.
+    /// Nor does one no deeper than the rounding of the coordinates: a large face's diagonals graze its nearly straight corners, on either side by chance.
     pub fn self_crossings(&self) -> Vec<(u32, u32)> {
         let mut v = self.meet(self, |a, b, out| for i in a.first as usize..(a.first + a.count) as usize { for j in b.first as usize..(b.first + b.count) as usize {
             if self.face[i] >= self.face[j] { continue; } let (x, y) = (self.verts[i], self.verts[j]); if x.iter().filter(|v| y.contains(v)).count() > 1 { continue; } let (s, t) = (&self.tris[i], &self.tris[j]);
-            let cross = |p: &[Vec3; 3], pv: &[u32; 3], q: &[Vec3; 3], qv: &[u32; 3]| (0..3).any(|e| { let f = (e + 1) % 3; !qv.contains(&pv[e]) && !qv.contains(&pv[f]) && pierce(p[e], p[f], q, true) }); if cross(s, &x, t, &y) || cross(t, &y, s, &x) { out.push((self.face[i], self.face[j])); }
+            let cross = |p: &[Vec3; 3], pv: &[u32; 3], q: &[Vec3; 3], qv: &[u32; 3]| (0..3).any(|e| { let f = (e + 1) % 3; !qv.contains(&pv[e]) && !qv.contains(&pv[f]) && pierce(p[e], p[f], q, true) && deep(p[e], p[f], q) }); if cross(s, &x, t, &y) || cross(t, &y, s, &x) { out.push((self.face[i], self.face[j])); }
         } }); v.par_sort_unstable(); v.dedup(); v
     }
     /// Generalized winding number about p: near 1 inside, 0 outside (Barill et al. 2018, far parts as dipoles).
@@ -157,6 +158,12 @@ fn side(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 { let k = |p: Vec3| robust::C
 fn pierce(p: Vec3, q: Vec3, t: &[Vec3; 3], strict: bool) -> bool {
     let (a, b) = (side(t[0], t[1], t[2], p), side(t[0], t[1], t[2], q)); if (a > 0.0 && b > 0.0) || (a < 0.0 && b < 0.0) || (a == 0.0 && b == 0.0) || (strict && (a == 0.0 || b == 0.0)) { return false; }
     let s = [side(p, q, t[0], t[1]), side(p, q, t[1], t[2]), side(p, q, t[2], t[0])]; if strict { s.iter().all(|x| *x > 0.0) || s.iter().all(|x| *x < 0.0) } else { s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0) }
+}
+/// Whether segment p-q, which goes through triangle t, does so by more than rounding: both ends off its plane and the crossing off its sides.
+fn deep(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> bool {
+    let big = [p, q, t[0], t[1], t[2]].iter().map(|p| p.abs().max_element()).fold(0.0, f32::max); let tol = big as f64 * 4.0 * f32::EPSILON as f64; let ([a, b, c], p, q) = (t.map(|p| p.as_dvec3()), p.as_dvec3(), q.as_dvec3());
+    let n = (b - a).cross(c - a).normalize_or_zero(); let (d, e) = (n.dot(p - a), n.dot(q - a)); if d.abs().min(e.abs()) <= tol { return false; }
+    let x = p + (q - p) * (d / (d - e)); [(a, b), (b, c), (c, a)].iter().all(|(a, b)| (*b - *a).cross(x - *a).dot(n) > tol * (*b - *a).length())
 }
 fn tris_meet(a: &[Vec3; 3], b: &[Vec3; 3]) -> bool {
     let s = a.map(|p| side(b[0], b[1], b[2], p)); if s.iter().all(|x| *x > 0.0) || s.iter().all(|x| *x < 0.0) { return false; }
