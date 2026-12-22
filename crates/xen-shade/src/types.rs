@@ -135,7 +135,8 @@ pub enum AttributeRef {
     UvTangent(String),
     /// A colour attribute by name; empty: the active render one. Byte colours are converted to linear.
     Color(String),
-    /// Any mesh attribute, by name. Numbers fill all three of xyz with w = 1; colours and vectors are given as they are (byte colours made linear). Missing: all 0.
+    /// Any mesh attribute, by name. Numbers fill all three of xyz with w = 1; colours and vectors are given as they are (byte colours made linear).
+    /// Missing: (0, 0, 0, 1), as in Cycles, except `OBJECT_NORMAL` with w = 0. Only a missing `Color` has w = 0.
     Geometry(String),
     /// A property of the object, its data, or the instancer ("Object" and "Instancer" attribute types), as Geometry.
     Object(String),
@@ -178,7 +179,7 @@ pub trait Host {
 }
 
 /// The name in `AttributeRef::Geometry` that asks for the interpolated object-space normal: not normalised, not turned to the viewer, w = 1.
-/// Normal maps use it. A host that knows it not gives w = 0 like for any missing attribute, and the hit's normal is used instead.
+/// Normal maps use it. A host that knows it not gives w = 0, and the hit's normal is used instead.
 pub const OBJECT_NORMAL: &str = ".object_normal";
 /// Objects referenced by Texture Coordinate nodes.
 pub type ObjectRef = Id<Object>;

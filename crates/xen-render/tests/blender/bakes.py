@@ -20,8 +20,10 @@ def high():
     for k in ('a', 'b', 'd'): bpy.ops.object.modifier_apply(modifier=k)
     bpy.ops.object.shade_smooth(); return o
 def knob(): o = s.add('primitive_uv_sphere_add', s.mat('knob', (.2, .8, .3)), True, radius=.15, location=(.1, -.2, 1.12), segments=32, ring_count=16); o.name = 'knob'; return o
-def setup(kind, smooth=True, own=False, cage=None, filters=None, **kw):
-    s.world((.4, .45, .5)); s.camera(); s.key(); l = low(smooth); sources = [] if own else [high(), knob()]; s.add('primitive_plane_add', s.mat('ground'), size=6); b = bpy.context.scene.render.bake
+def setup(kind, smooth=True, own=False, cage=None, filters=None, sky=False, **kw):
+    if sky: s.env(False)
+    else: s.world((.4, .45, .5))
+    s.camera(); s.key(); l = low(smooth); sources = [] if own else [high(), knob()]; s.add('primitive_plane_add', s.mat('ground'), size=6); b = bpy.context.scene.render.bake
     b.use_selected_to_active = not own; b.cage_extrusion = .1; b.margin = 6
     for k, v in kw.items(): setattr(b, k, v)
     if cage:
@@ -40,6 +42,7 @@ bake('b_normal_object', 'NORMAL', normal_space='OBJECT'); bake('b_normal_swizzle
 bake('b_emit', 'EMIT'); bake('b_emit_extend', 'EMIT', margin_type='EXTEND', margin=20); bake('b_emit_adjacent', 'EMIT', margin=20); bake('b_ao', 'AO'); bake('b_roughness', 'ROUGHNESS'); bake('b_position', 'POSITION'); bake('b_uv', 'UV'); bake('b_combined', 'COMBINED')
 bake('b_diffuse_color', 'DIFFUSE', filters=['COLOR']); bake('b_diffuse', 'DIFFUSE'); bake('b_diffuse_direct', 'DIFFUSE', filters=['DIRECT']); bake('b_diffuse_indirect', 'DIFFUSE', filters=['INDIRECT', 'COLOR']); bake('b_glossy', 'GLOSSY')
 bake('b_own_ao', 'AO', own=True); bake('b_own_combined', 'COMBINED', own=True); bake('b_own_normal', 'NORMAL', own=True); bake('b_own_position', 'POSITION', own=True); bake('b_own_uv', 'UV', own=True)
+bake('b_shadow', 'SHADOW'); bake('b_own_shadow', 'SHADOW', own=True); bake('b_environment', 'ENVIRONMENT', sky=True); bake('b_own_environment', 'ENVIRONMENT', own=True, sky=True); bake('b_own_environment_flat', 'ENVIRONMENT', own=True, smooth=False, sky=True); bake('b_transmission', 'TRANSMISSION')
 def run():
     a = sys.argv[sys.argv.index('--') + 1:]; out = a[0]; samples = int(a[1]) if len(a) > 1 else 1024; dev = a[2] if len(a) > 2 else 'GPU'; os.makedirs(out, exist_ok=True)
     for n in a[3:] or B:

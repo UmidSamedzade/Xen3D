@@ -1,5 +1,5 @@
 """Builds small test scenes, renders them with Cycles and writes each as <out>/<name>.json (the scene) and <out>/<name>.f32 (linear pixels,
-RGBA, bottom to top) for examples/compare.rs.
+RGBA, bottom to top) for examples/render_compare.rs.
 blender -b --factory-startup --python scenes.py -- <out> [samples] [CPU|GPU] [name ...]"""
 import bpy, json, math, os, sys, time
 import numpy as np
@@ -38,7 +38,7 @@ def tree(t, images):
 def dump(path, extra={}):
     sc = bpy.context.scene; bpy.context.view_layer.update(); images = []; mats = list(bpy.data.materials)
     d = {'settings': {'RenderSettings': props(sc.render), 'CyclesRenderSettings': props(sc.cycles), 'BakeSettings': props(sc.render.bake)}, 'materials': [{'name': m.name, 'props': props(m), 'tree': tree(m.node_tree, images) if m.node_tree else None} for m in mats], 'objects': [], 'camera': sc.camera.name if sc.camera else None, **extra}
-    if sc.world: d['world'] = tree(sc.world.node_tree, images)
+    if sc.world: d['world'] = tree(sc.world.node_tree, images); d['world_visibility'] = {k: getattr(sc.world.cycles_visibility, k) for k in ('camera', 'diffuse', 'glossy', 'transmission', 'scatter')}
     for o in sc.objects:
         e = {'name': o.name, 'type': o.type, 'matrix': [list(r) for r in o.matrix_world], 'props': props(o), 'materials': [mats.index(s.material) if s.material else None for s in o.material_slots]}
         if o.type == 'MESH':
@@ -210,13 +210,24 @@ def ao_node(): dark(from_node('ShaderNodeAmbientOcclusion', 'Color', dict(sample
 @scene
 def bevel_node():
     m = mat('b', (.6, .6, .6), Roughness=.3, Metallic=1.0); t = m.node_tree; n = t.nodes.new('ShaderNodeBevel'); n.samples = 8; n.inputs[0].default_value = .08; t.links.new(n.outputs[0], surface(m).inputs['Normal']); shown(m, m)
-@scene
-def hair():
+def strands(material):
     c = bpy.data.hair_curves.new('h'); n = 60; c.add_curves([6] * n)
     for i in range(n):
         a = i / n * 6.283
         for j in range(6): p = c.points[i * 6 + j]; r = .5 + .12 * j; p.position = (r * math.cos(a + .05 * j * j), r * math.sin(a + .05 * j * j), .1 + .25 * j - .03 * j * j); p.radius = .02 * (1 - j / 6)
-    link('h', c); c.materials.append(mat('h', (.5, .3, .15), Roughness=.5)); add('primitive_plane_add', mat('f'), size=8); camera((2.2, -3, 2), (0, 0, .5)); world((.3, .3, .35)); key()
+    link('h', c); c.materials.append(material); add('primitive_plane_add', mat('f'), size=8); camera((2.2, -3, 2), (0, 0, .5)); world((.3, .3, .35)); key()
+@scene
+def hair(): strands(mat('h', (.5, .3, .15), Roughness=.5))
+@scene
+def hair_reflection(): strands(node_mat('ShaderNodeBsdfHair', 'h', dict(component='Reflection'), Color=(.8, .5, .3, 1), Offset=.1, RoughnessU=.2, RoughnessV=.6))
+@scene
+def hair_transmission(): strands(node_mat('ShaderNodeBsdfHair', 'h', dict(component='Transmission'), Color=(.8, .5, .3, 1), Offset=.1, RoughnessU=.2, RoughnessV=.6))
+@scene
+def hair_chiang(): strands(node_mat('ShaderNodeBsdfHairPrincipled', 'h', dict(model='CHIANG', parametrization='COLOR'), Color=(.6, .35, .15, 1), Roughness=.3, Radial_Roughness=.4))
+@scene
+def hair_melanin(): strands(node_mat('ShaderNodeBsdfHairPrincipled', 'h', dict(model='CHIANG', parametrization='MELANIN'), Melanin=.4, Melanin_Redness=.7, Roughness=.2, Coat=.3))
+@scene
+def hair_huang(): strands(node_mat('ShaderNodeBsdfHairPrincipled', 'h', dict(model='HUANG', parametrization='COLOR'), Color=(.6, .35, .15, 1), Roughness=.3, Aspect_Ratio=.7))
 # ---- film and shading rules ----
 @scene
 def terminator():
@@ -233,6 +244,20 @@ def catcher_sky(): base(); bpy.data.objects['Plane'].is_shadow_catcher = True; c
 def ray_visibility(): c, s = lit(floor=mat('f', (.8, .8, .8), Metallic=1.0, Roughness=.1)); c.location.z += .01; c.visible_camera = False; s.visible_shadow = False; s.visible_glossy = False; camera()
 @scene
 def clamped(): shown(mat('a', (.9, .9, .9), Metallic=1.0, Roughness=.1)); env(); cfg(sample_clamp_direct=2.0, sample_clamp_indirect=.5)
+@scene
+def glass_film():
+    shown(node_mat('ShaderNodeBsdfGlass', 'g', Roughness=0.0, IOR=1.45), node_mat('ShaderNodeBsdfGlass', 'r', Roughness=.3, IOR=1.3, Color=(.6, .9, .7, 1))); bpy.data.objects.remove(bpy.data.objects['Plane']); cfg(film_transparent=True, film_transparent_glass=True, film_transparent_roughness=.1)
+def seen(**kw):
+    shown(mat('a', (.9, .9, .9), Metallic=1.0, Roughness=.1), node_mat('ShaderNodeBsdfGlass', 'g', Roughness=0.0)); v = bpy.context.scene.world.cycles_visibility
+    for k, x in kw.items(): setattr(v, k, x)
+@scene
+def world_no_camera(): seen(camera=False)
+@scene
+def world_no_diffuse(): seen(diffuse=False)
+@scene
+def world_no_glossy(): seen(glossy=False)
+@scene
+def world_no_transmission(): seen(transmission=False); env()
 @scene
 def filter_glossy(): shown(mat('a', (.9, .7, .4), Metallic=1.0, Roughness=.1), mat('b', (.8, .8, .8), Metallic=1.0, Roughness=.0)); cfg(blur_glossy=3.0)
 @scene

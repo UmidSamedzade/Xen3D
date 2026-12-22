@@ -23,7 +23,7 @@ impl Lamp {
     pub fn new(l: &EvalLight, visible: u32, object: usize) -> Self {
         let p = &l.light.props; let m = Affine3A::from_mat4(l.matrix); let axis = |v: glam::Vec3A| Vec3::from(v); let (ax, ay, az) = (axis(m.matrix3.x_axis), axis(m.matrix3.y_axis), axis(m.matrix3.z_axis));
         let mut power = Vec3::from_array(p.floats::<3>("color")) * p.f32("energy") * p.f32("exposure").exp2();
-        if p.bool("use_temperature") { power *= Vec3::from_array(p.floats::<3>("temperature_color")); }
+        if p.bool("use_temperature") { power *= xen_shade::generated::n_blackbody_plain(p.f32("temperature")); }
         let normalize = p.get("normalize").and_then(|v| v.as_bool()).unwrap_or(true); let dir = -az.normalize_or(Vec3::Z); let mut co = Vec3::from(m.translation);
         let radius = p.f32("shadow_soft_size").max(0.0); let sphere = !p.bool("use_soft_falloff");
         // Radiance is power / (pi * area), with a sphere's area of 4 pi r^2; power / pi when not normalised (measured).
@@ -221,6 +221,8 @@ mod tests {
     }
     #[test]
     fn units() {
+        // From Blender 5.2.1: Light.temperature_color at 3200 K.
+        { let t = lamp("POINT", Mat4::IDENTITY, &[("use_temperature", PropValue::Bool(true)), ("temperature", 3200.0.into())]); let c = t.strength / lamp("POINT", Mat4::IDENTITY, &[]).strength; assert!(c.distance(Vec3::new(1.679_368_5, 0.865_955_5, 0.325_886_5)) < 1e-4, "{c}"); }
         // Not normalised, the watts count for each square metre of the ball.
         { let far = Mat4::from_translation(Vec3::Z * 50.0); let e = |n: bool| { let l = lamp("POINT", far, &[("shadow_soft_size", 0.5.into()), ("normalize", PropValue::Bool(n))]); l.eval * max3(l.strength) }; assert!((e(false) / e(true) / PI - 1.0).abs() < 1e-3); }
         let at = Mat4::from_translation(Vec3::Z * 2.0); let e = |l: &Lamp| (0..4096).filter_map(|i| l.sample(Vec3::ZERO, Vec3::Z, false, Rng::from_seed(1, i).get2(0))).map(|s| s.eval * s.d.z / s.pdf).sum::<f32>() / 4096.0 * max3(l.strength);

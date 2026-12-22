@@ -33,7 +33,8 @@ pub struct RenderOptions {
     /// "Filter Glossy": blurs glossy bounces after a blurry one.
     pub blur_glossy: f32,
     pub caustics_reflective: bool, pub caustics_refractive: bool,
-    pub transparent_film: bool, pub exposure: f32, pub filter: Filter, pub filter_width: f32,
+    pub transparent_film: bool, /// Glass smoother than this (as a material's roughness) lets a transparent film show through. None: no glass does.
+    pub transparent_glass: Option<f32>, pub exposure: f32, pub filter: Filter, pub filter_width: f32,
     pub passes: Vec<Pass>,
     /// The Ambient Occlusion pass's distance; 0: unlimited.
     pub ao_distance: f32,
@@ -42,7 +43,7 @@ pub struct RenderOptions {
 impl Default for RenderOptions {
     fn default() -> Self {
         Self { width: 1920, height: 1080, crop: None, pixel_aspect: [1.0; 2], samples: 4096, adaptive_threshold: Some(0.01), adaptive_min_samples: 0, denoise: true, seed: 0, max_bounces: 12, diffuse_bounces: 4, glossy_bounces: 4, transmission_bounces: 12, transparent_bounces: 9, min_light_bounces: 0, min_transparent_bounces: 0,
-            clamp_direct: 0.0, clamp_indirect: 10.0, blur_glossy: 1.0, caustics_reflective: true, caustics_refractive: true, transparent_film: false, exposure: 1.0, filter: Filter::BlackmanHarris, filter_width: 1.5, passes: vec![Pass::Combined], ao_distance: 10.0, time_limit: None }
+            clamp_direct: 0.0, clamp_indirect: 10.0, blur_glossy: 1.0, caustics_reflective: true, caustics_refractive: true, transparent_film: false, transparent_glass: None, exposure: 1.0, filter: Filter::BlackmanHarris, filter_width: 1.5, passes: vec![Pass::Combined], ao_distance: 10.0, time_limit: None }
     }
 }
 impl RenderOptions {
@@ -58,7 +59,7 @@ impl RenderOptions {
             denoise: c.bool("use_denoising"), seed: if c.bool("use_animated_seed") { (c.i32("seed") as u32).wrapping_add(crate::rng::hash(s.frame as i32 as u32)) } else { c.i32("seed") as u32 },
             max_bounces: u("max_bounces"), diffuse_bounces: u("diffuse_bounces"), glossy_bounces: u("glossy_bounces"), transmission_bounces: u("transmission_bounces"), transparent_bounces: u("transparent_max_bounces") + 1, min_light_bounces: u("min_light_bounces"), min_transparent_bounces: u("min_transparent_bounces"),
             clamp_direct: c.f32("sample_clamp_direct"), clamp_indirect: c.f32("sample_clamp_indirect"), blur_glossy: c.f32("blur_glossy"), caustics_reflective: c.bool("caustics_reflective"), caustics_refractive: c.bool("caustics_refractive"),
-            transparent_film: r.bool("film_transparent"), exposure: c.f32("film_exposure"), filter: match c.str("pixel_filter_type") { "BOX" => Filter::Box, "GAUSSIAN" => Filter::Gaussian, _ => Filter::BlackmanHarris }, filter_width: c.f32("filter_width"),
+            transparent_glass: c.bool("film_transparent_glass").then(|| c.f32("film_transparent_roughness")), transparent_film: r.bool("film_transparent"), exposure: c.f32("film_exposure"), filter: match c.str("pixel_filter_type") { "BOX" => Filter::Box, "GAUSSIAN" => Filter::Gaussian, _ => Filter::BlackmanHarris }, filter_width: c.f32("filter_width"),
             passes: vec![Pass::Combined], ao_distance: 10.0, time_limit: (time > 0.0).then(|| Duration::from_secs_f32(time)),
         }
     }

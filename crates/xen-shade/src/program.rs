@@ -55,12 +55,20 @@ fn run<const L: usize>(p: &Program, hits: &[Hit], host: &dyn Host, out: &mut [Cl
     let (b, n) = (&p.block, hits.len()); for (h, o) in hits.iter().zip(out.iter_mut()) { o.clear(); o.normal = h.normal; }
     if regs.len() < b.registers as usize { regs.resize(b.registers as usize, [0.0; L]); } for (r, c) in regs.iter_mut().zip(&b.consts) { *r = [*c; L]; }
     // The material's own setting travels with the hit.
-    let mut own = [Hit::default(); L]; let wants = p.info.bump_correction; let set = |h: &Hit| (h.flags & flag::BUMP_CORRECTION != 0) == wants;
-    let hits: &[Hit] = if hits.iter().all(set) { hits } else { for (a, h) in own.iter_mut().zip(hits) { *a = *h; a.flags = h.flags & !flag::BUMP_CORRECTION | if wants { flag::BUMP_CORRECTION } else { 0 }; } &own[..n] };
+    let mut own; let wants = p.info.bump_correction; let set = |h: &Hit| (h.flags & flag::BUMP_CORRECTION != 0) == wants;
+    let hits: &[Hit] = if hits.iter().all(set) { hits } else { own = [Hit::default(); L]; for (a, h) in own.iter_mut().zip(hits) { *a = *h; a.flags = h.flags & !flag::BUMP_CORRECTION | if wants { flag::BUMP_CORRECTION } else { 0 }; } &own[..n] };
     for op in &b.ops {
         let a = &b.args[op.at as usize..];
-        match op.code { Code::Fn(f) => generated::run::<L>(f, a, op.to, regs, n, &p.data, hits, out), Code::Ask(q) => ask::<L>(q, a, op.to as usize, regs, host, hits, out) }
+        match op.code { Code::Fn(f) => if !fast::<L>(f, a, op.to, regs, n, &p.data, hits, out) { generated::run::<L>(f, a, op.to, regs, n, &p.data, hits, out) }, Code::Ask(q) => ask::<L>(q, a, op.to as usize, regs, host, hits, out) }
     }
+}
+/// The eight-at-a-time versions, for whole batches on processors that have them.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn fast<const L: usize>(f: generated::Fn, a: &[u32], to: u32, regs: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    if L == LANES && n > 2 && let Ok(r) = bytemuck::try_cast_slice_mut::<f32, [f32; LANES]>(regs.as_flattened_mut()) { return crate::simd::run(f, a, to, r, n, ctx, hits, out); }
+    let _ = (f, a, to, regs, n, ctx, hits, out); false
 }
 #[inline(always)]
 fn fill<const L: usize, const K: usize>(r: &mut [[f32; L]], to: usize, hits: &[Hit], f: impl Fn(usize, &Hit) -> [f32; K]) { let r = &mut r[to..to + K]; for (l, h) in hits.iter().enumerate() { let v = f(l, h); for k in 0..K { r[k][l] = v[k]; } } }

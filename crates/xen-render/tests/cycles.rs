@@ -27,3 +27,11 @@ fn strands_catcher_terminator_and_tiny_objects() { for n in ["hair", "catcher", 
 fn white_furnace() { check("furnace", 32, 0.003); }
 #[test]
 fn own_surface_bakes() { check("b_own_normal", 1, 0.003); check("b_own_ao", 64, 0.01); }
+
+#[test]
+fn flat_hair_and_what_the_sky_shows_itself_to() { check("hair_huang", 32, 0.035); check("glass_film", 384, 0.03); check("world_no_glossy", 64, 0.02); }
+/// A sun-like sky and a lamp share the light picks as in Cycles; the clamp makes a wrong split visible.
+#[test]
+fn clamped_light() { check("clamped", 64, 0.015); }
+#[test]
+fn shadow_and_environment_bakes() { check("b_own_shadow", 128, 0.01); check("b_own_environment", 1, 0.002); }

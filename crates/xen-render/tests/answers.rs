@@ -93,3 +93,32 @@ fn adjacent_margins_close_the_corners() {
     let mut s = Set::new(); let a = s.mesh("a", square(|x, y| Vec2::new(0.25 + x * 0.5, 0.25 + y * 0.5)), Mat4::IDENTITY); let s = s.done(); let mut t = BakeTarget::new(16, 16); bake(&s, a, &[], &mut t, &BakeOptions { kind: BakeKind::Uv, margin: 3, samples: 1, ..Default::default() }).unwrap();
     for y in 0..16i32 { for x in 0..16i32 { let d = |v: i32| (4 - v).max(v - 11).max(0); let (p, q) = (d(x).max(d(y)), d(x).min(d(y))); assert_eq!(t.pixels[(y * 16 + x) as usize][3], if 2 * (p - q) + 3 * q <= 8 { 1.0 } else { 0.0 }, "{x} {y}"); } }
 }
+
+/// Equal meshes share one tree. Building it must not wait for itself when the threads pick up each other's work.
+#[test]
+fn many_equal_meshes_do_not_hang() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let n = 48u32; let at = |x: u32, y: u32| y * (n + 1) + x; let points: Vec<Vec3> = (0..=n).flat_map(|y| (0..=n).map(move |x| Vec3::new(x as f32, y as f32, ((x * 7 + y * 3) % 5) as f32 * 0.1))).collect();
+        let faces: Vec<Vec<u32>> = (0..n).flat_map(|y| (0..n).map(move |x| vec![at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)])).collect();
+        for _ in 0..60 {
+            xen_render::geom::clear_cache(); let mut s = Set::new();
+            for i in 0..64 { s.mesh("m", Mesh::from_polygons("m", points.clone(), &[], faces.clone()).unwrap(), Mat4::from_translation(Vec3::X * 60.0 * i as f32)); }
+            let mut p = xen_render::scene::Prepared::with(&s.done(), &RenderOptions::default(), false, false, &|_| true).unwrap(); p.build_trees(); tx.send(()).unwrap();
+        }
+    });
+    for round in 0..60 { rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap_or_else(|_| panic!("round {round} hangs")); }
+}
+
+/// Rays leave along split normals when some edges are sharp, and along the mean ones of the vertices when none or all are (as in Blender).
+#[test]
+fn sharp_edges_steer_the_rays() {
+    let p: Vec<Vec3> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().flat_map(|&(x, y)| [Vec3::new(x, y, -2.0), Vec3::new(x, y, 0.0)]).collect(); let faces = [vec![1u32, 3, 5, 7], vec![0, 6, 4, 2], vec![0, 2, 3, 1], vec![2, 4, 5, 3], vec![4, 6, 7, 5], vec![6, 0, 1, 7]];
+    let drift = |sharp: &dyn Fn(bool) -> bool| {
+        let mut m = Mesh::from_polygons("box", p.clone(), &[], faces.clone()).unwrap(); let mut uv = vec![Vec2::ZERO; 24]; uv[1].x = 1.0; uv[2] = Vec2::ONE; uv[3].y = 1.0; m.set_uv("UVMap", uv).unwrap();
+        let e = m.edges.iter().map(|e| sharp(e[0] % 2 == 1 && e[1] % 2 == 1)).collect(); m.set_attr("sharp_edge", Domain::Edge, AttrData::Bool(e)).unwrap();
+        let mut s = Set::new(); let low = s.mesh("low", m, Mat4::IDENTITY); let high = s.mesh("high", square(full), Mat4::from_translation(Vec3::Z * 0.2) * Mat4::from_scale(Vec3::splat(4.0))); let mut t = BakeTarget::new(16, 16);
+        bake(&s.done(), low, &[high], &mut t, &from(BakeKind::Position)).unwrap(); assert!(t.baked.iter().all(|b| *b)); let k = 15; (t.pixels[k][0] - (k as f32 + 0.5) / 8.0 + 1.0).abs()
+    };
+    assert!(drift(&|top| top) < 1e-4); assert!(drift(&|_| false) > 0.05); assert!(drift(&|_| true) > 0.05);
+}

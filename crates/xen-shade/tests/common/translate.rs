@@ -292,7 +292,7 @@ pub fn translate(lib: &str, overrides: &[&str]) -> Result<String, String> {
 }
 
 fn dispatch(t: &Tr, needs: &[bool], o: &mut String) {
-    let mut names = vec![]; let (mut defs, mut arms, mut carms) = (String::new(), String::new(), String::new());
+    let mut names = vec![]; let (mut defs, mut arms, mut fns) = (String::new(), String::new(), String::new()); let sig = "<const L: usize>(a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures])";
     let tyname = |i: &TypeInner| match i { TypeInner::Scalar(s) => match s.kind { ScalarKind::Float => ("F1", 1), ScalarKind::Uint => ("U", 0), ScalarKind::Sint => ("I", 0), _ => ("B", 0) }, TypeInner::Vector { size, .. } => [("", 0), ("", 0), ("F2", 2), ("F3", 3), ("F4", 4)][vecn(*size)], t => panic!("dispatch type {t:?}") };
     for (h, f) in t.m.functions.iter() {
         let n = f.name.as_ref().unwrap(); let closure = n.starts_with("c_"); if !closure && !n.starts_with("n_") { continue; }
@@ -308,11 +308,12 @@ fn dispatch(t: &Tr, needs: &[bool], o: &mut String) {
         }
         let rets: Vec<(String, &'static str, usize)> = match &f.result { None => vec![], Some(r) => match &t.m.types[r.ty].inner { TypeInner::Struct { members, .. } => members.iter().map(|m| { let (a, b) = tyname(&t.m.types[m.ty].inner); (m.name.clone().unwrap(), a, b) }).collect(), i => { let (a, b) = tyname(i); vec![(String::new(), a, b)] } } };
         writeln!(defs, "    FnDef {{ name: \"{n}\", args: &[{}], ret: &[{}] }},", tys.join(", "), rets.iter().map(|(n, t, _)| format!("(\"{n}\", Ty::{t})")).collect::<Vec<_>>().join(", ")).unwrap();
-        if closure { writeln!(carms, "        Fn::{v} => {{ {load}for l in 0..n {{ {n}({}); }} }}", call.join(", ")).unwrap(); continue; }
+        writeln!(arms, "        Fn::{v} => run_{n}::<L>(a, to, r, n, ctx, hits, out),").unwrap();
+        if closure { writeln!(fns, "#[inline(never)]\nfn run_{n}{sig} {{ {load}for l in 0..n {{ {n}({}); }} }}", call.join(", ")).unwrap(); continue; }
         let total: usize = rets.iter().map(|r| r.2).sum(); let mut st = String::new(); let mut k = 0;
         for (f, _, w) in &rets { let b = if f.is_empty() { "x".to_string() } else { format!("x.{f}") }; for c in 0..*w { st += &format!("o[{k}][l] = {b}{}; ", if *w == 1 { "" } else { [".x", ".y", ".z", ".w"][c] }); k += 1; } }
-        writeln!(arms, "        Fn::{v} => {{ {load}let mut o = [[0.0f32; L]; {total}]; for l in 0..n {{ let x = {n}({}); {st}}} put(r, to, &o); }}", call.join(", ")).unwrap();
+        writeln!(fns, "#[inline(never)]\nfn run_{n}{sig} {{ {load}let mut o = [[0.0f32; L]; {total}]; for l in 0..n {{ let x = {n}({}); {st}}} put(r, to, &o); }}", call.join(", ")).unwrap();
     }
     write!(o, "/// Every function a program can call, in the order of `DEFS`.\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]\n#[repr(u16)]\npub enum Fn {{ {} }}\npub static DEFS: &[FnDef] = &[\n{defs}];\n", names.join(", ")).unwrap();
-    write!(o, "/// Runs one call for lanes 0..n. `a`: a register, or the value itself for integers and flags.\npub fn run<const L: usize>(f: Fn, a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) {{\n    let n = n.min(L);\n    match f {{\n{arms}{carms}    }}\n}}\n").unwrap();
+    write!(o, "// One function each, which keeps their buffers out of one common stack frame.\n{fns}/// Runs one call for lanes 0..n. `a`: a register, or the value itself for integers and flags.\npub fn run<const L: usize>(f: Fn, a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) {{\n    let n = n.min(L);\n    match f {{\n{arms}    }}\n}}\n").unwrap();
 }

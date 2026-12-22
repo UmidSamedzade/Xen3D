@@ -28,11 +28,16 @@ pub fn bake_of(p: &Path, s: &EvalScene) -> R<Option<Bake>> {
     let mut o = xen_render::bake::BakeOptions::from_scene(s, b["kind"].as_str().ok_or("bake kind")?)?; if !b["cage"].is_null() { o.cage_object = Some(id(&b["cage"])?); }
     Ok(Some((o, id(&b["active"])?, list(&b["selected"]).iter().map(id).collect::<std::result::Result<_, _>>()?, b["size"].as_u64().unwrap_or(256) as u32)))
 }
+/// The bakes of a scene from parts.py.
+pub fn parts_of(p: &Path, s: &EvalScene) -> R<Option<Vec<Bake>>> {
+    let j: J = serde_json::from_slice(&std::fs::read(p)?)?; let Some(l) = j["bake"].get("parts") else { return Ok(None) }; let id = |n: &J| s.instances.iter().map(|i| i.object).find(|o| s.doc.objects.get(*o).map(|o| o.name.as_str()) == n.as_str()).ok_or("no such object");
+    list(l).iter().map(|q| { let mut o = xen_render::bake::BakeOptions::from_scene(s, j["bake"]["kind"].as_str().ok_or("bake kind")?)?; o.cage_extrusion = f(&q["extrusion"]); o.max_ray_distance = f(&q["ray"]); Ok((o, id(&q["active"])?, list(&q["selected"]).iter().map(id).collect::<std::result::Result<_, _>>()?, j["bake"]["size"].as_u64().unwrap_or(256) as u32)) }).collect::<R<Vec<_>>>().map(Some)
+}
 pub fn build(j: &J) -> R<EvalScene> {
     let mut d = Document::new(); for (k, b) in d.scene.settings.iter_mut() { bag(b, &j["settings"][k.as_str()]); }
     let images: Vec<Id<Image>> = list(&j["images"]).iter().map(|i| { let s = |k: usize| i["size"][k].as_u64().unwrap_or(1) as u32; let mut im = Image::generated(i["name"].as_str().unwrap_or(""), s(0), s(1), [0.0; 4], true); im.colorspace = i["colorspace"].as_str().unwrap_or("").into(); let px: Vec<f32> = list(&i["pixels"]).iter().map(f).collect(); im.pixels = Some(if i["float"].as_bool().unwrap_or(false) { Pixels::F32(Arc::new(px)) } else { Pixels::U8(Arc::new(px.iter().map(|x| (x * 255.0 + 0.5) as u8).collect())) }); d.images.insert(im) }).collect();
     let mut mats = vec![]; for m in list(&j["materials"]) { let id = d.new_material(m["name"].as_str().unwrap_or("m")); let q = d.materials.get_mut(id).ok_or("material")?; bag(&mut q.props, &m["props"]); q.use_nodes = !m["tree"].is_null(); if q.use_nodes { q.tree = tree(&m["tree"], &images)?; } mats.push(id); }
-    if !j["world"].is_null() { let id = d.new_world("w"); let w = d.worlds.get_mut(id).ok_or("world")?; w.use_nodes = true; w.tree = tree(&j["world"], &images)?; d.scene.world = Some(id); }
+    if !j["world"].is_null() { let id = d.new_world("w"); let w = d.worlds.get_mut(id).ok_or("world")?; w.use_nodes = true; w.tree = tree(&j["world"], &images)?; if let Some(o) = j["world_visibility"].as_object() { for (k, v) in o { w.props.set_raw(&format!("cycles_visibility.{k}"), PropValue::from_json(v)); } } d.scene.world = Some(id); }
     let (mut instances, mut lights, mut camera) = (vec![], vec![], None);
     for o in list(&j["objects"]) {
         let name = o["name"].as_str().unwrap_or("o"); let m = &o["matrix"]; let matrix = Mat4::from_cols_array_2d(&[0, 1, 2, 3].map(|c| [0, 1, 2, 3].map(|r| f(&m[r][c])))); let materials: Vec<Option<Id<Material>>> = list(&o["materials"]).iter().map(|m| m.as_u64().map(|i| mats[i as usize])).collect();
@@ -54,12 +59,14 @@ pub fn build(j: &J) -> R<EvalScene> {
 }
 pub fn read_f32(p: &Path) -> R<Vec<[f32; 4]>> { Ok(std::fs::read(p)?.as_chunks::<16>().0.iter().map(|c| [0, 1, 2, 3].map(|i| f32::from_le_bytes([c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]]))).collect()) }
 pub struct Difference { /// Mean absolute difference over 4 x 4 blocks against the mean of the reference; the same of the whole picture; of alpha.
-    pub error: f32, pub mean: f32, pub alpha: f32, pub worst: f32, pub at: (usize, usize) }
+    pub error: f32, pub mean: f32, pub alpha: f32, pub worst: f32, /// Mean absolute difference of single pixels.
+    pub pixels: f32, pub at: (usize, usize) }
 pub fn compare(a: &[[f32; 4]], b: &[[f32; 4]], w: usize, h: usize) -> Difference {
     let block = |v: &[[f32; 4]], x: usize, y: usize, s: usize, k: usize| { let mut t = 0.0; for j in 0..s { for i in 0..s { t += v[(y + j) * w + x + i][k]; } } t / (s * s) as f32 }; let mean = |v: &[[f32; 4]]| v.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>() / (3 * v.len()) as f32; let level = mean(b).max(1e-6);
     let (mut e, mut al, mut n) = (0.0, 0.0, 0.0); for y in (0..h - 3).step_by(4) { for x in (0..w - 3).step_by(4) { for k in 0..3 { e += (block(a, x, y, 4, k) - block(b, x, y, 4, k)).abs(); } al += (block(a, x, y, 4, 3) - block(b, x, y, 4, 3)).abs(); n += 1.0; } }
     let (mut worst, mut at) = (0.0, (0, 0)); for y in (0..h - 7).step_by(8) { for x in (0..w - 7).step_by(8) { let (mut d, mut r) = (0.0, 0.0); for k in 0..3 { let q = block(b, x, y, 8, k); d += (block(a, x, y, 8, k) - q).abs(); r += q; } let q = d / (r + level); if q > worst { worst = q; at = (x, y); } } }
-    Difference { error: e / (3.0 * n * level), mean: mean(a) / level - 1.0, alpha: al / n, worst, at }
+    let pixels = a.iter().zip(b).map(|(a, b)| (0..3).map(|k| (a[k] - b[k]).abs()).sum::<f32>()).sum::<f32>() / (3 * a.len()) as f32 / level;
+    Difference { pixels, error: e / (3.0 * n * level), mean: mean(a) / level - 1.0, alpha: al / n, worst, at }
 }
 /// Ours, the reference and five times their difference, side by side.
 pub fn sheet(p: &Path, a: &[[f32; 4]], b: &[[f32; 4]], w: usize, h: usize) -> R<()> {

@@ -12,7 +12,8 @@ pub struct Geom { pub tris: Vec<[Vec3; 3]>, /// Mesh corners of each triangle.
     pub normals: Vec<Vec3>, /// By triangle: shade with `normals` instead of flat.
     pub smooth: Vec<bool>, bvh: OnceLock<Bvh> }
 pub struct Hair { pub segs: Vec<Segment>, /// Strand and segment number of each.
-    pub place: Vec<(u32, u32)>, pub bvh: Bvh }
+    pub place: Vec<(u32, u32)>, /// By point of all strands: across the strand, turning as little as possible along it (what the long axis of flat hair follows).
+    pub across: Vec<Vec3>, pub bvh: Bvh }
 
 /// 128-bit content hash (two multiply-folded lanes).
 #[derive(Clone, Copy)]
@@ -66,21 +67,32 @@ impl Geom {
         (Self { corners: lt.iter().map(|t| t.corners).collect(), face: lt.iter().map(|t| t.face).collect(), tris, normals, smooth, bvh: OnceLock::new() }, bytes)
     }
     /// The tree over the triangles, built at the first call.
-    #[inline] pub fn tree(&self) -> &Bvh { self.bvh.get_or_init(|| Bvh::triangles(&self.tris)) }
+    /// Never builds while holding the lock: the building thread may pick up another job that asks for this same tree, and would wait for
+    /// itself. Two threads may then both build it; the first one done counts.
+    #[inline] pub fn tree(&self) -> &Bvh { match self.bvh.get() { Some(b) => b, None => self.grow() } }
+    #[cold] fn grow(&self) -> &Bvh { let b = Bvh::triangles(&self.tris); self.bvh.get_or_init(|| b) }
     /// Unit normal of the flat triangle.
     #[inline] pub fn flat(&self, t: usize) -> Vec3 { let [a, b, c] = self.tris[t]; (b - a).cross(c - a).normalize_or_zero() }
     /// Smooth normal, not normalised; None where the triangle is flat.
     #[inline] pub fn smooth_normal(&self, t: usize, u: f32, v: f32) -> Option<Vec3> { if !self.smooth[t] { return None; } let [a, b, c] = self.corners[t].map(|c| self.normals[c as usize]); let n = a * (1.0 - u - v) + b * u + c * v; (n != Vec3::ZERO).then_some(n) }
 }
+/// Normals across a line of points: level at its start, then turned only as much as the line bends.
+fn least_twist(p: &[Vec3], out: &mut Vec<Vec3>) {
+    let dir = |i: usize| -> Vec3 { let d = |a: usize, b: usize| (p[b] - p[a]).normalize_or_zero(); let q = match (i > 0, i + 1 < p.len()) { (true, true) => d(i - 1, i) + d(i, i + 1), (false, true) => d(i, i + 1), (true, false) => d(i - 1, i), _ => Vec3::Z }; q.normalize_or(Vec3::Z) };
+    let mut t = dir(0); let mut n = if t.x.abs() + t.y.abs() < 1e-4 { Vec3::X } else { Vec3::new(t.y, -t.x, 0.0).normalize() };
+    for i in 0..p.len() { let u = dir(i); n = glam::Quat::from_rotation_arc(t, u) * n; n = (n - u * u.dot(n)).normalize_or(n); t = u; out.push(n); }
+}
 impl Hair {
     pub fn of(s: &Strands) -> Self {
-        let (mut segs, mut place) = (vec![], vec![]);
+        let (mut segs, mut place, mut across) = (vec![], vec![], Vec::with_capacity(s.points.len()));
         for (i, w) in s.offsets.windows(2).enumerate() {
-            let (a, b) = (w[0] as usize, w[1] as usize); if b < a + 2 || b > s.points.len() { continue; }
+            let (a, b) = (w[0] as usize, w[1] as usize); if b < a + 2 || b > s.points.len() { continue; } across.resize(a, Vec3::X); 
             let k = |j: usize| { let j = j.clamp(a, b - 1); s.points[j].extend(s.radii.get(j).copied().unwrap_or(0.0)) };
             for j in a..b - 1 { segs.push(Segment([k(j.saturating_sub(1).max(a)), k(j), k(j + 1), k(j + 2)])); place.push((i as u32, (j - a) as u32)); }
+            // Along the smooth curve in twelve steps a segment, as Blender does; kept at the points.
+            let first = segs.len() - (b - 1 - a); let mut fine: Vec<Vec3> = segs[first..].iter().flat_map(|g| (0..12).map(|t| crate::bvh::catmull(&g.0, t as f32 / 12.0).truncate())).collect(); fine.push(s.points[b - 1]); let mut n = vec![]; least_twist(&fine, &mut n); across.extend(n.into_iter().step_by(12));
         }
-        let bvh = Bvh::curves(&segs); Self { segs, place, bvh }
+        let bvh = Bvh::curves(&segs); Self { segs, place, across, bvh }
     }
 }
 
@@ -130,6 +142,12 @@ pub fn uv_at(uvs: &[Vec2], c: &[u32; 3], u: f32, v: f32) -> Vec2 { blend(uvs[c[0
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn strand_normals_are_blenders() {
+        // From Blender 5.2.1: Curves.normals of a strand with these points.
+        let p = [[0.5, 0.0, 0.1], [0.6192, 0.031, 0.32], [0.7252, 0.147, 0.48], [0.7744, 0.3741, 0.58], [0.6828, 0.703, 0.62], [0.3469, 1.0439, 0.6]].map(Vec3::from_array); let h = Hair::of(&Strands { offsets: vec![0, 6], points: p.to_vec(), radii: vec![0.01; 6], ..Default::default() });
+        let want = [[0.2068, -0.9784, 0.0], [0.3012, -0.9387, 0.1678], [0.5408, -0.6543, 0.5286], [0.6465, -0.1469, 0.7486], [0.5108, 0.3101, 0.8019], [0.3896, 0.4575, 0.7993]].map(Vec3::from_array); assert_eq!(h.across.len(), 6); for (a, b) in h.across.iter().zip(want) { assert!(a.distance(b) < 2e-3, "{a} {b}"); }
+    }
     #[test]
     fn cache_goes_by_content() {
         let make = |z: f32| Mesh::from_polygons("q", vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, z), Vec3::Y], &[], [[0u32, 1, 2, 3]]).unwrap();

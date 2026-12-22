@@ -3,11 +3,14 @@ use crate::{bvh::Ray, geom::*, math::*, options::*, path::*, rng::Rng, scene::*}
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
 use std::time::{Duration, Instant};
-use xen_core::{EvalInstance, EvalScene, Id, Object, PropBag, Result, XenError};
+use xen_core::{Domain, EvalInstance, EvalScene, Id, Object, PropBag, Result, XenError};
 use xen_shade::{Closures, Hit, kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BakeKind { Combined, Ao, Normal, Position, Uv, Roughness, Emit, Diffuse, Glossy, Transmission }
+pub enum BakeKind { Combined, Ao, Normal, Position, Uv, Roughness, Emit, Diffuse, Glossy, Transmission,
+    /// How much the other objects darken or brighten the surface: its light with them over its light without (1: no difference).
+    Shadow, /// The world's colour in the direction of the point as seen from the origin.
+    Environment }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis { PosX, PosY, PosZ, NegX, NegY, NegZ }
 impl Axis {
@@ -44,10 +47,12 @@ impl Default for BakeOptions {
     fn default() -> Self { Self { kind: BakeKind::Combined, selected_to_active: false, cage_extrusion: 0.0, max_ray_distance: 0.0, use_cage: false, cage_object: None, margin: 16, margin_type: MarginType::AdjacentFaces, normal_space: NormalSpace::Tangent, normal_r: Axis::PosX, normal_g: Axis::PosY, normal_b: Axis::PosZ, clear: true, samples: 16, seed: 0, antialias: true, direct: true, indirect: true, color: true, emit: true, diffuse: true, glossy: true, transmission: true, uv_map: String::new(), occluders: None, ao_distance: 10.0 } }
 }
 impl BakeOptions {
+    /// Whether the result is divided by a second sum.
+    pub fn divides(&self, lit: bool) -> bool { lit && !self.color || self.kind == BakeKind::Shadow }
     /// The scene's bake settings, for one of Blender's bake types.
     pub fn from_scene(s: &EvalScene, kind: &str) -> Result<Self> {
         let (b, c): (&PropBag, &PropBag) = (s.doc.scene.get("BakeSettings"), s.doc.scene.get("CyclesRenderSettings"));
-        let kind = match kind { "COMBINED" => BakeKind::Combined, "AO" => BakeKind::Ao, "NORMAL" => BakeKind::Normal, "POSITION" => BakeKind::Position, "UV" => BakeKind::Uv, "ROUGHNESS" => BakeKind::Roughness, "EMIT" => BakeKind::Emit, "DIFFUSE" => BakeKind::Diffuse, "GLOSSY" => BakeKind::Glossy, "TRANSMISSION" => BakeKind::Transmission, "SHADOW" | "ENVIRONMENT" => return Err(XenError::unsupported(format!("bake type '{kind}'"))), _ => return Err(XenError::invalid(format!("unknown bake type '{kind}'"))) };
+        let kind = match kind { "COMBINED" => BakeKind::Combined, "AO" => BakeKind::Ao, "NORMAL" => BakeKind::Normal, "POSITION" => BakeKind::Position, "UV" => BakeKind::Uv, "ROUGHNESS" => BakeKind::Roughness, "EMIT" => BakeKind::Emit, "DIFFUSE" => BakeKind::Diffuse, "GLOSSY" => BakeKind::Glossy, "TRANSMISSION" => BakeKind::Transmission, "SHADOW" => BakeKind::Shadow, "ENVIRONMENT" => BakeKind::Environment, _ => return Err(XenError::invalid(format!("unknown bake type '{kind}'"))) };
         Ok(Self { kind, selected_to_active: b.bool("use_selected_to_active"), cage_extrusion: b.f32("cage_extrusion"), max_ray_distance: b.f32("max_ray_distance"), use_cage: b.bool("use_cage"), cage_object: if b.bool("use_cage") { b.object("cage_object") } else { None }, margin: b.i32("margin").max(0) as u32, margin_type: if b.str("margin_type") == "EXTEND" { MarginType::Extend } else { MarginType::AdjacentFaces }, normal_space: if b.str("normal_space") == "OBJECT" { NormalSpace::Object } else { NormalSpace::Tangent }, normal_r: Axis::parse(b.str("normal_r"))?, normal_g: Axis::parse(b.str("normal_g"))?, normal_b: Axis::parse(b.str("normal_b"))?, clear: b.bool("use_clear"), samples: c.i32("samples").max(1) as u32, antialias: false, seed: c.i32("seed") as u32, direct: b.bool("use_pass_direct"), indirect: b.bool("use_pass_indirect"), color: b.bool("use_pass_color"), emit: b.bool("use_pass_emit"), diffuse: b.bool("use_pass_diffuse"), glossy: b.bool("use_pass_glossy"), transmission: b.bool("use_pass_transmission"), ..Self::default() })
     }
 }
@@ -66,7 +71,8 @@ pub struct BakeStats { /// Texels whose centre lies on a face, and those among t
 /// The low-poly side of a bake.
 pub struct Low<'a> { pub i: &'a EvalInstance, pub geom: std::sync::Arc<Geom>, /// In texels, by triangle.
     pub uv: Vec<[Vec2; 3]>, pub m: Mat4, pub normals: Mat3, pub cage: Option<(std::sync::Arc<Geom>, Mat4)>, tangents: Vec<[f32; 4]>, /// Empty when rays leave along flat normals.
-    pub vertex_normals: Vec<Vec3>, name: String }
+    pub vertex_normals: Vec<Vec3>, /// Some edges are sharp: rays then follow the normals of the corners.
+    split: bool, name: String }
 #[derive(Clone, Copy)]
 pub struct Texel { pub at: u32, pub tri: u32, pub u: f32, pub v: f32 }
 
@@ -77,7 +83,9 @@ impl<'a> Low<'a> {
         let uvs = m.uv(&name).ok_or_else(|| XenError::not_found(format!("UV map '{name}'")))?; let geom = Geom::of(m); let uv = geom.corners.iter().map(|c| c.map(|c| uvs[c as usize] * Vec2::new(w, h))).collect();
         let cage = opt.cage_object.map(|c| -> Result<_> { let c = find(s, c, "the cage")?; let g = Geom::of(&c.mesh); if g.tris.len() != geom.tris.len() { return Err(XenError::invalid(format!("the cage must have the same faces as the active object: it has {} triangles, not {}", g.tris.len(), geom.tris.len()))); } Ok((g, c.matrix)) }).transpose()?;
         let normal = opt.kind == BakeKind::Normal && opt.normal_space == NormalSpace::Tangent;
-        Ok(Self { tangents: if normal { xen_mesh::tangent::mikktspace(m, &name)? } else { vec![] }, vertex_normals: if opt.selected_to_active && opt.cage_object.is_none() { m.vertex_normals() } else { vec![] }, name, i, geom, uv, m: i.matrix, normals: Mat3::from_mat4(i.matrix).inverse().transpose(), cage })
+        // As Blender's pictures show: a mesh with all of its edges sharp goes by its vertices again.
+        let sharp = |n: &str, d: Domain| m.bools(n, d).map_or((false, false), |s| (s.contains(&true), !s.contains(&false))); let (e, f) = (sharp("sharp_edge", Domain::Edge), sharp("sharp_face", Domain::Face)); let split = (e.0 || f.0 || m.attributes.contains_key("custom_normal")) && !e.1 && !f.1;
+        Ok(Self { split, tangents: if normal { xen_mesh::tangent::mikktspace(m, &name)? } else { vec![] }, vertex_normals: if opt.selected_to_active && opt.cage_object.is_none() { m.vertex_normals() } else { vec![] }, name, i, geom, uv, m: i.matrix, normals: Mat3::from_mat4(i.matrix).inverse().transpose(), cage })
     }
     /// Texel centres on the faces. Shared borders belong to one side only.
     fn cover(&self, w: usize, h: usize, stats: &mut BakeStats, target: &BakeTarget) -> Vec<Texel> {
@@ -101,7 +109,7 @@ impl<'a> Low<'a> {
     fn ray(&self, t: usize, u: f32, v: f32, opt: &BakeOptions) -> Ray {
         let p = self.point(t, u, v); let tmax = if opt.max_ray_distance > 0.0 { opt.max_ray_distance } else { f32::INFINITY };
         if let Some((g, m)) = &self.cage { let [a, b, c] = g.tris[t]; let o = m.transform_point3(blend(a, b, c, u, v)); let q = self.m.transform_point3(p); let d = (q - o).try_normalize().unwrap_or(-(self.normals * self.geom.flat(t)).normalize_or(Vec3::Z)); return Ray { o, d, tmin: 0.0, tmax }; }
-        let smooth = opt.use_cage || self.geom.smooth_normal(t, u, v).is_some(); let n = if !smooth || self.vertex_normals.is_empty() { self.geom.flat(t) } else { let k = self.geom.corners[t].map(|c| self.vertex_normals[self.i.mesh.corner_vert[c as usize] as usize]); blend(k[0], k[1], k[2], u, v).normalize_or_zero() };
+        let smooth = opt.use_cage || self.geom.smooth_normal(t, u, v).is_some(); let n = if !smooth || self.vertex_normals.is_empty() { self.geom.flat(t) } else { let k = self.geom.corners[t].map(|c| self.vertex_normals[self.i.mesh.corner_vert[c as usize] as usize]); blend(k[0], k[1], k[2], u, v).normalize_or_zero() }; let n = if self.split && !opt.use_cage { self.geom.smooth_normal(t, u, v).unwrap_or(n) } else { n };
         Ray { o: self.m.transform_point3(p + n * opt.cage_extrusion), d: -(self.normals * n).normalize_or(Vec3::Z), tmin: 0.0, tmax }
     }
     /// A world normal as the three stored numbers -1..1, before the axes are swapped.
@@ -121,27 +129,28 @@ pub struct BakeJob<'a> { pub scene: &'a Prepared, pub options: &'a RenderOptions
     pub from: &'a [bool], pub own: Option<usize>, pub only: Only, /// Trace light rather than run shaders alone.
     pub lit: bool, pub samples: u32, /// Move the samples about in the texel; the first is always at its centre.
     pub jitter: bool, pub size: [u32; 2] }
-/// Per texel the sum over the samples that found a surface and their number; with `lit` and without `color` also the sum of the plain colour.
+/// Per texel the sum over the samples that found a surface and their number; and what `BakeOptions::divides` asks for: the sum of the plain colour, or for Shadow of the light without the other objects.
 pub type BakeSums = (Vec<(Vec3, u32)>, Vec<Vec3>);
 /// `bake` with another way to sample. `ready` may build trees; `trace` does the work.
 pub fn bake_with(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>], target: &mut BakeTarget, opt: &BakeOptions, ready: &dyn Fn(&mut Prepared), trace: &dyn Fn(&BakeJob) -> Result<BakeSums>) -> Result<BakeStats> {
     let start = Instant::now(); let (w, h) = (target.width as usize, target.height as usize); if w == 0 || h == 0 || target.pixels.len() != w * h || target.baked.len() != w * h { return Err(XenError::invalid("the bake target is empty or its buffers do not fit its size")); }
     let sources: Vec<Id<Object>> = selected.iter().copied().filter(|s| *s != active).collect(); if opt.selected_to_active { if sources.is_empty() { return Err(XenError::invalid("selected to active: give at least one other object to bake from")); } for s in &sources { let i = scene.instances.iter().any(|i| i.object == *s); if !i { find(scene, *s, "the source")?; } } }
     let mut stats = BakeStats::default(); let low = Low::new(scene, active, opt, w as f32, h as f32)?; let tangent = opt.kind == BakeKind::Normal && opt.normal_space == NormalSpace::Tangent;
-    if opt.clear { target.pixels.fill(if tangent { [0.5, 0.5, 1.0, 1.0] } else { [0.0; 4] }); target.baked.fill(false); }
+    if opt.clear { target.pixels.fill(if tangent { [0.5, 0.5, 1.0, 1.0] } else if opt.kind == BakeKind::Shadow { [1.0; 4] } else { [0.0; 4] }); target.baked.fill(false); }
     let texels = low.cover(w, h, &mut stats, target);
     let source = |i: &EvalInstance| if opt.selected_to_active { sources.contains(&i.object) } else { i.object == active };
     let keep = |i: &EvalInstance| source(i) || match &opt.occluders { Some(o) => o.contains(&i.object), None => !i.hide_render && (!opt.selected_to_active || i.object != active) && Some(i.object) != opt.cage_object };
-    let lit = matches!(opt.kind, BakeKind::Combined) || (matches!(opt.kind, BakeKind::Diffuse | BakeKind::Glossy | BakeKind::Transmission) && (opt.direct || opt.indirect));
-    let mut ro = RenderOptions { passes: vec![], denoise: false, adaptive_threshold: None, ao_distance: opt.ao_distance, clamp_indirect: 0.0, ..RenderOptions::from_scene(scene) }; if !opt.indirect { ro.max_bounces = 0; }
-    let mut s = Prepared::with(scene, &ro, false, lit, &keep)?; ready(&mut s); let from: Vec<bool> = s.insts.iter().map(|i| sources.contains(&i.object) && i.geom().is_some()).collect(); let own = s.insts.iter().position(|i| i.object == active && i.geom().is_some()); if !opt.selected_to_active && own.is_none() { return Err(XenError::invalid("the active object has no size: its matrix is flat")); }
-    let all = matches!(opt.kind, BakeKind::Combined); let only = Only { emit: all && opt.emit, direct: opt.direct, indirect: opt.indirect, diffuse: if all { opt.diffuse } else { opt.kind == BakeKind::Diffuse }, glossy: if all { opt.glossy } else { opt.kind == BakeKind::Glossy }, transmission: if all { opt.transmission } else { opt.kind == BakeKind::Transmission } };
+    let lit = matches!(opt.kind, BakeKind::Combined | BakeKind::Shadow) || (matches!(opt.kind, BakeKind::Diffuse | BakeKind::Glossy | BakeKind::Transmission) && (opt.direct || opt.indirect));
+    let mut ro = RenderOptions { passes: vec![], denoise: false, adaptive_threshold: None, ao_distance: opt.ao_distance, clamp_indirect: 0.0, ..RenderOptions::from_scene(scene) }; if !opt.indirect && opt.kind != BakeKind::Shadow { ro.max_bounces = 0; }
+    let mut s = Prepared::with(scene, &ro, false, lit || opt.kind == BakeKind::Environment, &keep)?; ready(&mut s); let from: Vec<bool> = s.insts.iter().map(|i| sources.contains(&i.object) && i.geom().is_some()).collect(); let own = s.insts.iter().position(|i| i.object == active && i.geom().is_some()); if !opt.selected_to_active && own.is_none() { return Err(XenError::invalid("the active object has no size: its matrix is flat")); }
+    if opt.kind == BakeKind::Shadow { for (k, i) in s.insts.iter_mut().enumerate() { if from[k] || Some(k) == own { i.visible |= (i.visible & see::ALL) << see::CATCHER_SHIFT; } } }
+    let plain_light = opt.kind == BakeKind::Shadow; let all = matches!(opt.kind, BakeKind::Combined | BakeKind::Shadow); let only = Only { emit: all && (opt.emit || plain_light), direct: opt.direct || plain_light, indirect: opt.indirect || plain_light, diffuse: if all { opt.diffuse || plain_light } else { opt.kind == BakeKind::Diffuse }, glossy: if all { opt.glossy || plain_light } else { opt.kind == BakeKind::Glossy }, transmission: if all { opt.transmission || plain_light } else { opt.kind == BakeKind::Transmission } };
     stats.prepare = start.elapsed(); let begin = Instant::now(); let jitter = !opt.selected_to_active || opt.antialias;
     // The same spot again and again gives the same value, unless the shader itself draws random numbers.
     let same = !jitter && !lit && opt.kind != BakeKind::Ao && !s.shaders.iter().any(|s| s.program.info.uses_ao || s.program.info.uses_bevel); let samples = if opt.kind == BakeKind::Position || same { 1 } else { opt.samples.max(1) };
-    let (sums, plain) = trace(&BakeJob { scene: &s, options: &ro, bake: opt, low: &low, texels: &texels, from: &from, own, only, lit, samples, jitter, size: [target.width, target.height] })?; if sums.len() != texels.len() || (lit && !opt.color && plain.len() != texels.len()) { return Err(XenError::invalid("the bake returned another number of texels")); }
+    let (sums, plain) = trace(&BakeJob { scene: &s, options: &ro, bake: opt, low: &low, texels: &texels, from: &from, own, only, lit, samples, jitter, size: [target.width, target.height] })?; if sums.len() != texels.len() || (opt.divides(lit) && plain.len() != texels.len()) { return Err(XenError::invalid("the bake returned another number of texels")); }
     let done: Vec<Vec4> = sums.par_iter().enumerate().map(|(i, s)| {
-        if s.1 == 0 { return Vec4::ZERO; } let mut v = s.0 / s.1 as f32; if lit && !opt.color { v = safe_div(v, plain[i] / s.1 as f32); }
+        if s.1 == 0 { return Vec4::ZERO; } let mut v = s.0 / s.1 as f32; if opt.divides(lit) { let p = plain[i] / s.1 as f32; v = if opt.kind == BakeKind::Shadow { Vec3::select(p.cmpgt(Vec3::ZERO), v / p, Vec3::ONE) } else { safe_div(v, p) }; }
         if opt.kind == BakeKind::Normal { let e = low.encode(&texels[i], v.normalize_or_zero(), opt); v = Vec3::new(opt.normal_r.of(e), opt.normal_g.of(e), opt.normal_b.of(e)) * 0.5 + 0.5; } finite(v).extend(1.0)
     }).collect();
     let mut mine = vec![false; w * h]; for ((x, v), (_, n)) in texels.iter().zip(&done).zip(&sums) { if *n == 0 { stats.missed += 1; continue; } stats.covered += 1; target.pixels[x.at as usize] = v.to_array(); mine[x.at as usize] = true; target.baked[x.at as usize] = true; }
@@ -150,35 +159,43 @@ pub fn bake_with(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>],
 /// The CPU's way: texels in groups, points sorted by shader.
 fn sample(job: &BakeJob) -> BakeSums {
     let BakeJob { scene: s, options: ro, bake: opt, low, texels, from, own, only, lit, samples, jitter, size } = *job; let w = size[0] as usize; let tracer = Tracer { scene: s, opt: ro, extra: false, ao: false, only: Some(only) };
+    let starts = |points: &[(u32, u32, Found, Vec3, Vec3, Rng)]| -> Vec<Path> { points.iter().map(|(_, k, f, p, n, rng)| { let mut r = *rng; r.next_bounce(); let mut p = Path::camera(*k, 1, Ray { o: *p + *n, d: -*n, tmin: 0.0, tmax: f32::INFINITY }, r, 0.0, 0.0, false); p.on = (f.inst, f.prim); p.from = p.ray.o; p }).collect() };
     const PART: usize = 256;
     let done: Vec<BakeSums> = texels.par_chunks(PART).map_init(|| (Scratch::default(), vec![Closures::default(); 64]), |(scratch, cls), part| {
-        let mut sum = vec![(Vec3::ZERO, 0u32); part.len()]; let mut extra = vec![Vec3::ZERO; if lit && !opt.color { part.len() } else { 0 }];
+        let mut sum = vec![(Vec3::ZERO, 0u32); part.len()]; let mut extra = vec![Vec3::ZERO; if opt.divides(lit) { part.len() } else { 0 }];
         // Up to a few thousand points at a time.
         let step = (4096 / part.len()).max(1) as u32; let mut n0 = 0;
+        // A normal bake looks at one spot again and again only for what the shader draws at random. Where all lobes simply follow the surface that cannot change it: one sample tells.
+        let early = opt.kind == BakeKind::Normal && !jitter && samples > 1; let mut settled = vec![false; part.len()];
         while n0 < samples {
-            let n1 = (n0 + step).min(samples); let mut points: Vec<(u32, u32, Found, Vec3, Vec3, Rng)> = Vec::with_capacity(part.len() * (n1 - n0) as usize);
-            for (k, x) in part.iter().enumerate() { for n in n0..n1 {
+            let n1 = if early && n0 == 0 { 1 } else { (n0 + step).min(samples) }; let mut points: Vec<(u32, u32, Found, Vec3, Vec3, Rng)> = Vec::with_capacity(part.len() * (n1 - n0) as usize);
+            for (k, x) in part.iter().enumerate() { if settled[k] { continue; } let mut last: Option<(Found, Hit)> = None; for n in n0..n1 {
                 let rng = Rng::from_seed(crate::rng::hash2(x.at, opt.seed), n); let (mut u, mut v) = (x.u, x.v); if n > 0 && jitter { let r = rng.get2(dim::FILTER); (u, v) = low.weights(x.tri, Vec2::new((x.at as usize % w) as f32 + r.x, (x.at as usize / w) as f32 + r.y)); }
+                if !jitter && let Some((f, q)) = &last { points.push((s.insts[f.inst as usize].slot(f.prim).shader, k as u32, *f, q.position, q.normal, rng)); continue; }
                 let found = if opt.selected_to_active { let r = low.ray(x.tri as usize, u, v, opt); s.nearest_of(&r, from) } else { Some(Found { t: 1.0, u, v, inst: own.unwrap_or(0) as u32, prim: x.tri }) };
-                let Some(mut f) = found else { continue }; f.t = 1.0; let q = s.surface(f.inst, f.prim, f.u, f.v); points.push((s.insts[f.inst as usize].slot(f.prim).shader, k as u32, f, q.position, q.normal, rng));
+                let Some(mut f) = found else { if jitter { continue } break }; f.t = 1.0; let q = s.surface(f.inst, f.prim, f.u, f.v); last = Some((f, q)); points.push((s.insts[f.inst as usize].slot(f.prim).shader, k as u32, f, q.position, q.normal, rng));
             } }
             if lit {
                 let mut tile = Tile { core: vec![Core::default(); part.len()], extra: vec![], catch: vec![] };
-                let mut paths: Vec<Path> = points.iter().map(|(_, k, f, p, n, rng)| { let mut r = *rng; r.next_bounce(); let mut p = Path::camera(*k, 1, Ray { o: *p + *n, d: -*n, tmin: 0.0, tmax: f32::INFINITY }, r, 0.0, 0.0, false); p.on = (f.inst, f.prim); p.from = p.ray.o; p }).collect(); let first: Vec<Found> = points.iter().map(|p| p.2).collect();
+                let mut paths = starts(&points); let first: Vec<Found> = points.iter().map(|p| p.2).collect();
                 tracer.run_from(&mut paths, &first, &mut tile, scratch); for (_, k, ..) in &points { sum[*k as usize].1 += 1; } for (s, c) in sum.iter_mut().zip(&tile.core) { s.0 += c.rgb; }
             }
-            if !lit || !opt.color {
+            if opt.kind == BakeKind::Shadow {
+                // The same paths again, meeting only the baked objects.
+                let mut tile = Tile { core: vec![Core::default(); part.len()], extra: vec![], catch: vec![Catch::default(); part.len()] }; let first: Vec<Found> = points.iter().map(|p| p.2).collect(); let mut paths = starts(&points); for p in &mut paths { p.flags |= f::CATCHER_PASS | f::CATCHER_HIT; }
+                tracer.run_from(&mut paths, &first, &mut tile, scratch); for (e, c) in extra.iter_mut().zip(&tile.catch) { *e += c.catcher; }
+            } else if !lit || !opt.color {
                 points.sort_by_key(|p| (p.0, p.1));
                 for g in points.chunk_by(|a, b| a.0 == b.0) { for c in g.chunks(64) {
                     let sh = &s.shaders[c[0].0 as usize]; let rngs: Vec<ShadeRng> = c.iter().map(|p| { let mut r = p.5; r.next_bounce(); ShadeRng { rng: r, sharp: f32::MAX } }).collect();
                     let hits: Vec<Hit> = c.iter().enumerate().map(|(j, p)| { let dp = low.spacing(&part[p.1 as usize]); let mut q = s.hit(&p.2, p.3 + p.4, -p.4, dp); q.seed = j as u32; q.flags |= xen_shade::flag::CAMERA; if sh.bump_correction { q.flags |= xen_shade::flag::BUMP_CORRECTION; } q }).collect();
                     // Values that do not depend on the material need no shader.
-                    let bare = matches!(opt.kind, BakeKind::Position | BakeKind::Uv | BakeKind::Ao);
+                    let bare = matches!(opt.kind, BakeKind::Position | BakeKind::Uv | BakeKind::Ao | BakeKind::Environment);
                     if !bare { let host = Shading::new(s, &rngs); host.shader.set(c[0].0); xen_shade::eval_batch(&sh.program, &hits, &host, &mut cls[..c.len()]); }
                     for (j, p) in c.iter().enumerate() {
                         let (q, cl) = (&hits[j], &cls[j]); if lit { extra[p.1 as usize] += color(cl, q, opt.kind); continue; }
                         let v = match opt.kind {
-                            BakeKind::Position => q.position, BakeKind::Uv => s.uv(q), BakeKind::Normal => { if bare { q.normal } else { mean_normal(cl, q) } } BakeKind::Emit => finite(cl.emission), BakeKind::Roughness => Vec3::splat(roughness(cl)),
+                            BakeKind::Position => q.position, BakeKind::Uv => s.uv(q), BakeKind::Environment => { let sky = &s.sky; match (sky.constant, sky.shader) { (Some(c), _) => c, (_, Some(k)) => tracer.glow(k, &sky_hit(q.position.normalize_or(Vec3::Z), xen_shade::flag::CAMERA, 0.0), scratch), _ => Vec3::ZERO } } BakeKind::Normal => { if early && cl.lobes().iter().all(|c| c.normal.distance_squared(q.normal) < 1e-10) { settled[p.1 as usize] = true; } mean_normal(cl, q) } BakeKind::Emit => finite(cl.emission), BakeKind::Roughness => Vec3::splat(roughness(cl)),
                             BakeKind::Ao => { let (d, _) = cos_hemisphere(q.normal, rngs[j].rng.get2(dim::AO_PASS)); let (at, me) = tracer.start(q, d); s.transmittance(&Ray { o: at, d, tmin: 0.0, tmax: if opt.ao_distance > 0.0 { opt.ao_distance } else { f32::INFINITY } }, see::SHADOW, me, me, ro.transparent_bounces, q, 0.0, &mut scratch.one) }
                             _ => color(cl, q, opt.kind),
                         };

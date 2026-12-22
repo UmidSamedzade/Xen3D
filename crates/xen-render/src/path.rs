@@ -130,10 +130,10 @@ impl Tracer<'_> {
         let sky = &self.scene.sky; let Some(k) = sky.shader else { return Vec3::ZERO }; if !p.sees(sky.visible) { return Vec3::ZERO; } if let Some(c) = sky.constant { return c; }
         let mut h = sky_hit(p.ray.d, 0, p.dd); p.mark(&mut h, self.opt); h.ray_depth += 1; self.glow(k, &h, w)
     }
-    fn glow(&self, k: u32, h: &Hit, w: &mut Scratch) -> Vec3 { let sh = &self.scene.shaders[k as usize]; if let Some(g) = sh.glow { return g; } let host = Shading::new(self.scene, &[]); host.shader.set(k); xen_shade::eval(&sh.program, h, &host, &mut w.one); finite(w.one.emission) }
+    pub(crate) fn glow(&self, k: u32, h: &Hit, w: &mut Scratch) -> Vec3 { let sh = &self.scene.shaders[k as usize]; if let Some(g) = sh.glow { return g; } let host = Shading::new(self.scene, &[]); host.shader.set(k); xen_shade::eval(&sh.program, h, &host, &mut w.one); finite(w.one.emission) }
     /// Weight of light found by a bounce when the light could also have been chosen directly with `pdf`.
     fn weigh(&self, p: &Path, pdf: f32, what: Pick) -> f32 { if p.has(f::NO_MIS) { return 1.0; } let c = self.scene.lights.chance(p.from, p.normal, p.has(f::THROUGH), what); power_heuristic(p.pdf, pdf * c) }
-    fn shine(&self, p: &Path, t: &mut Tile, l: Vec3) { let l = self.add(p, t, p.thr * l, p.bounce <= 1); if p.bounce == 0 && let Some(e) = t.extra.get_mut(p.px as usize) { e.emission += l; if p.has(f::FEATURES) { let a = p.feature * l; e.albedo += a; if p.half { e.albedo_half += a; } } } }
+    fn shine(&self, p: &Path, t: &mut Tile, l: Vec3) { let l = self.add(p, t, p.thr * l, p.bounce <= 1); if p.bounce == 0 && let Some(e) = t.extra.get_mut(p.px as usize) { e.emission += l; if p.has(f::FEATURES) { let a = p.feature * if p.bounce > 0 { l.clamp(Vec3::ZERO, Vec3::ONE) } else { l }; e.albedo += a; if p.half { e.albedo_half += a; } } } }
     fn lamp_light(&self, p: &Path, l: u32, at: Vec3, ng: Vec3, d: Vec3, dist: f32, w: &mut Scratch) -> Vec3 {
         let lp = &self.scene.lamps[l as usize]; let Some(k) = lp.program else { return lp.strength }; let uv = lp.uv(at); let (a, b) = ortho(ng);
         let mut h = Hit { position: at, ray_length: dist.min(f32::MAX), normal: ng, ng, incoming: -d, u: uv.x, v: uv.y, dpdu: a, dpdv: b, instance: NONE, prim: NONE, ..Default::default() }; p.mark(&mut h, self.opt); h.ray_depth += 1; lp.strength * self.glow(k as u32, &h, w)
@@ -148,7 +148,7 @@ impl Tracer<'_> {
         for (i, &l) in s.suns.iter().enumerate() { let lp = &s.lamps[l as usize]; if !p.sees(lp.visible) || (!lp.shadow && !p.has(f::NO_MIS)) || lp.hit(p.ray.o, p.ray.d, 0.0, p.ray.tmax).is_none() { continue; } let (e, pdf) = lp.eval_hit(p.from, p.ray.d, f32::INFINITY, p.normal, false); let c = self.lamp_light(p, l, p.ray.d, -p.ray.d, p.ray.d, f32::MAX, w); self.shine(p, t, c * (e * self.weigh(p, pdf, Pick::Distant(i)))); }
         if self.opt.transparent_film && p.has(f::BACKGROUND) { self.clear(p, t, avg(p.thr)); return; }
         let mut l = self.sky_light(p, w); if let (Some(m), Some(k)) = (&s.sky.map, s.sky_pick) { l *= self.weigh(p, m.pdf(p.ray.d), Pick::Distant(k)); }
-        let l = self.add(p, t, p.thr * l, p.bounce <= 1); if p.has(f::FEATURES) && let Some(e) = t.extra.get_mut(p.px as usize) { let a = p.feature * l; e.albedo += a; if p.half { e.albedo_half += a; } }
+        let l = self.add(p, t, p.thr * l, p.bounce <= 1); if p.has(f::FEATURES) && let Some(e) = t.extra.get_mut(p.px as usize) { let a = p.feature * if p.bounce > 0 { l.clamp(Vec3::ZERO, Vec3::ONE) } else { l }; e.albedo += a; if p.half { e.albedo_half += a; } }
     }
 
     fn batch(&self, group: &[(u32, u32, Found)], paths: &mut [Path], t: &mut Tile, w: &mut Scratch) {
@@ -156,7 +156,7 @@ impl Tracer<'_> {
         for (i, (_, n, fo)) in group.iter().enumerate() {
             let p = &paths[*n as usize]; let mut h = self.scene.hit(fo, p.ray.o, p.ray.d, p.dp + fo.t * p.dd); p.mark(&mut h, self.opt); h.seed = i as u32; if sh.bump_correction { h.flags |= flag::BUMP_CORRECTION; } hits.push(h); rngs.push(ShadeRng { rng: p.rng, sharp: p.min_pdf });
         }
-        let host = Shading::new(self.scene, &rngs); host.shader.set(k); xen_shade::eval_batch(&sh.program, &hits, &host, &mut cls[..group.len()]);
+        let host = Shading::new(self.scene, &rngs); host.shader.set(k); if sh.flat_hair() { let h: Vec<Hit> = hits.iter().map(|h| self.scene.turned(h)).collect(); xen_shade::eval_batch(&sh.program, &h, &host, &mut cls[..group.len()]); } else { xen_shade::eval_batch(&sh.program, &hits, &host, &mut cls[..group.len()]); }
         for (i, (_, n, _)) in group.iter().enumerate() { self.shade(&mut paths[*n as usize], hits[i], &mut cls[i], t, w); }
         w.hits = hits; w.rngs = rngs; w.closures = cls;
     }
@@ -244,7 +244,8 @@ impl Tracer<'_> {
         let d = b.wo.normalize(); p.dp += h.ray_length * p.dd; p.ray = Ray { o: self.scene.leave(h, h.position, d), d, tmin: 0.0, tmax: f32::INFINITY }; p.lamp = NONE; p.pdf = b.pdf; p.min_pdf = p.min_pdf.min(p.pdf); p.from = h.position; p.normal = cl.normal;
         p.bounce += 1; p.flags &= !(f::REFLECT | f::SINGULAR | f::PASSED | f::NO_MIS | f::THROUGH); p.see = 0; let mut last = p.bounce > o.max_bounces;
         if b.label & label::REFLECT != 0 { p.flags = (p.flags | f::REFLECT) & !f::BACKGROUND; if b.label & label::DIFFUSE != 0 { p.diffuse += 1; last |= p.diffuse > o.diffuse_bounces; } else { p.glossy += 1; last |= p.glossy > o.glossy_bounces; } }
-        else { p.see |= see::TRANSMIT; p.flags &= !f::BACKGROUND; p.transmission += 1; last |= p.transmission > o.transmission_bounces; }
+        else {
+            p.see |= see::TRANSMIT; let c = &cl.list[b.lobe as usize]; let clear = |r: f32| b.label & label::DIFFUSE == 0 && if is_microfacet(c.kind) { c.alpha_x * c.alpha_y } else if b.label & label::SINGULAR != 0 { 0.0 } else { 1.0 } <= r.powi(4); if !o.transparent_glass.is_some_and(clear) { p.flags &= !f::BACKGROUND; } p.transmission += 1; last |= p.transmission > o.transmission_bounces; }
         if last { p.flags |= f::END; }
         if b.label & label::DIFFUSE != 0 { p.see |= see::DIFFUSE; p.flags |= f::DIFFUSE_BEFORE; } else { p.see |= see::GLOSSY; if b.label & label::SINGULAR != 0 { p.flags |= f::SINGULAR | f::NO_MIS; } } if cl.has(has::TRANSMISSION) { p.flags |= f::THROUGH; }
     }

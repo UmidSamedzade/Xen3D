@@ -16,6 +16,7 @@ pub struct Shader { pub program: Program, pub textures: Vec<Texture>, pub others
     pub see_through: bool, /// Constant emission, when it is.
     pub glow: Option<Vec3>, pub pass_index: f32, pub bump_correction: bool }
 impl Shader {
+    pub fn flat_hair(&self) -> bool { self.program.info.kinds >> xen_shade::kind::HAIR_HUANG & 1 == 1 }
     fn new(doc: &Document, program: Program, m: Option<&Material>) -> Result<Self> {
         let others = program.objects.iter().map(|id| doc.objects.get(*id).map(|o| object_info(o.trs.matrix(), o, 0.0)).unwrap_or_default()).collect();
         let passes = m.is_none_or(|m| m.props.get("use_transparent_shadow").and_then(PropValue::as_bool).unwrap_or(true));
@@ -68,16 +69,16 @@ pub const NONE: u32 = u32::MAX;
 fn sources(p: &Program, i: &EvalInstance, original: Option<&Mesh>, doc: &Document, hair: bool, memo: &mut HashMap<(usize, u8), Arc<Vec<Vec4>>>) -> Result<Vec<Source>> {
     let m = &i.mesh; let none = || Source::Const(Vec4::ZERO); let key = Arc::as_ptr(m) as usize;
     let uv_name = |n: &str| -> Option<String> { if n.is_empty() { m.uv_maps.get(m.active_render_uv).or(m.uv_maps.first()).cloned() } else { Some(n.to_string()) } };
-    let mesh_attr = |n: &str| match m.attributes.get_full(n) { Some((k, _, a)) => match (&a.data, a.domain) { (xen_core::AttrData::Float2(_), Domain::Corner) => Source::Uv(k), _ => Source::Mesh(k, a.domain) }, None => Source::Const(Vec4::ZERO) };
+    let mesh_attr = |n: &str| match m.attributes.get_full(n) { Some((k, _, a)) => match (&a.data, a.domain) { (xen_core::AttrData::Float2(_), Domain::Corner) => Source::Uv(k), _ => Source::Mesh(k, a.domain) }, None => Source::Const(Vec4::W) };
     p.attributes.iter().map(|a| Ok(match a {
         AttributeRef::Uv(_) if hair => Source::RootUv, AttributeRef::Hair => if hair { Source::Hair } else { none() }, AttributeRef::Generated if hair => Source::Hair,
         AttributeRef::Generated => generated(m, original), AttributeRef::Uv(n) => uv_name(n).map_or_else(none, |n| if m.uv(&n).is_some() { mesh_attr(&n) } else { none() }),
         AttributeRef::UvTangent(n) => { let Some(n) = uv_name(n).filter(|n| m.uv(n).is_some()) else { return Ok(none()) }; Source::Corner(Arc::new(xen_mesh::tangent::mikktspace(m, &n)?.into_iter().map(Vec4::from_array).collect())) }
-        AttributeRef::Color(n) => { let n = if n.is_empty() { m.active_color.clone().unwrap_or_default() } else { n.clone() }; mesh_attr(&n) }
+        AttributeRef::Color(n) => { let n = if n.is_empty() { m.active_color.clone().unwrap_or_default() } else { n.clone() }; if m.attributes.contains_key(&n) { mesh_attr(&n) } else { none() } }
         AttributeRef::Geometry(n) if n == xen_shade::OBJECT_NORMAL => { if hair { return Ok(none()); } let mut v: Vec<Vec4> = m.corner_normals().into_iter().map(|n| n.extend(1.0)).collect(); let g = Geom::of(m); for (t, c) in g.corners.iter().enumerate() { if !g.smooth[t] { let n = g.flat(t).normalize_or(Vec3::Z).extend(1.0); for c in c { v[*c as usize] = n; } } } Source::Corner(Arc::new(v)) }
         AttributeRef::Geometry(n) => if n == "position" { Source::Generated(Arc::new(m.positions.clone()), Vec3::ZERO, Vec3::ONE) } else { mesh_attr(n) },
-        AttributeRef::Object(n) => { let o = doc.objects.get(i.object); let v = o.and_then(|o| o.custom.get(n).cloned().or_else(|| o.props.get(n).cloned())); match v { Some(v) => { if let Some(f) = v.as_f64() { Source::Const(Vec4::new(f as f32, f as f32, f as f32, 1.0)) } else if let Some(f) = v.as_floats() { let g = |i: usize, d: f32| f.get(i).map_or(d, |x| *x as f32); Source::Const(Vec4::new(g(0, 0.0), g(1, 0.0), g(2, 0.0), g(3, 1.0))) } else { none() } } None => mesh_attr(n) } }
-        AttributeRef::Instancer(_) | AttributeRef::ViewLayer(_) => none(),
+        AttributeRef::Object(n) => { let o = doc.objects.get(i.object); let v = o.and_then(|o| o.custom.get(n).cloned().or_else(|| o.props.get(n).cloned())); match v { Some(v) => { if let Some(f) = v.as_f64() { Source::Const(Vec4::new(f as f32, f as f32, f as f32, 1.0)) } else if let Some(f) = v.as_floats() { let g = |i: usize, d: f32| f.get(i).map_or(d, |x| *x as f32); Source::Const(Vec4::new(g(0, 0.0), g(1, 0.0), g(2, 0.0), g(3, 1.0))) } else { Source::Const(Vec4::W) } } None => mesh_attr(n) } }
+        AttributeRef::Instancer(_) => Source::Const(Vec4::W), AttributeRef::ViewLayer(_) => none(),
         AttributeRef::Pointiness => if hair { Source::Const(Vec4::new(0.0, 0.0, 0.0, 1.0)) } else { Source::Point(memo.entry((key, 0)).or_insert_with(|| Arc::new(pointiness(m))).clone()) },
         AttributeRef::RandomPerIsland => if hair { none() } else { Source::Point(memo.entry((key, 1)).or_insert_with(|| Arc::new(islands(m))).clone()) },
     })).collect()
@@ -86,6 +87,7 @@ fn sources(p: &Program, i: &EvalInstance, original: Option<&Mesh>, doc: &Documen
 impl Prepared {
     /// Everything a render needs; call `build_trees` before tracing with it.
     pub fn new(s: &EvalScene, o: &RenderOptions) -> Result<Self> { Self::with(s, o, true, true, &|i| !i.hide_render) }
+    /// The world's ray visibility is read from its properties `cycles_visibility.camera`, `.diffuse`, `.glossy` and `.transmission`.
     /// `keep`: only the objects it accepts are placed; instances keep the scene's order. `lit`: with lamps, glowing surfaces and the sky.
     pub fn with(s: &EvalScene, o: &RenderOptions, camera: bool, lit: bool, keep: &dyn Fn(&EvalInstance) -> bool) -> Result<Self> {
         let doc = &s.doc; let mut shaders = vec![]; let mut by_mat: HashMap<Option<Id<Material>>, u32> = HashMap::new(); let mut memo = HashMap::new(); let mut insts = vec![];
@@ -123,11 +125,15 @@ impl Prepared {
         if let Some(w) = doc.scene.world.filter(|w| doc.worlds.get(*w).is_some()) {
             let suns: Vec<f32> = doc.worlds.get(w).map(|w| w.tree.nodes.values().filter(|n| n.idname == "ShaderNodeTexSky" && n.props.bool("sun_disc")).map(|n| n.props.f32("sun_elevation")).collect()).unwrap_or_default();
             p.sky(Shader::new(doc, xen_shade::compile_world(doc, w)?, None)?, &suns);
+            if let Some(w) = doc.worlds.get(w) { for (k, bit) in [("camera", see::CAMERA), ("diffuse", see::DIFFUSE), ("glossy", see::GLOSSY), ("transmission", see::TRANSMIT)] { if w.props.get(&format!("cycles_visibility.{k}")).and_then(PropValue::as_bool) == Some(false) { p.sky.visible &= !bit; } } }
         }
         p.gather(); Ok(p)
     }
     /// Builds what the CPU traces rays with; needed before any of the ray functions. Everything else works without.
-    pub fn build_trees(&mut self) { self.insts.par_iter().for_each(|i| { i.tree(); }); self.top = Bvh::boxes(&self.insts.iter().map(|i| i.tree().bounds.transform(&i.to_world)).collect::<Vec<_>>()); }
+    pub fn build_trees(&mut self) { 
+        // Equal meshes share one tree: build each once.
+        let mut seen = std::collections::HashSet::new(); let each: Vec<&Geom> = self.insts.iter().filter_map(|i| match &i.shape { Body::Mesh(g) => Some(&**g), Body::Hair(_) => None }).filter(|g| seen.insert(*g as *const Geom)).collect(); each.par_iter().for_each(|g| { g.tree(); });
+        self.top = Bvh::boxes(&self.insts.iter().map(|i| i.tree().bounds.transform(&i.to_world)).collect::<Vec<_>>()); }
     /// `suns`: the heights, in radians, at which sky textures show a sun.
     fn sky(&mut self, sh: Shader, suns: &[f32]) {
         self.sky.visible = see::ALL; self.sky.constant = sh.glow; self.shaders.push(sh); let k = self.shaders.len() as u32 - 1; self.sky.shader = Some(k); if self.sky.constant.is_some() { return; }
@@ -185,7 +191,8 @@ impl Prepared {
             self.insts[k].glow_base = self.glow_of.len() as u32;
             for (t, e) in glow.into_iter().enumerate() { self.glow_of.push(if let Some(e) = e { em.push(e); self.glows.push(Glow { inst: k as u32, prim: t as u32 }); em.len() as u32 - 1 } else { NONE }); }
         }
-        if let Some(m) = &self.sky.map { self.sky_pick = Some(distant.len()); distant.push(Distant { irradiance: m.total * 2.0, dir: None, angle: 0.0 }); }
+        if let Some(m) = &self.sky.map { self.sky_pick = Some(distant.len()); // Pi times the mean radiance; `total` still holds the sine of the map's rows.
+            distant.push(Distant { irradiance: m.total * std::f32::consts::PI * std::f32::consts::FRAC_PI_2, dir: None, angle: 0.0 }); }
         self.lights = LightTree::new(&em, distant);
     }
 
@@ -210,7 +217,7 @@ impl Prepared {
         hits.sort_by(|a, b| a.t.total_cmp(&b.t).then((a.inst, a.prim).cmp(&(b.inst, b.prim)))); let mut t = Vec3::ONE; let host = Shading::new(self, &[]);
         for (n, h) in hits.iter().enumerate() {
             let mut hit = self.hit(h, r.o, r.d, dp); hit.flags |= flag::SHADOW; hit.ray_depth = base.ray_depth + 1; (hit.diffuse_depth, hit.glossy_depth, hit.transmission_depth, hit.transparent_depth) = (base.diffuse_depth, base.glossy_depth, base.transmission_depth, base.transparent_depth + n as u32);
-            let k = self.insts[h.inst as usize].slot(h.prim).shader; host.shader.set(k); xen_shade::eval(&self.shaders[k as usize].program, &hit, &host, out); t *= finite(out.transparent); if out.has(has::PORTAL) || max3(t) <= 1e-6 { return Vec3::ZERO; }
+            let k = self.insts[h.inst as usize].slot(h.prim).shader; host.shader.set(k); let sh = &self.shaders[k as usize]; if sh.flat_hair() { hit = self.turned(&hit); } xen_shade::eval(&sh.program, &hit, &host, out); t *= finite(out.transparent); if out.has(has::PORTAL) || max3(t) <= 1e-6 { return Vec3::ZERO; }
         }
         t
     }
@@ -226,6 +233,11 @@ impl Prepared {
         };
         h.incoming = -d; h.ray_length = f.t; if h.flags & flag::CURVE == 0 && h.ng.dot(d) > 0.0 { h.flags |= flag::BACKFACING; h.ng = -h.ng; h.normal = -h.normal; h.dpdu = -h.dpdu; h.dpdv = -h.dpdv; }
         if dp > 0.0 { let (a, b) = ortho(h.ng); h.dpdx = a * dp; h.dpdy = b * dp; } h
+    }
+    /// Shaders of flat hair read `ng` as the normal of the strand itself.
+    pub fn turned(&self, h: &Hit) -> Hit {
+        let i = &self.insts[h.instance as usize]; let Body::Hair(s) = &i.shape else { return *h }; let Some(st) = &i.strands else { return *h }; let (strand, seg) = s.place[h.prim as usize]; let a = (st.offsets[strand as usize] + seg) as usize;
+        Hit { ng: i.normal(s.across[a].lerp(s.across[a + 1], h.u)), ..*h }
     }
     /// The front of a triangle at barycentrics (u, v), seen head on.
     pub fn surface(&self, inst: u32, prim: u32, u: f32, v: f32) -> Hit {
