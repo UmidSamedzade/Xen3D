@@ -1,0 +1,12 @@
+[package]
+name = "xen-anim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xen-core.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
