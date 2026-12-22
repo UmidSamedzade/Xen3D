@@ -1,7 +1,7 @@
 # Xen3D
 
 A headless 3D creation engine in Rust, made for AI agents. It models, checks, unwraps, bakes, renders, rigs and exchanges files from code, with no
-window to drive, no modes and no hidden selection. Much of what runs in Blender's Python runs here, starting in a fifth of a second.
+window to drive, no modes and no hidden selection. Much of what runs in Blender's Python runs here, and `xen run` starts in a third of a second.
 
 ![A drilled, bevelled bracket with an orange knob, path traced](docs/bracket.png)
 
@@ -20,7 +20,7 @@ margins, and denoising at 16 samples, where outlines stay slightly stepped.
 
 | Job | Blender | Xen3D | Faster by |
 |---|---|---|---|
-| start-up to the first line of a script | 1.90 s | 0.13 s | 14x |
+| start-up of the Python module to the first line of a script | 1.90 s | 0.13 s | 14x |
 | 200 holes in a plate | 1.81 s | 0.064 s | 28x |
 | bevel of that result (boolean and bevel) | 3.71 s | 0.072 s | 51x |
 | subdivision, 8k to 520k faces | 1.58 s | 0.076 s | 21x |
