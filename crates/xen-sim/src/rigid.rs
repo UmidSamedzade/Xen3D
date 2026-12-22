@@ -94,12 +94,18 @@ fn inertia(parts: &[(Pose, SharedShape, bool)], mass: f32) -> MassProperties {
     let mut b = rapier3d::parry::bounding_volume::Aabb::new_invalid(); for (at, s, _) in parts { use rapier3d::parry::bounding_volume::BoundingVolume; b.merge(&s.compute_aabb(at)); } MassProperties::new(Vector::ZERO, mass, boxed(b.half_extents()))
 }
 
-/// A ball lies on a mesh itself, not on its margin.
+/// A ball lies on a mesh itself, not on its margin. And where a manifold has more than four points, rapier picks those to solve by their distance without the
+/// margin, which can leave one of a round base's: the others are put back, each time the one furthest from those chosen.
 struct Hooks;
 impl PhysicsHooks for Hooks {
     fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
-        let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]); if a.shape().as_ball().is_none() && b.shape().as_ball().is_none() { return; }
-        let skin = a.contact_skin() + b.contact_skin(); if let ModifiableContacts::Rigid(m) = &mut c.contacts { for p in m.solver_contacts.iter_mut() { p.dist += skin; } }
+        let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]); let skin = a.contact_skin() + b.contact_skin(); if skin <= 0.0 { return; } let ball = a.shape().as_ball().is_some() || b.shape().as_ball().is_some(); let (pa, pb) = (*a.position(), *b.position());
+        let ModifiableContacts::Rigid(m) = &mut c.contacts else { return }; if ball { for p in m.solver_contacts.iter_mut() { p.dist += skin; } return; }
+        let pts = &m.manifold.points; let Some(first) = m.solver_contacts.first().cloned() else { return };
+        while m.solver_contacts.len() < pts.len().min(4) {
+            let far = |i: usize| { let w = pa * pts[i].local_p1; m.solver_contacts.iter().map(|s| (s.anchor1 - w).length_squared()).fold(f32::MAX, f32::min) }; let (mut k, mut d) = (0, 0.0); for i in 0..pts.len() { let e = far(i); if e > d { (k, d) = (i, e); } } if d < 1e-8 { break; }
+            let mut s = first; s.contact_id = [k as _]; s.anchor1 = pa * pts[k].local_p1; s.anchor2 = pb * pts[k].local_p2; s.dist = pts[k].dist - skin; m.solver_contacts.push(s);
+        }
     }
 }
 
@@ -113,9 +119,9 @@ impl Rigid {
             let mut b = b.build(); if let Some((l, a)) = d.deactivate { let s = b.activation_mut(); s.normalized_linear_threshold = l; s.angular_threshold = a; s.time_until_sleep = 2.0; }
             let h = w.bodies.insert(b);
             for (at, s, skin) in parts {
-                let ball = s.as_ball().is_some(); let mut c = ColliderBuilder::new(s).position(at).density(0.0).friction(d.friction).friction_combine_rule(CoefficientCombineRule::Multiply).restitution(d.restitution).restitution_combine_rule(CoefficientCombineRule::Multiply)
+                let mut c = ColliderBuilder::new(s).position(at).density(0.0).friction(d.friction).friction_combine_rule(CoefficientCombineRule::Multiply).restitution(d.restitution).restitution_combine_rule(CoefficientCombineRule::Multiply)
                     .collision_groups(InteractionGroups::new(Group::from_bits_retain(d.groups), Group::from_bits_retain(d.groups), InteractionTestMode::And));
-                if skin { c = c.contact_skin(d.margin.max(0.0)); } if ball { c = c.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS); } w.colliders.insert_with_parent(c, h, &mut w.bodies);
+                if skin { c = c.contact_skin(d.margin.max(0.0)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS); } w.colliders.insert_with_parent(c, h, &mut w.bodies);
             }
             w.of.push(h); w.active.push(d.active); w.damping.push((d.linear_damping, d.angular_damping));
         }
@@ -147,7 +153,7 @@ impl Rigid {
         let n = substeps.max(1); let dt = time / n as f32; if dt.is_nan() || dt <= 0.0 { return; }
         // Enough small steps for stacks to stand: at least about 240 a second.
         let inner = ((1.0 / 200.0f32).recip() * dt).ceil().clamp(1.0, 8.0) as usize;
-        let p = IntegrationParameters { dt, num_solver_iterations: inner, num_internal_pgs_iterations: (iterations as usize).div_ceil(10).clamp(1, 20), normalized_allowed_linear_error: 0.001, max_ccd_substeps: 1, ..Default::default() };
+        let p = IntegrationParameters { dt, num_solver_iterations: inner, num_internal_pgs_iterations: (iterations as usize).div_ceil(10).clamp(1, 20), normalized_allowed_linear_error: 0.001, max_ccd_substeps: 1, contact_clustering: false, ..Default::default() };
         if self.dt != dt {
             self.dt = dt; let h = dt / inner as f32;
             // Bullet keeps (1 - damping)^time of the speed, rapier 1 / (1 + time * damping).

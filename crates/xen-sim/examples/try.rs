@@ -1,0 +1,6 @@
+use xen_core::glam::*; use xen_sim::rigid::*;
+fn main() {
+    let b = BodyDef { pos: Vec3::Z * -1.0, shape: Shape::Box(Vec3::new(20.0, 20.0, 1.0)), active: false, ..Default::default() };
+    for s in [Shape::Cylinder { radius: 1.0, half: 1.0 }, Shape::Cone { radius: 1.0, half: 1.0 }] { let mut w = Rigid::new(&[b.clone(), BodyDef { pos: Vec3::Z * 1.5, shape: s, ..Default::default() }], &[]).unwrap(); for f in 0..100 { w.step(1.0 / 24.0, 10, 10, Vec3::Z * -9.81, &[]); if f % 14 == 0 || f > 97 { let p = w.state()[1]; println!("{f} {} {}", p.pos, p.rot * Vec3::Z); if f == 98 { w.debug(); } } } }
+    let n = 10; let mut d = vec![BodyDef { pos: Vec3::Z * -1.0, shape: Shape::Box(Vec3::new(30.0, 30.0, 1.0)), active: false, ..Default::default() }]; for i in 0..n * n * n { let (x, y, z) = (i % n, i / n % n, i / (n * n)); d.push(BodyDef { pos: Vec3::new(x as f32 * 2.3 + z as f32 * 0.1, y as f32 * 2.3, 1.5 + z as f32 * 2.4) - Vec3::new(11.0, 11.0, 0.0), rot: Quat::from_rotation_y(i as f32), shape: Shape::Sphere(1.0), ..Default::default() }); } let mut w = Rigid::new(&d, &[]).unwrap(); for f in 1..=200 { w.step(1.0 / 24.0, 10, 10, Vec3::Z * -9.81, &[]); if f % 20 == 0 { let s = w.state(); println!("{f} mean z {} speed {}", s.iter().skip(1).map(|p| p.pos.z).sum::<f32>() / 1000.0, s.iter().skip(1).map(|p| p.vel.length()).sum::<f32>() / 1000.0); } }
+}
