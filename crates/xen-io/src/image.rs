@@ -305,6 +305,19 @@ pub fn read_exr_layers(bytes: &[u8]) -> Result<(u32, u32, Vec<ExrLayer>)> {
     Ok((w as u32, h as u32, out))
 }
 
+/// What the stored values are, from the header's `colorInteropID` (Blender writes it); untagged files are linear.
+fn exr_colorspace(bytes: &[u8]) -> &'static str {
+    use exr::meta::attribute::AttributeValue;
+    let Ok(meta) = exr::meta::MetaData::read_from_buffered(Cursor::new(bytes), false) else { return "Linear Rec.709" };
+    let key = exr::meta::attribute::Text::from("colorInteropID");
+    let Some(h) = meta.headers.first() else { return "Linear Rec.709" };
+    match h.own_attributes.other.get(&key).or_else(|| h.shared_attributes.other.get(&key)) {
+        Some(AttributeValue::Text(t)) if t.to_string().starts_with("srgb_") => "sRGB",
+        Some(AttributeValue::Text(t)) if t.to_string() == "data" => "Non-Color",
+        _ => "Linear Rec.709",
+    }
+}
+
 /// An EXR as one image: the unnamed layer, else "Combined", else the first.
 fn decode_exr(name: &str, bytes: &[u8]) -> Result<Image> {
     let (w, h, layers) = read_exr_layers(bytes).map_err(|e| XenError::invalid(format!("'{name}': {e}")))?;
@@ -313,6 +326,6 @@ fn decode_exr(name: &str, bytes: &[u8]) -> Result<Image> {
     let count = l.channels.chars().count() as u8;
     let mut px: Vec<f32> = bytemuck::cast_slice(&l.pixels).to_vec();
     if count == 1 { for p in px.chunks_exact_mut(4) { p[1] = p[0]; p[2] = p[0]; } }
-    Ok(make_image(name, w, h, Pixels::F32(Arc::new(px)), "Linear Rec.709", "PREMUL", count))
+    Ok(make_image(name, w, h, Pixels::F32(Arc::new(px)), exr_colorspace(bytes), "PREMUL", count))
 }
 

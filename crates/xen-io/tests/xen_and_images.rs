@@ -48,7 +48,7 @@ fn reports_damage_and_newer_versions() {
     newer[8] = 9;
     assert!(message(&newer).contains("newer Xen3D"), "{}", message(&newer));
     assert!(message(b"hello").contains("not a .xen"));
-    for at in (0..bytes.len()).step_by(bytes.len() / 97 + 1) {
+    for at in 0..bytes.len() {
         let mut b = bytes.clone();
         b[at] ^= 0x40;
         assert!(xen::from_bytes(&b).is_err(), "flipped byte {at} of {} went unnoticed", bytes.len());
@@ -129,4 +129,12 @@ fn broken_images_are_errors() {
     assert!(image::load_bytes("x.dat", b"nothing here").is_err());
     let exr = image::encode(&pattern(true, 1.0), "OPEN_EXR", &Default::default()).expect("exr");
     for at in 4..exr.len() { let mut b = exr.clone(); b[at] ^= 0xff; let _ = image::load_bytes("x.exr", &b); let _ = image::load_bytes("x.exr", &exr[..at]); }
+}
+
+#[test]
+fn exr_color_tag_sets_the_color_space() {
+    // Saved by Blender from a float image holding linear 0.5: the values are sRGB encoded and tagged so.
+    let img = xen_io::image::load(fixture("blender_float.exr")).expect("load");
+    assert_eq!(img.colorspace, "sRGB");
+    assert!((img.pixel(0, 0)[0] - 0.735).abs() < 2e-3, "{:?}", img.pixel(0, 0));
 }

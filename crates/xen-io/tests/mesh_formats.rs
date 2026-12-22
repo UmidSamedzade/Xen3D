@@ -158,3 +158,15 @@ fn errors_say_where() {
     assert!(ply::parse_bytes(b"ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nbogus\n", "a", &Default::default()).expect_err("bad").to_string().contains("line 5"));
     assert!(stl::parse_bytes(&[0; 100], "a", &Default::default()).is_err());
 }
+
+#[test]
+fn non_finite_ply_uvs_become_zero() {
+    let path = scratch("ply-nan").join("nan.ply");
+    std::fs::write(&path, "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty float s\nproperty float t\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 nan inf\n1 0 0 0.5 0.25\n0 1 0 1 1\n3 0 1 2\n").expect("write");
+    let mut doc = Document::new();
+    ply::import(&mut doc, &path, &Default::default()).expect("import");
+    let mesh = doc.meshes.iter().next().expect("mesh").1;
+    let uv = mesh.uv("UVMap").expect("uv");
+    assert_eq!(uv[0], Vec2::ZERO);
+    assert_eq!(uv[1], Vec2::new(0.5, 0.25));
+}

@@ -111,19 +111,20 @@ fn ascii<'a>(lines: &mut impl Iterator<Item = (usize, &'a [u8])>, e: &Element) -
     // Parse lines in parallel into (values, list lengths), then fill the columns.
     let parsed: Vec<Result<(Vec<f64>, Vec<u32>)>> = rows.par_iter().with_min_len(1024).map(|&(n, line)| {
         let mut w = crate::obj::parse::Words(line);
-        let mut next = || -> Result<f64> {
+        // Floats may be "nan" (Blender writes it for missing UVs); counts and indices may not.
+        let mut next = |float: bool| -> Result<f64> {
             let word = w.next().ok_or_else(|| XenError::invalid(format!("line {n}: too few values")))?;
-            std::str::from_utf8(word).ok().and_then(|s| s.parse::<f64>().ok()).filter(|v| v.is_finite()).ok_or_else(|| XenError::invalid(format!("line {n}: '{}' is not a number", String::from_utf8_lossy(word))))
+            std::str::from_utf8(word).ok().and_then(|s| s.parse::<f64>().ok()).filter(|v| float || v.is_finite()).ok_or_else(|| XenError::invalid(format!("line {n}: '{}' is not a number", String::from_utf8_lossy(word))))
         };
         let (mut values, mut lens) = (Vec::with_capacity(e.props.len()), vec![]);
         for p in &e.props {
             match p.list {
-                None => values.push(next()?),
+                None => values.push(next(matches!(p.kind, Kind::F32 | Kind::F64))?),
                 Some(_) => {
-                    let c = next()?;
+                    let c = next(false)?;
                     if c < 0.0 || c > line.len() as f64 { return Err(XenError::invalid(format!("line {n}: bad list length"))); }
                     lens.push(c as u32);
-                    for _ in 0..c as usize { values.push(next()?); }
+                    for _ in 0..c as usize { values.push(next(matches!(p.kind, Kind::F32 | Kind::F64))?); }
                 }
             }
         }
@@ -192,7 +193,11 @@ pub fn parse_bytes(data: &[u8], name: &str, opt: &PlyImport) -> Result<Mesh> {
     let mut taken = vec!["x", "y", "z"];
 
     if let (Some(u), Some(v)) = (col(&["s", "u", "texture_u"]), col(&["t", "v", "texture_v"])) && nf > 0 {
-        m.set_uv("UVMap", source.iter().map(|&i| Vec2::new(vt.scalars[u][i] as f32, vt.scalars[v][i] as f32)).collect())?;
+        // Blender leaves garbage, NaN included, where a joined object had no UV map.
+        let mut bad = 0;
+        let mut finite = |x: f64| { let x = x as f32; if x.is_finite() { x } else { bad += 1; 0.0 } };
+        m.set_uv("UVMap", source.iter().map(|&i| Vec2::new(finite(vt.scalars[u][i]), finite(vt.scalars[v][i]))).collect())?;
+        if bad > 0 { eprintln!("PLY: {bad} texture coordinates are not finite numbers and were set to 0"); }
         taken.extend(["s", "u", "texture_u", "t", "v", "texture_v"]);
     }
     let normals = match (col(&["nx"]), col(&["ny"]), col(&["nz"])) { (Some(a), Some(b), Some(c)) => { taken.extend(["nx", "ny", "nz"]); Some(triple(a, b, c)) } _ => None };
