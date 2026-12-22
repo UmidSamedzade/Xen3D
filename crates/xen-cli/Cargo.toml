@@ -1,0 +1,31 @@
+[package]
+name = "xen-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "xen"
+path = "src/main.rs"
+
+[dependencies]
+xen-core.workspace = true
+xen-mesh.workspace = true
+xen-uv.workspace = true
+xen-anim.workspace = true
+xen-eval.workspace = true
+xen-io.workspace = true
+xen-fbx.workspace = true
+xen-blend.workspace = true
+xen-shade.workspace = true
+xen-render.workspace = true
+xen-gpu.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true
+winit = "0.30"
+softbuffer = "0.4"
+
+[dev-dependencies]
+image.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,88 @@
+//! `--help` texts.
+pub const MAIN: &str = "xen: headless 3D modelling for agents (a Blender replacement)
+
+  xen run [file] script.py -- args   run a bpy / xen3d Python script
+  xen render file --view left34      path traced pictures
+  xen sheet file [after] --ruler     many views on one contact sheet
+  xen info file [--json]             objects, triangles, bounds, materials, bones
+  xen check file [--json]            mesh and UV lint; exit code 1 on problems
+  xen convert in out                 .blend .xen .fbx .glb .gltf .obj .ply .stl
+  xen bake file --low L --high H     normal, AO and other maps
+  xen view file                      a window for a person to look
+  xen mcp                            Model Context Protocol server on stdio
+  xen doctor | xen bench             check the install | time it
+
+`xen <command> --help` has examples. Blender's command line works too:
+  xen -b file.blend --factory-startup --python make.py -- --out out/
+
+Exit codes: 0 done, 1 problems found or script failed, 2 wrong usage, 3 the job failed.";
+
+pub fn command(name: &str) -> &'static str {
+    match name {
+        "run" => "xen run [FILE.blend|FILE.xen] SCRIPT.py [-- args]
+xen run [FILE] --expr CODE
+
+Runs a Python script (bpy, bmesh, mathutils, xen3d, numpy) without Blender; output is live and the exit code is the script's.
+A .blend is never written: saving x.blend writes x.xen beside it.
+
+  xen run make_chair.py -- --seed 3
+  xen run chair.xen --expr \"import bpy; print(len(bpy.data.objects))\"
+
+Environment: XEN_PYTHON (interpreter), XEN_PYTHONPATH (the python/ folder).",
+        "render" => "xen render FILE [--view LIST] [--engine auto|gpu|cpu|preview] [--size WxH] [--spp N] [--out PNG]
+  [--frame N] [--objects A,B] [--ortho] [--ruler] [--style NAME] [--zoom Z] [--wire] [--dimensions] [--names]
+
+Views: front back left right top bottom left34 right34 rear34 iso camera orbit:AZIMUTH:ELEVATION.
+The default engine is auto: the GPU path tracer once its kernels are compiled, else the CPU one. With several views the names get the view appended. A file without lights is lit by a studio setup (and says so).
+
+  xen render chair.blend --out chair.png
+  xen render chair.xen --view front,left34 --size 1200x900 --spp 64 --out out/chair.png",
+        "sheet" => "xen sheet FILE [AFTER_FILE] [--views LIST] [--out PNG] [--size WxH a view] [--columns N]
+  [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
+
+One picture with many views. With two files each view shows before and after side by side, framed alike.
+
+  xen sheet part.xen --out sheet.png
+  xen sheet part.xen --views front,right,top --ruler --dimensions
+  xen sheet old.blend new.xen --views front,left34 --style clay",
+        "info" => "xen info FILE [--json] [--frame N]
+
+  xen info model.fbx
+  xen info scene.blend --json",
+        "check" => "xen check FILE [--object NAMES] [--allow-open] [--no-uv] [--raw] [--frame N] [--json]
+
+Lints the evaluated meshes in world space: open and non-manifold edges, winding, inverted parts, zero area, duplicates,
+self intersections, loose geometry, collapsed UVs; reports volume, area and UV coverage and stretch.
+--raw checks the mesh before modifiers. Exit code 1 when there is a problem.
+
+  xen check part.xen
+  xen check game.glb --allow-open --json",
+        "convert" => "xen convert INPUT OUTPUT [--force] [--objects A,B] [--frame N]
+
+Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .obj .ply .stl.
+Writing .blend drives an installed Blender in the background (meshes, materials with nodes, armatures, poses, actions,
+constraints, modifiers, lights, cameras). An existing .blend is never overwritten without --force.
+
+  xen convert a.fbx b.obj
+  xen convert rig.xen rig.blend",
+        "bake" => "xen bake FILE --low OBJECT [--high A,B] [--maps normal,ao,emit,diffuse,roughness,position] [--size 2048]
+  [--extrusion METRES] [--ray METRES] [--margin PX] [--samples N] [--exr] --out DIR
+
+  xen bake gun.xen --low gun_low --high gun_high --maps normal,ao --size 2048 --extrusion 0.0005 --out textures",
+        "view" => "xen view FILE
+
+A window: left drag orbits, right or middle drag pans, wheel zooms, click selects (its size is measured).
+Keys: 1 solid, 2 wire, 3 material, 4 path traced; 5 front, 6 side, 7 top, O orthographic; F frame selection,
+Home frame all; W wire over shading, M light or dark matcap; H hide selection, A show all; Space play,
+Left/Right step a frame. Objects hidden from renders start unchecked. The file is reloaded when it changes.",
+        "mcp" => "xen mcp
+
+A Model Context Protocol server on stdin/stdout keeping one document in memory. Register it in an MCP client as
+command `xen`, arguments [\"mcp\"]. Tools: run_python, scene_info, check_mesh, render_views, contact_sheet, open_file,
+import_file, export_file, undo, reset, docs.",
+        "gpu-prepare" => "xen gpu-prepare\n\nCompiles the GPU path tracer's kernels into the disk cache (once per machine and version).",
+        "doctor" => "xen doctor\n\nShows the GPU, Python, numpy, the packages and whether Blender is installed.",
+        "bench" => "xen bench [--repeat N]\n\nTimes the hot paths on procedural scenes (best of N).",
+        _ => MAIN,
+    }
+}
