@@ -1,0 +1,4807 @@
+{
+"ACTION": {
+"action": {
+"target": "Action",
+"type": "POINTER"
+},
+"action_slot": {
+"target": "ActionSlot",
+"type": "POINTER"
+},
+"action_slot_handle": {
+"default": 0,
+"type": "INT"
+},
+"action_suitable_slots": {
+"readonly": true,
+"target": "ActionSlot",
+"type": "COLLECTION"
+},
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"eval_time": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"frame_end": {
+"default": 0,
+"type": "INT"
+},
+"frame_start": {
+"default": 0,
+"type": "INT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"last_slot_identifier": {
+"default": "",
+"type": "STRING"
+},
+"max": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"mix_mode": {
+"default": "AFTER",
+"items": [
+"REPLACE",
+"BEFORE_FULL",
+"BEFORE",
+"BEFORE_SPLIT",
+"AFTER_FULL",
+"AFTER",
+"AFTER_SPLIT"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Action",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"transform_channel": {
+"default": "LOCATION_X",
+"items": [
+"LOCATION_X",
+"LOCATION_Y",
+"LOCATION_Z",
+"ROTATION_X",
+"ROTATION_Y",
+"ROTATION_Z",
+"SCALE_X",
+"SCALE_Y",
+"SCALE_Z"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "ACTION",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bone_object_action": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_eval_time": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"ARMATURE": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Armature",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"targets": {
+"readonly": true,
+"target": "ConstraintTargetBone",
+"type": "COLLECTION"
+},
+"type": {
+"default": "ARMATURE",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bone_envelopes": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_current_location": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_deform_preserve_volume": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"CAMERA_SOLVER": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Camera Solver",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "CAMERA_SOLVER",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_active_clip": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"CHILD_OF": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"inverse_matrix": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Child Of",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"set_inverse_pending": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "CHILD_OF",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_location_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_location_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_location_z": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_rotation_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_rotation_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_rotation_z": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_scale_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_scale_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_scale_z": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"CLAMP_TO": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"main_axis": {
+"default": "CLAMPTO_AUTO",
+"items": [
+"CLAMPTO_AUTO",
+"CLAMPTO_X",
+"CLAMPTO_Y",
+"CLAMPTO_Z"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Clamp To",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "CLAMP_TO",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_cyclic": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"COPY_LOCATION": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"invert_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"invert_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"invert_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Copy Location",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "COPY_LOCATION",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_offset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_z": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"COPY_ROTATION": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"euler_order": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"XYZ",
+"XZY",
+"YXZ",
+"YZX",
+"ZXY",
+"ZYX"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"invert_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"invert_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"invert_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mix_mode": {
+"default": "REPLACE",
+"items": [
+"REPLACE",
+"ADD",
+"BEFORE",
+"AFTER",
+"OFFSET"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Copy Rotation",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "COPY_ROTATION",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_offset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_z": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"COPY_SCALE": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Copy Scale",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"power": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "COPY_SCALE",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_add": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_make_uniform": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_offset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_z": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"COPY_TRANSFORMS": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mix_mode": {
+"default": "REPLACE",
+"items": [
+"REPLACE",
+"BEFORE_FULL",
+"BEFORE",
+"BEFORE_SPLIT",
+"AFTER_FULL",
+"AFTER",
+"AFTER_SPLIT"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Copy Transforms",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"remove_target_shear": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "COPY_TRANSFORMS",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"DAMPED_TRACK": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Damped Track",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"track_axis": {
+"default": "TRACK_Y",
+"items": [
+"TRACK_X",
+"TRACK_Y",
+"TRACK_Z",
+"TRACK_NEGATIVE_X",
+"TRACK_NEGATIVE_Y",
+"TRACK_NEGATIVE_Z"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "DAMPED_TRACK",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"FLOOR": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"floor_location": {
+"default": "FLOOR_Z",
+"items": [
+"FLOOR_X",
+"FLOOR_Y",
+"FLOOR_Z",
+"FLOOR_NEGATIVE_X",
+"FLOOR_NEGATIVE_Y",
+"FLOOR_NEGATIVE_Z"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Floor",
+"type": "STRING"
+},
+"offset": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "FLOOR",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_rotation": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"FOLLOW_PATH": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"forward_axis": {
+"default": "FORWARD_Y",
+"items": [
+"FORWARD_X",
+"FORWARD_Y",
+"FORWARD_Z",
+"TRACK_NEGATIVE_X",
+"TRACK_NEGATIVE_Y",
+"TRACK_NEGATIVE_Z"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Follow Path",
+"type": "STRING"
+},
+"offset": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"offset_factor": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "FOLLOW_PATH",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"up_axis": {
+"default": "UP_Z",
+"items": [
+"UP_X",
+"UP_Y",
+"UP_Z"
+],
+"type": "ENUM"
+},
+"use_curve_follow": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_curve_radius": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fixed_location": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"FOLLOW_TRACK": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"camera": {
+"target": "Object",
+"type": "POINTER"
+},
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"depth_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"frame_method": {
+"default": "STRETCH",
+"items": [
+"STRETCH",
+"FIT",
+"CROP"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Follow Track",
+"type": "STRING"
+},
+"object": {
+"default": "",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"track": {
+"default": "",
+"type": "STRING"
+},
+"type": {
+"default": "FOLLOW_TRACK",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_3d_position": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_active_clip": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_undistorted_position": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"GEOMETRY_ATTRIBUTE": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"apply_target_transform": {
+"default": false,
+"type": "BOOLEAN"
+},
+"attribute_name": {
+"default": "position",
+"type": "STRING"
+},
+"data_type": {
+"default": "VECTOR",
+"items": [
+"VECTOR",
+"QUATERNION",
+"FLOAT4X4"
+],
+"type": "ENUM"
+},
+"domain": {
+"default": "POINT",
+"items": [
+"POINT",
+"EDGE",
+"FACE",
+"FACE_CORNER",
+"CURVE",
+"INSTANCE"
+],
+"type": "ENUM"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mix_loc": {
+"default": true,
+"type": "BOOLEAN"
+},
+"mix_mode": {
+"default": "REPLACE",
+"items": [
+"REPLACE",
+"BEFORE_FULL",
+"BEFORE_SPLIT",
+"AFTER_FULL",
+"AFTER_SPLIT"
+],
+"type": "ENUM"
+},
+"mix_rot": {
+"default": true,
+"type": "BOOLEAN"
+},
+"mix_scl": {
+"default": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Geometry Attribute",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"sample_index": {
+"default": 0,
+"type": "INT"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "GEOMETRY_ATTRIBUTE",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+}
+},
+"IK": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"chain_count": {
+"default": 0,
+"type": "INT"
+},
+"distance": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"ik_type": {
+"default": "COPY_POSE",
+"items": [
+"COPY_POSE",
+"DISTANCE"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"iterations": {
+"default": 500,
+"type": "INT"
+},
+"limit_mode": {
+"default": "LIMITDIST_INSIDE",
+"items": [
+"LIMITDIST_INSIDE",
+"LIMITDIST_OUTSIDE",
+"LIMITDIST_ONSURFACE"
+],
+"type": "ENUM"
+},
+"lock_location_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_location_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_location_z": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_rotation_x": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_rotation_y": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_rotation_z": {
+"default": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "IK",
+"type": "STRING"
+},
+"orient_weight": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"pole_angle": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"pole_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"pole_target": {
+"target": "Object",
+"type": "POINTER"
+},
+"reference_axis": {
+"default": "BONE",
+"items": [
+"BONE",
+"TARGET"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "IK",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_location": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_rotation": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stretch": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_tail": {
+"default": true,
+"type": "BOOLEAN"
+},
+"weight": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"LIMIT_DISTANCE": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"distance": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"limit_mode": {
+"default": "LIMITDIST_INSIDE",
+"items": [
+"LIMITDIST_INSIDE",
+"LIMITDIST_OUTSIDE",
+"LIMITDIST_ONSURFACE"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Limit Distance",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "LIMIT_DISTANCE",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transform_limit": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"LIMIT_LOCATION": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"max_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"max_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"max_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Limit Location",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "LIMIT_LOCATION",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_max_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_max_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_max_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_min_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_min_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_min_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transform_limit": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"LIMIT_ROTATION": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"euler_order": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"XYZ",
+"XZY",
+"YXZ",
+"YZX",
+"ZXY",
+"ZYX"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"max_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"max_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"max_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Limit Rotation",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "LIMIT_ROTATION",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_legacy_behavior": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_limit_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_limit_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_limit_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transform_limit": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"LIMIT_SCALE": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"max_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"max_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"max_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"min_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Limit Scale",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "LIMIT_SCALE",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_max_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_max_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_max_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_min_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_min_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_min_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transform_limit": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"LOCKED_TRACK": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"lock_axis": {
+"default": "LOCK_Z",
+"items": [
+"LOCK_X",
+"LOCK_Y",
+"LOCK_Z"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Locked Track",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"track_axis": {
+"default": "TRACK_Y",
+"items": [
+"TRACK_X",
+"TRACK_Y",
+"TRACK_Z",
+"TRACK_NEGATIVE_X",
+"TRACK_NEGATIVE_Y",
+"TRACK_NEGATIVE_Z"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "LOCKED_TRACK",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"MAINTAIN_VOLUME": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"free_axis": {
+"default": "SAMEVOL_Y",
+"items": [
+"SAMEVOL_X",
+"SAMEVOL_Y",
+"SAMEVOL_Z"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mode": {
+"default": "STRICT",
+"items": [
+"STRICT",
+"UNIFORM",
+"SINGLE_AXIS"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Maintain Volume",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "MAINTAIN_VOLUME",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"volume": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"OBJECT_SOLVER": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"camera": {
+"target": "Object",
+"type": "POINTER"
+},
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Object Solver",
+"type": "STRING"
+},
+"object": {
+"default": "",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"set_inverse_pending": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "OBJECT_SOLVER",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_active_clip": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"PIVOT": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Pivot",
+"type": "STRING"
+},
+"offset": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"rotation_range": {
+"default": "NX",
+"items": [
+"ALWAYS_ACTIVE",
+"NX",
+"NY",
+"NZ",
+"X",
+"Y",
+"Z"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "PIVOT",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_relative_location": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"SHRINKWRAP": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"cull_face": {
+"default": "OFF",
+"items": [
+"OFF",
+"FRONT",
+"BACK"
+],
+"type": "ENUM"
+},
+"distance": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Shrinkwrap",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"project_axis": {
+"default": "POS_Z",
+"items": [
+"POS_X",
+"POS_Y",
+"POS_Z",
+"NEG_X",
+"NEG_Y",
+"NEG_Z"
+],
+"type": "ENUM"
+},
+"project_axis_space": {
+"default": "LOCAL",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"project_limit": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"shrinkwrap_type": {
+"default": "NEAREST_SURFACE",
+"items": [
+"NEAREST_SURFACE",
+"PROJECT",
+"NEAREST_VERTEX",
+"TARGET_PROJECT"
+],
+"type": "ENUM"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"track_axis": {
+"default": "TRACK_X",
+"items": [
+"TRACK_X",
+"TRACK_Y",
+"TRACK_Z",
+"TRACK_NEGATIVE_X",
+"TRACK_NEGATIVE_Y",
+"TRACK_NEGATIVE_Z"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "SHRINKWRAP",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_invert_cull": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_project_opposite": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_track_normal": {
+"default": false,
+"type": "BOOLEAN"
+},
+"wrap_mode": {
+"default": "ON_SURFACE",
+"items": [
+"ON_SURFACE",
+"INSIDE",
+"OUTSIDE",
+"OUTSIDE_SURFACE",
+"ABOVE_SURFACE"
+],
+"type": "ENUM"
+}
+},
+"SPLINE_IK": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"bulge": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bulge_max": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bulge_min": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bulge_smooth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"chain_count": {
+"default": 1,
+"type": "INT"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"joint_bindings": {
+"default": [],
+"type": "FLOAT"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Spline IK",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "SPLINE_IK",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bulge_max": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_bulge_min": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_chain_offset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_curve_radius": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_even_divisions": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_original_scale": {
+"default": true,
+"type": "BOOLEAN"
+},
+"xz_scale_mode": {
+"default": "NONE",
+"items": [
+"NONE",
+"BONE_ORIGINAL",
+"INVERSE_PRESERVE",
+"VOLUME_PRESERVE"
+],
+"type": "ENUM"
+},
+"y_scale_mode": {
+"default": "FIT_CURVE",
+"items": [
+"NONE",
+"FIT_CURVE",
+"BONE_ORIGINAL"
+],
+"type": "ENUM"
+}
+},
+"STRETCH_TO": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"bulge": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bulge_max": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bulge_min": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bulge_smooth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"keep_axis": {
+"default": "SWING_Y",
+"items": [
+"PLANE_X",
+"PLANE_Z",
+"SWING_Y"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Stretch To",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"rest_length": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "STRETCH_TO",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_bulge_max": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_bulge_min": {
+"default": false,
+"type": "BOOLEAN"
+},
+"volume": {
+"default": "VOLUME_XZX",
+"items": [
+"VOLUME_XZX",
+"VOLUME_X",
+"VOLUME_Z",
+"NO_VOLUME"
+],
+"type": "ENUM"
+}
+},
+"TRACK_TO": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"head_tail": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Track To",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"track_axis": {
+"default": "TRACK_NEGATIVE_Z",
+"items": [
+"TRACK_X",
+"TRACK_Y",
+"TRACK_Z",
+"TRACK_NEGATIVE_X",
+"TRACK_NEGATIVE_Y",
+"TRACK_NEGATIVE_Z"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "TRACK_TO",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"up_axis": {
+"default": "UP_Y",
+"items": [
+"UP_X",
+"UP_Y",
+"UP_Z"
+],
+"type": "ENUM"
+},
+"use_bbone_shape": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_target_z": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"TRANSFORM": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"from_max_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_max_x_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_max_x_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"from_max_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_max_y_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_max_y_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"from_max_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_max_z_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_max_z_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"from_min_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_min_x_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_min_x_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"from_min_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_min_y_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_min_y_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"from_min_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_min_z_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"from_min_z_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"from_rotation_mode": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"XYZ",
+"XZY",
+"YXZ",
+"YZX",
+"ZXY",
+"ZYX",
+"QUATERNION",
+"SWING_TWIST_X",
+"SWING_TWIST_Y",
+"SWING_TWIST_Z"
+],
+"type": "ENUM"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"map_from": {
+"default": "LOCATION",
+"items": [
+"LOCATION",
+"ROTATION",
+"SCALE"
+],
+"type": "ENUM"
+},
+"map_to": {
+"default": "LOCATION",
+"items": [
+"LOCATION",
+"ROTATION",
+"SCALE"
+],
+"type": "ENUM"
+},
+"map_to_x_from": {
+"default": "X",
+"items": [
+"X",
+"Y",
+"Z"
+],
+"type": "ENUM"
+},
+"map_to_y_from": {
+"default": "Y",
+"items": [
+"X",
+"Y",
+"Z"
+],
+"type": "ENUM"
+},
+"map_to_z_from": {
+"default": "Z",
+"items": [
+"X",
+"Y",
+"Z"
+],
+"type": "ENUM"
+},
+"mix_mode": {
+"default": "ADD",
+"items": [
+"REPLACE",
+"ADD"
+],
+"type": "ENUM"
+},
+"mix_mode_rot": {
+"default": "ADD",
+"items": [
+"REPLACE",
+"ADD",
+"BEFORE",
+"AFTER"
+],
+"type": "ENUM"
+},
+"mix_mode_scale": {
+"default": "REPLACE",
+"items": [
+"REPLACE",
+"MULTIPLY"
+],
+"type": "ENUM"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Transformation",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target": {
+"target": "Object",
+"type": "POINTER"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"to_euler_order": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"XYZ",
+"XZY",
+"YXZ",
+"YZX",
+"ZXY",
+"ZYX"
+],
+"type": "ENUM"
+},
+"to_max_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_max_x_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_max_x_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"to_max_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_max_y_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_max_y_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"to_max_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_max_z_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_max_z_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"to_min_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_min_x_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_min_x_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"to_min_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_min_y_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_min_y_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"to_min_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_min_z_rot": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"to_min_z_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "TRANSFORM",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_motion_extrapolate": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"TRANSFORM_CACHE": {
+"active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"cache_file": {
+"target": "CacheFile",
+"type": "POINTER"
+},
+"enabled": {
+"default": true,
+"type": "BOOLEAN"
+},
+"error_location": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"error_rotation": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"influence": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_valid": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"mute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Transform Cache",
+"type": "STRING"
+},
+"object_path": {
+"default": "",
+"type": "STRING"
+},
+"owner_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"space_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"space_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"target_space": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"CUSTOM",
+"POSE",
+"LOCAL_WITH_PARENT",
+"LOCAL",
+"LOCAL_OWNER_ORIENT"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "TRANSFORM_CACHE",
+"items": [
+"CAMERA_SOLVER",
+"FOLLOW_TRACK",
+"OBJECT_SOLVER",
+"COPY_LOCATION",
+"COPY_ROTATION",
+"COPY_SCALE",
+"COPY_TRANSFORMS",
+"LIMIT_DISTANCE",
+"LIMIT_LOCATION",
+"LIMIT_ROTATION",
+"LIMIT_SCALE",
+"MAINTAIN_VOLUME",
+"TRANSFORM",
+"TRANSFORM_CACHE",
+"CLAMP_TO",
+"DAMPED_TRACK",
+"IK",
+"LOCKED_TRACK",
+"SPLINE_IK",
+"STRETCH_TO",
+"TRACK_TO",
+"ACTION",
+"ARMATURE",
+"CHILD_OF",
+"FLOOR",
+"FOLLOW_PATH",
+"GEOMETRY_ATTRIBUTE",
+"PIVOT",
+"SHRINKWRAP"
+],
+"readonly": true,
+"type": "ENUM"
+}
+}
+}

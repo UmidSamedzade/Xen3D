@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks private paths, names and keys from a public repository. Extra patterns: private/blocked.txt, one a line.
+pat='[A-Za-z]:[\\/]+Users[\\/]|/c/Users/|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20}|sk-[A-Za-z0-9_-]{20}'
+[ -f private/blocked.txt ] && pat="$pat|$(tr -d '\r' < private/blocked.txt | paste -sd'|' -)"
+bad=$(git diff --cached --name-only -z --diff-filter=ACMR | grep -zv '^\.githooks/' | xargs -0 -r git grep --cached -nIiE "$pat" -- 2>/dev/null | cut -c1-160)
+[ -z "$bad" ] || { echo "Private data in the commit:"; echo "$bad"; exit 1; }
+big=$(git diff --cached --name-only --diff-filter=ACMR | while read -r f; do s=$(git cat-file -s ":$f"); [ "$s" -gt 5000000 ] && echo "$f $s"; done)
+[ -z "$big" ] || { echo "Files over 5 MB:"; echo "$big"; exit 1; }

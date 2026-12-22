@@ -1,0 +1,8920 @@
+{
+"Armature": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"axes_position": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bones": {
+"readonly": true,
+"target": "Bone",
+"type": "COLLECTION"
+},
+"collections": {
+"target": "BoneCollection",
+"type": "COLLECTION"
+},
+"collections_all": {
+"readonly": true,
+"target": "BoneCollection",
+"type": "COLLECTION"
+},
+"display_type": {
+"default": "OCTAHEDRAL",
+"items": [
+"OCTAHEDRAL",
+"STICK",
+"BBONE",
+"ENVELOPE",
+"WIRE"
+],
+"type": "ENUM"
+},
+"edit_bones": {
+"readonly": true,
+"target": "EditBone",
+"type": "COLLECTION"
+},
+"id_type": {
+"default": "ARMATURE",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_editmode": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"name": {
+"default": "a",
+"type": "STRING"
+},
+"name_full": {
+"default": "a",
+"readonly": true,
+"type": "STRING"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"pose_position": {
+"default": "POSE",
+"items": [
+"POSE",
+"REST"
+],
+"type": "ENUM"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"relation_line_position": {
+"default": "TAIL",
+"items": [
+"TAIL",
+"HEAD"
+],
+"type": "ENUM"
+},
+"session_uid": {
+"default": 143,
+"readonly": true,
+"type": "INT"
+},
+"show_axes": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_bone_colors": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_bone_custom_shapes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_names": {
+"default": false,
+"type": "BOOLEAN"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mirror_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 1,
+"readonly": true,
+"type": "INT"
+}
+},
+"BakeSettings": {
+"cage_extrusion": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"cage_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"displacement_space": {
+"default": "OBJECT",
+"items": [
+"OBJECT",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"filepath": {
+"default": "//",
+"type": "STRING"
+},
+"height": {
+"default": 512,
+"type": "INT"
+},
+"image_settings": {
+"readonly": true,
+"target": "ImageFormatSettings",
+"type": "POINTER"
+},
+"margin": {
+"default": 16,
+"type": "INT"
+},
+"margin_type": {
+"default": "ADJACENT_FACES",
+"items": [
+"ADJACENT_FACES",
+"EXTEND"
+],
+"type": "ENUM"
+},
+"max_ray_distance": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"normal_b": {
+"default": "POS_Z",
+"items": [
+"POS_X",
+"POS_Y",
+"POS_Z",
+"NEG_X",
+"NEG_Y",
+"NEG_Z"
+],
+"type": "ENUM"
+},
+"normal_g": {
+"default": "POS_Y",
+"items": [
+"POS_X",
+"POS_Y",
+"POS_Z",
+"NEG_X",
+"NEG_Y",
+"NEG_Z"
+],
+"type": "ENUM"
+},
+"normal_r": {
+"default": "POS_X",
+"items": [
+"POS_X",
+"POS_Y",
+"POS_Z",
+"NEG_X",
+"NEG_Y",
+"NEG_Z"
+],
+"type": "ENUM"
+},
+"normal_space": {
+"default": "TANGENT",
+"items": [
+"OBJECT",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"pass_filter": {
+"default": [
+"COLOR",
+"DIFFUSE",
+"DIRECT",
+"EMIT",
+"GLOSSY",
+"INDIRECT",
+"TRANSMISSION"
+],
+"items": [
+"NONE",
+"EMIT",
+"DIRECT",
+"INDIRECT",
+"COLOR",
+"DIFFUSE",
+"GLOSSY",
+"TRANSMISSION"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"save_mode": {
+"default": "INTERNAL",
+"items": [
+"INTERNAL",
+"EXTERNAL"
+],
+"type": "ENUM"
+},
+"target": {
+"default": "IMAGE_TEXTURES",
+"items": [
+"IMAGE_TEXTURES",
+"VERTEX_COLORS"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "NORMALS",
+"items": [
+"NORMALS",
+"DISPLACEMENT",
+"VECTOR_DISPLACEMENT"
+],
+"type": "ENUM"
+},
+"use_automatic_name": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_cage": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_clear": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_lores_mesh": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_multires": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_color": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_diffuse": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_direct": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_emit": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_glossy": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_indirect": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_transmission": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_selected_to_active": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_split_materials": {
+"default": false,
+"type": "BOOLEAN"
+},
+"view_from": {
+"default": "ABOVE_SURFACE",
+"items": [
+"ABOVE_SURFACE",
+"ACTIVE_CAMERA"
+],
+"type": "ENUM"
+},
+"width": {
+"default": 512,
+"type": "INT"
+}
+},
+"Bone": {
+"bbone_curveinx": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveinz": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveoutx": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveoutz": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_custom_handle_end": {
+"target": "Bone",
+"type": "POINTER"
+},
+"bbone_custom_handle_start": {
+"target": "Bone",
+"type": "POINTER"
+},
+"bbone_easein": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bbone_easeout": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bbone_handle_type_end": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"ABSOLUTE",
+"RELATIVE",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"bbone_handle_type_start": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"ABSOLUTE",
+"RELATIVE",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"bbone_handle_use_ease_end": {
+"default": false,
+"type": "BOOLEAN"
+},
+"bbone_handle_use_ease_start": {
+"default": false,
+"type": "BOOLEAN"
+},
+"bbone_handle_use_scale_end": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"bbone_handle_use_scale_start": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"bbone_mapping_mode": {
+"default": "STRAIGHT",
+"items": [
+"STRAIGHT",
+"CURVED"
+],
+"type": "ENUM"
+},
+"bbone_rollin": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_rollout": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_scalein": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"bbone_scaleout": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"bbone_segments": {
+"default": 1,
+"type": "INT"
+},
+"bbone_x": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"bbone_z": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"children": {
+"readonly": true,
+"target": "Bone",
+"type": "COLLECTION"
+},
+"collections": {
+"readonly": true,
+"target": "BoneCollection",
+"type": "COLLECTION"
+},
+"color": {
+"readonly": true,
+"target": "BoneColor",
+"type": "POINTER"
+},
+"display_type": {
+"default": "ARMATURE_DEFINED",
+"items": [
+"ARMATURE_DEFINED",
+"OCTAHEDRAL",
+"STICK",
+"BBONE",
+"ENVELOPE",
+"WIRE"
+],
+"type": "ENUM"
+},
+"envelope_distance": {
+"default": 0.25,
+"type": "FLOAT"
+},
+"envelope_weight": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"head": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"head_local": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"head_radius": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"hide": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_select": {
+"default": false,
+"type": "BOOLEAN"
+},
+"inherit_scale": {
+"default": "FULL",
+"items": [
+"FULL",
+"FIX_SHEAR",
+"ALIGNED",
+"AVERAGE",
+"NONE",
+"NONE_LEGACY"
+],
+"type": "ENUM"
+},
+"length": {
+"default": 1.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"matrix": {
+"default": [
+[
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+-1.0
+],
+[
+0.0,
+1.0,
+0.0
+]
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"matrix_local": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+-1.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"name": {
+"default": "b",
+"type": "STRING"
+},
+"parent": {
+"readonly": true,
+"target": "Bone",
+"type": "POINTER"
+},
+"show_wire": {
+"default": false,
+"type": "BOOLEAN"
+},
+"tail": {
+"default": [
+0.0,
+0.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"tail_local": {
+"default": [
+0.0,
+0.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"tail_radius": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"use_connect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"use_cyclic_offset": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_deform": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_endroll_as_inroll": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_envelope_multiply": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_inherit_rotation": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_local_location": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_relative_parent": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_scale_easing": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"Camera": {
+"angle": {
+"default": 0.6911112070083618,
+"type": "FLOAT"
+},
+"angle_x": {
+"default": 0.6911112070083618,
+"type": "FLOAT"
+},
+"angle_y": {
+"default": 0.4710899591445923,
+"type": "FLOAT"
+},
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"background_images": {
+"readonly": true,
+"target": "CameraBackgroundImage",
+"type": "COLLECTION"
+},
+"central_cylindrical_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"central_cylindrical_range_u_max": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"central_cylindrical_range_u_min": {
+"default": -3.1415927410125732,
+"type": "FLOAT"
+},
+"central_cylindrical_range_v_max": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"central_cylindrical_range_v_min": {
+"default": -1.0,
+"type": "FLOAT"
+},
+"clip_end": {
+"default": 1000.0,
+"type": "FLOAT"
+},
+"clip_start": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"composition_guide_color": {
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"type": "FLOAT"
+},
+"custom_bytecode": {
+"default": "",
+"type": "STRING"
+},
+"custom_bytecode_hash": {
+"default": "",
+"type": "STRING"
+},
+"custom_filepath": {
+"default": "",
+"type": "STRING"
+},
+"custom_mode": {
+"default": "INTERNAL",
+"items": [
+"INTERNAL",
+"EXTERNAL"
+],
+"type": "ENUM"
+},
+"custom_shader": {
+"target": "Text",
+"type": "POINTER"
+},
+"cycles_custom": {
+"readonly": true,
+"target": "CyclesCustomCameraSettings",
+"type": "POINTER"
+},
+"display_size": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"dof": {
+"readonly": true,
+"target": "CameraDOFSettings",
+"type": "POINTER"
+},
+"fisheye_fov": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"fisheye_lens": {
+"default": 10.5,
+"type": "FLOAT"
+},
+"fisheye_polynomial_k0": {
+"default": -1.1735143743862864e-05,
+"type": "FLOAT"
+},
+"fisheye_polynomial_k1": {
+"default": -0.019988736137747765,
+"type": "FLOAT"
+},
+"fisheye_polynomial_k2": {
+"default": -3.3525323033245513e-06,
+"type": "FLOAT"
+},
+"fisheye_polynomial_k3": {
+"default": 3.0992753181635635e-06,
+"type": "FLOAT"
+},
+"fisheye_polynomial_k4": {
+"default": -2.60646473293491e-08,
+"type": "FLOAT"
+},
+"id_type": {
+"default": "CAMERA",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"latitude_max": {
+"default": 1.5707963705062866,
+"type": "FLOAT"
+},
+"latitude_min": {
+"default": -1.5707963705062866,
+"type": "FLOAT"
+},
+"lens": {
+"default": 50.0,
+"type": "FLOAT"
+},
+"lens_unit": {
+"default": "MILLIMETERS",
+"items": [
+"MILLIMETERS",
+"FOV"
+],
+"type": "ENUM"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"longitude_max": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"longitude_min": {
+"default": -3.1415927410125732,
+"type": "FLOAT"
+},
+"name": {
+"default": "c",
+"type": "STRING"
+},
+"name_full": {
+"default": "c",
+"readonly": true,
+"type": "STRING"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"ortho_scale": {
+"default": 6.0,
+"type": "FLOAT"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"panorama_type": {
+"default": "FISHEYE_EQUISOLID",
+"items": [
+"EQUIRECTANGULAR",
+"EQUIANGULAR_CUBEMAP_FACE",
+"MIRRORBALL",
+"FISHEYE_EQUIDISTANT",
+"FISHEYE_EQUISOLID",
+"FISHEYE_LENS_POLYNOMIAL",
+"CENTRAL_CYLINDRICAL"
+],
+"type": "ENUM"
+},
+"passepartout_alpha": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"sensor_fit": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"HORIZONTAL",
+"VERTICAL"
+],
+"type": "ENUM"
+},
+"sensor_height": {
+"default": 24.0,
+"type": "FLOAT"
+},
+"sensor_width": {
+"default": 36.0,
+"type": "FLOAT"
+},
+"session_uid": {
+"default": 149,
+"readonly": true,
+"type": "INT"
+},
+"shift_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"shift_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"show_background_images": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_center": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_center_diagonal": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_golden": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_golden_tria_a": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_golden_tria_b": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_harmony_tri_a": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_harmony_tri_b": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_composition_thirds": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_limits": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_mist": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_name": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_passepartout": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_safe_areas": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_safe_center": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_sensor": {
+"default": false,
+"type": "BOOLEAN"
+},
+"stereo": {
+"readonly": true,
+"target": "CameraStereoData",
+"type": "POINTER"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"type": {
+"default": "PERSP",
+"items": [
+"PERSP",
+"ORTHO",
+"PANO",
+"CUSTOM"
+],
+"type": "ENUM"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+}
+},
+"ColorManagedDisplaySettings": {
+"display_device": {
+"default": "sRGB",
+"items": [
+"NONE"
+],
+"type": "ENUM"
+},
+"emulation": {
+"default": "AUTO",
+"items": [
+"OFF",
+"AUTO"
+],
+"type": "ENUM"
+}
+},
+"ColorManagedViewSettings": {
+"curve_mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+},
+"exposure": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"gamma": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"is_hdr": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"look": {
+"default": "None",
+"items": [
+"NONE"
+],
+"type": "ENUM"
+},
+"support_emulation": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"use_curve_mapping": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_white_balance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"view_transform": {
+"default": "AgX",
+"items": [
+"NONE"
+],
+"type": "ENUM"
+},
+"white_balance_temperature": {
+"default": 6500.0,
+"type": "FLOAT"
+},
+"white_balance_tint": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"white_balance_whitepoint": {
+"default": [
+0.9993047714233398,
+1.0003489255905151,
+0.9985780119895935
+],
+"type": "FLOAT"
+}
+},
+"Curve": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"bevel_depth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bevel_factor_end": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bevel_factor_mapping_end": {
+"default": "RESOLUTION",
+"items": [
+"RESOLUTION",
+"SEGMENTS",
+"SPLINE"
+],
+"type": "ENUM"
+},
+"bevel_factor_mapping_start": {
+"default": "RESOLUTION",
+"items": [
+"RESOLUTION",
+"SEGMENTS",
+"SPLINE"
+],
+"type": "ENUM"
+},
+"bevel_factor_start": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bevel_mode": {
+"default": "ROUND",
+"items": [
+"ROUND",
+"OBJECT",
+"PROFILE"
+],
+"type": "ENUM"
+},
+"bevel_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"bevel_profile": {
+"readonly": true,
+"target": "CurveProfile",
+"type": "POINTER"
+},
+"bevel_resolution": {
+"default": 4,
+"type": "INT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesMeshSettings",
+"type": "POINTER"
+},
+"dimensions": {
+"default": "2D",
+"items": [
+"2D",
+"3D"
+],
+"type": "ENUM"
+},
+"eval_time": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"extrude": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"fill_mode": {
+"default": "NONE",
+"items": [
+"FULL",
+"BACK",
+"FRONT",
+"HALF"
+],
+"type": "ENUM"
+},
+"fill_rule": {
+"default": "EVEN_ODD",
+"items": [
+"EVEN_ODD",
+"NONZERO"
+],
+"type": "ENUM"
+},
+"fill_solver": {
+"default": "SWEEP_LINE",
+"items": [
+"SWEEP_LINE",
+"CDT"
+],
+"type": "ENUM"
+},
+"id_type": {
+"default": "CURVE",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_editmode": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"materials": {
+"readonly": true,
+"target": "Material",
+"type": "COLLECTION"
+},
+"name": {
+"default": "c",
+"type": "STRING"
+},
+"name_full": {
+"default": "c",
+"readonly": true,
+"type": "STRING"
+},
+"offset": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"path_duration": {
+"default": 100,
+"type": "INT"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"render_resolution_u": {
+"default": 0,
+"type": "INT"
+},
+"render_resolution_v": {
+"default": 0,
+"type": "INT"
+},
+"resolution_u": {
+"default": 12,
+"type": "INT"
+},
+"resolution_v": {
+"default": 12,
+"type": "INT"
+},
+"session_uid": {
+"default": 152,
+"readonly": true,
+"type": "INT"
+},
+"shape_keys": {
+"readonly": true,
+"target": "Key",
+"type": "POINTER"
+},
+"splines": {
+"readonly": true,
+"target": "Spline",
+"type": "COLLECTION"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"taper_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"taper_radius_mode": {
+"default": "OVERRIDE",
+"items": [
+"OVERRIDE",
+"MULTIPLY",
+"ADD"
+],
+"type": "ENUM"
+},
+"texspace_location": {
+"default": [
+-3.4028235e+38,
+-3.4028235e+38,
+-3.4028235e+38
+],
+"type": "FLOAT"
+},
+"texspace_size": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"twist_mode": {
+"default": "MINIMUM",
+"items": [
+"Z_UP",
+"MINIMUM",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"twist_smooth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"use_auto_texspace": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_deform_bounds": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fill_caps": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_map_taper": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_path": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_path_clamp": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_path_follow": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_radius": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stretch": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+}
+},
+"CyclesRenderSettings": {
+"adaptive_min_samples": {
+"default": 0,
+"type": "INT"
+},
+"adaptive_threshold": {
+"default": 0.009999999776482582,
+"type": "FLOAT"
+},
+"ao_bounces": {
+"default": 1,
+"type": "INT"
+},
+"ao_bounces_render": {
+"default": 1,
+"type": "INT"
+},
+"auto_scrambling_distance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"bake_type": {
+"default": "COMBINED",
+"items": [
+"COMBINED",
+"AO",
+"SHADOW",
+"POSITION",
+"NORMAL",
+"UV",
+"ROUGHNESS",
+"EMIT",
+"ENVIRONMENT",
+"DIFFUSE",
+"GLOSSY",
+"TRANSMISSION"
+],
+"type": "ENUM"
+},
+"blur_glossy": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"camera_cull_margin": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"caustics_reflective": {
+"default": true,
+"type": "BOOLEAN"
+},
+"caustics_refractive": {
+"default": true,
+"type": "BOOLEAN"
+},
+"debug_bvh_layout": {
+"default": "EMBREE",
+"items": [
+"BVH2",
+"EMBREE"
+],
+"type": "ENUM"
+},
+"debug_bvh_time_steps": {
+"default": 0,
+"type": "INT"
+},
+"debug_bvh_type": {
+"default": "DYNAMIC_BVH",
+"items": [
+"DYNAMIC_BVH",
+"STATIC_BVH"
+],
+"type": "ENUM"
+},
+"debug_texture_cache_preserve_unused": {
+"default": 0,
+"type": "INT"
+},
+"debug_use_compact_bvh": {
+"default": false,
+"type": "BOOLEAN"
+},
+"debug_use_cpu_avx2": {
+"default": true,
+"type": "BOOLEAN"
+},
+"debug_use_cpu_sse42": {
+"default": true,
+"type": "BOOLEAN"
+},
+"debug_use_cuda_adaptive_compile": {
+"default": false,
+"type": "BOOLEAN"
+},
+"debug_use_hair_bvh": {
+"default": true,
+"type": "BOOLEAN"
+},
+"debug_use_hip_adaptive_compile": {
+"default": false,
+"type": "BOOLEAN"
+},
+"debug_use_metal_adaptive_compile": {
+"default": false,
+"type": "BOOLEAN"
+},
+"debug_use_optix_debug": {
+"default": false,
+"type": "BOOLEAN"
+},
+"debug_use_spatial_splits": {
+"default": false,
+"type": "BOOLEAN"
+},
+"debug_use_texture_cache_eviction": {
+"default": true,
+"type": "BOOLEAN"
+},
+"denoiser": {
+"default": "OPENIMAGEDENOISE",
+"items": [],
+"type": "ENUM"
+},
+"denoising_input_passes": {
+"default": "RGB_ALBEDO_NORMAL",
+"items": [
+"RGB",
+"RGB_ALBEDO",
+"RGB_ALBEDO_NORMAL"
+],
+"type": "ENUM"
+},
+"denoising_prefilter": {
+"default": "ACCURATE",
+"items": [
+"NONE",
+"FAST",
+"ACCURATE"
+],
+"type": "ENUM"
+},
+"denoising_quality": {
+"default": "HIGH",
+"items": [
+"HIGH",
+"BALANCED",
+"FAST"
+],
+"type": "ENUM"
+},
+"denoising_use_gpu": {
+"default": false,
+"type": "BOOLEAN"
+},
+"device": {
+"default": "CPU",
+"items": [
+"CPU",
+"GPU"
+],
+"type": "ENUM"
+},
+"dicing_camera": {
+"target": "Object",
+"type": "POINTER"
+},
+"dicing_rate": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"diffuse_bounces": {
+"default": 4,
+"type": "INT"
+},
+"direct_light_sampling_type": {
+"default": "MULTIPLE_IMPORTANCE_SAMPLING",
+"items": [
+"MULTIPLE_IMPORTANCE_SAMPLING",
+"FORWARD_PATH_TRACING",
+"NEXT_EVENT_ESTIMATION"
+],
+"type": "ENUM"
+},
+"distance_cull_margin": {
+"default": 50.0,
+"type": "FLOAT"
+},
+"fast_gi_method": {
+"default": "REPLACE",
+"items": [
+"REPLACE",
+"ADD"
+],
+"type": "ENUM"
+},
+"film_exposure": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"film_transparent_glass": {
+"default": false,
+"type": "BOOLEAN"
+},
+"film_transparent_roughness": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"filter_width": {
+"default": 1.5,
+"type": "FLOAT"
+},
+"glossy_bounces": {
+"default": 4,
+"type": "INT"
+},
+"guiding_directional_sampling_type": {
+"default": "RIS",
+"items": [
+"MIS",
+"RIS",
+"ROUGHNESS"
+],
+"type": "ENUM"
+},
+"guiding_distribution_type": {
+"default": "PARALLAX_AWARE_VMM",
+"items": [
+"PARALLAX_AWARE_VMM",
+"DIRECTIONAL_QUAD_TREE",
+"VMM"
+],
+"type": "ENUM"
+},
+"guiding_roughness_threshold": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"guiding_training_samples": {
+"default": 128,
+"type": "INT"
+},
+"light_sampling_threshold": {
+"default": 0.009999999776482582,
+"type": "FLOAT"
+},
+"max_bounces": {
+"default": 12,
+"type": "INT"
+},
+"max_subdivisions": {
+"default": 12,
+"type": "INT"
+},
+"min_light_bounces": {
+"default": 0,
+"type": "INT"
+},
+"min_transparent_bounces": {
+"default": 0,
+"type": "INT"
+},
+"name": {
+"default": "",
+"type": "STRING"
+},
+"offscreen_dicing_scale": {
+"default": 4.0,
+"type": "FLOAT"
+},
+"pixel_filter_type": {
+"default": "BLACKMAN_HARRIS",
+"items": [
+"BOX",
+"GAUSSIAN",
+"BLACKMAN_HARRIS"
+],
+"type": "ENUM"
+},
+"preview_adaptive_min_samples": {
+"default": 0,
+"type": "INT"
+},
+"preview_adaptive_threshold": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"preview_denoiser": {
+"default": "AUTO",
+"items": [],
+"type": "ENUM"
+},
+"preview_denoising_input_passes": {
+"default": "RGB_ALBEDO",
+"items": [
+"RGB",
+"RGB_ALBEDO",
+"RGB_ALBEDO_NORMAL"
+],
+"type": "ENUM"
+},
+"preview_denoising_prefilter": {
+"default": "FAST",
+"items": [
+"NONE",
+"FAST",
+"ACCURATE"
+],
+"type": "ENUM"
+},
+"preview_denoising_quality": {
+"default": "BALANCED",
+"items": [
+"HIGH",
+"BALANCED",
+"FAST"
+],
+"type": "ENUM"
+},
+"preview_denoising_start_sample": {
+"default": 1,
+"type": "INT"
+},
+"preview_denoising_use_gpu": {
+"default": true,
+"type": "BOOLEAN"
+},
+"preview_dicing_rate": {
+"default": 8.0,
+"type": "FLOAT"
+},
+"preview_pause": {
+"default": false,
+"type": "BOOLEAN"
+},
+"preview_samples": {
+"default": 1024,
+"type": "INT"
+},
+"preview_scrambling_distance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"rolling_shutter_duration": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"rolling_shutter_type": {
+"default": "NONE",
+"items": [
+"NONE",
+"TOP"
+],
+"type": "ENUM"
+},
+"sample_clamp_direct": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"sample_clamp_indirect": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"sample_offset": {
+"default": 0,
+"type": "INT"
+},
+"sample_subset_length": {
+"default": 2048,
+"type": "INT"
+},
+"samples": {
+"default": 4096,
+"type": "INT"
+},
+"sampling_pattern": {
+"default": "AUTOMATIC",
+"items": [],
+"type": "ENUM"
+},
+"scrambling_distance": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"seed": {
+"default": 0,
+"type": "INT"
+},
+"shading_system": {
+"default": false,
+"type": "BOOLEAN"
+},
+"surface_guiding_probability": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"texture_limit": {
+"default": "OFF",
+"items": [
+"OFF",
+"128",
+"256",
+"512",
+"1024",
+"2048",
+"4096",
+"8192"
+],
+"type": "ENUM"
+},
+"texture_limit_render": {
+"default": "OFF",
+"items": [
+"OFF",
+"128",
+"256",
+"512",
+"1024",
+"2048",
+"4096",
+"8192"
+],
+"type": "ENUM"
+},
+"texture_resolution": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"texture_resolution_render": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"tile_size": {
+"default": 2048,
+"type": "INT"
+},
+"time_limit": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"transmission_bounces": {
+"default": 12,
+"type": "INT"
+},
+"transparent_max_bounces": {
+"default": 8,
+"type": "INT"
+},
+"use_adaptive_sampling": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_animated_seed": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_auto_tile": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_camera_cull": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_denoising": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_deterministic_guiding": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_distance_cull": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fast_gi": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_guiding": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_guiding_direct_light": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_guiding_mis_weights": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_layer_samples": {
+"default": "USE",
+"items": [
+"USE",
+"BOUNDED",
+"IGNORE"
+],
+"type": "ENUM"
+},
+"use_light_tree": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pixel_jitter": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_preview_adaptive_sampling": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_preview_denoising": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_sample_subset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_surface_guiding": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_volume_guiding": {
+"default": true,
+"type": "BOOLEAN"
+},
+"volume_biased": {
+"default": false,
+"type": "BOOLEAN"
+},
+"volume_bounces": {
+"default": 0,
+"type": "INT"
+},
+"volume_guiding_probability": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"volume_max_steps": {
+"default": 1024,
+"type": "INT"
+},
+"volume_preview_step_rate": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"volume_step_rate": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"DOF": {
+"aperture_blades": {
+"default": 0,
+"type": "INT"
+},
+"aperture_fstop": {
+"default": 2.799999952316284,
+"type": "FLOAT"
+},
+"aperture_ratio": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"aperture_rotation": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"focus_distance": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"focus_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"focus_subtarget": {
+"default": "",
+"type": "STRING"
+},
+"use_dof": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"EEVEE": {
+"bokeh_max_size": {
+"default": 100.0,
+"type": "FLOAT"
+},
+"bokeh_neighbor_max": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"bokeh_overblur": {
+"default": 5.0,
+"type": "FLOAT"
+},
+"bokeh_threshold": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"clamp_surface_direct": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"clamp_surface_indirect": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"clamp_volume_direct": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"clamp_volume_indirect": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"direct_light_intensity": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"fast_gi_bias": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"fast_gi_distance": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"fast_gi_method": {
+"default": "GLOBAL_ILLUMINATION",
+"items": [
+"AMBIENT_OCCLUSION_ONLY",
+"GLOBAL_ILLUMINATION"
+],
+"type": "ENUM"
+},
+"fast_gi_quality": {
+"default": 0.25,
+"type": "FLOAT"
+},
+"fast_gi_ray_count": {
+"default": 2,
+"type": "INT"
+},
+"fast_gi_resolution": {
+"default": "2",
+"items": [
+"1",
+"2",
+"4",
+"8",
+"16"
+],
+"type": "ENUM"
+},
+"fast_gi_step_count": {
+"default": 8,
+"type": "INT"
+},
+"fast_gi_thickness_near": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"gi_cubemap_resolution": {
+"default": "512",
+"items": [
+"128",
+"256",
+"512",
+"1024",
+"2048",
+"4096"
+],
+"type": "ENUM"
+},
+"gi_diffuse_bounces": {
+"default": 3,
+"type": "INT"
+},
+"gi_glossy_clamp": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"gi_irradiance_pool_size": {
+"default": "16",
+"items": [
+"16",
+"32",
+"64",
+"128",
+"256",
+"512",
+"1024"
+],
+"type": "ENUM"
+},
+"gi_visibility_resolution": {
+"default": "32",
+"items": [
+"8",
+"16",
+"32",
+"64"
+],
+"type": "ENUM"
+},
+"indirect_light_intensity": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"light_threshold": {
+"default": 0.009999999776482582,
+"type": "FLOAT"
+},
+"motion_blur_depth_scale": {
+"default": 100.0,
+"type": "FLOAT"
+},
+"motion_blur_max": {
+"default": 32,
+"type": "INT"
+},
+"motion_blur_steps": {
+"default": 1,
+"type": "INT"
+},
+"overscan_size": {
+"default": 3.0,
+"type": "FLOAT"
+},
+"ray_tracing_method": {
+"default": "SCREEN",
+"items": [
+"PROBE",
+"SCREEN"
+],
+"type": "ENUM"
+},
+"ray_tracing_options": {
+"readonly": true,
+"target": "RaytraceEEVEE",
+"type": "POINTER"
+},
+"shadow_pool_size": {
+"default": "512",
+"items": [
+"16",
+"32",
+"64",
+"128",
+"256",
+"512",
+"1024",
+"1536",
+"2048"
+],
+"type": "ENUM"
+},
+"shadow_ray_count": {
+"default": 1,
+"type": "INT"
+},
+"shadow_resolution_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"shadow_step_count": {
+"default": 6,
+"type": "INT"
+},
+"taa_render_samples": {
+"default": 64,
+"type": "INT"
+},
+"taa_samples": {
+"default": 16,
+"type": "INT"
+},
+"use_bokeh_jittered": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fast_gi": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_overscan": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_raytracing": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_shadow_jitter_viewport": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_shadows": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_taa_reprojection": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_volume_custom_range": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_volumetric_shadows": {
+"default": false,
+"type": "BOOLEAN"
+},
+"volumetric_end": {
+"default": 100.0,
+"type": "FLOAT"
+},
+"volumetric_light_clamp": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"volumetric_ray_depth": {
+"default": 16,
+"type": "INT"
+},
+"volumetric_sample_distribution": {
+"default": 0.800000011920929,
+"type": "FLOAT"
+},
+"volumetric_samples": {
+"default": 64,
+"type": "INT"
+},
+"volumetric_shadow_samples": {
+"default": 16,
+"type": "INT"
+},
+"volumetric_start": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"volumetric_tile_size": {
+"default": "8",
+"items": [
+"1",
+"2",
+"4",
+"8",
+"16"
+],
+"type": "ENUM"
+}
+},
+"EditBone": {
+"bbone_curveinx": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveinz": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveoutx": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveoutz": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_custom_handle_end": {
+"target": "EditBone",
+"type": "POINTER"
+},
+"bbone_custom_handle_start": {
+"target": "EditBone",
+"type": "POINTER"
+},
+"bbone_easein": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bbone_easeout": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bbone_handle_type_end": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"ABSOLUTE",
+"RELATIVE",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"bbone_handle_type_start": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"ABSOLUTE",
+"RELATIVE",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"bbone_handle_use_ease_end": {
+"default": false,
+"type": "BOOLEAN"
+},
+"bbone_handle_use_ease_start": {
+"default": false,
+"type": "BOOLEAN"
+},
+"bbone_handle_use_scale_end": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"bbone_handle_use_scale_start": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"bbone_mapping_mode": {
+"default": "STRAIGHT",
+"items": [
+"STRAIGHT",
+"CURVED"
+],
+"type": "ENUM"
+},
+"bbone_rollin": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_rollout": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_scalein": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"bbone_scaleout": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"bbone_segments": {
+"default": 1,
+"type": "INT"
+},
+"bbone_x": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"bbone_z": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"collections": {
+"readonly": true,
+"target": "BoneCollection",
+"type": "COLLECTION"
+},
+"color": {
+"readonly": true,
+"target": "BoneColor",
+"type": "POINTER"
+},
+"display_type": {
+"default": "ARMATURE_DEFINED",
+"items": [
+"ARMATURE_DEFINED",
+"OCTAHEDRAL",
+"STICK",
+"BBONE",
+"ENVELOPE",
+"WIRE"
+],
+"type": "ENUM"
+},
+"envelope_distance": {
+"default": 0.25,
+"type": "FLOAT"
+},
+"envelope_weight": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"head": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"head_radius": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"hide": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_select": {
+"default": false,
+"type": "BOOLEAN"
+},
+"inherit_scale": {
+"default": "FULL",
+"items": [
+"FULL",
+"FIX_SHEAR",
+"ALIGNED",
+"AVERAGE",
+"NONE",
+"NONE_LEGACY"
+],
+"type": "ENUM"
+},
+"length": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"lock": {
+"default": false,
+"type": "BOOLEAN"
+},
+"matrix": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+-1.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"name": {
+"default": "b",
+"type": "STRING"
+},
+"parent": {
+"target": "EditBone",
+"type": "POINTER"
+},
+"roll": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"select": {
+"default": false,
+"type": "BOOLEAN"
+},
+"select_head": {
+"default": false,
+"type": "BOOLEAN"
+},
+"select_tail": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_wire": {
+"default": false,
+"type": "BOOLEAN"
+},
+"tail": {
+"default": [
+0.0,
+0.0,
+1.0
+],
+"type": "FLOAT"
+},
+"tail_radius": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"use_connect": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_cyclic_offset": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_deform": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_endroll_as_inroll": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_envelope_multiply": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_inherit_rotation": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_local_location": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_relative_parent": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_scale_easing": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"Image": {
+"alpha_mode": {
+"default": "STRAIGHT",
+"items": [
+"STRAIGHT",
+"PREMUL",
+"CHANNEL_PACKED",
+"NONE"
+],
+"type": "ENUM"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"channels": {
+"default": 4,
+"readonly": true,
+"type": "INT"
+},
+"colorspace_settings": {
+"readonly": true,
+"target": "ColorManagedInputColorspaceSettings",
+"type": "POINTER"
+},
+"depth": {
+"default": 24,
+"readonly": true,
+"type": "INT"
+},
+"display_aspect": {
+"default": [
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"file_format": {
+"default": "PNG",
+"items": [
+"AVIF",
+"JPEG",
+"OPEN_EXR",
+"PNG",
+"WEBP",
+"BMP",
+"CINEON",
+"DPX",
+"IRIS",
+"JPEG2000",
+"HDR",
+"TARGA",
+"TARGA_RAW",
+"TIFF",
+"OPEN_EXR_MULTILAYER",
+"FFMPEG"
+],
+"type": "ENUM"
+},
+"filepath": {
+"default": "",
+"type": "STRING"
+},
+"filepath_raw": {
+"default": "",
+"type": "STRING"
+},
+"frame_duration": {
+"default": 1,
+"readonly": true,
+"type": "INT"
+},
+"generated_color": {
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"type": "FLOAT"
+},
+"generated_height": {
+"default": 4,
+"type": "INT"
+},
+"generated_type": {
+"default": "BLANK",
+"items": [
+"BLANK",
+"UV_GRID",
+"COLOR_GRID"
+],
+"type": "ENUM"
+},
+"generated_width": {
+"default": 4,
+"type": "INT"
+},
+"has_data": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"id_type": {
+"default": "IMAGE",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_dirty": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_float": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_multiview": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"is_stereo_3d": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"name": {
+"default": "i",
+"type": "STRING"
+},
+"name_full": {
+"default": "i",
+"readonly": true,
+"type": "STRING"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"packed_file": {
+"readonly": true,
+"target": "PackedFile",
+"type": "POINTER"
+},
+"packed_files": {
+"readonly": true,
+"target": "ImagePackedFile",
+"type": "COLLECTION"
+},
+"pixels": {
+"default": [
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0,
+0.0,
+0.0,
+0.0,
+1.0
+],
+"type": "FLOAT"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"render_slots": {
+"readonly": true,
+"target": "RenderSlot",
+"type": "COLLECTION"
+},
+"resolution": {
+"default": [
+2834.645751953125,
+2834.645751953125
+],
+"type": "FLOAT"
+},
+"seam_margin": {
+"default": 8,
+"type": "INT"
+},
+"session_uid": {
+"default": 154,
+"readonly": true,
+"type": "INT"
+},
+"size": {
+"default": [
+4,
+4
+],
+"readonly": true,
+"type": "INT"
+},
+"source": {
+"default": "GENERATED",
+"items": [
+"FILE",
+"SEQUENCE",
+"MOVIE",
+"GENERATED",
+"VIEWER",
+"TILED"
+],
+"type": "ENUM"
+},
+"stereo_3d_format": {
+"readonly": true,
+"target": "Stereo3dFormat",
+"type": "POINTER"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"tiles": {
+"readonly": true,
+"target": "UDIMTile",
+"type": "COLLECTION"
+},
+"type": {
+"default": "UV_TEST",
+"items": [
+"IMAGE",
+"MULTILAYER",
+"UV_TEST",
+"RENDER_RESULT",
+"COMPOSITING"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_deinterlace": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_generated_float": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_half_precision": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_multiview": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_view_as_render": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"views_format": {
+"default": "INDIVIDUAL",
+"items": [
+"INDIVIDUAL",
+"STEREO_3D"
+],
+"type": "ENUM"
+}
+},
+"ImageFormatSettings": {
+"cineon_black": {
+"default": 0,
+"type": "INT"
+},
+"cineon_gamma": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"cineon_white": {
+"default": 0,
+"type": "INT"
+},
+"color_depth": {
+"default": "8",
+"items": [
+"8",
+"10",
+"12",
+"16",
+"32"
+],
+"type": "ENUM"
+},
+"color_management": {
+"default": "FOLLOW_SCENE",
+"items": [
+"FOLLOW_SCENE",
+"OVERRIDE"
+],
+"type": "ENUM"
+},
+"color_mode": {
+"default": "RGBA",
+"items": [
+"BW",
+"RGB",
+"RGBA"
+],
+"type": "ENUM"
+},
+"compression": {
+"default": 15,
+"type": "INT"
+},
+"display_settings": {
+"readonly": true,
+"target": "ColorManagedDisplaySettings",
+"type": "POINTER"
+},
+"exr_codec": {
+"default": "ZIP",
+"items": [
+"NONE",
+"ZIP",
+"PIZ",
+"DWAA",
+"DWAB",
+"HTJ2K",
+"ZIPS",
+"RLE",
+"PXR24",
+"B44",
+"B44A"
+],
+"type": "ENUM"
+},
+"file_format": {
+"default": "PNG",
+"items": [
+"AVIF",
+"JPEG",
+"OPEN_EXR",
+"PNG",
+"WEBP",
+"BMP",
+"CINEON",
+"DPX",
+"IRIS",
+"JPEG2000",
+"HDR",
+"TARGA",
+"TARGA_RAW",
+"TIFF",
+"OPEN_EXR_MULTILAYER",
+"FFMPEG"
+],
+"type": "ENUM"
+},
+"has_linear_colorspace": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"jpeg2k_codec": {
+"default": "JP2",
+"items": [
+"JP2",
+"J2K"
+],
+"type": "ENUM"
+},
+"linear_colorspace_settings": {
+"readonly": true,
+"target": "ColorManagedInputColorspaceSettings",
+"type": "POINTER"
+},
+"media_type": {
+"default": "IMAGE",
+"items": [
+"IMAGE",
+"MULTI_LAYER_IMAGE",
+"VIDEO"
+],
+"type": "ENUM"
+},
+"quality": {
+"default": 90,
+"type": "INT"
+},
+"stereo_3d_format": {
+"readonly": true,
+"target": "Stereo3dFormat",
+"type": "POINTER"
+},
+"tiff_codec": {
+"default": "DEFLATE",
+"items": [
+"NONE",
+"DEFLATE",
+"LZW",
+"PACKBITS"
+],
+"type": "ENUM"
+},
+"use_cineon_log": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_exr_interleave": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_jpeg2k_cinema_48": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_jpeg2k_cinema_preset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_jpeg2k_ycc": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_preview": {
+"default": false,
+"type": "BOOLEAN"
+},
+"view_settings": {
+"readonly": true,
+"target": "ColorManagedViewSettings",
+"type": "POINTER"
+},
+"views_format": {
+"default": "INDIVIDUAL",
+"items": [
+"INDIVIDUAL",
+"STEREO_3D",
+"MULTIVIEW"
+],
+"type": "ENUM"
+}
+},
+"Light_AREA": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"cutoff_distance": {
+"default": 40.0,
+"type": "FLOAT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesLightSettings",
+"type": "POINTER"
+},
+"diffuse_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"energy": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"exposure": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"id_type": {
+"default": "LIGHT",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"name": {
+"default": "AREA",
+"type": "STRING"
+},
+"name_full": {
+"default": "AREA",
+"readonly": true,
+"type": "STRING"
+},
+"node_tree": {
+"readonly": true,
+"target": "NodeTree",
+"type": "POINTER"
+},
+"normalize": {
+"default": true,
+"type": "BOOLEAN"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"session_uid": {
+"default": 161,
+"readonly": true,
+"type": "INT"
+},
+"shadow_buffer_clip_start": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"shadow_filter_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"shadow_jitter_overblur": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"shadow_maximum_resolution": {
+"default": 0.0010000000474974513,
+"type": "FLOAT"
+},
+"shadow_soft_size": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"shape": {
+"default": "SQUARE",
+"items": [
+"SQUARE",
+"RECTANGLE",
+"DISK",
+"ELLIPSE"
+],
+"type": "ENUM"
+},
+"size": {
+"default": 0.25,
+"type": "FLOAT"
+},
+"size_y": {
+"default": 0.25,
+"type": "FLOAT"
+},
+"specular_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"spread": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"temperature": {
+"default": 6500.0,
+"type": "FLOAT"
+},
+"temperature_color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"transmission_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "AREA",
+"items": [
+"POINT",
+"SUN",
+"SPOT",
+"AREA"
+],
+"type": "ENUM"
+},
+"use_absolute_resolution": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_custom_distance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow_jitter": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_temperature": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"volume_factor": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"Light_POINT": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"cutoff_distance": {
+"default": 40.0,
+"type": "FLOAT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesLightSettings",
+"type": "POINTER"
+},
+"diffuse_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"energy": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"exposure": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"id_type": {
+"default": "LIGHT",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"name": {
+"default": "POINT",
+"type": "STRING"
+},
+"name_full": {
+"default": "POINT",
+"readonly": true,
+"type": "STRING"
+},
+"node_tree": {
+"readonly": true,
+"target": "NodeTree",
+"type": "POINTER"
+},
+"normalize": {
+"default": true,
+"type": "BOOLEAN"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"session_uid": {
+"default": 155,
+"readonly": true,
+"type": "INT"
+},
+"shadow_buffer_clip_start": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"shadow_filter_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"shadow_jitter_overblur": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"shadow_maximum_resolution": {
+"default": 0.0010000000474974513,
+"type": "FLOAT"
+},
+"shadow_soft_size": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"specular_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"temperature": {
+"default": 6500.0,
+"type": "FLOAT"
+},
+"temperature_color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"transmission_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "POINT",
+"items": [
+"POINT",
+"SUN",
+"SPOT",
+"AREA"
+],
+"type": "ENUM"
+},
+"use_absolute_resolution": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_custom_distance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow_jitter": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_soft_falloff": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_temperature": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"volume_factor": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"Light_SPOT": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"cutoff_distance": {
+"default": 40.0,
+"type": "FLOAT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesLightSettings",
+"type": "POINTER"
+},
+"diffuse_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"energy": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"exposure": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"id_type": {
+"default": "LIGHT",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"name": {
+"default": "SPOT",
+"type": "STRING"
+},
+"name_full": {
+"default": "SPOT",
+"readonly": true,
+"type": "STRING"
+},
+"node_tree": {
+"readonly": true,
+"target": "NodeTree",
+"type": "POINTER"
+},
+"normalize": {
+"default": true,
+"type": "BOOLEAN"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"session_uid": {
+"default": 159,
+"readonly": true,
+"type": "INT"
+},
+"shadow_buffer_clip_start": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"shadow_filter_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"shadow_jitter_overblur": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"shadow_maximum_resolution": {
+"default": 0.0010000000474974513,
+"type": "FLOAT"
+},
+"shadow_soft_size": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"show_cone": {
+"default": false,
+"type": "BOOLEAN"
+},
+"specular_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"spot_blend": {
+"default": 0.15000000596046448,
+"type": "FLOAT"
+},
+"spot_size": {
+"default": 0.7853981852531433,
+"type": "FLOAT"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"temperature": {
+"default": 6500.0,
+"type": "FLOAT"
+},
+"temperature_color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"transmission_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "SPOT",
+"items": [
+"POINT",
+"SUN",
+"SPOT",
+"AREA"
+],
+"type": "ENUM"
+},
+"use_absolute_resolution": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_custom_distance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow_jitter": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_soft_falloff": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_square": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_temperature": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"volume_factor": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"Light_SUN": {
+"angle": {
+"default": 0.009180432185530663,
+"type": "FLOAT"
+},
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"cutoff_distance": {
+"default": 40.0,
+"type": "FLOAT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesLightSettings",
+"type": "POINTER"
+},
+"diffuse_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"energy": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"exposure": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"id_type": {
+"default": "LIGHT",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"name": {
+"default": "SUN",
+"type": "STRING"
+},
+"name_full": {
+"default": "SUN",
+"readonly": true,
+"type": "STRING"
+},
+"node_tree": {
+"readonly": true,
+"target": "NodeTree",
+"type": "POINTER"
+},
+"normalize": {
+"default": true,
+"type": "BOOLEAN"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"session_uid": {
+"default": 157,
+"readonly": true,
+"type": "INT"
+},
+"shadow_buffer_clip_start": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"shadow_cascade_count": {
+"default": 4,
+"type": "INT"
+},
+"shadow_cascade_exponent": {
+"default": 0.800000011920929,
+"type": "FLOAT"
+},
+"shadow_cascade_fade": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"shadow_cascade_max_distance": {
+"default": 200.0,
+"type": "FLOAT"
+},
+"shadow_filter_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"shadow_jitter_overblur": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"shadow_maximum_resolution": {
+"default": 0.0010000000474974513,
+"type": "FLOAT"
+},
+"shadow_soft_size": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"specular_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"temperature": {
+"default": 6500.0,
+"type": "FLOAT"
+},
+"temperature_color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"transmission_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "SUN",
+"items": [
+"POINT",
+"SUN",
+"SPOT",
+"AREA"
+],
+"type": "ENUM"
+},
+"use_custom_distance": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_shadow_jitter": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_temperature": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"volume_factor": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"Material": {
+"alpha_threshold": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"blend_method": {
+"default": "HASHED",
+"items": [
+"OPAQUE",
+"CLIP",
+"HASHED",
+"BLEND"
+],
+"type": "ENUM"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesMaterialSettings",
+"type": "POINTER"
+},
+"diffuse_color": {
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"type": "FLOAT"
+},
+"displacement_method": {
+"default": "BUMP",
+"items": [
+"BUMP",
+"DISPLACEMENT",
+"BOTH"
+],
+"type": "ENUM"
+},
+"grease_pencil": {
+"readonly": true,
+"target": "MaterialGPencilStyle",
+"type": "POINTER"
+},
+"id_type": {
+"default": "MATERIAL",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_grease_pencil": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"line_color": {
+"default": [
+0.0,
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"line_priority": {
+"default": 0,
+"type": "INT"
+},
+"lineart": {
+"readonly": true,
+"target": "MaterialLineArt",
+"type": "POINTER"
+},
+"max_vertex_displacement": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"metallic": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"name": {
+"default": "m",
+"type": "STRING"
+},
+"name_full": {
+"default": "m",
+"readonly": true,
+"type": "STRING"
+},
+"node_tree": {
+"readonly": true,
+"target": "NodeTree",
+"type": "POINTER"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"paint_active_slot": {
+"default": 0,
+"type": "INT"
+},
+"paint_clone_slot": {
+"default": 0,
+"type": "INT"
+},
+"pass_index": {
+"default": 0,
+"type": "INT"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"preview_render_type": {
+"default": "SPHERE",
+"items": [
+"FLAT",
+"SPHERE",
+"CUBE",
+"HAIR",
+"SHADERBALL",
+"CLOTH",
+"FLUID"
+],
+"type": "ENUM"
+},
+"refraction_depth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"roughness": {
+"default": 0.4000000059604645,
+"type": "FLOAT"
+},
+"session_uid": {
+"default": 135,
+"readonly": true,
+"type": "INT"
+},
+"show_transparent_back": {
+"default": true,
+"type": "BOOLEAN"
+},
+"specular_color": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"specular_intensity": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"surface_render_method": {
+"default": "DITHERED",
+"items": [
+"DITHERED",
+"BLENDED"
+],
+"type": "ENUM"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"texture_paint_images": {
+"readonly": true,
+"target": "Image",
+"type": "COLLECTION"
+},
+"texture_paint_slots": {
+"readonly": true,
+"target": "TexPaintSlot",
+"type": "COLLECTION"
+},
+"thickness_mode": {
+"default": "SPHERE",
+"items": [
+"SPHERE",
+"SLAB"
+],
+"type": "ENUM"
+},
+"use_backface_culling": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_backface_culling_lightprobe_volume": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_backface_culling_shadow": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_preview_world": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_raytrace_refraction": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_screen_refraction": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_sss_translucency": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_thickness_from_shadow": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transparency_overlap": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_transparent_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"volume_intersection_method": {
+"default": "FAST",
+"items": [
+"FAST",
+"ACCURATE"
+],
+"type": "ENUM"
+}
+},
+"Mesh": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"attributes": {
+"readonly": true,
+"target": "Attribute",
+"type": "COLLECTION"
+},
+"auto_texspace": {
+"default": true,
+"type": "BOOLEAN"
+},
+"color_attributes": {
+"readonly": true,
+"target": "Attribute",
+"type": "COLLECTION"
+},
+"corner_normals": {
+"readonly": true,
+"target": "MeshNormalValue",
+"type": "COLLECTION"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesMeshSettings",
+"type": "POINTER"
+},
+"edges": {
+"readonly": true,
+"target": "MeshEdge",
+"type": "COLLECTION"
+},
+"has_custom_normals": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"id_type": {
+"default": "MESH",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_editmode": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"loop_triangle_polygons": {
+"readonly": true,
+"target": "ReadOnlyInteger",
+"type": "COLLECTION"
+},
+"loop_triangles": {
+"readonly": true,
+"target": "MeshLoopTriangle",
+"type": "COLLECTION"
+},
+"loops": {
+"readonly": true,
+"target": "MeshLoop",
+"type": "COLLECTION"
+},
+"materials": {
+"readonly": true,
+"target": "Material",
+"type": "COLLECTION"
+},
+"name": {
+"default": "m",
+"type": "STRING"
+},
+"name_full": {
+"default": "m",
+"readonly": true,
+"type": "STRING"
+},
+"normals_domain": {
+"default": "POINT",
+"items": [
+"POINT",
+"FACE",
+"CORNER"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"polygon_normals": {
+"readonly": true,
+"target": "MeshNormalValue",
+"type": "COLLECTION"
+},
+"polygons": {
+"readonly": true,
+"target": "MeshPolygon",
+"type": "COLLECTION"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"radial_symmetry": {
+"default": [
+1,
+1,
+1
+],
+"type": "INT"
+},
+"remesh_mode": {
+"default": "VOXEL",
+"items": [
+"VOXEL",
+"QUAD"
+],
+"type": "ENUM"
+},
+"remesh_voxel_adaptivity": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"remesh_voxel_size": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"session_uid": {
+"default": 140,
+"readonly": true,
+"type": "INT"
+},
+"shape_keys": {
+"readonly": true,
+"target": "Key",
+"type": "POINTER"
+},
+"skin_vertices": {
+"readonly": true,
+"target": "MeshSkinVertexLayer",
+"type": "COLLECTION"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"texco_mesh": {
+"target": "Mesh",
+"type": "POINTER"
+},
+"texspace_location": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"texspace_size": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"texture_mesh": {
+"target": "Mesh",
+"type": "POINTER"
+},
+"total_edge_sel": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"total_face_sel": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"total_vert_sel": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+},
+"use_auto_texspace": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mirror_topology": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mirror_vertex_groups": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_mirror_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mirror_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mirror_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_paint_bone_selection": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_paint_mask": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_paint_mask_vertex": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_remesh_fix_poles": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_remesh_preserve_attributes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_remesh_preserve_volume": {
+"default": true,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 1,
+"readonly": true,
+"type": "INT"
+},
+"uv_layer_clone": {
+"target": "MeshUVLoopLayer",
+"type": "POINTER"
+},
+"uv_layer_clone_index": {
+"default": 0,
+"type": "INT"
+},
+"uv_layer_stencil": {
+"target": "MeshUVLoopLayer",
+"type": "POINTER"
+},
+"uv_layer_stencil_index": {
+"default": 0,
+"type": "INT"
+},
+"uv_layers": {
+"readonly": true,
+"target": "MeshUVLoopLayer",
+"type": "COLLECTION"
+},
+"vertex_colors": {
+"readonly": true,
+"target": "MeshLoopColorLayer",
+"type": "COLLECTION"
+},
+"vertex_normals": {
+"readonly": true,
+"target": "MeshNormalValue",
+"type": "COLLECTION"
+},
+"vertices": {
+"readonly": true,
+"target": "MeshVertex",
+"type": "COLLECTION"
+}
+},
+"Object": {
+"active_material": {
+"target": "Material",
+"type": "POINTER"
+},
+"active_material_index": {
+"default": 0,
+"type": "INT"
+},
+"active_selection_set": {
+"default": 0,
+"type": "INT"
+},
+"active_shape_key": {
+"readonly": true,
+"target": "ShapeKey",
+"type": "POINTER"
+},
+"active_shape_key_index": {
+"default": 0,
+"type": "INT"
+},
+"add_rest_position_attribute": {
+"default": false,
+"type": "BOOLEAN"
+},
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"animation_visualization": {
+"readonly": true,
+"target": "AnimViz",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"bound_box": {
+"default": [
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0
+]
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"collision": {
+"readonly": true,
+"target": "CollisionSettings",
+"type": "POINTER"
+},
+"color": {
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"constraints": {
+"readonly": true,
+"target": "Constraint",
+"type": "COLLECTION"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesObjectSettings",
+"type": "POINTER"
+},
+"data": {
+"target": "ID",
+"type": "POINTER"
+},
+"delta_location": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"delta_rotation_euler": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"delta_rotation_quaternion": {
+"default": [
+1.0,
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"delta_scale": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"dimensions": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"display": {
+"readonly": true,
+"target": "ObjectDisplay",
+"type": "POINTER"
+},
+"display_bounds_type": {
+"default": "BOX",
+"items": [
+"BOX",
+"SPHERE",
+"CYLINDER",
+"CONE",
+"CAPSULE"
+],
+"type": "ENUM"
+},
+"display_type": {
+"default": "TEXTURED",
+"items": [
+"BOUNDS",
+"WIRE",
+"SOLID",
+"TEXTURED"
+],
+"type": "ENUM"
+},
+"empty_display_size": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"empty_display_type": {
+"default": "PLAIN_AXES",
+"items": [
+"PLAIN_AXES",
+"ARROWS",
+"SINGLE_ARROW",
+"CIRCLE",
+"CUBE",
+"SPHERE",
+"CONE",
+"IMAGE"
+],
+"type": "ENUM"
+},
+"empty_image_depth": {
+"default": "DEFAULT",
+"items": [
+"DEFAULT",
+"FRONT",
+"BACK"
+],
+"type": "ENUM"
+},
+"empty_image_offset": {
+"default": [
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"empty_image_side": {
+"default": "DOUBLE_SIDED",
+"items": [
+"DOUBLE_SIDED",
+"FRONT",
+"BACK"
+],
+"type": "ENUM"
+},
+"field": {
+"readonly": true,
+"target": "FieldSettings",
+"type": "POINTER"
+},
+"hide_probe_plane": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_probe_sphere": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_probe_volume": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_render": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_select": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_surface_pick": {
+"default": false,
+"type": "BOOLEAN"
+},
+"hide_viewport": {
+"default": false,
+"type": "BOOLEAN"
+},
+"id_type": {
+"default": "OBJECT",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"image_user": {
+"readonly": true,
+"target": "ImageUser",
+"type": "POINTER"
+},
+"instance_collection": {
+"target": "Collection",
+"type": "POINTER"
+},
+"instance_faces_scale": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"instance_type": {
+"default": "NONE",
+"items": [
+"NONE",
+"VERTS",
+"FACES",
+"COLLECTION"
+],
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_from_instancer": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_from_set": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_holdout": {
+"default": false,
+"type": "BOOLEAN"
+},
+"is_instancer": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"is_shadow_catcher": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"light_linking": {
+"readonly": true,
+"target": "ObjectLightLinking",
+"type": "POINTER"
+},
+"lightgroup": {
+"default": "",
+"type": "STRING"
+},
+"lineart": {
+"readonly": true,
+"target": "ObjectLineArt",
+"type": "POINTER"
+},
+"location": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"lock_location": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"lock_rotation": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"lock_rotation_w": {
+"default": false,
+"type": "BOOLEAN"
+},
+"lock_rotations_4d": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_scale": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"material_slots": {
+"readonly": true,
+"target": "MaterialSlot",
+"type": "COLLECTION"
+},
+"matrix_basis": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"matrix_local": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"matrix_parent_inverse": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"matrix_world": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"mode": {
+"default": "OBJECT",
+"items": [
+"OBJECT",
+"EDIT",
+"POSE",
+"SCULPT",
+"VERTEX_PAINT",
+"WEIGHT_PAINT",
+"TEXTURE_PAINT",
+"PARTICLE_EDIT",
+"EDIT_GPENCIL",
+"SCULPT_GREASE_PENCIL",
+"PAINT_GREASE_PENCIL",
+"WEIGHT_GREASE_PENCIL",
+"VERTEX_GREASE_PENCIL",
+"SCULPT_CURVES"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"modifiers": {
+"readonly": true,
+"target": "Modifier",
+"type": "COLLECTION"
+},
+"motion_path": {
+"readonly": true,
+"target": "MotionPath",
+"type": "POINTER"
+},
+"name": {
+"default": "o",
+"type": "STRING"
+},
+"name_full": {
+"default": "o",
+"readonly": true,
+"type": "STRING"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"parent": {
+"target": "Object",
+"type": "POINTER"
+},
+"parent_bone": {
+"default": "",
+"type": "STRING"
+},
+"parent_bone_head_tail_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"parent_type": {
+"default": "OBJECT",
+"items": [
+"OBJECT",
+"ARMATURE",
+"LATTICE",
+"VERTEX",
+"VERTEX_3",
+"BONE"
+],
+"type": "ENUM"
+},
+"parent_vertices": {
+"default": [
+0,
+0,
+0
+],
+"type": "INT"
+},
+"particle_systems": {
+"readonly": true,
+"target": "ParticleSystem",
+"type": "COLLECTION"
+},
+"pass_index": {
+"default": 0,
+"type": "INT"
+},
+"pose": {
+"readonly": true,
+"target": "Pose",
+"type": "POINTER"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"rigid_body": {
+"readonly": true,
+"target": "RigidBodyObject",
+"type": "POINTER"
+},
+"rigid_body_constraint": {
+"readonly": true,
+"target": "RigidBodyConstraint",
+"type": "POINTER"
+},
+"rotation_axis_angle": {
+"default": [
+0.0,
+0.0,
+1.0,
+0.0
+],
+"type": "FLOAT"
+},
+"rotation_euler": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"rotation_mode": {
+"default": "XYZ",
+"items": [
+"QUATERNION",
+"XYZ",
+"XZY",
+"YXZ",
+"YZX",
+"ZXY",
+"ZYX",
+"AXIS_ANGLE"
+],
+"type": "ENUM"
+},
+"rotation_quaternion": {
+"default": [
+1.0,
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"scale": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"selection_sets": {
+"readonly": true,
+"target": "SelectionSet",
+"type": "COLLECTION"
+},
+"session_uid": {
+"default": 141,
+"readonly": true,
+"type": "INT"
+},
+"shader_effects": {
+"readonly": true,
+"target": "ShaderFx",
+"type": "COLLECTION"
+},
+"shadow_terminator_geometry_offset": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"shadow_terminator_normal_offset": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"shadow_terminator_shading_offset": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"show_all_edges": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_axis": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_bounds": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_empty_image_only_axis_aligned": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_empty_image_orthographic": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_empty_image_perspective": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_in_front": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_instancer_for_render": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_instancer_for_viewport": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_name": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_only_shape_key": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_texture_space": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_transparent": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_wire": {
+"default": false,
+"type": "BOOLEAN"
+},
+"soft_body": {
+"readonly": true,
+"target": "SoftBodySettings",
+"type": "POINTER"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"track_axis": {
+"default": "POS_Y",
+"items": [
+"POS_X",
+"POS_Y",
+"POS_Z",
+"NEG_X",
+"NEG_Y",
+"NEG_Z"
+],
+"type": "ENUM"
+},
+"type": {
+"default": "MESH",
+"items": [
+"MESH",
+"CURVE",
+"SURFACE",
+"META",
+"FONT",
+"CURVES",
+"POINTCLOUD",
+"VOLUME",
+"GREASEPENCIL",
+"ARMATURE",
+"LATTICE",
+"EMPTY",
+"LIGHT",
+"LIGHT_PROBE",
+"CAMERA",
+"SPEAKER"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"up_axis": {
+"default": "Z",
+"items": [
+"X",
+"Y",
+"Z"
+],
+"type": "ENUM"
+},
+"use_camera_lock_parent": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_dynamic_topology_sculpting": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"use_empty_image_alpha": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_grease_pencil_lights": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_instance_faces_scale": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_instance_vertices_rotation": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mesh_mirror_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mesh_mirror_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_mesh_mirror_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_parent_final_indices": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_shape_key_edit_mode": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_simulation_cache": {
+"default": true,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 1,
+"readonly": true,
+"type": "INT"
+},
+"vertex_groups": {
+"readonly": true,
+"target": "VertexGroup",
+"type": "COLLECTION"
+},
+"visible_camera": {
+"default": true,
+"type": "BOOLEAN"
+},
+"visible_diffuse": {
+"default": true,
+"type": "BOOLEAN"
+},
+"visible_glossy": {
+"default": true,
+"type": "BOOLEAN"
+},
+"visible_raycast": {
+"default": true,
+"type": "BOOLEAN"
+},
+"visible_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"visible_transmission": {
+"default": true,
+"type": "BOOLEAN"
+},
+"visible_volume_scatter": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"PoseBone": {
+"bbone_curveinx": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveinz": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveoutx": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_curveoutz": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_custom_handle_end": {
+"readonly": true,
+"target": "PoseBone",
+"type": "POINTER"
+},
+"bbone_custom_handle_start": {
+"readonly": true,
+"target": "PoseBone",
+"type": "POINTER"
+},
+"bbone_easein": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_easeout": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_rollin": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_rollout": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bbone_scalein": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"bbone_scaleout": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"bone": {
+"readonly": true,
+"target": "Bone",
+"type": "POINTER"
+},
+"child": {
+"readonly": true,
+"target": "PoseBone",
+"type": "POINTER"
+},
+"color": {
+"readonly": true,
+"target": "BoneColor",
+"type": "POINTER"
+},
+"constraints": {
+"readonly": true,
+"target": "Constraint",
+"type": "COLLECTION"
+},
+"custom_shape": {
+"target": "Object",
+"type": "POINTER"
+},
+"custom_shape_rotation_euler": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"custom_shape_scale_xyz": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"custom_shape_transform": {
+"target": "PoseBone",
+"type": "POINTER"
+},
+"custom_shape_translation": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"custom_shape_wire_width": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"head": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"hide": {
+"default": false,
+"type": "BOOLEAN"
+},
+"ik_linear_weight": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"ik_max_x": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"ik_max_y": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"ik_max_z": {
+"default": 3.1415927410125732,
+"type": "FLOAT"
+},
+"ik_min_x": {
+"default": -3.1415927410125732,
+"type": "FLOAT"
+},
+"ik_min_y": {
+"default": -3.1415927410125732,
+"type": "FLOAT"
+},
+"ik_min_z": {
+"default": -3.1415927410125732,
+"type": "FLOAT"
+},
+"ik_rotation_weight": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"ik_stiffness_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"ik_stiffness_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"ik_stiffness_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"ik_stretch": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"is_in_ik_chain": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"length": {
+"default": 1.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"location": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"lock_ik_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"lock_ik_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"lock_ik_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"lock_location": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"lock_rotation": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"lock_rotation_w": {
+"default": false,
+"type": "BOOLEAN"
+},
+"lock_rotations_4d": {
+"default": true,
+"type": "BOOLEAN"
+},
+"lock_scale": {
+"default": [
+false,
+false,
+false
+],
+"type": "BOOLEAN"
+},
+"matrix": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+-1.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"matrix_basis": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"type": "FLOAT"
+},
+"matrix_channel": {
+"default": [
+[
+1.0,
+0.0,
+0.0,
+0.0
+],
+[
+0.0,
+1.0,
+0.0,
+0.0
+],
+[
+0.0,
+0.0,
+1.0,
+0.0
+],
+[
+0.0,
+0.0,
+0.0,
+1.0
+]
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"motion_path": {
+"readonly": true,
+"target": "MotionPath",
+"type": "POINTER"
+},
+"name": {
+"default": "b",
+"type": "STRING"
+},
+"parent": {
+"readonly": true,
+"target": "PoseBone",
+"type": "POINTER"
+},
+"rotation_axis_angle": {
+"default": [
+0.0,
+0.0,
+1.0,
+0.0
+],
+"type": "FLOAT"
+},
+"rotation_euler": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"rotation_mode": {
+"default": "QUATERNION",
+"items": [
+"QUATERNION",
+"XYZ",
+"XZY",
+"YXZ",
+"YZX",
+"ZXY",
+"ZYX",
+"AXIS_ANGLE"
+],
+"type": "ENUM"
+},
+"rotation_quaternion": {
+"default": [
+1.0,
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"scale": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"select": {
+"default": false,
+"type": "BOOLEAN"
+},
+"tail": {
+"default": [
+0.0,
+0.0,
+1.0
+],
+"readonly": true,
+"type": "FLOAT"
+},
+"use_custom_shape_bone_size": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_ik_limit_x": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_ik_limit_y": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_ik_limit_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_ik_linear_control": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_ik_rotation_control": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transform_around_custom_shape": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_transform_at_custom_shape": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"RenderSettings": {
+"anisotropic_filter": {
+"default": "FILTER_2",
+"items": [
+"FILTER_0",
+"FILTER_2",
+"FILTER_4",
+"FILTER_8",
+"FILTER_16"
+],
+"type": "ENUM"
+},
+"bake": {
+"readonly": true,
+"target": "BakeSettings",
+"type": "POINTER"
+},
+"border_max_x": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"border_max_y": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"border_min_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"border_min_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"compositor_denoise_device": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"CPU",
+"GPU"
+],
+"type": "ENUM"
+},
+"compositor_denoise_final_quality": {
+"default": "HIGH",
+"items": [
+"HIGH",
+"BALANCED",
+"FAST"
+],
+"type": "ENUM"
+},
+"compositor_denoise_preview_quality": {
+"default": "BALANCED",
+"items": [
+"HIGH",
+"BALANCED",
+"FAST"
+],
+"type": "ENUM"
+},
+"compositor_device": {
+"default": "GPU",
+"items": [
+"CPU",
+"GPU"
+],
+"type": "ENUM"
+},
+"compositor_precision": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"FULL"
+],
+"type": "ENUM"
+},
+"dither_intensity": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"engine": {
+"default": "BLENDER_EEVEE",
+"items": [
+"BLENDER_EEVEE"
+],
+"type": "ENUM"
+},
+"ffmpeg": {
+"readonly": true,
+"target": "FFmpegSettings",
+"type": "POINTER"
+},
+"file_extension": {
+"default": ".png",
+"readonly": true,
+"type": "STRING"
+},
+"filepath": {
+"default": "/tmp\\",
+"type": "STRING"
+},
+"film_transparent": {
+"default": false,
+"type": "BOOLEAN"
+},
+"filter_size": {
+"default": 1.5,
+"type": "FLOAT"
+},
+"fps": {
+"default": 24,
+"type": "INT"
+},
+"fps_base": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"frame_map_new": {
+"default": 100,
+"type": "INT"
+},
+"frame_map_old": {
+"default": 100,
+"type": "INT"
+},
+"hair_subdiv": {
+"default": 0,
+"type": "INT"
+},
+"hair_type": {
+"default": "STRAND",
+"items": [
+"STRAND",
+"STRIP",
+"CYLINDER"
+],
+"type": "ENUM"
+},
+"has_multiple_engines": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"image_settings": {
+"readonly": true,
+"target": "ImageFormatSettings",
+"type": "POINTER"
+},
+"is_movie_format": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"line_thickness": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"line_thickness_mode": {
+"default": "ABSOLUTE",
+"items": [
+"ABSOLUTE",
+"RELATIVE"
+],
+"type": "ENUM"
+},
+"metadata_input": {
+"default": "SCENE",
+"items": [
+"SCENE",
+"STRIPS"
+],
+"type": "ENUM"
+},
+"motion_blur_position": {
+"default": "CENTER",
+"items": [
+"START",
+"CENTER",
+"END"
+],
+"type": "ENUM"
+},
+"motion_blur_shutter": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"motion_blur_shutter_curve": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+},
+"pixel_aspect_x": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"pixel_aspect_y": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"ppm_base": {
+"default": 0.02539999969303608,
+"type": "FLOAT"
+},
+"ppm_factor": {
+"default": 72.0,
+"type": "FLOAT"
+},
+"preview_pixel_size": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"1",
+"2",
+"4",
+"8"
+],
+"type": "ENUM"
+},
+"resolution_percentage": {
+"default": 100,
+"type": "INT"
+},
+"resolution_x": {
+"default": 1920,
+"type": "INT"
+},
+"resolution_y": {
+"default": 1080,
+"type": "INT"
+},
+"save_output": {
+"default": true,
+"type": "BOOLEAN"
+},
+"sequencer_gl_preview": {
+"default": "SOLID",
+"items": [
+"WIREFRAME",
+"SOLID",
+"MATERIAL",
+"RENDERED"
+],
+"type": "ENUM"
+},
+"simplify_child_particles": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"simplify_child_particles_render": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"simplify_gpencil": {
+"default": false,
+"type": "BOOLEAN"
+},
+"simplify_gpencil_antialiasing": {
+"default": true,
+"type": "BOOLEAN"
+},
+"simplify_gpencil_modifier": {
+"default": true,
+"type": "BOOLEAN"
+},
+"simplify_gpencil_onplay": {
+"default": false,
+"type": "BOOLEAN"
+},
+"simplify_gpencil_shader_fx": {
+"default": true,
+"type": "BOOLEAN"
+},
+"simplify_gpencil_tint": {
+"default": true,
+"type": "BOOLEAN"
+},
+"simplify_gpencil_view_fill": {
+"default": true,
+"type": "BOOLEAN"
+},
+"simplify_subdivision": {
+"default": 6,
+"type": "INT"
+},
+"simplify_subdivision_render": {
+"default": 6,
+"type": "INT"
+},
+"simplify_volumes": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"stamp_background": {
+"default": [
+0.0,
+0.0,
+0.0,
+0.25
+],
+"type": "FLOAT"
+},
+"stamp_font_size": {
+"default": 12,
+"type": "INT"
+},
+"stamp_foreground": {
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"type": "FLOAT"
+},
+"stamp_note_text": {
+"default": "",
+"type": "STRING"
+},
+"stereo_views": {
+"readonly": true,
+"target": "SceneRenderView",
+"type": "COLLECTION"
+},
+"threads": {
+"default": 16,
+"type": "INT"
+},
+"threads_mode": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"FIXED"
+],
+"type": "ENUM"
+},
+"use_auto_generate_texture_cache": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_border": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_compositing": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_crop_to_border": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_file_extension": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_freestyle": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_high_quality_normals": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_lock_interface": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_motion_blur": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_multiview": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_overwrite": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_persistent_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_placeholder": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_render_cache": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_sequencer": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_sequencer_override_scene_strip": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_simplify": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_simplify_normals": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_single_layer": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_spherical_stereo": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"use_stamp": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_camera": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_date": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_filename": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_frame": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_frame_range": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_hostname": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_labels": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_lens": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_marker": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_memory": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_note": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_render_time": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_scene": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stamp_sequencer_strip": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_time": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_texture_cache": {
+"default": true,
+"type": "BOOLEAN"
+},
+"views": {
+"readonly": true,
+"target": "SceneRenderView",
+"type": "COLLECTION"
+},
+"views_format": {
+"default": "STEREO_3D",
+"items": [
+"STEREO_3D",
+"MULTIVIEW"
+],
+"type": "ENUM"
+}
+},
+"Scene": {
+"active_clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"allow_preroll": {
+"default": false,
+"type": "BOOLEAN"
+},
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"annotation": {
+"target": "Annotation",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"audio_distance_model": {
+"default": "INVERSE_CLAMPED",
+"items": [
+"NONE",
+"INVERSE",
+"INVERSE_CLAMPED",
+"LINEAR",
+"LINEAR_CLAMPED",
+"EXPONENT",
+"EXPONENT_CLAMPED"
+],
+"type": "ENUM"
+},
+"audio_doppler_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"audio_doppler_speed": {
+"default": 343.29998779296875,
+"type": "FLOAT"
+},
+"audio_volume": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"background_set": {
+"target": "Scene",
+"type": "POINTER"
+},
+"camera": {
+"target": "Object",
+"type": "POINTER"
+},
+"collection": {
+"readonly": true,
+"target": "Collection",
+"type": "POINTER"
+},
+"compositing_node_group": {
+"target": "NodeTree",
+"type": "POINTER"
+},
+"cursor": {
+"readonly": true,
+"target": "View3DCursor",
+"type": "POINTER"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesRenderSettings",
+"type": "POINTER"
+},
+"cycles_curves": {
+"readonly": true,
+"target": "CyclesCurveRenderSettings",
+"type": "POINTER"
+},
+"display": {
+"readonly": true,
+"target": "SceneDisplay",
+"type": "POINTER"
+},
+"display_settings": {
+"readonly": true,
+"target": "ColorManagedDisplaySettings",
+"type": "POINTER"
+},
+"eevee": {
+"readonly": true,
+"target": "SceneEEVEE",
+"type": "POINTER"
+},
+"frame_current": {
+"default": 1,
+"type": "INT"
+},
+"frame_current_final": {
+"default": 1.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"frame_end": {
+"default": 250,
+"type": "INT"
+},
+"frame_float": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"frame_preview_end": {
+"default": 0,
+"type": "INT"
+},
+"frame_preview_start": {
+"default": 0,
+"type": "INT"
+},
+"frame_start": {
+"default": 1,
+"type": "INT"
+},
+"frame_step": {
+"default": 1,
+"type": "INT"
+},
+"frame_subframe": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"gravity": {
+"default": [
+0.0,
+0.0,
+-9.8100004196167
+],
+"type": "FLOAT"
+},
+"grease_pencil_settings": {
+"readonly": true,
+"target": "SceneGpencil",
+"type": "POINTER"
+},
+"hydra": {
+"readonly": true,
+"target": "SceneHydra",
+"type": "POINTER"
+},
+"id_type": {
+"default": "SCENE",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_nla_tweakmode": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"keying_sets": {
+"readonly": true,
+"target": "KeyingSet",
+"type": "COLLECTION"
+},
+"keying_sets_all": {
+"readonly": true,
+"target": "KeyingSet",
+"type": "COLLECTION"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"lock_frame_selection_to_range": {
+"default": false,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "Scene",
+"type": "STRING"
+},
+"name_full": {
+"default": "Scene",
+"readonly": true,
+"type": "STRING"
+},
+"objects": {
+"readonly": true,
+"target": "Object",
+"type": "COLLECTION"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"playback_loop_mode": {
+"default": "INFINITE",
+"items": [
+"INFINITE",
+"STOP_END_FRAME",
+"STOP_START_FRAME",
+"RESTORE",
+"BOUNCE"
+],
+"type": "ENUM"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"render": {
+"readonly": true,
+"target": "RenderSettings",
+"type": "POINTER"
+},
+"rigidbody_world": {
+"readonly": true,
+"target": "RigidBodyWorld",
+"type": "POINTER"
+},
+"safe_areas": {
+"readonly": true,
+"target": "DisplaySafeAreas",
+"type": "POINTER"
+},
+"sequence_editor": {
+"readonly": true,
+"target": "SequenceEditor",
+"type": "POINTER"
+},
+"sequencer_colorspace_settings": {
+"readonly": true,
+"target": "ColorManagedSequencerColorspaceSettings",
+"type": "POINTER"
+},
+"session_uid": {
+"default": 34,
+"readonly": true,
+"type": "INT"
+},
+"show_keys_from_selected_only": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_subframe": {
+"default": false,
+"type": "BOOLEAN"
+},
+"simulation_frame_end": {
+"default": 250,
+"type": "INT"
+},
+"simulation_frame_start": {
+"default": 1,
+"type": "INT"
+},
+"sync_mode": {
+"default": "NONE",
+"items": [
+"NONE",
+"FRAME_DROP",
+"AUDIO_SYNC"
+],
+"type": "ENUM"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"time_jump_delta": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"time_jump_unit": {
+"default": "SECOND",
+"items": [
+"FRAME",
+"SECOND"
+],
+"type": "ENUM"
+},
+"timeline_markers": {
+"readonly": true,
+"target": "TimelineMarker",
+"type": "COLLECTION"
+},
+"tool_settings": {
+"readonly": true,
+"target": "ToolSettings",
+"type": "POINTER"
+},
+"transform_orientation_slots": {
+"readonly": true,
+"target": "TransformOrientationSlot",
+"type": "COLLECTION"
+},
+"unit_settings": {
+"readonly": true,
+"target": "UnitSettings",
+"type": "POINTER"
+},
+"use_audio": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_audio_scrub": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_custom_simulation_range": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_gravity": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_preview_range": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_stamp_note": {
+"default": "",
+"type": "STRING"
+},
+"users": {
+"default": 1,
+"readonly": true,
+"type": "INT"
+},
+"view_layers": {
+"readonly": true,
+"target": "ViewLayer",
+"type": "COLLECTION"
+},
+"view_settings": {
+"readonly": true,
+"target": "ColorManagedViewSettings",
+"type": "POINTER"
+},
+"world": {
+"target": "World",
+"type": "POINTER"
+}
+},
+"SceneDisplay": {
+"light_direction": {
+"default": [
+0.5773502588272095,
+0.5773502588272095,
+0.5773502588272095
+],
+"type": "FLOAT"
+},
+"matcap_ssao_attenuation": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"matcap_ssao_distance": {
+"default": 0.20000000298023224,
+"type": "FLOAT"
+},
+"matcap_ssao_samples": {
+"default": 16,
+"type": "INT"
+},
+"render_aa": {
+"default": "8",
+"items": [
+"OFF",
+"FXAA",
+"5",
+"8",
+"11",
+"16",
+"32"
+],
+"type": "ENUM"
+},
+"shading": {
+"readonly": true,
+"target": "View3DShading",
+"type": "POINTER"
+},
+"shadow_focus": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"shadow_shift": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"viewport_aa": {
+"default": "FXAA",
+"items": [
+"OFF",
+"FXAA",
+"5",
+"8",
+"11",
+"16",
+"32"
+],
+"type": "ENUM"
+}
+},
+"TextCurve": {
+"active_textbox": {
+"default": 1,
+"type": "INT"
+},
+"align_x": {
+"default": "LEFT",
+"items": [
+"LEFT",
+"CENTER",
+"RIGHT",
+"JUSTIFY",
+"FLUSH"
+],
+"type": "ENUM"
+},
+"align_y": {
+"default": "TOP_BASELINE",
+"items": [
+"TOP",
+"TOP_BASELINE",
+"CENTER",
+"BOTTOM_BASELINE",
+"BOTTOM"
+],
+"type": "ENUM"
+},
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"bevel_depth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bevel_factor_end": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"bevel_factor_mapping_end": {
+"default": "RESOLUTION",
+"items": [
+"RESOLUTION",
+"SEGMENTS",
+"SPLINE"
+],
+"type": "ENUM"
+},
+"bevel_factor_mapping_start": {
+"default": "RESOLUTION",
+"items": [
+"RESOLUTION",
+"SEGMENTS",
+"SPLINE"
+],
+"type": "ENUM"
+},
+"bevel_factor_start": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bevel_mode": {
+"default": "ROUND",
+"items": [
+"ROUND",
+"OBJECT",
+"PROFILE"
+],
+"type": "ENUM"
+},
+"bevel_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"bevel_profile": {
+"readonly": true,
+"target": "CurveProfile",
+"type": "POINTER"
+},
+"bevel_resolution": {
+"default": 4,
+"type": "INT"
+},
+"body": {
+"default": "Text",
+"type": "STRING"
+},
+"body_format": {
+"readonly": true,
+"target": "TextCharacterFormat",
+"type": "COLLECTION"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesMeshSettings",
+"type": "POINTER"
+},
+"dimensions": {
+"default": "2D",
+"items": [
+"2D",
+"3D"
+],
+"type": "ENUM"
+},
+"edit_format": {
+"readonly": true,
+"target": "TextCharacterFormat",
+"type": "POINTER"
+},
+"eval_time": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"extrude": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"family": {
+"default": "",
+"type": "STRING"
+},
+"fill_mode": {
+"default": "BOTH",
+"items": [
+"FULL",
+"BACK",
+"FRONT",
+"HALF"
+],
+"type": "ENUM"
+},
+"fill_rule": {
+"default": "NONZERO",
+"items": [
+"EVEN_ODD",
+"NONZERO"
+],
+"type": "ENUM"
+},
+"fill_solver": {
+"default": "CDT",
+"items": [
+"SWEEP_LINE",
+"CDT"
+],
+"type": "ENUM"
+},
+"follow_curve": {
+"target": "Object",
+"type": "POINTER"
+},
+"font": {
+"target": "VectorFont",
+"type": "POINTER"
+},
+"font_bold": {
+"target": "VectorFont",
+"type": "POINTER"
+},
+"font_bold_italic": {
+"target": "VectorFont",
+"type": "POINTER"
+},
+"font_italic": {
+"target": "VectorFont",
+"type": "POINTER"
+},
+"has_selection": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"id_type": {
+"default": "CURVE",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_editmode": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"is_select_bold": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_select_italic": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_select_smallcaps": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_select_underline": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"materials": {
+"readonly": true,
+"target": "Material",
+"type": "COLLECTION"
+},
+"name": {
+"default": "t",
+"type": "STRING"
+},
+"name_full": {
+"default": "t",
+"readonly": true,
+"type": "STRING"
+},
+"offset": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"offset_x": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"offset_y": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"overflow": {
+"default": "NONE",
+"items": [
+"NONE",
+"SCALE",
+"TRUNCATE"
+],
+"type": "ENUM"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"path_duration": {
+"default": 100,
+"type": "INT"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"render_resolution_u": {
+"default": 0,
+"type": "INT"
+},
+"render_resolution_v": {
+"default": 0,
+"type": "INT"
+},
+"resolution_u": {
+"default": 12,
+"type": "INT"
+},
+"resolution_v": {
+"default": 12,
+"type": "INT"
+},
+"session_uid": {
+"default": 153,
+"readonly": true,
+"type": "INT"
+},
+"shape_keys": {
+"readonly": true,
+"target": "Key",
+"type": "POINTER"
+},
+"shear": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"size": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"small_caps_scale": {
+"default": 0.75,
+"type": "FLOAT"
+},
+"space_character": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"space_line": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"space_word": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"splines": {
+"readonly": true,
+"target": "Spline",
+"type": "COLLECTION"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"taper_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"taper_radius_mode": {
+"default": "OVERRIDE",
+"items": [
+"OVERRIDE",
+"MULTIPLY",
+"ADD"
+],
+"type": "ENUM"
+},
+"texspace_location": {
+"default": [
+0.9660000205039978,
+0.33650001883506775,
+0.0
+],
+"type": "FLOAT"
+},
+"texspace_size": {
+"default": [
+0.9490000605583191,
+0.34550002217292786,
+1.0
+],
+"type": "FLOAT"
+},
+"text_boxes": {
+"readonly": true,
+"target": "TextBox",
+"type": "COLLECTION"
+},
+"twist_mode": {
+"default": "MINIMUM",
+"items": [
+"Z_UP",
+"MINIMUM",
+"TANGENT"
+],
+"type": "ENUM"
+},
+"twist_smooth": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"underline_height": {
+"default": 0.05000000074505806,
+"type": "FLOAT"
+},
+"underline_position": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"use_auto_texspace": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_deform_bounds": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fast_edit": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fill_caps": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_map_taper": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_path": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_path_clamp": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_path_follow": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_radius": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_stretch": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+}
+},
+"UnitSettings": {
+"length_unit": {
+"default": "METERS",
+"items": [
+"DEFAULT"
+],
+"type": "ENUM"
+},
+"mass_unit": {
+"default": "KILOGRAMS",
+"items": [
+"DEFAULT"
+],
+"type": "ENUM"
+},
+"scale_length": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"system": {
+"default": "METRIC",
+"items": [
+"NONE",
+"METRIC",
+"IMPERIAL"
+],
+"type": "ENUM"
+},
+"system_rotation": {
+"default": "DEGREES",
+"items": [
+"DEGREES",
+"RADIANS"
+],
+"type": "ENUM"
+},
+"temperature_unit": {
+"default": "KELVIN",
+"items": [
+"DEFAULT"
+],
+"type": "ENUM"
+},
+"time_unit": {
+"default": "SECONDS",
+"items": [
+"DEFAULT"
+],
+"type": "ENUM"
+},
+"use_separate": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"View3DShading": {
+"aov_name": {
+"default": "",
+"type": "STRING"
+},
+"background_color": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"background_type": {
+"default": "THEME",
+"items": [
+"THEME",
+"WORLD",
+"VIEWPORT"
+],
+"type": "ENUM"
+},
+"cavity_ridge_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"cavity_type": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"SCREEN",
+"BOTH"
+],
+"type": "ENUM"
+},
+"cavity_valley_factor": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"color_type": {
+"default": "MATERIAL",
+"items": [
+"MATERIAL",
+"OBJECT",
+"RANDOM",
+"VERTEX",
+"TEXTURE",
+"SINGLE"
+],
+"type": "ENUM"
+},
+"curvature_ridge_factor": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"curvature_valley_factor": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesView3DShadingSettings",
+"type": "POINTER"
+},
+"light": {
+"default": "STUDIO",
+"items": [
+"STUDIO",
+"MATCAP",
+"FLAT"
+],
+"type": "ENUM"
+},
+"object_outline_color": {
+"default": [
+0.0,
+0.0,
+0.0
+],
+"type": "FLOAT"
+},
+"render_pass": {
+"default": "COMBINED",
+"items": [
+"COMBINED",
+"EMISSION",
+"ENVIRONMENT",
+"AO",
+"SHADOW",
+"TRANSPARENT",
+"DIFFUSE_LIGHT",
+"DIFFUSE_COLOR",
+"SPECULAR_LIGHT",
+"SPECULAR_COLOR",
+"VOLUME_LIGHT",
+"POSITION",
+"NORMAL",
+"MIST",
+"CryptoObject",
+"CryptoAsset",
+"CryptoMaterial",
+"AOV"
+],
+"type": "ENUM"
+},
+"selected_studio_light": {
+"readonly": true,
+"target": "StudioLight",
+"type": "POINTER"
+},
+"shadow_intensity": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"show_backface_culling": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_cavity": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_object_outline": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_shadows": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_specular_highlight": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_xray": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_xray_wireframe": {
+"default": false,
+"type": "BOOLEAN"
+},
+"single_color": {
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929
+],
+"type": "FLOAT"
+},
+"studio_light": {
+"default": "Default",
+"items": [
+"DEFAULT"
+],
+"type": "ENUM"
+},
+"studiolight_background_alpha": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"studiolight_background_blur": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"studiolight_intensity": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"studiolight_rotate_z": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "SOLID",
+"items": [
+"WIREFRAME",
+"SOLID",
+"MATERIAL",
+"RENDERED"
+],
+"type": "ENUM"
+},
+"use_compositor": {
+"default": "DISABLED",
+"items": [
+"DISABLED",
+"CAMERA",
+"ALWAYS"
+],
+"type": "ENUM"
+},
+"use_dof": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_scene_lights": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_scene_lights_render": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_scene_world": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_scene_world_render": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_studiolight_view_rotation": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_world_space_lighting": {
+"default": false,
+"type": "BOOLEAN"
+},
+"wireframe_color_type": {
+"default": "",
+"items": [
+"THEME",
+"OBJECT",
+"RANDOM"
+],
+"type": "ENUM"
+},
+"xray_alpha": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"xray_alpha_wireframe": {
+"default": 0.0,
+"type": "FLOAT"
+}
+},
+"ViewLayer": {
+"active_aov": {
+"readonly": true,
+"target": "AOV",
+"type": "POINTER"
+},
+"active_aov_index": {
+"default": -1,
+"type": "INT"
+},
+"active_layer_collection": {
+"target": "LayerCollection",
+"type": "POINTER"
+},
+"active_lightgroup": {
+"readonly": true,
+"target": "Lightgroup",
+"type": "POINTER"
+},
+"active_lightgroup_index": {
+"default": -1,
+"type": "INT"
+},
+"aovs": {
+"readonly": true,
+"target": "AOV",
+"type": "COLLECTION"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesRenderLayerSettings",
+"type": "POINTER"
+},
+"depsgraph": {
+"readonly": true,
+"target": "Depsgraph",
+"type": "POINTER"
+},
+"eevee": {
+"readonly": true,
+"target": "ViewLayerEEVEE",
+"type": "POINTER"
+},
+"freestyle_settings": {
+"readonly": true,
+"target": "FreestyleSettings",
+"type": "POINTER"
+},
+"has_export_collections": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"layer_collection": {
+"readonly": true,
+"target": "LayerCollection",
+"type": "POINTER"
+},
+"lightgroups": {
+"readonly": true,
+"target": "Lightgroup",
+"type": "COLLECTION"
+},
+"material_override": {
+"target": "Material",
+"type": "POINTER"
+},
+"name": {
+"default": "ViewLayer",
+"type": "STRING"
+},
+"objects": {
+"readonly": true,
+"target": "Object",
+"type": "COLLECTION"
+},
+"pass_alpha_threshold": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"pass_cryptomatte_depth": {
+"default": 6,
+"type": "INT"
+},
+"samples": {
+"default": 0,
+"type": "INT"
+},
+"use": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_ao": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_freestyle": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_grease_pencil": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_motion_blur": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_ambient_occlusion": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_combined": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_cryptomatte_accurate": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_pass_cryptomatte_asset": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_cryptomatte_material": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_cryptomatte_object": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_diffuse_color": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_diffuse_direct": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_diffuse_indirect": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_emit": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_environment": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_glossy_color": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_glossy_direct": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_glossy_indirect": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_grease_pencil": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_material_index": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_mist": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_normal": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_object_index": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_position": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_shadow": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_subsurface_color": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_subsurface_direct": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_subsurface_indirect": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_transmission_color": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_transmission_direct": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_transmission_indirect": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_uv": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_vector": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pass_z": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_sky": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_solid": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_strand": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_volumes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"world_override": {
+"target": "World",
+"type": "POINTER"
+}
+},
+"World": {
+"animation_data": {
+"readonly": true,
+"target": "AnimData",
+"type": "POINTER"
+},
+"asset_data": {
+"target": "AssetMetaData",
+"type": "POINTER"
+},
+"color": {
+"default": [
+0.05000000074505806,
+0.05000000074505806,
+0.05000000074505806
+],
+"type": "FLOAT"
+},
+"cycles": {
+"readonly": true,
+"target": "CyclesWorldSettings",
+"type": "POINTER"
+},
+"cycles_visibility": {
+"readonly": true,
+"target": "CyclesVisibilitySettings",
+"type": "POINTER"
+},
+"id_type": {
+"default": "WORLD",
+"items": [
+"ACTION",
+"ARMATURE",
+"BRUSH",
+"CACHEFILE",
+"CAMERA",
+"COLLECTION",
+"CURVE",
+"CURVES",
+"FONT",
+"GREASEPENCIL",
+"GREASEPENCIL_V3",
+"IMAGE",
+"KEY",
+"LATTICE",
+"LIBRARY",
+"LIGHT",
+"LIGHT_PROBE",
+"LINESTYLE",
+"MASK",
+"MATERIAL",
+"MESH",
+"META",
+"MOVIECLIP",
+"NODETREE",
+"OBJECT",
+"PAINTCURVE",
+"PALETTE",
+"PARTICLE",
+"POINTCLOUD",
+"SCENE",
+"SCREEN",
+"SOUND",
+"SPEAKER",
+"TEXT",
+"TEXTURE",
+"VOLUME",
+"WINDOWMANAGER",
+"WORKSPACE",
+"WORLD"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"is_editable": {
+"default": true,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_embedded_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_evaluated": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_library_indirect": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_linked_packed": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_missing": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"is_runtime_data": {
+"default": false,
+"type": "BOOLEAN"
+},
+"library": {
+"readonly": true,
+"target": "Library",
+"type": "POINTER"
+},
+"library_weak_reference": {
+"readonly": true,
+"target": "LibraryWeakReference",
+"type": "POINTER"
+},
+"light_settings": {
+"readonly": true,
+"target": "WorldLighting",
+"type": "POINTER"
+},
+"lightgroup": {
+"default": "",
+"type": "STRING"
+},
+"mist_settings": {
+"readonly": true,
+"target": "WorldMistSettings",
+"type": "POINTER"
+},
+"name": {
+"default": "w",
+"type": "STRING"
+},
+"name_full": {
+"default": "w",
+"readonly": true,
+"type": "STRING"
+},
+"node_tree": {
+"readonly": true,
+"target": "NodeTree",
+"type": "POINTER"
+},
+"original": {
+"readonly": true,
+"target": "ID",
+"type": "POINTER"
+},
+"override_library": {
+"readonly": true,
+"target": "IDOverrideLibrary",
+"type": "POINTER"
+},
+"preview": {
+"readonly": true,
+"target": "ImagePreview",
+"type": "POINTER"
+},
+"probe_resolution": {
+"default": "1024",
+"items": [
+"128",
+"256",
+"512",
+"1024",
+"2048",
+"4096"
+],
+"type": "ENUM"
+},
+"session_uid": {
+"default": 150,
+"readonly": true,
+"type": "INT"
+},
+"sun_angle": {
+"default": 0.009180432185530663,
+"type": "FLOAT"
+},
+"sun_shadow_filter_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"sun_shadow_jitter_overblur": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"sun_shadow_maximum_resolution": {
+"default": 0.0010000000474974513,
+"type": "FLOAT"
+},
+"sun_threshold": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"tag": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_eevee_finite_volume": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_extra_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_fake_user": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_nodes": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_sun_shadow": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_sun_shadow_jitter": {
+"default": false,
+"type": "BOOLEAN"
+},
+"users": {
+"default": 0,
+"readonly": true,
+"type": "INT"
+}
+}
+}

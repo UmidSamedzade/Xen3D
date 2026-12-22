@@ -1,0 +1,16 @@
+[package]
+name = "xen-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+smallvec.workspace = true
+bytemuck.workspace = true
+thiserror.workspace = true
+

@@ -1,0 +1,279 @@
+use crate::{mesh::Mesh, nodes::NodeTree, pool::*, value::*, Result, XenError};
+use glam::{EulerRot, Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::Arc};
+
+pub type CustomProps = BTreeMap<String, PropValue>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum ObjectData { #[default] Empty, Mesh(Id<Arc<Mesh>>), Curve(Id<Curve>), Light(Id<Light>), Camera(Id<Camera>), Armature(Id<Armature>) }
+
+/// One modifier; `props.schema` is "modifiers/<KIND>", e.g. "modifiers/BEVEL". Object pointers are PropValue::Ref.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Modifier { pub name: String, pub kind: String, pub show_viewport: bool, pub show_render: bool, pub props: PropBag, pub node_group: Option<Id<NodeGroup>> }
+impl Modifier {
+    pub fn new(name: &str, kind: &str) -> Result<Self> {
+        let s = format!("modifiers/{kind}");
+        if crate::schema::type_def(&s).is_none() { return Err(XenError::invalid(format!("unknown modifier type '{kind}'"))); }
+        Ok(Self { name: name.into(), kind: kind.into(), show_viewport: true, show_render: true, props: PropBag::new(s), node_group: None })
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConstraintTarget { pub object: Option<Id<Object>>, pub bone: String, pub weight: f32 }
+/// `props.schema` is "constraints/<KIND>". `targets` serves the ARMATURE constraint; others use props "target" and "subtarget".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Constraint { pub name: String, pub kind: String, pub mute: bool, pub influence: f32, pub props: PropBag, pub targets: Vec<ConstraintTarget> }
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RotationMode { Quaternion, AxisAngle, Xyz, Xzy, Yxz, Yzx, Zxy, Zyx }
+
+/// Location, rotation, scale with Blender's Euler convention: "XYZ" applies X first.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Trs { pub location: Vec3, pub mode: RotationMode, pub euler: Vec3, pub quat: Quat, pub axis_angle: [f32; 4], pub scale: Vec3 }
+impl Default for Trs { fn default() -> Self { Self { location: Vec3::ZERO, mode: RotationMode::Xyz, euler: Vec3::ZERO, quat: Quat::IDENTITY, axis_angle: [0.0, 0.0, 1.0, 0.0], scale: Vec3::ONE } } }
+impl RotationMode {
+    /// glam's order multiplies left to right, so Blender's XYZ (X applied first) is Rz * Ry * Rx.
+    pub fn euler_quat(self, e: Vec3) -> Quat {
+        let (x, y, z) = (Quat::from_rotation_x(e.x), Quat::from_rotation_y(e.y), Quat::from_rotation_z(e.z));
+        match self { Self::Xzy => y * z * x, Self::Yxz => z * x * y, Self::Yzx => x * z * y, Self::Zxy => y * x * z, Self::Zyx => x * y * z, _ => z * y * x }
+    }
+    pub fn quat_euler(self, q: Quat) -> Vec3 {
+        let o = match self { Self::Xzy => EulerRot::YZX, Self::Yxz => EulerRot::ZXY, Self::Yzx => EulerRot::XZY, Self::Zxy => EulerRot::YXZ, Self::Zyx => EulerRot::XYZ, _ => EulerRot::ZYX };
+        let (a, b, c) = q.to_euler(o);
+        match self { Self::Xzy => Vec3::new(c, a, b), Self::Yxz => Vec3::new(b, c, a), Self::Yzx => Vec3::new(a, c, b), Self::Zxy => Vec3::new(b, a, c), Self::Zyx => Vec3::new(a, b, c), _ => Vec3::new(c, b, a) }
+    }
+}
+impl Trs {
+    pub fn rotation(&self) -> Quat {
+        match self.mode {
+            RotationMode::Quaternion => self.quat.normalize(),
+            RotationMode::AxisAngle => Vec3::from_slice(&self.axis_angle[1..]).try_normalize().map(|a| Quat::from_axis_angle(a, self.axis_angle[0])).unwrap_or(Quat::IDENTITY),
+            m => m.euler_quat(self.euler),
+        }
+    }
+    pub fn matrix(&self) -> Mat4 { Mat4::from_scale_rotation_translation(self.scale, self.rotation(), self.location) }
+    /// Writes all rotation forms, so changing the mode later keeps the pose. Shear is lost, as in Blender.
+    pub fn set_matrix(&mut self, m: &Mat4) {
+        let (s, q, t) = m.to_scale_rotation_translation(); self.location = t; self.scale = s; self.quat = q; self.euler = self.mode.quat_euler(q);
+        let (a, r) = q.to_axis_angle(); self.axis_angle = [r, a.x, a.y, a.z];
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PoseBone { pub trs: Trs, pub constraints: Vec<Constraint>, pub props: PropBag, pub custom: CustomProps }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Object {
+    pub name: String,
+    pub data: ObjectData,
+    pub parent: Option<Id<Object>>,
+    /// Set: the parent is this bone of an armature object (attached at the bone's tail, as Blender).
+    pub parent_bone: Option<String>,
+    pub parent_inverse: Mat4,
+    pub trs: Trs,
+    pub delta: Trs,
+    pub modifiers: Vec<Modifier>,
+    pub constraints: Vec<Constraint>,
+    /// By bone name, for armature objects.
+    pub pose: BTreeMap<String, PoseBone>,
+    /// Object-linked slots override the mesh's: (slot, material).
+    pub material_overrides: BTreeMap<u32, Option<Id<Material>>>,
+    /// "types/Object": hide_render, hide_viewport, visible_camera, visible_diffuse, visible_glossy, visible_transmission, visible_shadow, is_holdout, is_shadow_catcher, color ...
+    pub props: PropBag,
+    pub anim: AnimData,
+    pub custom: CustomProps,
+}
+impl Object {
+    pub fn new(name: &str, data: ObjectData) -> Self {
+        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: BTreeMap::new(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), anim: AnimData::default(), custom: CustomProps::new() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Material { pub name: String, pub use_nodes: bool, pub tree: NodeTree, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct World { pub name: String, pub use_nodes: bool, pub tree: NodeTree, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+/// `kind`: ShaderNodeTree or GeometryNodeTree. The interface lists the group's own sockets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NodeGroup { pub name: String, pub kind: String, pub tree: NodeTree, pub inputs: Vec<crate::nodes::Socket>, pub outputs: Vec<crate::nodes::Socket>, pub custom: CustomProps }
+/// `kind`: POINT SUN SPOT AREA; `props.schema` "types/Light_<KIND>": energy (W; sun: W/m2), color, shape, size, size_y, spread, spot_size, spot_blend, shadow_soft_size, angle ...
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Light { pub name: String, pub kind: String, pub props: PropBag, pub use_nodes: bool, pub tree: NodeTree, pub anim: AnimData, pub custom: CustomProps }
+/// "types/Camera": type PERSP/ORTHO, lens, sensor_width, sensor_height, sensor_fit, ortho_scale, clip_start, clip_end, shift_x, shift_y. `dof` is "types/DOF".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Camera { pub name: String, pub props: PropBag, pub dof: PropBag, pub anim: AnimData, pub custom: CustomProps }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Pixels { U8(Arc<Vec<u8>>), F32(Arc<Vec<f32>>) }
+/// Always RGBA, rows bottom to top as `Image.pixels`. Values are stored as in the file (encoded in `colorspace`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Image {
+    pub name: String,
+    pub filepath: String,
+    /// GENERATED, FILE or VIEWER.
+    pub source: String,
+    pub width: u32,
+    pub height: u32,
+    /// "sRGB", "Non-Color", "Linear Rec.709", ...
+    pub colorspace: String,
+    /// STRAIGHT PREMUL CHANNEL_PACKED NONE.
+    pub alpha_mode: String,
+    pub file_channels: u8,
+    /// None until loaded; `xen_io::image::ensure_loaded` fills it.
+    pub pixels: Option<Pixels>,
+    /// The original file's bytes when packed.
+    pub packed: Option<Arc<Vec<u8>>>,
+    pub props: PropBag,
+    pub custom: CustomProps,
+}
+impl Image {
+    pub fn generated(name: &str, width: u32, height: u32, color: [f32; 4], float: bool) -> Self {
+        let n = width as usize * height as usize;
+        let pixels = if float { Pixels::F32(Arc::new(color.iter().copied().cycle().take(n * 4).collect())) } else { Pixels::U8(Arc::new(color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).iter().copied().cycle().take(n * 4).collect())) };
+        Self { name: name.into(), filepath: String::new(), source: "GENERATED".into(), width, height, colorspace: "sRGB".into(), alpha_mode: "STRAIGHT".into(), file_channels: 4, pixels: Some(pixels), packed: None, props: PropBag::new("types/Image"), custom: CustomProps::new() }
+    }
+    pub fn pixel(&self, x: u32, y: u32) -> [f32; 4] {
+        let i = (y as usize * self.width as usize + x as usize) * 4;
+        match &self.pixels { Some(Pixels::U8(p)) => [0, 1, 2, 3].map(|k| p[i + k] as f32 / 255.0), Some(Pixels::F32(p)) => [0, 1, 2, 3].map(|k| p[i + k]), None => [1.0, 0.0, 1.0, 1.0] }
+    }
+}
+
+/// Rest bone in armature space. Y runs head to tail; `roll` is Blender's, about Y.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Bone { pub name: String, pub parent: Option<String>, pub use_connect: bool, pub head: Vec3, pub tail: Vec3, pub roll: f32, pub use_deform: bool, pub head_radius: f32, pub tail_radius: f32, pub envelope_distance: f32, pub inherit_scale: String, pub use_inherit_rotation: bool, pub use_local_location: bool, pub collections: Vec<String>, pub props: PropBag, pub custom: CustomProps }
+/// Parents come before children (keep it so: `sort_bones`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Armature { pub name: String, pub bones: Vec<Bone>, pub rest_position: bool, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+impl Armature {
+    pub fn bone(&self, name: &str) -> Option<&Bone> { self.bones.iter().find(|b| b.name == name) }
+    /// Stable parents-first order. Bones in a parent cycle, or with a missing parent, become roots.
+    pub fn sort_bones(&mut self) {
+        let mut left = std::mem::take(&mut self.bones); let mut done = std::collections::HashSet::new();
+        while !left.is_empty() {
+            let names: std::collections::HashSet<String> = left.iter().map(|b| b.name.clone()).collect();
+            let (ready, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|b| b.parent.as_ref().is_none_or(|p| done.contains(p) || !names.contains(p)));
+            left = rest;
+            if ready.is_empty() { left[0].parent = None; continue; }
+            for mut b in ready { if b.parent.as_ref().is_some_and(|p| !done.contains(p)) { b.parent = None; } done.insert(b.name.clone()); self.bones.push(b); }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2], pub handle_right: [f32; 2], pub interpolation: String, pub easing: String, pub handle_left_type: String, pub handle_right_type: String }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Action { pub name: String, pub curves: Vec<FCurve>, pub frame_range: Option<[f32; 2]>, pub custom: CustomProps }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DriverTarget { pub id: Option<DataRef>, pub data_path: String, pub bone: String, pub transform_type: String, pub transform_space: String, pub rotation_mode: String }
+/// `kind`: SINGLE_PROP TRANSFORMS ROTATION_DIFF LOC_DIFF.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DriverVar { pub name: String, pub kind: String, pub targets: Vec<DriverTarget> }
+/// `kind`: SCRIPTED AVERAGE SUM MIN MAX. `curve` shapes the result like Blender's driver F-curve (keys or none: identity).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AnimData { pub action: Option<Id<Action>>, pub action_slot: String, pub drivers: Vec<Driver> }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplinePoint { pub co: Vec3, pub handle_left: Vec3, pub handle_right: Vec3, pub handle_left_type: String, pub handle_right_type: String, pub w: f32, pub radius: f32, pub tilt: f32 }
+/// `kind`: POLY BEZIER NURBS.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spline { pub kind: String, pub points: Vec<SplinePoint>, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32, pub smooth: bool, pub material_index: u32 }
+/// `kind`: CURVE or FONT ("types/Curve" / "types/TextCurve": dimensions, bevel_depth, extrude, body, size ...) or HAIR.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Curve { pub name: String, pub kind: String, pub splines: Vec<Spline>, pub materials: Vec<Option<Id<Material>>>, pub bevel_object: Option<Id<Object>>, pub props: PropBag, pub anim: AnimData, pub custom: CustomProps }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Collection { pub name: String, pub objects: Vec<Id<Object>>, pub children: Vec<Id<Collection>>, pub hide_render: bool, pub hide_viewport: bool, pub custom: CustomProps }
+
+/// Render and scene settings, each over Blender's defaults.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    pub name: String,
+    pub root: Id<Collection>,
+    pub camera: Option<Id<Object>>,
+    pub world: Option<Id<World>>,
+    pub frame: f32,
+    /// types/Scene (frame_start, frame_end ...), RenderSettings (resolution_x, film_transparent, engine ...), BakeSettings, ImageFormatSettings,
+    /// CyclesRenderSettings (samples ...), ColorManagedViewSettings (view_transform, look, exposure, gamma), UnitSettings, SceneDisplay, View3DShading, EEVEE.
+    pub settings: BTreeMap<String, PropBag>,
+    pub custom: CustomProps,
+}
+pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
+impl Scene {
+    /// `kind` is one of SCENE_SETTINGS.
+    pub fn get(&self, kind: &str) -> &PropBag { &self.settings[kind] }
+}
+
+/// Everything. Always holds a scene.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Document {
+    pub scene: Scene,
+    pub objects: Pool<Object>, pub meshes: Pool<Arc<Mesh>>, pub materials: Pool<Material>, pub images: Pool<Image>, pub lights: Pool<Light>, pub cameras: Pool<Camera>, pub worlds: Pool<World>,
+    pub armatures: Pool<Armature>, pub actions: Pool<Action>, pub curves: Pool<Curve>, pub collections: Pool<Collection>, pub node_groups: Pool<NodeGroup>,
+    /// The folder "//" paths are relative to, and the file last opened or saved.
+    pub filepath: Option<std::path::PathBuf>,
+}
+impl Default for Document { fn default() -> Self { Self::new() } }
+impl Document {
+    /// Empty scene, no world, Blender's default settings (`read_factory_settings(use_empty=True)`).
+    pub fn new() -> Self {
+        let mut collections = Pool::default();
+        let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
+        let settings = SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect();
+        Self { scene: Scene { name: "Scene".into(), root, camera: None, world: None, frame: 1.0, settings, custom: Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), filepath: None }
+    }
+    pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
+    /// Copy on write: evaluated scenes that share the mesh are not disturbed.
+    pub fn mesh_mut(&mut self, id: Id<Arc<Mesh>>) -> Option<&mut Mesh> { self.meshes.get_mut(id).map(Arc::make_mut) }
+    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_name(&m.name, |s| self.meshes.iter().any(|x| x.1.name == s)); self.meshes.insert(Arc::new(m)) }
+    /// Adds the object under a unique name and links it to the scene's root collection.
+    pub fn add_object(&mut self, name: &str, data: ObjectData) -> Id<Object> {
+        let name = unique_name(name, |s| self.objects.iter().any(|x| x.1.name == s));
+        let id = self.objects.insert(Object::new(&name, data));
+        if let Some(c) = self.collections.get_mut(self.scene.root) { c.objects.push(id); }
+        id
+    }
+    pub fn object_named(&self, name: &str) -> Option<Id<Object>> { self.objects.iter().find(|o| o.1.name == name).map(|o| o.0) }
+    pub fn new_material(&mut self, name: &str) -> Id<Material> {
+        let name = unique_name(name, |s| self.materials.iter().any(|x| x.1.name == s));
+        self.materials.insert(Material { name, use_nodes: true, tree: NodeTree::default_material(), props: PropBag::new("types/Material"), anim: Default::default(), custom: Default::default() })
+    }
+    pub fn new_world(&mut self, name: &str) -> Id<World> {
+        let name = unique_name(name, |s| self.worlds.iter().any(|x| x.1.name == s));
+        self.worlds.insert(World { name, use_nodes: true, tree: NodeTree::default_world(), props: PropBag::new("types/World"), anim: Default::default(), custom: Default::default() })
+    }
+    pub fn new_light(&mut self, name: &str, kind: &str) -> Result<Id<Light>> {
+        if !["POINT", "SUN", "SPOT", "AREA"].contains(&kind) { return Err(XenError::invalid(format!("light type '{kind}' is not one of POINT, SUN, SPOT, AREA"))); }
+        let name = unique_name(name, |s| self.lights.iter().any(|x| x.1.name == s));
+        Ok(self.lights.insert(Light { name, kind: kind.into(), props: PropBag::new(format!("types/Light_{kind}")), use_nodes: false, tree: NodeTree::default(), anim: Default::default(), custom: Default::default() }))
+    }
+    pub fn new_camera(&mut self, name: &str) -> Id<Camera> {
+        let name = unique_name(name, |s| self.cameras.iter().any(|x| x.1.name == s));
+        self.cameras.insert(Camera { name, props: PropBag::new("types/Camera"), dof: PropBag::new("types/DOF"), anim: Default::default(), custom: Default::default() })
+    }
+    /// The material a face slot shows on this object.
+    pub fn slot_material(&self, o: &Object, mesh: &Mesh, slot: usize) -> Option<Id<Material>> { o.material_overrides.get(&(slot as u32)).copied().unwrap_or_else(|| mesh.materials.get(slot).copied().flatten()) }
+    /// Every object reachable from the scene, each once, with whether a collection on every path hides it from renders.
+    pub fn scene_objects(&self) -> Vec<(Id<Object>, bool)> {
+        fn walk(d: &Document, c: Id<Collection>, hidden: bool, depth: u32, out: &mut indexmap::IndexMap<Id<Object>, bool>) {
+            let Some(col) = d.collections.get(c) else { return }; let hidden = hidden || col.hide_render;
+            for &o in &col.objects { if d.objects.contains(o) { out.entry(o).and_modify(|h| *h &= hidden).or_insert(hidden); } }
+            if depth < 64 { for &k in &col.children { walk(d, k, hidden, depth + 1, out); } }
+        }
+        let mut out = indexmap::IndexMap::new(); walk(self, self.scene.root, false, 0, &mut out); out.into_iter().collect()
+    }
+    /// Resolves "//" against the document's folder.
+    pub fn abspath(&self, p: &str) -> std::path::PathBuf {
+        match (p.strip_prefix("//"), self.filepath.as_ref().and_then(|f| f.parent())) { (Some(r), Some(d)) => d.join(r), (Some(r), None) => r.into(), _ => p.into() }
+    }
+}
+
+/// Blender's naming: "Cube", "Cube.001", "Cube.002" ...
+pub fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(base) { return base.into(); }
+    let stem = match base.rsplit_once('.') { Some((a, n)) if n.len() >= 3 && n.bytes().all(|c| c.is_ascii_digit()) => a, _ => base };
+    (1u32..).map(|i| format!("{stem}.{i:03}")).find(|s| !taken(s)).unwrap_or_else(|| base.into())
+}

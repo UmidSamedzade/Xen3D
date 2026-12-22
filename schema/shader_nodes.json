@@ -1,0 +1,7298 @@
+{
+"NodeFrame": {
+"inputs": [],
+"label": "Frame",
+"outputs": [],
+"props": {
+"label_size": {
+"default": 20,
+"type": "INT"
+},
+"shrink": {
+"default": true,
+"type": "BOOLEAN"
+},
+"text": {
+"target": "Text",
+"type": "POINTER"
+}
+},
+"type": "FRAME"
+},
+"NodeGroupInput": {
+"inputs": [],
+"label": "Group Input",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"props": {},
+"type": "GROUP_INPUT"
+},
+"NodeGroupOutput": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "Group Output",
+"outputs": [],
+"props": {
+"is_active_output": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"type": "GROUP_OUTPUT"
+},
+"NodeReroute": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Input",
+"name": "Input",
+"type": "RGBA"
+}
+],
+"label": "Reroute",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Output",
+"name": "Output",
+"type": "RGBA"
+}
+],
+"props": {
+"socket_idname": {
+"default": "NodeSocketColor",
+"type": "STRING"
+}
+},
+"type": "REROUTE"
+},
+"ShaderNodeAddShader": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader",
+"name": "Shader",
+"type": "SHADER"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader_001",
+"name": "Shader",
+"type": "SHADER"
+}
+],
+"label": "Add Shader",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader",
+"name": "Shader",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "ADD_SHADER"
+},
+"ShaderNodeAmbientOcclusion": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distance",
+"name": "Distance",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Ambient Occlusion",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "AO",
+"name": "AO",
+"type": "VALUE"
+}
+],
+"props": {
+"inside": {
+"default": false,
+"type": "BOOLEAN"
+},
+"only_local": {
+"default": false,
+"type": "BOOLEAN"
+},
+"samples": {
+"default": 16,
+"type": "INT"
+}
+},
+"type": "AMBIENT_OCCLUSION"
+},
+"ShaderNodeAttribute": {
+"inputs": [],
+"label": "Attribute",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"attribute_name": {
+"default": "",
+"type": "STRING"
+},
+"attribute_type": {
+"default": "GEOMETRY",
+"items": [
+"GEOMETRY",
+"OBJECT",
+"INSTANCER",
+"VIEW_LAYER"
+],
+"type": "ENUM"
+}
+},
+"type": "ATTRIBUTE"
+},
+"ShaderNodeBackground": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Background",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Background",
+"name": "Background",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "BACKGROUND"
+},
+"ShaderNodeBevel": {
+"inputs": [
+{
+"default": 0.05000000074505806,
+"enabled": true,
+"hide_value": false,
+"id": "Radius",
+"name": "Radius",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Bevel",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"props": {
+"samples": {
+"default": 4,
+"type": "INT"
+}
+},
+"type": "BEVEL"
+},
+"ShaderNodeBlackbody": {
+"inputs": [
+{
+"default": 6500.0,
+"enabled": true,
+"hide_value": false,
+"id": "Temperature",
+"name": "Temperature",
+"type": "VALUE"
+}
+],
+"label": "Blackbody",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BLACKBODY"
+},
+"ShaderNodeBrightContrast": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Bright",
+"name": "Brightness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Contrast",
+"name": "Contrast",
+"type": "VALUE"
+}
+],
+"label": "Brightness/Contrast",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BRIGHTCONTRAST"
+},
+"ShaderNodeBsdfAnisotropic": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Tangent",
+"name": "Tangent",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Glossy BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"distribution": {
+"default": "MULTI_GGX",
+"items": [
+"BECKMANN",
+"GGX",
+"ASHIKHMIN_SHIRLEY",
+"MULTI_GGX"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_GLOSSY"
+},
+"ShaderNodeBsdfDiffuse": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Diffuse BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "BSDF_DIFFUSE"
+},
+"ShaderNodeBsdfGlass": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 1.5,
+"enabled": true,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Film Thickness",
+"name": "Thin Film Thickness",
+"type": "VALUE"
+},
+{
+"default": 1.3300000429153442,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Film IOR",
+"name": "Thin Film IOR",
+"type": "VALUE"
+}
+],
+"label": "Glass BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"distribution": {
+"default": "MULTI_GGX",
+"items": [
+"BECKMANN",
+"GGX",
+"MULTI_GGX"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_GLASS"
+},
+"ShaderNodeBsdfHair": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "RoughnessU",
+"name": "RoughnessU",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "RoughnessV",
+"name": "RoughnessV",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Tangent",
+"name": "Tangent",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Hair BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"component": {
+"default": "Reflection",
+"items": [
+"Reflection",
+"Transmission"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_HAIR"
+},
+"ShaderNodeBsdfHairPrincipled": {
+"inputs": [
+{
+"default": [
+0.01751299947500229,
+0.005762999877333641,
+0.002059000078588724,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.800000011920929,
+"enabled": false,
+"hide_value": false,
+"id": "Melanin",
+"name": "Melanin",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Melanin Redness",
+"name": "Melanin Redness",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Tint",
+"name": "Tint",
+"type": "RGBA"
+},
+{
+"default": [
+0.24553099274635315,
+0.5199999809265137,
+1.3650000095367432
+],
+"enabled": false,
+"hide_value": false,
+"id": "Absorption Coefficient",
+"name": "Absorption Coefficient",
+"type": "VECTOR"
+},
+{
+"default": 0.8500000238418579,
+"enabled": false,
+"hide_value": false,
+"id": "Aspect Ratio",
+"name": "Aspect Ratio",
+"type": "VALUE"
+},
+{
+"default": 0.30000001192092896,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.30000001192092896,
+"enabled": true,
+"hide_value": false,
+"id": "Radial Roughness",
+"name": "Radial Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Coat",
+"name": "Coat",
+"type": "VALUE"
+},
+{
+"default": 1.5499999523162842,
+"enabled": true,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": 0.03490658476948738,
+"enabled": true,
+"hide_value": false,
+"id": "Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Random Color",
+"name": "Random Color",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Random Roughness",
+"name": "Random Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": true,
+"id": "Random",
+"name": "Random",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "R lobe",
+"name": "Reflection",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "TT lobe",
+"name": "Transmission",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "TRT lobe",
+"name": "Secondary Reflection",
+"type": "VALUE"
+}
+],
+"label": "Principled Hair BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"model": {
+"default": "CHIANG",
+"items": [
+"CHIANG",
+"HUANG"
+],
+"type": "ENUM"
+},
+"parametrization": {
+"default": "COLOR",
+"items": [
+"ABSORPTION",
+"MELANIN",
+"COLOR"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_HAIR_PRINCIPLED"
+},
+"ShaderNodeBsdfMetallic": {
+"inputs": [
+{
+"default": [
+0.6169999837875366,
+0.5770000219345093,
+0.5400000214576721,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Base Color",
+"name": "Base Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.6949999928474426,
+0.7260000109672546,
+0.7699999809265137,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Edge Tint",
+"name": "Edge Tint",
+"type": "RGBA"
+},
+{
+"default": [
+2.756999969482422,
+2.513000011444092,
+2.2309999465942383
+],
+"enabled": false,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VECTOR"
+},
+{
+"default": [
+3.867000102996826,
+3.4040000438690186,
+3.009000062942505
+],
+"enabled": false,
+"hide_value": false,
+"id": "Extinction",
+"name": "Extinction",
+"type": "VECTOR"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Tangent",
+"name": "Tangent",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Film Thickness",
+"name": "Thin Film Thickness",
+"type": "VALUE"
+},
+{
+"default": 1.3300000429153442,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Film IOR",
+"name": "Thin Film IOR",
+"type": "VALUE"
+}
+],
+"label": "Metallic BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"distribution": {
+"default": "MULTI_GGX",
+"items": [
+"BECKMANN",
+"GGX",
+"MULTI_GGX"
+],
+"type": "ENUM"
+},
+"fresnel_type": {
+"default": "F82",
+"items": [
+"PHYSICAL_CONDUCTOR",
+"F82"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_METALLIC"
+},
+"ShaderNodeBsdfPrincipled": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Base Color",
+"name": "Base Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Metallic",
+"name": "Metallic",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 1.5,
+"enabled": true,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Wall",
+"name": "Thin Wall",
+"type": "BOOLEAN"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Diffuse Roughness",
+"name": "Diffuse Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Subsurface Weight",
+"name": "Subsurface Weight",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+0.20000000298023224,
+0.10000000149011612
+],
+"enabled": true,
+"hide_value": false,
+"id": "Subsurface Radius",
+"name": "Subsurface Radius",
+"type": "VECTOR"
+},
+{
+"default": 0.004999999888241291,
+"enabled": true,
+"hide_value": false,
+"id": "Subsurface Scale",
+"name": "Subsurface Scale",
+"type": "VALUE"
+},
+{
+"default": 1.399999976158142,
+"enabled": false,
+"hide_value": false,
+"id": "Subsurface IOR",
+"name": "Subsurface IOR",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Subsurface Anisotropy",
+"name": "Subsurface Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Specular IOR Level",
+"name": "Specular IOR Level",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Specular Tint",
+"name": "Specular Tint",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropic",
+"name": "Anisotropic",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropic Rotation",
+"name": "Anisotropic Rotation",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Tangent",
+"name": "Tangent",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Transmission Weight",
+"name": "Transmission Weight",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Coat Weight",
+"name": "Coat Weight",
+"type": "VALUE"
+},
+{
+"default": 0.029999999329447746,
+"enabled": true,
+"hide_value": false,
+"id": "Coat Roughness",
+"name": "Coat Roughness",
+"type": "VALUE"
+},
+{
+"default": 1.5,
+"enabled": true,
+"hide_value": false,
+"id": "Coat IOR",
+"name": "Coat IOR",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Coat Tint",
+"name": "Coat Tint",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Coat Normal",
+"name": "Coat Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Sheen Weight",
+"name": "Sheen Weight",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Sheen Roughness",
+"name": "Sheen Roughness",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Sheen Tint",
+"name": "Sheen Tint",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Emission Color",
+"name": "Emission Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Emission Strength",
+"name": "Emission Strength",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Film Thickness",
+"name": "Thin Film Thickness",
+"type": "VALUE"
+},
+{
+"default": 1.3300000429153442,
+"enabled": true,
+"hide_value": false,
+"id": "Thin Film IOR",
+"name": "Thin Film IOR",
+"type": "VALUE"
+}
+],
+"label": "Principled BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"distribution": {
+"default": "MULTI_GGX",
+"items": [
+"GGX",
+"MULTI_GGX"
+],
+"type": "ENUM"
+},
+"subsurface_method": {
+"default": "RANDOM_WALK",
+"items": [
+"BURLEY",
+"RANDOM_WALK",
+"RANDOM_WALK_SKIN",
+"RANDOM_WALK_LEGACY"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_PRINCIPLED"
+},
+"ShaderNodeBsdfRayPortal": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Direction",
+"name": "Direction",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Ray Portal BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "BSDF_RAY_PORTAL"
+},
+"ShaderNodeBsdfRefraction": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 1.4500000476837158,
+"enabled": true,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Refraction BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"distribution": {
+"default": "BECKMANN",
+"items": [
+"BECKMANN",
+"GGX"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_REFRACTION"
+},
+"ShaderNodeBsdfSheen": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Sheen BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"distribution": {
+"default": "MICROFIBER",
+"items": [
+"ASHIKHMIN",
+"MICROFIBER"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_SHEEN"
+},
+"ShaderNodeBsdfToon": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Smooth",
+"name": "Smooth",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Toon BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {
+"component": {
+"default": "DIFFUSE",
+"items": [
+"DIFFUSE",
+"GLOSSY"
+],
+"type": "ENUM"
+}
+},
+"type": "BSDF_TOON"
+},
+"ShaderNodeBsdfTranslucent": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Translucent BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "BSDF_TRANSLUCENT"
+},
+"ShaderNodeBsdfTransparent": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Transparent BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "BSDF_TRANSPARENT"
+},
+"ShaderNodeBump": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": 0.0010000000474974513,
+"enabled": true,
+"hide_value": false,
+"id": "Distance",
+"name": "Distance",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Filter Width",
+"name": "Filter Width",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": true,
+"id": "Height",
+"name": "Height",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Bump",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"props": {
+"invert": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "BUMP"
+},
+"ShaderNodeCameraData": {
+"inputs": [],
+"label": "Camera Data",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "View Vector",
+"name": "View Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "View Z Depth",
+"name": "View Z Depth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "View Distance",
+"name": "View Distance",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "CAMERA"
+},
+"ShaderNodeClamp": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Min",
+"name": "Min",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Max",
+"name": "Max",
+"type": "VALUE"
+}
+],
+"label": "Clamp",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Result",
+"name": "Result",
+"type": "VALUE"
+}
+],
+"props": {
+"clamp_type": {
+"default": "MINMAX",
+"items": [
+"MINMAX",
+"RANGE"
+],
+"type": "ENUM"
+}
+},
+"type": "CLAMP"
+},
+"ShaderNodeCombineColor": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Red",
+"name": "Red",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Green",
+"name": "Green",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Blue",
+"name": "Blue",
+"type": "VALUE"
+}
+],
+"label": "Combine Color",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"mode": {
+"default": "RGB",
+"items": [
+"RGB",
+"HSV",
+"HSL"
+],
+"type": "ENUM"
+}
+},
+"type": "COMBINE_COLOR"
+},
+"ShaderNodeCombineXYZ": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Z",
+"name": "Z",
+"type": "VALUE"
+}
+],
+"label": "Combine XYZ",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {},
+"type": "COMBXYZ"
+},
+"ShaderNodeDisplacement": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Height",
+"name": "Height",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Midlevel",
+"name": "Midlevel",
+"type": "VALUE"
+},
+{
+"default": 0.009999999776482582,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Displacement",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Displacement",
+"name": "Displacement",
+"type": "VECTOR"
+}
+],
+"props": {
+"space": {
+"default": "OBJECT",
+"items": [
+"OBJECT",
+"WORLD"
+],
+"type": "ENUM"
+}
+},
+"type": "DISPLACEMENT"
+},
+"ShaderNodeEeveeSpecular": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Base Color",
+"name": "Base Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.029999999329447746,
+0.029999999329447746,
+0.029999999329447746,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Specular",
+"name": "Specular",
+"type": "RGBA"
+},
+{
+"default": 0.20000000298023224,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Emissive Color",
+"name": "Emissive Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Transparency",
+"name": "Transparency",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Clear Coat",
+"name": "Clear Coat",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Clear Coat Roughness",
+"name": "Clear Coat Roughness",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Clear Coat Normal",
+"name": "Clear Coat Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Specular BSDF",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSDF",
+"name": "BSDF",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "EEVEE_SPECULAR"
+},
+"ShaderNodeEmission": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Emission",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Emission",
+"name": "Emission",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "EMISSION"
+},
+"ShaderNodeFloatCurve": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Factor",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Float Curve",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_FLOAT"
+},
+"ShaderNodeFresnel": {
+"inputs": [
+{
+"default": 1.5,
+"enabled": true,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Fresnel",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "FRESNEL"
+},
+"ShaderNodeGamma": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Gamma",
+"name": "Gamma",
+"type": "VALUE"
+}
+],
+"label": "Gamma",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "GAMMA"
+},
+"ShaderNodeGroup": {
+"inputs": [],
+"label": "Group",
+"outputs": [],
+"props": {
+"node_tree": {
+"target": "NodeTree",
+"type": "POINTER"
+}
+},
+"type": "GROUP"
+},
+"ShaderNodeHairInfo": {
+"inputs": [],
+"label": "Curves Info",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Strand",
+"name": "Is Strand",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Intercept",
+"name": "Intercept",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Length",
+"name": "Length",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Thickness",
+"name": "Thickness",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Tangent Normal",
+"name": "Tangent Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Random",
+"name": "Random",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "HAIR_INFO"
+},
+"ShaderNodeHoldout": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Holdout",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Holdout",
+"name": "Holdout",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "HOLDOUT"
+},
+"ShaderNodeHueSaturation": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Hue",
+"name": "Hue",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "Hue/Saturation/Value",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "HUE_SAT"
+},
+"ShaderNodeInvert": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "Invert Color",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "INVERT"
+},
+"ShaderNodeLayerWeight": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Blend",
+"name": "Blend",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Layer Weight",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fresnel",
+"name": "Fresnel",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Facing",
+"name": "Facing",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "LAYER_WEIGHT"
+},
+"ShaderNodeLightFalloff": {
+"inputs": [
+{
+"default": 100.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Smooth",
+"name": "Smooth",
+"type": "VALUE"
+}
+],
+"label": "Light Falloff",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Quadratic",
+"name": "Quadratic",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Linear",
+"name": "Linear",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Constant",
+"name": "Constant",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "LIGHT_FALLOFF"
+},
+"ShaderNodeLightPath": {
+"inputs": [],
+"label": "Light Path",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Camera Ray",
+"name": "Is Camera Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Shadow Ray",
+"name": "Is Shadow Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Diffuse Ray",
+"name": "Is Diffuse Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Glossy Ray",
+"name": "Is Glossy Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Singular Ray",
+"name": "Is Singular Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Reflection Ray",
+"name": "Is Reflection Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Transmission Ray",
+"name": "Is Transmission Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Volume Scatter Ray",
+"name": "Is Volume Scatter Ray",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Ray Length",
+"name": "Ray Length",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Ray Depth",
+"name": "Ray Depth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Diffuse Depth",
+"name": "Diffuse Depth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Glossy Depth",
+"name": "Glossy Depth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Transparent Depth",
+"name": "Transparent Depth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Transmission Depth",
+"name": "Transmission Depth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Portal Depth",
+"name": "Portal Depth",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "LIGHT_PATH"
+},
+"ShaderNodeMapRange": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "From Min",
+"name": "From Min",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "From Max",
+"name": "From Max",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "To Min",
+"name": "To Min",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "To Max",
+"name": "To Max",
+"type": "VALUE"
+},
+{
+"default": 4.0,
+"enabled": false,
+"hide_value": false,
+"id": "Steps",
+"name": "Steps",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "From_Min_FLOAT3",
+"name": "From Min",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "From_Max_FLOAT3",
+"name": "From Max",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "To_Min_FLOAT3",
+"name": "To Min",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "To_Max_FLOAT3",
+"name": "To Max",
+"type": "VECTOR"
+},
+{
+"default": [
+4.0,
+4.0,
+4.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Steps_FLOAT3",
+"name": "Steps",
+"type": "VECTOR"
+}
+],
+"label": "Map Range",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Result",
+"name": "Result",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"clamp": {
+"default": true,
+"type": "BOOLEAN"
+},
+"data_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"FLOAT_VECTOR"
+],
+"type": "ENUM"
+},
+"interpolation_type": {
+"default": "LINEAR",
+"items": [
+"LINEAR",
+"STEPPED",
+"SMOOTHSTEP",
+"SMOOTHERSTEP"
+],
+"type": "ENUM"
+}
+},
+"type": "MAP_RANGE"
+},
+"ShaderNodeMapping": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Location",
+"name": "Location",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VECTOR"
+}
+],
+"label": "Mapping",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"vector_type": {
+"default": "POINT",
+"items": [
+"POINT",
+"TEXTURE",
+"VECTOR",
+"NORMAL"
+],
+"type": "ENUM"
+}
+},
+"type": "MAPPING"
+},
+"ShaderNodeMath": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Value_001",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": false,
+"hide_value": false,
+"id": "Value_002",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Math",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"operation": {
+"default": "ADD",
+"items": [
+"ADD",
+"SUBTRACT",
+"MULTIPLY",
+"DIVIDE",
+"MULTIPLY_ADD",
+"POWER",
+"LOGARITHM",
+"SQRT",
+"INVERSE_SQRT",
+"ABSOLUTE",
+"EXPONENT",
+"MINIMUM",
+"MAXIMUM",
+"LESS_THAN",
+"GREATER_THAN",
+"SIGN",
+"COMPARE",
+"SMOOTH_MIN",
+"SMOOTH_MAX",
+"ROUND",
+"FLOOR",
+"CEIL",
+"TRUNC",
+"FRACT",
+"MODULO",
+"FLOORED_MODULO",
+"WRAP",
+"SNAP",
+"PINGPONG",
+"SINE",
+"COSINE",
+"TANGENT",
+"ARCSINE",
+"ARCCOSINE",
+"ARCTANGENT",
+"ARCTAN2",
+"SINH",
+"COSH",
+"TANH",
+"RADIANS",
+"DEGREES"
+],
+"type": "ENUM"
+},
+"use_clamp": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "MATH"
+},
+"ShaderNodeMix": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Factor_Float",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5
+],
+"enabled": false,
+"hide_value": false,
+"id": "Factor_Vector",
+"name": "Factor",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "A_Float",
+"name": "A",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "B_Float",
+"name": "B",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "A_Vector",
+"name": "A",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "B_Vector",
+"name": "B",
+"type": "VECTOR"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "A_Color",
+"name": "A",
+"type": "RGBA"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "B_Color",
+"name": "B",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "A_Rotation",
+"name": "A",
+"type": "ROTATION"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "B_Rotation",
+"name": "B",
+"type": "ROTATION"
+}
+],
+"label": "Mix",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Result_Float",
+"name": "Result",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Result_Vector",
+"name": "Result",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Result_Color",
+"name": "Result",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Result_Rotation",
+"name": "Result",
+"type": "ROTATION"
+}
+],
+"props": {
+"blend_type": {
+"default": "MIX",
+"items": [
+"MIX",
+"DARKEN",
+"MULTIPLY",
+"BURN",
+"LIGHTEN",
+"SCREEN",
+"DODGE",
+"ADD",
+"OVERLAY",
+"SOFT_LIGHT",
+"LINEAR_LIGHT",
+"DIFFERENCE",
+"EXCLUSION",
+"SUBTRACT",
+"DIVIDE",
+"HUE",
+"SATURATION",
+"COLOR",
+"VALUE"
+],
+"type": "ENUM"
+},
+"clamp_factor": {
+"default": true,
+"type": "BOOLEAN"
+},
+"clamp_result": {
+"default": false,
+"type": "BOOLEAN"
+},
+"data_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"VECTOR",
+"RGBA",
+"ROTATION"
+],
+"type": "ENUM"
+},
+"factor_mode": {
+"default": "UNIFORM",
+"items": [
+"UNIFORM",
+"NON_UNIFORM"
+],
+"type": "ENUM"
+}
+},
+"type": "MIX"
+},
+"ShaderNodeMixRGB": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color1",
+"name": "Color1",
+"type": "RGBA"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color2",
+"name": "Color2",
+"type": "RGBA"
+}
+],
+"label": "Mix (Legacy)",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"blend_type": {
+"default": "MIX",
+"items": [
+"MIX",
+"DARKEN",
+"MULTIPLY",
+"BURN",
+"LIGHTEN",
+"SCREEN",
+"DODGE",
+"ADD",
+"OVERLAY",
+"SOFT_LIGHT",
+"LINEAR_LIGHT",
+"DIFFERENCE",
+"EXCLUSION",
+"SUBTRACT",
+"DIVIDE",
+"HUE",
+"SATURATION",
+"COLOR",
+"VALUE"
+],
+"type": "ENUM"
+},
+"use_alpha": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_clamp": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "MIX_RGB"
+},
+"ShaderNodeMixShader": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader",
+"name": "Shader",
+"type": "SHADER"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader_001",
+"name": "Shader",
+"type": "SHADER"
+}
+],
+"label": "Mix Shader",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader",
+"name": "Shader",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "MIX_SHADER"
+},
+"ShaderNodeNewGeometry": {
+"inputs": [],
+"label": "Geometry",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Tangent",
+"name": "Tangent",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "True Normal",
+"name": "True Normal",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Incoming",
+"name": "Incoming",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Parametric",
+"name": "Parametric",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Backfacing",
+"name": "Backfacing",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Pointiness",
+"name": "Pointiness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Random Per Island",
+"name": "Random Per Island",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "NEW_GEOMETRY"
+},
+"ShaderNodeNormal": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"label": "Normal",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Dot",
+"name": "Dot",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "NORMAL"
+},
+"ShaderNodeNormalMap": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "Normal Map",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"props": {
+"base": {
+"default": "DISPLACED",
+"items": [
+"ORIGINAL",
+"DISPLACED"
+],
+"type": "ENUM"
+},
+"convention": {
+"default": "OPENGL",
+"items": [
+"OPENGL",
+"DIRECTX"
+],
+"type": "ENUM"
+},
+"space": {
+"default": "TANGENT",
+"items": [
+"TANGENT",
+"OBJECT",
+"WORLD",
+"BLENDER_OBJECT",
+"BLENDER_WORLD"
+],
+"type": "ENUM"
+},
+"uv_map": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "NORMAL_MAP"
+},
+"ShaderNodeObjectInfo": {
+"inputs": [],
+"label": "Object Info",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Location",
+"name": "Location",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Object Index",
+"name": "Object Index",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Material Index",
+"name": "Material Index",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Random",
+"name": "Random",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "OBJECT_INFO"
+},
+"ShaderNodeOutputAOV": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "AOV Output",
+"outputs": [],
+"props": {
+"aov_name": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "OUTPUT_AOV"
+},
+"ShaderNodeOutputLight": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Surface",
+"name": "Surface",
+"type": "SHADER"
+}
+],
+"label": "Light Output",
+"outputs": [],
+"props": {
+"is_active_output": {
+"default": true,
+"type": "BOOLEAN"
+},
+"target": {
+"default": "ALL",
+"items": [
+"ALL",
+"EEVEE",
+"CYCLES"
+],
+"type": "ENUM"
+}
+},
+"type": "OUTPUT_LIGHT"
+},
+"ShaderNodeOutputLineStyle": {
+"inputs": [
+{
+"default": [
+1.0,
+0.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Color Fac",
+"name": "Color Fac",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha Fac",
+"name": "Alpha Fac",
+"type": "VALUE"
+}
+],
+"label": "Line Style Output",
+"outputs": [],
+"props": {
+"blend_type": {
+"default": "MIX",
+"items": [
+"MIX",
+"DARKEN",
+"MULTIPLY",
+"BURN",
+"LIGHTEN",
+"SCREEN",
+"DODGE",
+"ADD",
+"OVERLAY",
+"SOFT_LIGHT",
+"LINEAR_LIGHT",
+"DIFFERENCE",
+"EXCLUSION",
+"SUBTRACT",
+"DIVIDE",
+"HUE",
+"SATURATION",
+"COLOR",
+"VALUE"
+],
+"type": "ENUM"
+},
+"is_active_output": {
+"default": true,
+"type": "BOOLEAN"
+},
+"target": {
+"default": "ALL",
+"items": [
+"ALL",
+"EEVEE",
+"CYCLES"
+],
+"type": "ENUM"
+},
+"use_alpha": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_clamp": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "OUTPUT_LINESTYLE"
+},
+"ShaderNodeOutputMaterial": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Surface",
+"name": "Surface",
+"type": "SHADER"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "Volume",
+"name": "Volume",
+"type": "SHADER"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Displacement",
+"name": "Displacement",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": true,
+"id": "Thickness",
+"name": "Thickness",
+"type": "VALUE"
+}
+],
+"label": "Material Output",
+"outputs": [],
+"props": {
+"is_active_output": {
+"default": false,
+"type": "BOOLEAN"
+},
+"target": {
+"default": "ALL",
+"items": [
+"ALL",
+"EEVEE",
+"CYCLES"
+],
+"type": "ENUM"
+}
+},
+"type": "OUTPUT_MATERIAL"
+},
+"ShaderNodeOutputWorld": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Surface",
+"name": "Surface",
+"type": "SHADER"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "Volume",
+"name": "Volume",
+"type": "SHADER"
+}
+],
+"label": "World Output",
+"outputs": [],
+"props": {
+"is_active_output": {
+"default": true,
+"type": "BOOLEAN"
+},
+"target": {
+"default": "ALL",
+"items": [
+"ALL",
+"EEVEE",
+"CYCLES"
+],
+"type": "ENUM"
+}
+},
+"type": "OUTPUT_WORLD"
+},
+"ShaderNodeParticleInfo": {
+"inputs": [],
+"label": "Particle Info",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Index",
+"name": "Index",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Random",
+"name": "Random",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Age",
+"name": "Age",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Lifetime",
+"name": "Lifetime",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Location",
+"name": "Location",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Velocity",
+"name": "Velocity",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Angular Velocity",
+"name": "Angular Velocity",
+"type": "VECTOR"
+}
+],
+"props": {},
+"type": "PARTICLE_INFO"
+},
+"ShaderNodePointInfo": {
+"inputs": [],
+"label": "Point Info",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Radius",
+"name": "Radius",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Random",
+"name": "Random",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "POINT_INFO"
+},
+"ShaderNodeRGB": {
+"inputs": [],
+"label": "Color",
+"outputs": [
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "RGB"
+},
+"ShaderNodeRGBCurve": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "RGB Curves",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_RGB"
+},
+"ShaderNodeRGBToBW": {
+"inputs": [
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "RGB to BW",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Val",
+"name": "Val",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "RGBTOBW"
+},
+"ShaderNodeRadialTiling": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Sides",
+"name": "Sides",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Roundness",
+"name": "Roundness",
+"type": "VALUE"
+}
+],
+"label": "Radial Tiling",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Segment Coordinates",
+"name": "Segment Coordinates",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Segment ID",
+"name": "Segment ID",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Segment Width",
+"name": "Segment Width",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Segment Rotation",
+"name": "Segment Rotation",
+"type": "VALUE"
+}
+],
+"props": {
+"normalize": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "ShaderNodeRadialTiling"
+},
+"ShaderNodeRaycast": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Direction",
+"name": "Direction",
+"type": "VECTOR"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Length",
+"name": "Length",
+"type": "VALUE"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "Raycast",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Is Hit",
+"name": "Is Hit",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Self Hit",
+"name": "Self Hit",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Hit Distance",
+"name": "Hit Distance",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Hit Position",
+"name": "Hit Position",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Hit Normal",
+"name": "Hit Normal",
+"type": "VECTOR"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"props": {
+"active_index": {
+"default": 0,
+"type": "INT"
+},
+"active_item": {
+"target": "RepeatItem",
+"type": "POINTER"
+},
+"only_local": {
+"default": false,
+"type": "BOOLEAN"
+},
+"sample_attribute_items": {
+"readonly": true,
+"target": "NodeRaycastSampleAttributeItem",
+"type": "COLLECTION"
+}
+},
+"type": "MATERIAL_RAYCAST"
+},
+"ShaderNodeScript": {
+"inputs": [],
+"label": "Script",
+"outputs": [],
+"props": {
+"bytecode": {
+"default": "",
+"type": "STRING"
+},
+"bytecode_hash": {
+"default": "",
+"type": "STRING"
+},
+"filepath": {
+"default": "",
+"type": "STRING"
+},
+"mode": {
+"default": "INTERNAL",
+"items": [
+"INTERNAL",
+"EXTERNAL"
+],
+"type": "ENUM"
+},
+"script": {
+"target": "Text",
+"type": "POINTER"
+},
+"use_auto_update": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "SCRIPT"
+},
+"ShaderNodeSeparateColor": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "Separate Color",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Red",
+"name": "Red",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Green",
+"name": "Green",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Blue",
+"name": "Blue",
+"type": "VALUE"
+}
+],
+"props": {
+"mode": {
+"default": "RGB",
+"items": [
+"RGB",
+"HSV",
+"HSL"
+],
+"type": "ENUM"
+}
+},
+"type": "SEPARATE_COLOR"
+},
+"ShaderNodeSeparateXYZ": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Separate XYZ",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Z",
+"name": "Z",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "SEPXYZ"
+},
+"ShaderNodeShaderToRGB": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Shader",
+"name": "Shader",
+"type": "SHADER"
+}
+],
+"label": "Shader to RGB",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "SHADERTORGB"
+},
+"ShaderNodeSqueeze": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Width",
+"name": "Width",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Center",
+"name": "Center",
+"type": "VALUE"
+}
+],
+"label": "Squeeze Value (Legacy)",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "SQUEEZE"
+},
+"ShaderNodeSubsurfaceScattering": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.004999999888241291,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+0.20000000298023224,
+0.10000000149011612
+],
+"enabled": true,
+"hide_value": false,
+"id": "Radius",
+"name": "Radius",
+"type": "VECTOR"
+},
+{
+"default": 1.399999976158142,
+"enabled": true,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Subsurface Scattering",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "BSSRDF",
+"name": "BSSRDF",
+"type": "SHADER"
+}
+],
+"props": {
+"falloff": {
+"default": "RANDOM_WALK",
+"items": [
+"BURLEY",
+"RANDOM_WALK",
+"RANDOM_WALK_SKIN",
+"RANDOM_WALK_LEGACY"
+],
+"type": "ENUM"
+}
+},
+"type": "SUBSURFACE_SCATTERING"
+},
+"ShaderNodeTangent": {
+"inputs": [],
+"label": "Tangent",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Tangent",
+"name": "Tangent",
+"type": "VECTOR"
+}
+],
+"props": {
+"axis": {
+"default": "Z",
+"items": [
+"X",
+"Y",
+"Z"
+],
+"type": "ENUM"
+},
+"direction_type": {
+"default": "RADIAL",
+"items": [
+"RADIAL",
+"UV_MAP"
+],
+"type": "ENUM"
+},
+"uv_map": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "TANGENT"
+},
+"ShaderNodeTexBrick": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color1",
+"name": "Color1",
+"type": "RGBA"
+},
+{
+"default": [
+0.20000000298023224,
+0.20000000298023224,
+0.20000000298023224,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color2",
+"name": "Color2",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Mortar",
+"name": "Mortar",
+"type": "RGBA"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.019999999552965164,
+"enabled": true,
+"hide_value": false,
+"id": "Mortar Size",
+"name": "Mortar Size",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Mortar Smooth",
+"name": "Mortar Smooth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Bias",
+"name": "Bias",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Brick Width",
+"name": "Brick Width",
+"type": "VALUE"
+},
+{
+"default": 0.25,
+"enabled": true,
+"hide_value": false,
+"id": "Row Height",
+"name": "Row Height",
+"type": "VALUE"
+}
+],
+"label": "Brick Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"offset": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"offset_frequency": {
+"default": 2,
+"type": "INT"
+},
+"squash": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"squash_frequency": {
+"default": 2,
+"type": "INT"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_BRICK"
+},
+"ShaderNodeTexChecker": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color1",
+"name": "Color1",
+"type": "RGBA"
+},
+{
+"default": [
+0.20000000298023224,
+0.20000000298023224,
+0.20000000298023224,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color2",
+"name": "Color2",
+"type": "RGBA"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+}
+],
+"label": "Checker Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_CHECKER"
+},
+"ShaderNodeTexCoord": {
+"inputs": [],
+"label": "Texture Coordinate",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Generated",
+"name": "Generated",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "UV",
+"name": "UV",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Object",
+"name": "Object",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Camera",
+"name": "Camera",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Window",
+"name": "Window",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Reflection",
+"name": "Reflection",
+"type": "VECTOR"
+}
+],
+"props": {
+"from_instancer": {
+"default": false,
+"type": "BOOLEAN"
+},
+"object": {
+"target": "Object",
+"type": "POINTER"
+}
+},
+"type": "TEX_COORD"
+},
+"ShaderNodeTexEnvironment": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Environment Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"image": {
+"target": "Image",
+"type": "POINTER"
+},
+"image_user": {
+"readonly": true,
+"target": "ImageUser",
+"type": "POINTER"
+},
+"interpolation": {
+"default": "Linear",
+"items": [
+"Linear",
+"Closest",
+"Cubic",
+"Smart"
+],
+"type": "ENUM"
+},
+"projection": {
+"default": "EQUIRECTANGULAR",
+"items": [
+"EQUIRECTANGULAR",
+"MIRROR_BALL"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_ENVIRONMENT"
+},
+"ShaderNodeTexGabor": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Frequency",
+"name": "Frequency",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 0.7853981852531433,
+"enabled": true,
+"hide_value": false,
+"id": "Orientation 2D",
+"name": "Orientation",
+"type": "VALUE"
+},
+{
+"default": [
+1.4142135381698608,
+1.4142135381698608,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Orientation 3D",
+"name": "Orientation",
+"type": "VECTOR"
+}
+],
+"label": "Gabor Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Phase",
+"name": "Phase",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Intensity",
+"name": "Intensity",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"gabor_type": {
+"default": "2D",
+"items": [
+"2D",
+"3D"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_GABOR"
+},
+"ShaderNodeTexGradient": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Gradient Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"gradient_type": {
+"default": "LINEAR",
+"items": [
+"LINEAR",
+"QUADRATIC",
+"EASING",
+"DIAGONAL",
+"SPHERICAL",
+"QUADRATIC_SPHERE",
+"RADIAL"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_GRADIENT"
+},
+"ShaderNodeTexIES": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+}
+],
+"label": "IES Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"filepath": {
+"default": "",
+"type": "STRING"
+},
+"ies": {
+"target": "Text",
+"type": "POINTER"
+},
+"mode": {
+"default": "INTERNAL",
+"items": [
+"INTERNAL",
+"EXTERNAL"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_IES"
+},
+"ShaderNodeTexImage": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Image Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"extension": {
+"default": "REPEAT",
+"items": [
+"REPEAT",
+"EXTEND",
+"CLIP",
+"MIRROR"
+],
+"type": "ENUM"
+},
+"image": {
+"target": "Image",
+"type": "POINTER"
+},
+"image_user": {
+"readonly": true,
+"target": "ImageUser",
+"type": "POINTER"
+},
+"interpolation": {
+"default": "Linear",
+"items": [
+"Linear",
+"Closest",
+"Cubic",
+"Smart"
+],
+"type": "ENUM"
+},
+"projection": {
+"default": "FLAT",
+"items": [
+"FLAT",
+"BOX",
+"SPHERE",
+"TUBE"
+],
+"type": "ENUM"
+},
+"projection_blend": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_IMAGE"
+},
+"ShaderNodeTexMagic": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+}
+],
+"label": "Magic Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"turbulence_depth": {
+"default": 2,
+"type": "INT"
+}
+},
+"type": "TEX_MAGIC"
+},
+"ShaderNodeTexNoise": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail",
+"name": "Detail",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Lacunarity",
+"name": "Lacunarity",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+}
+],
+"label": "Noise Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"noise_dimensions": {
+"default": "3D",
+"items": [
+"1D",
+"2D",
+"3D",
+"4D"
+],
+"type": "ENUM"
+},
+"noise_type": {
+"default": "FBM",
+"items": [
+"MULTIFRACTAL",
+"RIDGED_MULTIFRACTAL",
+"HYBRID_MULTIFRACTAL",
+"FBM",
+"HETERO_TERRAIN"
+],
+"type": "ENUM"
+},
+"normalize": {
+"default": true,
+"type": "BOOLEAN"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_NOISE"
+},
+"ShaderNodeTexSky": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Sky Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"aerosol_density": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"air_density": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"altitude": {
+"default": 100.0,
+"type": "FLOAT"
+},
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"ground_albedo": {
+"default": 0.30000001192092896,
+"type": "FLOAT"
+},
+"ozone_density": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"sky_type": {
+"default": "MULTIPLE_SCATTERING",
+"items": [
+"SINGLE_SCATTERING",
+"MULTIPLE_SCATTERING",
+"PREETHAM",
+"HOSEK_WILKIE"
+],
+"type": "ENUM"
+},
+"sun_direction": {
+"default": [
+0.0,
+0.0,
+1.0
+],
+"type": "FLOAT"
+},
+"sun_disc": {
+"default": true,
+"type": "BOOLEAN"
+},
+"sun_elevation": {
+"default": 0.2617993950843811,
+"type": "FLOAT"
+},
+"sun_intensity": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"sun_rotation": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"sun_size": {
+"default": 0.009512044489383698,
+"type": "FLOAT"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"turbidity": {
+"default": 2.200000047683716,
+"type": "FLOAT"
+}
+},
+"type": "TEX_SKY"
+},
+"ShaderNodeTexVoronoi": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail",
+"name": "Detail",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Lacunarity",
+"name": "Lacunarity",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Smoothness",
+"name": "Smoothness",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": false,
+"hide_value": false,
+"id": "Exponent",
+"name": "Exponent",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Randomness",
+"name": "Randomness",
+"type": "VALUE"
+}
+],
+"label": "Voronoi Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distance",
+"name": "Distance",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Radius",
+"name": "Radius",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"distance": {
+"default": "EUCLIDEAN",
+"items": [
+"EUCLIDEAN",
+"MANHATTAN",
+"CHEBYCHEV",
+"MINKOWSKI"
+],
+"type": "ENUM"
+},
+"feature": {
+"default": "F1",
+"items": [
+"F1",
+"F2",
+"SMOOTH_F1",
+"DISTANCE_TO_EDGE",
+"N_SPHERE_RADIUS"
+],
+"type": "ENUM"
+},
+"normalize": {
+"default": false,
+"type": "BOOLEAN"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"voronoi_dimensions": {
+"default": "3D",
+"items": [
+"1D",
+"2D",
+"3D",
+"4D"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_VORONOI"
+},
+"ShaderNodeTexWave": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail",
+"name": "Detail",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail Scale",
+"name": "Detail Scale",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Detail Roughness",
+"name": "Detail Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Phase Offset",
+"name": "Phase Offset",
+"type": "VALUE"
+}
+],
+"label": "Wave Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"bands_direction": {
+"default": "X",
+"items": [
+"X",
+"Y",
+"Z",
+"DIAGONAL"
+],
+"type": "ENUM"
+},
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"rings_direction": {
+"default": "X",
+"items": [
+"X",
+"Y",
+"Z",
+"SPHERICAL"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"wave_profile": {
+"default": "SIN",
+"items": [
+"SIN",
+"SAW",
+"TRI"
+],
+"type": "ENUM"
+},
+"wave_type": {
+"default": "BANDS",
+"items": [
+"BANDS",
+"RINGS"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_WAVE"
+},
+"ShaderNodeTexWhiteNoise": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+}
+],
+"label": "White Noise Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"noise_dimensions": {
+"default": "3D",
+"items": [
+"1D",
+"2D",
+"3D",
+"4D"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_WHITE_NOISE"
+},
+"ShaderNodeUVAlongStroke": {
+"inputs": [],
+"label": "UV Along Stroke",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "UV",
+"name": "UV",
+"type": "VECTOR"
+}
+],
+"props": {
+"use_tips": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "UVALONGSTROKE"
+},
+"ShaderNodeUVMap": {
+"inputs": [],
+"label": "UV Map",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "UV",
+"name": "UV",
+"type": "VECTOR"
+}
+],
+"props": {
+"from_instancer": {
+"default": false,
+"type": "BOOLEAN"
+},
+"uv_map": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "UVMAP"
+},
+"ShaderNodeValToRGB": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"label": "Color Ramp",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"color_ramp": {
+"readonly": true,
+"target": "ColorRamp",
+"type": "POINTER"
+}
+},
+"type": "VALTORGB"
+},
+"ShaderNodeValue": {
+"inputs": [],
+"label": "Value",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "VALUE"
+},
+"ShaderNodeVectorCurve": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Vector Curves",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_VEC"
+},
+"ShaderNodeVectorDisplacement": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Midlevel",
+"name": "Midlevel",
+"type": "VALUE"
+},
+{
+"default": 0.009999999776482582,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+}
+],
+"label": "Vector Displacement",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Displacement",
+"name": "Displacement",
+"type": "VECTOR"
+}
+],
+"props": {
+"space": {
+"default": "TANGENT",
+"items": [
+"TANGENT",
+"OBJECT",
+"WORLD"
+],
+"type": "ENUM"
+}
+},
+"type": "VECTOR_DISPLACEMENT"
+},
+"ShaderNodeVectorMath": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector_001",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Vector_002",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+}
+],
+"label": "Vector Math",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"operation": {
+"default": "ADD",
+"items": [
+"ADD",
+"SUBTRACT",
+"MULTIPLY",
+"DIVIDE",
+"MULTIPLY_ADD",
+"CROSS_PRODUCT",
+"PROJECT",
+"REFLECT",
+"REFRACT",
+"FACEFORWARD",
+"DOT_PRODUCT",
+"DISTANCE",
+"LENGTH",
+"SCALE",
+"NORMALIZE",
+"ABSOLUTE",
+"POWER",
+"SIGN",
+"MINIMUM",
+"MAXIMUM",
+"ROUND",
+"FLOOR",
+"CEIL",
+"FRACTION",
+"MODULO",
+"WRAP",
+"SNAP",
+"SINE",
+"COSINE",
+"TANGENT"
+],
+"type": "ENUM"
+}
+},
+"type": "VECT_MATH"
+},
+"ShaderNodeVectorRotate": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Center",
+"name": "Center",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Axis",
+"name": "Axis",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Angle",
+"name": "Angle",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VECTOR"
+}
+],
+"label": "Vector Rotate",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"invert": {
+"default": false,
+"type": "BOOLEAN"
+},
+"rotation_type": {
+"default": "AXIS_ANGLE",
+"items": [
+"AXIS_ANGLE",
+"X_AXIS",
+"Y_AXIS",
+"Z_AXIS",
+"EULER_XYZ"
+],
+"type": "ENUM"
+}
+},
+"type": "VECTOR_ROTATE"
+},
+"ShaderNodeVectorTransform": {
+"inputs": [
+{
+"default": [
+0.5,
+0.5,
+0.5
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Vector Transform",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"convert_from": {
+"default": "WORLD",
+"items": [
+"WORLD",
+"OBJECT",
+"CAMERA"
+],
+"type": "ENUM"
+},
+"convert_to": {
+"default": "OBJECT",
+"items": [
+"WORLD",
+"OBJECT",
+"CAMERA"
+],
+"type": "ENUM"
+},
+"vector_type": {
+"default": "VECTOR",
+"items": [
+"POINT",
+"VECTOR",
+"NORMAL"
+],
+"type": "ENUM"
+}
+},
+"type": "VECT_TRANSFORM"
+},
+"ShaderNodeVertexColor": {
+"inputs": [],
+"label": "Color Attribute",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"layer_name": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "VERTEX_COLOR"
+},
+"ShaderNodeVolumeAbsorption": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Density",
+"name": "Density",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Volume Absorption",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Volume",
+"name": "Volume",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "VOLUME_ABSORPTION"
+},
+"ShaderNodeVolumeCoefficients": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Absorption Coefficients",
+"name": "Absorption Coefficients",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Scatter Coefficients",
+"name": "Scatter Coefficients",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 1.3300000429153442,
+"enabled": false,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": false,
+"hide_value": false,
+"id": "Backscatter",
+"name": "Backscatter",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": false,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": 20.0,
+"enabled": false,
+"hide_value": false,
+"id": "Diameter",
+"name": "Diameter",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Emission Coefficients",
+"name": "Emission Coefficients",
+"type": "VECTOR"
+}
+],
+"label": "Volume Coefficients",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Volume",
+"name": "Volume",
+"type": "SHADER"
+}
+],
+"props": {
+"phase": {
+"default": "HENYEY_GREENSTEIN",
+"items": [
+"HENYEY_GREENSTEIN",
+"FOURNIER_FORAND",
+"DRAINE",
+"RAYLEIGH",
+"MIE"
+],
+"type": "ENUM"
+}
+},
+"type": "VOLUME_COEFFICIENTS"
+},
+"ShaderNodeVolumeInfo": {
+"inputs": [],
+"label": "Volume Info",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Density",
+"name": "Density",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Flame",
+"name": "Flame",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Temperature",
+"name": "Temperature",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "VOLUME_INFO"
+},
+"ShaderNodeVolumePrincipled": {
+"inputs": [
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": "",
+"enabled": true,
+"hide_value": false,
+"id": "Color Attribute",
+"name": "Color Attribute",
+"type": "STRING"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Density",
+"name": "Density",
+"type": "VALUE"
+},
+{
+"default": "density",
+"enabled": true,
+"hide_value": false,
+"id": "Density Attribute",
+"name": "Density Attribute",
+"type": "STRING"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Absorption Color",
+"name": "Absorption Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Emission Strength",
+"name": "Emission Strength",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Emission Color",
+"name": "Emission Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Blackbody Intensity",
+"name": "Blackbody Intensity",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Blackbody Tint",
+"name": "Blackbody Tint",
+"type": "RGBA"
+},
+{
+"default": 1000.0,
+"enabled": true,
+"hide_value": false,
+"id": "Temperature",
+"name": "Temperature",
+"type": "VALUE"
+},
+{
+"default": "temperature",
+"enabled": true,
+"hide_value": false,
+"id": "Temperature Attribute",
+"name": "Temperature Attribute",
+"type": "STRING"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Principled Volume",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Volume",
+"name": "Volume",
+"type": "SHADER"
+}
+],
+"props": {},
+"type": "PRINCIPLED_VOLUME"
+},
+"ShaderNodeVolumeScatter": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Density",
+"name": "Density",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 1.3300000429153442,
+"enabled": false,
+"hide_value": false,
+"id": "IOR",
+"name": "IOR",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": false,
+"hide_value": false,
+"id": "Backscatter",
+"name": "Backscatter",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": false,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": 20.0,
+"enabled": false,
+"hide_value": false,
+"id": "Diameter",
+"name": "Diameter",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Weight",
+"name": "Weight",
+"type": "VALUE"
+}
+],
+"label": "Volume Scatter",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Volume",
+"name": "Volume",
+"type": "SHADER"
+}
+],
+"props": {
+"phase": {
+"default": "HENYEY_GREENSTEIN",
+"items": [
+"HENYEY_GREENSTEIN",
+"FOURNIER_FORAND",
+"DRAINE",
+"RAYLEIGH",
+"MIE"
+],
+"type": "ENUM"
+}
+},
+"type": "VOLUME_SCATTER"
+},
+"ShaderNodeWavelength": {
+"inputs": [
+{
+"default": 500.0,
+"enabled": true,
+"hide_value": false,
+"id": "Wavelength",
+"name": "Wavelength",
+"type": "VALUE"
+}
+],
+"label": "Wavelength",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "WAVELENGTH"
+},
+"ShaderNodeWireframe": {
+"inputs": [
+{
+"default": 0.009999999776482582,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+}
+],
+"label": "Wireframe",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"use_pixel_size": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "WIREFRAME"
+}
+}

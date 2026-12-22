@@ -1,0 +1,13 @@
+/target/
+/target-*/
+__pycache__/
+*.pyd
+*.so
+*.dll
+/out/
+/private/
+/docs/AGENT_NEEDS.md
+/docs/CONTRACTS.md
+.env*
+*.blend
+*.fbx

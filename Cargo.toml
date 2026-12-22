@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/UmidSamedzade/Xen3D"
+
+[workspace.dependencies]
+xen-core = { path = "crates/xen-core" }
+xen-mesh = { path = "crates/xen-mesh" }
+xen-modify = { path = "crates/xen-modify" }
+xen-bool = { path = "crates/xen-bool" }
+xen-uv = { path = "crates/xen-uv" }
+xen-anim = { path = "crates/xen-anim" }
+xen-eval = { path = "crates/xen-eval" }
+xen-io = { path = "crates/xen-io" }
+xen-fbx = { path = "crates/xen-fbx" }
+xen-blend = { path = "crates/xen-blend" }
+xen-shade = { path = "crates/xen-shade" }
+xen-render = { path = "crates/xen-render" }
+xen-gpu = { path = "crates/xen-gpu" }
+glam = { version = "0.34", features = ["serde", "bytemuck"] }
+rayon = "1"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+indexmap = { version = "2", features = ["serde", "rayon"] }
+smallvec = { version = "1", features = ["serde", "union"] }
+bytemuck = { version = "1", features = ["derive"] }
+thiserror = "2"
+wgpu = "31"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "hdr", "bmp", "tiff", "webp"] }
+exr = "1"
+zstd = "0.13"
+gltf = { version = "1", features = ["extras", "names", "KHR_materials_transmission", "KHR_materials_ior", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_lights_punctual"] }
+ufbx = "0.11"
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+numpy = "0.30"
+
+# Geometry code in debug is unusably slow; keep checks, optimise anyway.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
