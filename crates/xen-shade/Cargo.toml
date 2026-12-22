@@ -1,0 +1,16 @@
+[package]
+name = "xen-shade"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xen-core.workspace = true
+bytemuck.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+rayon.workspace = true
+wgpu.workspace = true
+naga = { version = "31", features = ["wgsl-in"] }
