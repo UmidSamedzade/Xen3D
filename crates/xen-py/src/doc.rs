@@ -389,7 +389,7 @@ impl Struct {
         let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); }
         let mut st = self.doc.get().write(); self.check(&st)?;
         if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
-        if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
+        if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); if let Loc::Node(k) = &loc && let Some(t) = tree_mut(&mut st.doc, self.id) && t.nodes.get(k).is_some_and(|n| name == "paired_output" || xen_core::geonodes::socket_keys(&n.idname).iter().any(|x| x == name)) { t.refresh(k); } return Ok(true); }
         if matches!(loc, Loc::Id) { if let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); } }
         Ok(false)
     }

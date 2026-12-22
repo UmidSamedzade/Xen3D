@@ -46,7 +46,7 @@ fn node_new(t: &Bound<'_, Struct>, idname: &str, name: Option<&str>) -> PyResult
 #[pyfunction] fn node_rename(t: &Bound<'_, Struct>, name: &str, to: &str) -> PyResult<String> {
     write(t, |d, id, _| {
         let t = tree_m(d, id)?; let n = unique_name(to, |s| s != name && t.nodes.contains_key(s)); if n == name { return Ok(n); } let (i, _, x) = t.nodes.shift_remove_full(name).ok_or_else(gone)?; t.nodes.shift_insert(i, n.clone(), x);
-        for l in &mut t.links { if l.from_node == name { l.from_node.clone_from(&n); } if l.to_node == name { l.to_node.clone_from(&n); } } if t.active.as_deref() == Some(name) { t.active = Some(n.clone()); } Ok(n)
+        for l in &mut t.links { if l.from_node == name { l.from_node.clone_from(&n); } if l.to_node == name { l.to_node.clone_from(&n); } } for x in t.nodes.values_mut() { if matches!(x.props.values.get("paired_output"), Some(PropValue::Str(p)) if p == name) { x.props.set_raw("paired_output", PropValue::Str(n.clone())); } } if t.active.as_deref() == Some(name) { t.active = Some(n.clone()); } Ok(n)
     })
 }
 #[pyfunction]

@@ -16307,6 +16307,537 @@
 "props": {},
 "type": "GeometryNodeXPBDSolver"
 },
+"NodeClosureInput": {
+"inputs": [],
+"label": "Closure Input",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"props": {
+"paired_output": {
+"readonly": true,
+"target": "Node",
+"type": "POINTER"
+}
+},
+"type": "NodeClosureInput"
+},
+"NodeClosureOutput": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "Closure Output",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Closure",
+"name": "Closure",
+"type": "CLOSURE"
+}
+],
+"props": {
+"active_input_index": {
+"default": 0,
+"type": "INT"
+},
+"active_output_index": {
+"default": 0,
+"type": "INT"
+},
+"define_signature": {
+"default": false,
+"type": "BOOLEAN"
+},
+"input_items": {
+"readonly": true,
+"target": "NodeClosureInputItem",
+"type": "COLLECTION"
+},
+"output_items": {
+"readonly": true,
+"target": "NodeClosureOutputItem",
+"type": "COLLECTION"
+}
+},
+"type": "NodeClosureOutput"
+},
+"NodeCombineBundle": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "Combine Bundle",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+}
+],
+"props": {
+"active_index": {
+"default": 0,
+"type": "INT"
+},
+"bundle_items": {
+"readonly": true,
+"target": "NodeCombineBundleItem",
+"type": "COLLECTION"
+},
+"define_signature": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "NodeCombineBundle"
+},
+"NodeEnableOutput": {
+"inputs": [
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Enable",
+"name": "Enable",
+"type": "BOOLEAN"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": true,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Enable Output",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"data_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"INT",
+"BOOLEAN",
+"VECTOR",
+"RGBA",
+"ROTATION",
+"MATRIX",
+"STRING",
+"MENU",
+"SHADER",
+"OBJECT",
+"IMAGE",
+"GEOMETRY",
+"COLLECTION",
+"TEXTURE",
+"MATERIAL",
+"BUNDLE",
+"CLOSURE",
+"FONT",
+"SCENE",
+"TEXT",
+"MASK",
+"SOUND",
+"INT_VECTOR"
+],
+"type": "ENUM"
+}
+},
+"type": "NodeEnableOutput"
+},
+"NodeEvaluateClosure": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Closure",
+"name": "Closure",
+"type": "CLOSURE"
+},
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "Evaluate Closure",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"props": {
+"active_input_index": {
+"default": 0,
+"type": "INT"
+},
+"active_output_index": {
+"default": 0,
+"type": "INT"
+},
+"define_signature": {
+"default": false,
+"type": "BOOLEAN"
+},
+"input_items": {
+"readonly": true,
+"target": "NodeEvaluateClosureInputItem",
+"type": "COLLECTION"
+},
+"output_items": {
+"readonly": true,
+"target": "NodeEvaluateClosureOutputItem",
+"type": "COLLECTION"
+}
+},
+"type": "NodeEvaluateClosure"
+},
+"NodeGetBundleItem": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+},
+{
+"default": "",
+"enabled": true,
+"hide_value": false,
+"id": "Path",
+"name": "Path",
+"type": "STRING"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Remove",
+"name": "Remove",
+"type": "BOOLEAN"
+}
+],
+"label": "Get Bundle Item",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Item",
+"name": "Item",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Exists",
+"name": "Exists",
+"type": "BOOLEAN"
+}
+],
+"props": {
+"socket_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"INT",
+"BOOLEAN",
+"VECTOR",
+"RGBA",
+"ROTATION",
+"MATRIX",
+"STRING",
+"MENU",
+"SHADER",
+"OBJECT",
+"IMAGE",
+"GEOMETRY",
+"COLLECTION",
+"TEXTURE",
+"MATERIAL",
+"BUNDLE",
+"CLOSURE",
+"FONT",
+"SCENE",
+"TEXT",
+"MASK",
+"SOUND",
+"INT_VECTOR"
+],
+"type": "ENUM"
+},
+"structure_type": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"DYNAMIC",
+"FIELD",
+"GRID",
+"LIST",
+"SINGLE"
+],
+"type": "ENUM"
+}
+},
+"type": "NodeGetBundleItem"
+},
+"NodeImplicitConversion": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "RGBA"
+}
+],
+"label": "Implicit Conversion",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "RGBA"
+}
+],
+"props": {
+"data_type": {
+"default": "RGBA",
+"items": [
+"FLOAT",
+"INT",
+"BOOLEAN",
+"VECTOR",
+"RGBA",
+"ROTATION",
+"MATRIX",
+"STRING",
+"MENU",
+"SHADER",
+"OBJECT",
+"IMAGE",
+"GEOMETRY",
+"COLLECTION",
+"TEXTURE",
+"MATERIAL",
+"BUNDLE",
+"CLOSURE",
+"FONT",
+"SCENE",
+"TEXT",
+"MASK",
+"SOUND",
+"INT_VECTOR"
+],
+"type": "ENUM"
+},
+"socket_idname": {
+"default": "NodeSocketColor",
+"type": "STRING"
+}
+},
+"type": "NodeImplicitConversion"
+},
+"NodeJoinBundle": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+}
+],
+"label": "Join Bundle",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+}
+],
+"props": {},
+"type": "NodeJoinBundle"
+},
+"NodeSeparateBundle": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+}
+],
+"label": "Separate Bundle",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"props": {
+"active_index": {
+"default": 0,
+"type": "INT"
+},
+"bundle_items": {
+"readonly": true,
+"target": "NodeSeparateBundleItem",
+"type": "COLLECTION"
+},
+"define_signature": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "NodeSeparateBundle"
+},
+"NodeStoreBundleItem": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+},
+{
+"default": "",
+"enabled": true,
+"hide_value": false,
+"id": "Path",
+"name": "Path",
+"type": "STRING"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Item",
+"name": "Item",
+"type": "VALUE"
+}
+],
+"label": "Store Bundle Item",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "Bundle",
+"name": "Bundle",
+"type": "BUNDLE"
+}
+],
+"props": {
+"socket_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"INT",
+"BOOLEAN",
+"VECTOR",
+"RGBA",
+"ROTATION",
+"MATRIX",
+"STRING",
+"MENU",
+"SHADER",
+"OBJECT",
+"IMAGE",
+"GEOMETRY",
+"COLLECTION",
+"TEXTURE",
+"MATERIAL",
+"BUNDLE",
+"CLOSURE",
+"FONT",
+"SCENE",
+"TEXT",
+"MASK",
+"SOUND",
+"INT_VECTOR"
+],
+"type": "ENUM"
+},
+"structure_type": {
+"default": "AUTO",
+"items": [
+"AUTO",
+"DYNAMIC",
+"FIELD",
+"GRID",
+"LIST",
+"SINGLE"
+],
+"type": "ENUM"
+}
+},
+"type": "NodeStoreBundleItem"
+},
 "ShaderNodeMapRange": {
 "inputs": [
 {

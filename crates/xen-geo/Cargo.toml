@@ -9,3 +9,11 @@ description = "Geometry nodes: a node tree over fields, run on a whole geometry.
 [dependencies]
 xen-core.workspace = true
 rayon.workspace = true
+xen-shade.workspace = true
+xen-mesh.workspace = true
+xen-modify.workspace = true
+xen-bool.workspace = true
+xen-uv.workspace = true
+xen-sdf = { path = "../xen-sdf" }
+xen-io.workspace = true
+indexmap.workspace = true
