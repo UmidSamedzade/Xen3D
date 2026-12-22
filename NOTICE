@@ -3,5 +3,5 @@ Copyright 2026 UmidSamedzade
 
 Licensed under the Apache License, Version 2.0.
 
-xen-blend: approximate arc cosine from OpenImageIO (fmath.h), Copyright Contributors to the OpenImageIO project, BSD-3-Clause.
-xen-fbx: links ufbx, Copyright Samuli Raivio, MIT / public domain.
+This product includes work derived from Cycles, Copyright 2011-2025 Blender Foundation and Blender Authors, Apache License 2.0,
+and from other projects listed with their licences in THIRD_PARTY.md.

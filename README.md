@@ -1,21 +1,52 @@
 # Xen3D
 
-A headless-first 3D creation engine in Rust, made for AI agents: modelling from code, exact booleans, bevels, UVs, node materials,
-baking, path tracing, rigs and file exchange, without a window, modes or hidden selection state.
+A headless 3D creation engine in Rust, made for AI agents. It models, checks, unwraps, bakes, renders, rigs and exchanges files from code, with no
+window to drive, no modes and no hidden selection. Much of what runs in Blender's Python runs here, starting in a fifth of a second.
 
-> **Under construction.** The data model works and is tested. The other crates are being built; expect gaps until the first release.
+![A drilled, bevelled bracket with an orange knob, path traced](docs/bracket.png)
 
-- **Runs existing `bpy` scripts** through a compatibility layer, and has a stateless native Python API, a CLI and an MCP server.
-- **Measured against Blender 5.2.1**, not asserted to match it: see [the plan](docs/PLAN.md) for the acceptance tests and speed targets.
-- **Out of scope for the first version**: sculpting, simulation, video editing, compositing, writing `.blend` files directly.
+This picture, its six-view sheet and a `.glb` come from [examples/bracket.py](examples/bracket.py) in about six seconds.
 
-Xen3D is an independent project, not affiliated with the Blender Foundation. No Blender source code is included.
+- **Existing `bpy` scripts**: a compatibility layer with `bpy`, `bmesh` and `mathutils`. What it covers, and what it does not, is listed in
+  [SHIM_COVERAGE.md](docs/SHIM_COVERAGE.md). Anything unsupported raises an error with its name rather than being skipped.
+- **A native Python API** of functions on explicit values: [the guide](docs/GUIDE.md).
+- **A command line and an MCP server** for agents, and a viewer for people.
+- **CPU and GPU path tracers** that share one material compiler, compared with Cycles.
+- **Reads** `.blend`, FBX, glTF, OBJ, PLY and STL. **Writes** all of these but `.blend`; `xen convert part.xen part.blend` uses an installed Blender for that.
+
+## Compared with Blender 5.2.1
+Of 146 comparison cases (`tests/compare`), 143 pass. The three that do not: vertex order of `create_uvsphere`, corners of `ADJACENT_FACES` bake
+margins, and denoising at 16 samples, where outlines stay slightly stepped.
+
+| Job | Blender | Xen3D | Faster by |
+|---|---|---|---|
+| start-up to the first line of a script | 1.79 s | 0.22 s | 8x |
+| 200 holes in a plate | 1.76 s | 0.061 s | 29x |
+| bevel of that result (boolean and bevel) | 3.62 s | 0.072 s | 50x |
+| subdivision, 8k to 520k faces | 1.52 s | 0.068 s | 22x |
+| decimate 131k faces to 10 % | 0.80 s | 0.133 s | 6x |
+| GPU still, 1600x1152, 96 samples, denoised | 7.20 s | 4.55 s | 1.6x |
+
+All jobs, with the machine and the targets that were missed: [BENCHMARKS.md](docs/BENCHMARKS.md).
+
+## What it does not do
+- Sculpting, physics simulation, video editing, compositing, geometry nodes on meshes, the SKIN and LATTICE modifiers.
+- Rendering of volumes and motion blur.
+- EEVEE and Workbench are stood in for by the path tracer and the preview; both say so.
+- Built and tested on Windows with an NVIDIA RTX card only. Other systems are untested.
 
 ## Build
-Rust 1.99 or newer.
+Rust 1.99, a C compiler (for `ufbx`) and Python 3.13 with numpy. The GPU path tracer needs Vulkan ray queries; without them the CPU one is used.
 ```
-cargo test -p xen-core
+cargo build --profile dist -p xen-cli -p xen-py
+python tools/install.py
+bin/xen doctor
 ```
+`tools/install.py` copies the program to `bin/` and the Python module to `python/`. Keep the two folders side by side, or point `XEN_PYTHONPATH` at `python/`.
+The first GPU render on a machine waits for the driver to compile kernels: `xen gpu-prepare` does it ahead (about 15 s), and until then renders use the CPU.
+
+Tests: `cargo test --release --workspace`, `python python/tests/test_xen3d.py`, and, with Blender installed, `python tests/compare/run.py`.
 
 ## Licence
-[Apache License 2.0](LICENSE). Third-party notices: [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE). Notices: [NOTICE](NOTICE), [THIRD_PARTY.md](THIRD_PARTY.md). Parts of the renderer follow Cycles, which is under the same licence; no
+GPL-licensed Blender code is included. Xen3D is an independent project, not affiliated with the Blender Foundation.
