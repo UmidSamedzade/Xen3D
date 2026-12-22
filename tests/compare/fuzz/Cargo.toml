@@ -1,0 +1,21 @@
+# Stands alone, so that the workspace never depends on it.
+[workspace]
+
+[package]
+name = "xen-fuzz"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+xen-core = { path = "../../../crates/xen-core" }
+xen-mesh = { path = "../../../crates/xen-mesh" }
+xen-modify = { path = "../../../crates/xen-modify" }
+xen-bool = { path = "../../../crates/xen-bool" }
+xen-uv = { path = "../../../crates/xen-uv" }
+rayon = "1"
+
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
