@@ -5,3 +5,5 @@ pub mod rigid;
 pub mod contact;
 pub mod fabric;
 pub mod tree;
+pub mod cloth;
+pub mod soft;
