@@ -1,0 +1,5 @@
+{
+ "source": "openvdb_reference.py, Blender 5.2.1 (OpenVDB 13.0.0), convertToQuads",
+ "sphere": {"n": 128, "verts": 48578, "faces": 48576, "volume": 4.187036, "area": 12.563083},
+ "bracket": {"n": 256, "verts": 97290, "faces": 97294, "volume": 0.866095, "area": 8.403884}
+}
