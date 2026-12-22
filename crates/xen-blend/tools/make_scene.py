@@ -125,8 +125,11 @@ for t in ('POLY', 'NURBS', 'BEZIER'):
         for i, p in enumerate(pts):
             p.co = (i, math.sin(i), 0, 1)[:len(p.co)]; p.radius = 1 + i * .1; p.tilt = i * .2
             if t == 'BEZIER': p.handle_left_type = ('FREE', 'AUTO', 'VECTOR', 'ALIGNED')[i % 4]; p.handle_right_type = ('ALIGNED', 'FREE', 'AUTO', 'VECTOR')[i % 4]
-        s.use_cyclic_u = dim == '2D'; s.use_endpoint_u = True; s.order_u = 3; s.resolution_u = 7; s.use_smooth = False; c.materials.append(REF['Material']); c.bevel_object = D.objects['PlainCurve'] if 'PlainCurve' in D.objects else None; obj('PlainCurve' if len(D.curves) < 2 else c.name, c)
-t = D.curves.new('Words', 'FONT'); shake(t, 'Words'); t.body = 'Two\nlines ü'; obj('Words', t)
+        s.use_cyclic_u = dim == '2D'; s.use_endpoint_u = True; s.order_u = 3; s.resolution_u = 7; s.use_smooth = False; c.materials.append(REF['Material']); c.bevel_object = D.objects.get('Curve POLY 2D'); obj(c.name, c)
+t = D.curves.new('Words', 'FONT'); shake(t, 'Words'); t.body = 'Two\nlines ü'; t.taper_object = D.objects['Curve POLY 2D']; t.follow_curve = D.objects['Curve NURBS 3D']; obj('Words', t)
+D.curves['Curve BEZIER 3D'].taper_object = D.objects['Curve POLY 2D']
+t = D.curves.new('Styled', 'FONT'); t.body = 'abcd'; t.body_format[1].use_bold = True; t.body_format[2].kerning = .5; obj('Styled', t); t = D.curves.new('Plain', 'FONT'); t.body = 'abcd'; obj('Plain', t)
+for i in (0, 1): t = D.curves.new('Colour %d' % i, 'FONT'); t.body = 'ab'; t.materials.append(REF['Material']); t.materials.append(REF['Material']); t.body_format[1].material_index = i; obj(t.name, t)
 h = D.hair_curves.new('Hair'); h.add_curves([3, 5, 2]); h.points.foreach_set('position', rnd.random(30).astype('f4')); a = h.attributes.new('radius', 'FLOAT', 'POINT'); a.data.foreach_set('value', rnd.random(10).astype('f4')); a = h.attributes.new('surface_uv_coordinate', 'FLOAT2', 'CURVE'); a.data.foreach_set('vector', rnd.random(6).astype('f4')); h.surface = full; h.surface_uv_map = 'UVMap'; h.materials.append(mat); obj('Hair', h)
 # A packed image.
 pk = D.images.new('Packed', 16, 8, alpha=True); pk.pixels.foreach_set(np.linspace(0, 1, 16 * 8 * 4, dtype='f4')); pk.pack(); pk.colorspace_settings.name = 'Non-Color'; pk.alpha_mode = 'CHANNEL_PACKED'; pk.use_fake_user = True

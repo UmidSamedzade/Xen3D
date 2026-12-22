@@ -35,7 +35,8 @@ fn everything_blender_reads_is_read_the_same() {
 #[test]
 fn what_is_skipped_is_named() {
     let (_, notes) = scene();
-    for w in ["line style 'LineStyle' is not imported", "modifier 'My Cloth' of 'Mod CLOTH' is a CLOTH simulation", "collection 'Excluded' is excluded", "changed back/amplitude/period", "muted link"] { assert!(notes.iter().any(|n| n.contains(w)), "no note about {w}: {notes:#?}"); }
+    for w in ["line style 'LineStyle' is not imported", "modifier 'My Cloth' of 'Mod CLOTH' is a CLOTH simulation", "collection 'Excluded' is excluded", "changed back/amplitude/period", "muted link", "curve 'Styled': body_format", "curve 'Colour 1': body_format"] { assert!(notes.iter().any(|n| n.contains(w)), "no note about {w}: {notes:#?}"); }
+    for w in ["Plain", "Colour 0"] { assert!(!notes.iter().any(|n| n.contains(&format!("'{w}': body_format"))), "{w} has no letter styles"); }
 }
 
 #[test]
@@ -46,6 +47,7 @@ fn the_document_is_whole() {
     // A driver that reads a shape key goes through the mesh, which holds the keys here.
     let t = &d.objects.get(d.object_named("Target").unwrap()).unwrap().anim.drivers[0].vars[0].targets[0]; assert_eq!(t.data_path, "shape_keys.key_blocks[\"Blink\"].value"); assert!(matches!(t.id, Some(DataRef::Mesh(_))));
     assert_eq!(d.scene_objects().iter().filter(|o| o.1).count(), d.collections.iter().find(|c| c.1.name == "Inner").unwrap().1.objects.len(), "only the objects in the collection hidden from renders are hidden");
+    let words = d.curves.iter().find(|c| c.1.name == "Words").unwrap().1; for (k, o) in [("taper_object", "Curve POLY 2D"), ("follow_curve", "Curve NURBS 3D")] { assert_eq!(words.props.get(k).and_then(|p| p.as_ref()), Some(DataRef::Object(d.object_named(o).unwrap())), "{k}"); }
     let x = d.objects.get(d.object_named("Empty").unwrap()).unwrap(); assert_eq!(x.custom["group.y.z"], PropValue::Float(2.0)); assert_eq!(x.custom["ints"], PropValue::Floats(vec![1.0, 2.0]));
 }
 
