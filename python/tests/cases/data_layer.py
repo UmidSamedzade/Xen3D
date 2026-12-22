@@ -1,0 +1,33 @@
+import bpy, math
+from mathutils import Vector, Matrix, Euler
+D, C = bpy.data, bpy.context
+fact('start', [D.objects.keys(), D.meshes.keys(), [m for m in D.materials.keys() if m != "Dots Stroke"], D.collections.keys(), C.object.name, C.mode, C.scene.name, C.view_layer.name, [o.name for o in C.selected_objects], C.scene.camera.name])
+fact('scene', [C.scene.frame_start, C.scene.frame_end, C.scene.render.fps, C.scene.render.resolution_x, C.scene.render.engine, C.scene.unit_settings.system, C.scene.unit_settings.scale_length, C.scene.view_settings.view_transform])
+c = D.objects['Cube']; fact('cube', [c.type, c.location, c.rotation_euler, c.scale, c.dimensions, c.rotation_mode, c.data.name, len(c.data.vertices), len(c.data.edges), len(c.data.polygons), len(c.data.loops), [v.co for v in c.data.vertices], [list(p.vertices) for p in c.data.polygons], [e.vertices[:] for e in c.data.edges]])
+fact('cube_uv', [l.uv for l in c.data.uv_layers.active.data]); fact('bound_box', [list(b) for b in c.bound_box])
+fact('cam', [D.cameras[0].lens, D.cameras[0].sensor_width, D.cameras[0].clip_end, D.objects['Camera'].matrix_world]); fact('light', [D.lights[0].type, D.lights[0].energy, D.objects['Light'].matrix_world])
+me = D.meshes.new('Tri'); me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], [], [(0, 1, 2), (0, 2, 3)]); me.update()
+fact('tri', [len(me.vertices), len(me.edges), len(me.loops), [p.normal for p in me.polygons], [p.area for p in me.polygons], [p.center for p in me.polygons], [e.vertices[:] for e in me.edges], [v.normal for v in me.vertices]])
+o = D.objects.new('Tri', me); C.collection.objects.link(o); fact('linked', [o.name in C.scene.objects, o.users_collection[0].name, me.users, o.users])
+for n in range(3): D.objects.new('Tri', None)
+fact('names', [x.name for x in D.objects])
+o.location = (1, 2, 3); fact('stale', o.matrix_world); C.view_layer.update(); fact('fresh', o.matrix_world)
+o.rotation_euler = (math.radians(30), 0.2, 1); o.scale = (1, 2, 3); C.view_layer.update(); fact('m', o.matrix_world); fact('basis', o.matrix_basis)
+p = D.objects.new('P', None); C.collection.objects.link(p); p.location = (0, 0, 5); p.rotation_euler.z = 1; C.view_layer.update(); o.parent = p; C.view_layer.update(); fact('par', o.matrix_world); o.matrix_parent_inverse = p.matrix_world.inverted(); C.view_layer.update(); fact('par2', o.matrix_world); fact('local', o.matrix_local)
+o.matrix_world = Matrix.Translation((1, 1, 1)) @ Matrix.Rotation(.5, 4, 'X'); C.view_layer.update(); fact('setworld', [o.location, o.rotation_euler, o.scale, o.matrix_world]); fact('children', [x.name for x in p.children])
+o['num'] = 3; o['f'] = 1.5; o['s'] = 'x'; o['l'] = [1, 2, 3]; o['d'] = {'a': 1, 'b': [1.0, 2.0]}; fact('custom', [sorted(o.keys()), o['num'], o['f'], o['s'], list(o['l']), o['d'].to_dict(), 'num' in o, o.get('zz', 9)]); del o['num']; fact('custom2', sorted(o.keys()))
+m = D.materials.new('Mat'); fact('mat', [m.use_nodes, m.diffuse_color[:], m.roughness, m.users]); o.data.materials.append(m); o.data.materials.append(None); fact('slots', [len(o.material_slots), o.material_slots[0].name, o.active_material.name, m.users])
+o.data.polygons[1].material_index = 1; fact('mi', [q.material_index for q in o.data.polygons])
+g = o.vertex_groups.new(name='G'); g.add([0, 1], .5, 'REPLACE'); g.add([1], .3, 'ADD'); fact('vg', [g.index, g.weight(1), [[(x.group, x.weight) for x in v.groups] for v in me.vertices]]); attempt('vgmiss', lambda: g.weight(3))
+o.shape_key_add(name='Basis'); k = o.shape_key_add(name='K', from_mix=False); k.data[1].co.x = 5; k.value = .5; fact('sk', [me.shape_keys.key_blocks.keys(), k.value, k.slider_max, k.relative_key.name, me.vertices[1].co]); dg = C.evaluated_depsgraph_get(); fact('skeval', [v.co for v in o.evaluated_get(dg).data.vertices])
+a = me.attributes.new('w', 'FLOAT', 'POINT'); a.data.foreach_set('value', [1, 2, 3, 4]); fact('attr', [a.name, a.domain, a.data_type, [x.value for x in a.data]]); uv = me.uv_layers.new(name='U'); fact('uv', [uv.name, len(uv.data), uv.data[1].uv, uv.active_render])
+import numpy as np
+b = np.zeros(12, 'f4'); me.vertices.foreach_get('co', b); fact('fg', b); t = np.zeros(len(me.polygons), 'i4'); me.polygons.foreach_get('loop_total', t); fact('lt', t)
+me.calc_loop_triangles(); fact('ltris', [x.vertices[:] for x in me.loop_triangles])
+e = p.copy(); fact('copy', [e.name, e.location, len(e.users_collection)]); w = o.copy(); w.data = o.data.copy(); fact('copy2', [w.name, w.data.name, w.data.materials[0].name])
+D.objects.remove(e); fact('removed', 'P.001' in D.objects); attempt('dead', lambda: e.name)
+col = D.collections.new('Col'); C.scene.collection.children.link(col); col.objects.link(o); fact('col', [[x.name for x in col.objects], sorted(x.name for x in o.users_collection), [x.name for x in C.scene.collection.children]]); C.scene.collection.children['Collection'].objects.unlink(o); fact('col2', [x.name for x in o.users_collection])
+attempt('badattr', lambda: o.nonsense); attempt('badenum', lambda: setattr(o, 'rotation_mode', 'FOO')); attempt('badkey', lambda: D.objects['nope']); attempt('badtype', lambda: setattr(o, 'location', 'a')); attempt('badlen', lambda: setattr(o, 'location', (1, 2))); fact('get', D.objects.get('nope'))
+def clear():
+    for x in list(D.objects): D.objects.remove(x, do_unlink=True)
+clear(); fact('cleared', [len(D.objects), len(D.meshes), [x.users for x in D.meshes]]); D.orphans_purge(do_recursive=True); fact('purged', [D.meshes.keys(), D.materials.keys()])

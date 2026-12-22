@@ -1,0 +1,35 @@
+[package]
+name = "xen-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_xen3d"
+crate-type = ["cdylib"]
+
+[dependencies]
+xen-core.workspace = true
+pyo3.workspace = true
+numpy.workspace = true
+glam.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+indexmap.workspace = true
+xen-anim.workspace = true
+bytemuck.workspace = true
+xen-mesh.workspace = true
+xen-io.workspace = true
+xen-render.workspace = true
+xen-eval.workspace = true
+xen-fbx.workspace = true
+xen-blend.workspace = true
+xen-gpu.workspace = true
+xen-uv.workspace = true
+xen-modify.workspace = true
+xen-shade.workspace = true
+xen-bool.workspace = true
+xen-sdf = { path = "../xen-sdf" }
+mimalloc = { version = "0.1", default-features = false }

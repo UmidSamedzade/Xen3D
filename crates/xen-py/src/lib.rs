@@ -1,0 +1,36 @@
+//! `_xen3d`: the native half of the Python packages in python/.
+#![allow(unsafe_op_in_unsafe_fn)] // pyo3's generated wrappers for the buffer protocol
+use pyo3::prelude::*;
+/// Up to a quarter faster than the Windows heap in tests/speed/jobs.py, and never slower.
+#[global_allocator] static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+mod bm;
+mod bridge;
+mod doc;
+mod files;
+mod make;
+mod mesh;
+mod mu;
+mod parts;
+mod prop;
+mod refs;
+/// The evaluation of ramps and curves is private to xen-shade; this compiles the same file here.
+use xen_shade::generated;
+#[path = "../../xen-shade/src/ramp.rs"] #[allow(dead_code)] mod ramp;
+mod rig;
+
+#[pymodule]
+fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    mu::register(m)?;
+    mesh::register(m)?;
+    parts::register(m)?;
+    bridge::register(m)?;
+    files::register(m)?;
+    refs::register(m)?;
+    make::register(m)?;
+    m.add_class::<bm::BMeshCore>()?;
+    m.add("Error", m.py().get_type::<doc::Error>())?;
+    m.add_class::<doc::Doc>()?; m.add_class::<doc::Struct>()?; m.add_class::<doc::Handle>()?;
+    m.add_class::<prop::Prop>()?; m.add_class::<prop::PropArray>()?;
+    m.add_function(wrap_pyfunction!(prop::owned, m)?)?; m.add_function(wrap_pyfunction!(prop::set_hooks, m)?)?; m.add_function(wrap_pyfunction!(prop::wrap_handle, m)?)?;
+    Ok(())
+}
