@@ -1,0 +1,16 @@
+v 0 0 0
+v 1 0 0
+v 1 1 0
+v 0 1 0
+v 0 0 1
+v 1 0 1
+g left wing
+f 1 2 3 4
+g right
+s 1
+f 1 2 6 5
+s 2
+f 2 3 6
+g
+s off
+f 4 3 6 5

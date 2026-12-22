@@ -1,0 +1,39 @@
+mtllib b.mtl
+v 0 0 0
+v 1 0 0
+v 0 1 0
+vt 0 0
+vt 1 0
+vt 0 1
+usemtl all
+f 1/1 2/2 3/3
+usemtl illum3
+f 1/1 2/2 3/3
+usemtl illum0
+f 1/1 2/2 3/3
+usemtl illum1
+f 1/1 2/2 3/3
+usemtl illum2
+f 1/1 2/2 3/3
+usemtl illum4
+f 1/1 2/2 3/3
+usemtl illum5
+f 1/1 2/2 3/3
+usemtl illum6
+f 1/1 2/2 3/3
+usemtl illum7
+f 1/1 2/2 3/3
+usemtl illum9
+f 1/1 2/2 3/3
+usemtl pbr
+f 1/1 2/2 3/3
+usemtl spaces
+f 1/1 2/2 3/3
+usemtl refl
+f 1/1 2/2 3/3
+usemtl proj
+f 1/1 2/2 3/3
+usemtl ns1000
+f 1/1 2/2 3/3
+usemtl nothere
+f 1 2 3

@@ -1,0 +1,32 @@
+# test materials
+newmtl red
+Ns 250.0
+Ka 0.5 0.5 0.5
+Kd 0.8 0.1 0.2
+Ks 0.3 0.3 0.3
+Ke 0.0 0.0 0.0
+Ni 1.45
+d 0.75
+illum 2
+
+newmtl textured
+Kd 1 1 1
+Ns 900
+map_Kd tex.png
+map_Ns tex.png
+map_d tex.png
+map_Bump -bm 0.5 tex.png
+
+newmtl metal
+Ns 360
+Ka 1 1 1
+Kd 0.9 0.8 0.1
+Ks 0.5 0.5 0.5
+Ke 0.5 0.25 0.1
+illum 3
+Pm 0.7
+Pr 0.3
+map_Ke -s 2 2 2 -o 0.1 0.2 0 tex.png
+map_refl tex.png
+
+newmtl plain

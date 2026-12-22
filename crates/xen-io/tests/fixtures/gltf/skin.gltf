@@ -1,0 +1,293 @@
+{
+ "asset": {
+  "version": "2.0"
+ },
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 20,
+   "type": "VEC3",
+   "min": [
+    -0.1,
+    0.0,
+    -0.1
+   ],
+   "max": [
+    0.1,
+    2.0,
+    0.1
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5123,
+   "count": 96,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5121,
+   "count": 20,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 20,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 20,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    0.1,
+    0,
+    0
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 20,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0.0
+   ],
+   "max": [
+    0,
+    0,
+    0.1
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2,
+   "type": "MAT4"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 3,
+   "type": "SCALAR",
+   "min": [
+    0
+   ],
+   "max": [
+    1.0
+   ]
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 6,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 240
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 240,
+   "byteLength": 192
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 432,
+   "byteLength": 80
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 512,
+   "byteLength": 320
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 832,
+   "byteLength": 240
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1072,
+   "byteLength": 240
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1312,
+   "byteLength": 128
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1440,
+   "byteLength": 12
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1452,
+   "byteLength": 48
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1500,
+   "byteLength": 36
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1536,
+   "byteLength": 24
+  }
+ ],
+ "meshes": [
+  {
+   "name": "tube",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "JOINTS_0": 2,
+      "WEIGHTS_0": 3
+     },
+     "indices": 1,
+     "targets": [
+      {
+       "POSITION": 4
+      },
+      {
+       "POSITION": 5
+      }
+     ]
+    }
+   ],
+   "weights": [
+    0.25,
+    0
+   ],
+   "extras": {
+    "targetNames": [
+     "wide",
+     "lean"
+    ]
+   }
+  }
+ ],
+ "nodes": [
+  {
+   "name": "rig",
+   "children": [
+    1,
+    3
+   ]
+  },
+  {
+   "name": "lower",
+   "children": [
+    2
+   ]
+  },
+  {
+   "name": "upper",
+   "translation": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "name": "tubeMesh",
+   "mesh": 0,
+   "skin": 0
+  }
+ ],
+ "skins": [
+  {
+   "joints": [
+    1,
+    2
+   ],
+   "inverseBindMatrices": 6,
+   "name": "rigSkin"
+  }
+ ],
+ "animations": [
+  {
+   "name": "bend",
+   "samplers": [
+    {
+     "input": 7,
+     "output": 8
+    },
+    {
+     "input": 7,
+     "output": 9,
+     "interpolation": "STEP"
+    },
+    {
+     "input": 7,
+     "output": 10
+    }
+   ],
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 2,
+      "path": "rotation"
+     }
+    },
+    {
+     "sampler": 1,
+     "target": {
+      "node": 2,
+      "path": "translation"
+     }
+    },
+    {
+     "sampler": 2,
+     "target": {
+      "node": 3,
+      "path": "weights"
+     }
+    }
+   ]
+  }
+ ],
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 1560,
+   "uri": "skin.bin"
+  }
+ ]
+}

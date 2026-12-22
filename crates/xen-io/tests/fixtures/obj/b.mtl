@@ -1,0 +1,122 @@
+newmtl all
+Kd .5 .5 .5
+map_Kd tex.png
+map_Ks tex.png
+map_Ns tex.png
+map_d tex.png
+map_Ke tex.png
+map_refl tex.png
+map_Ka tex.png
+map_Bump tex.png
+map_Ps tex.png
+map_Pm tex.png
+map_Pr tex.png
+
+newmtl illum3
+illum 3
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+
+newmtl illum0
+illum 0
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum1
+illum 1
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum2
+illum 2
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum4
+illum 4
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum5
+illum 5
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum6
+illum 6
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum7
+illum 7
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl illum9
+illum 9
+Ka .2 .4 .9
+Kd .1 .2 .3
+Ks .1 .2 .9
+Ns 100
+Ni 1.3
+d .5
+
+newmtl pbr
+Kd .1 .2 .3
+Pr 0.2
+Pm 0.9
+Ps 0.4
+Pc 0.6
+Pcr 0.1
+aniso 0.3
+anisor 0.7
+Ke 2 3 4
+Tr 0.25
+Tf .9 .8 .7
+
+newmtl spaces
+map_Kd tex two.png
+bump -bm 2 missing.png
+
+newmtl refl
+refl -type sphere tex.png
+norm tex.png
+
+newmtl proj
+map_Kd -mm 0 1 -s 3 -o 1 -blendu on -clamp on tex.png
+map_Ns -o 0.5 0.5 0.5 -s 1 1 1 tex.png
+
+newmtl ns1000
+Ns 1000
+Ks 1 1 1
+Ni 0.2
+
