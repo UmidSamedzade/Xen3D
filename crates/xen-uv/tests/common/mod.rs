@@ -79,7 +79,7 @@ pub fn random_islands(count: usize, seed: u64) -> Mesh {
         let start = pos.len() as u32;
         for p in &outline {
             pos.push(Vec3::new(p.x, p.y, i as f32));
-            uv.push(Vec2::new(c * p.x - s * p.y, s * p.x + c * p.y) + Vec2::new(i as f32 * 3.0, 0.0));
+            uv.push(Vec2::new(c * p.x - s * p.y, s * p.x + c * p.y) + Vec2::new((i % 32) as f32, (i / 32) as f32) * 1.5);
         }
         faces.push((start..pos.len() as u32).collect::<Vec<_>>());
     }
