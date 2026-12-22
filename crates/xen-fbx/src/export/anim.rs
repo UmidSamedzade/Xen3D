@@ -3,14 +3,13 @@ use rayon::prelude::*;
 use super::scene::{Out, Sample, Space, p, trs_of};
 use super::writer::Node;
 use super::FbxExport;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use xen_anim::path::{self, Tok};
 use xen_core::glam::DVec3;
 use xen_core::*;
 
 /// FBX time units per second.
 const SECOND: f64 = 46_186_158_000.0;
-
-fn escape(s: &str) -> String { s.replace('\\', "\\\\").replace('"', "\\\"") }
 
 /// The keys Blender's simplification keeps: those that moved away from the last kept value (by more than
 /// factor/10000, or factor/1000 of the two magnitudes), with the key before a jump, the first and the last.
@@ -36,31 +35,25 @@ fn simplify(values: &[f32], factor: f32) -> Vec<usize> {
     (0..n).filter(|&i| keep[i]).collect()
 }
 
-fn curve(out: &mut Out, times: &[i64], values: &[f32], factor: f32) -> i64 {
-    let keep = simplify(values, factor);
-    let times: Vec<i64> = keep.iter().map(|&i| times[i]).collect();
-    let values: Vec<f32> = keep.iter().map(|&i| values[i]).collect();
-    let body = Node::new("").leaf("Default", 0.0).leaf("KeyVer", 4008).leaf("KeyTime", times.clone()).leaf("KeyValueFloat", values)
-        // 4: linear interpolation.
-        .leaf("KeyAttrFlags", vec![4i32]).leaf("KeyAttrDataFloat", vec![0.0f32; 4]).leaf("KeyAttrRefCount", vec![times.len() as i32]);
-    out.add("AnimationCurve", "", "AnimCurve", "", body)
-}
-
-/// One curve node on `target`'s property, with a curve per component.
-#[allow(clippy::too_many_arguments)]
-fn channel(out: &mut Out, layer: i64, target: i64, label: &str, property: &str, times: &[i64], components: &[(&str, Vec<f32>)], factor: f32) {
+/// Writes one curve node on the channel's property, with a curve per component.
+fn channel(out: &mut Out, layer: i64, c: Channel) {
     let mut props = Node::new("Properties70");
-    for (c, v) in components { props.push(p(c, "Number", "", "A", [(v.first().copied().unwrap_or(0.0) as f64).into()])); }
-    let node = out.add("AnimationCurveNode", label, "AnimCurveNode", "", Node::new("").child(props));
+    // The property's value outside the animation, which is what Blender writes here and importers fall back on.
+    for ((name, _, _), &value) in c.components.iter().zip(&c.defaults) { props.push(p(name, "Number", "", "A", [(value as f64).into()])); }
+    let node = out.add("AnimationCurveNode", c.label, "AnimCurveNode", "", Node::new("").child(props));
     out.link(node, layer);
-    out.link_prop(node, target, property);
-    for (c, v) in components {
-        let id = curve(out, times, v, factor);
-        out.link_prop(id, node, c);
+    out.link_prop(node, c.target, c.property);
+    for (name, times, values) in c.components {
+        let count = times.len() as i32;
+        let body = Node::new("").leaf("Default", 0.0).leaf("KeyVer", 4008).leaf("KeyTime", times).leaf("KeyValueFloat", values)
+            // 4: linear interpolation.
+            .leaf("KeyAttrFlags", vec![4i32]).leaf("KeyAttrDataFloat", vec![0.0f32; 4]).leaf("KeyAttrRefCount", vec![count]);
+        let id = out.add("AnimationCurve", "", "AnimCurve", "", body);
+        out.link_prop(id, node, name);
     }
 }
 
-/// One stack: which action each listed object plays (none: the scene as it is), over which frames.
+/// One stack: an object playing an action, or (with neither) the scene as it is.
 struct Take {
     label: String,
     /// Objects keyed by this take.
@@ -86,33 +79,46 @@ fn driven(doc: &Document, o: &Object) -> bool {
     data || !o.anim.drivers.is_empty() || !o.constraints.is_empty() || o.pose.values().any(|p| !p.constraints.is_empty())
 }
 
-/// Every action each object can play, and one take of the scene range for what constraints and drivers move.
+/// Whether every channel of the action exists on the object, which is when Blender bakes the pair.
+fn plays(doc: &Document, id: Id<Object>, bones: &HashSet<&str>, action: &Action) -> bool {
+    !action.curves.is_empty() && action.curves.iter().all(|c| {
+        let Ok(tokens) = path::parse(&c.data_path) else { return false };
+        match tokens.as_slice() {
+            [Tok::Attr(a), Tok::Attr(b), Tok::Key(bone), rest @ ..] if a == "pose" && b == "bones" => {
+                bones.contains(bone.as_str()) && (matches!(rest, [Tok::Attr(_)]) || path::check(doc, Some(DataRef::Object(id)), &c.data_path).is_ok())
+            }
+            _ => path::check(doc, Some(DataRef::Object(id)), &c.data_path).is_ok(),
+        }
+    })
+}
+
+/// Every action each animated object can play, ordered by object and action name as Blender writes them (the
+/// first stack is the one importers make active), then one take of the scene range for what only constraints
+/// and drivers move.
 fn takes(doc: &Document, space: &Space, opt: &FbxExport) -> Vec<Take> {
+    let mut objects: Vec<(Id<Object>, &Object)> = space.ids.iter().filter_map(|&id| Some((id, doc.objects.get(id)?))).collect();
+    objects.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    let mut actions: Vec<(Id<Action>, &Action)> = doc.actions.iter().collect();
+    actions.sort_by_cached_key(|(_, a)| (a.name.to_lowercase(), a.name.clone()));
     let mut takes = vec![];
     let mut moved = vec![];
-    for &id in &space.ids {
-        let Some(o) = doc.objects.get(id) else { continue };
-        let armature = match o.data { ObjectData::Armature(a) => doc.armatures.get(a), _ => None };
-        let key_action = match o.data { ObjectData::Mesh(m) => doc.mesh(m).and_then(|m| m.shape_keys.as_ref()).and_then(|k| k.anim.action), _ => None };
-        let mut actions: Vec<Id<Action>> = o.anim.action.into_iter().collect();
-        if let (Some(a), true) = (armature, opt.bake_anim_use_all_actions) {
-            // Every action that drives one of this armature's bones.
-            let prefixes: Vec<String> = a.bones.iter().map(|b| format!("pose.bones[\"{}\"].", escape(&b.name))).collect();
-            for (aid, action) in doc.actions.iter() {
-                if !actions.contains(&aid) && action.curves.iter().any(|c| prefixes.iter().any(|p| c.data_path.starts_with(p.as_str()))) { actions.push(aid); }
-            }
-        }
-        if let Some(k) = key_action && !actions.contains(&k) { actions.push(k); }
+    for (id, o) in objects {
+        let bones: HashSet<&str> = match o.data { ObjectData::Armature(a) => doc.armatures.get(a).into_iter().flat_map(|a| a.bones.iter().map(|b| b.name.as_str())).collect(), _ => HashSet::new() };
+        // Blender looks at objects that have animation data; an armature whose bones an action drives counts too.
+        let animated = o.anim.action.is_some() || !o.anim.drivers.is_empty()
+            || actions.iter().any(|(_, a)| a.curves.iter().any(|c| matches!(path::parse(&c.data_path).as_deref(), Ok([_, _, Tok::Key(b), ..]) if c.data_path.starts_with("pose.bones") && bones.contains(b.as_str()))));
         let before = takes.len();
-        for aid in actions {
-            let Some(action) = doc.actions.get(aid) else { continue };
+        for &(aid, action) in &actions {
+            let wanted = if opt.bake_anim_use_all_actions { animated && plays(doc, id, &bones, action) } else { o.anim.action == Some(aid) };
+            if !wanted { continue; }
             let Some(range) = key_range(action) else { continue };
-            let assign = (Some(aid) != key_action).then_some((id, aid));
-            takes.push(Take { label: format!("{}|{}", o.name, action.name), objects: vec![id], assign, range });
+            takes.push(Take { label: format!("{}|{}", o.name, action.name), objects: vec![id], assign: Some((id, aid)), range });
         }
-        if takes.len() == before && driven(doc, o) { moved.push(id); }
+        if (takes.len() == before || o.anim.action.is_none()) && driven(doc, o) { moved.push(id); }
     }
-    if !moved.is_empty() {
+    // Shape keys that play on their own, when no object take carries them.
+    let shapes = takes.is_empty() && space.ids.iter().any(|&id| shape_mesh(doc, id).and_then(|m| doc.mesh(m)).and_then(|m| m.shape_keys.as_ref()).is_some_and(|k| k.anim.action.is_some()));
+    if !moved.is_empty() || shapes {
         let s = doc.scene.get("Scene");
         let range = (s.i32("frame_start") as f64, s.i32("frame_end").max(s.i32("frame_start")) as f64);
         takes.push(Take { label: doc.scene.name.clone(), objects: moved, assign: None, range });
@@ -120,71 +126,115 @@ fn takes(doc: &Document, space: &Space, opt: &FbxExport) -> Vec<Take> {
     takes
 }
 
+/// The object's mesh datablock, when it has shape keys.
+fn shape_mesh(doc: &Document, id: Id<Object>) -> Option<Id<std::sync::Arc<Mesh>>> {
+    let ObjectData::Mesh(m) = doc.objects.get(id)?.data else { return None };
+    doc.mesh(m)?.shape_keys.as_ref().map(|_| m)
+}
+
+/// The simplified keys of one channel group: the FBX property, and each component's times and values.
+struct Channel { target: i64, label: &'static str, property: &'static str, defaults: Vec<f32>, components: Vec<(&'static str, Vec<i64>, Vec<f32>)> }
+
+fn channel_of(target: i64, label: &'static str, property: &'static str, times: &[i64], components: Vec<(&'static str, Vec<f32>)>, defaults: Vec<f32>, factor: f32) -> Channel {
+    let components = components.into_iter().map(|(name, values)| {
+        let keep = simplify(&values, factor);
+        (name, keep.iter().map(|&i| times[i]).collect(), keep.iter().map(|&i| values[i]).collect())
+    }).collect();
+    Channel { target, label, property, defaults, components }
+}
+
+/// What one take keys, sampled and simplified: nothing of the frames themselves is kept.
+struct Baked { label: String, end: i64, channels: Vec<Channel> }
+
+#[allow(clippy::too_many_arguments)]
+fn sample_take(scene: &mut Document, take: &Take, now: &Sample, space: &Space, models: &HashMap<Id<Object>, i64>, bones: &HashMap<(Id<Object>, String), i64>, shapes: &[(Id<Object>, Id<std::sync::Arc<Mesh>>)], morphs: &HashMap<Id<Object>, HashMap<String, i64>>, fps: f64, opt: &FbxExport, parallel_frames: bool) -> Result<Baked> {
+    let (first, last) = take.range;
+    let step = opt.bake_anim_step as f64;
+    let count = ((last - first) / step + 1e-6).floor() as usize + 1;
+    if count > 1_000_000 { return Err(XenError::invalid(format!("take '{}' spans {count} frames; raise bake_anim_step", take.label))); }
+    let times: Vec<i64> = (0..count).map(|i| (i as f64 * step / fps * SECOND).round() as i64).collect();
+    let mut restore = None;
+    if let Some((id, action)) = take.assign && let Some(o) = scene.objects.get_mut(id) && o.anim.action != Some(action) {
+        restore = Some((id, o.anim.action, std::mem::take(&mut o.anim.action_slot)));
+        o.anim.action = Some(action);
+    }
+    let meshes: Vec<Id<std::sync::Arc<Mesh>>> = shapes.iter().map(|s| s.1).collect();
+    let only = take.assign.map(|a| a.0);
+    let doc: &Document = scene;
+    let at = |i: usize| space.sample(doc, (first + i as f64 * step) as f32, true, only, &meshes);
+    let samples: Result<Vec<Sample>> = if parallel_frames { (0..count).into_par_iter().map(at).collect() } else { (0..count).map(at).collect() };
+    let samples = samples?;
+
+    let factor = opt.bake_anim_simplify_factor;
+    let mut channels = vec![];
+    let transform = |channels: &mut Vec<Channel>, target: i64, current: xen_core::glam::DMat4, locals: &mut dyn Iterator<Item = xen_core::glam::DMat4>| {
+        let mut values: [[Vec<f32>; 3]; 3] = Default::default();
+        let mut previous: Option<DVec3> = None;
+        for m in locals {
+            let (t, r, s) = trs_of(&m, previous);
+            previous = Some(r);
+            for k in 0..3 { values[0][k].push(t[k] as f32); values[1][k].push(r[k] as f32); values[2][k].push(s[k] as f32); }
+        }
+        let (t, r, s) = trs_of(&current, None);
+        let current = [t, r, s];
+        for (kind, (short, property)) in [("T", "Lcl Translation"), ("R", "Lcl Rotation"), ("S", "Lcl Scaling")].into_iter().enumerate() {
+            let [x, y, z] = std::mem::take(&mut values[kind]);
+            channels.push(channel_of(target, short, property, &times, vec![("d|X", x), ("d|Y", y), ("d|Z", z)], (0..3).map(|k| current[kind][k] as f32).collect(), factor));
+        }
+    };
+    for &id in &take.objects {
+        let Some(o) = doc.objects.get(id) else { continue };
+        if let Some(&target) = models.get(&id) { transform(&mut channels, target, space.local(doc, now, id), &mut samples.iter().map(|s| space.local(doc, s, id))); }
+        if let ObjectData::Armature(a) = o.data && let Some(a) = doc.armatures.get(a) {
+            for b in &a.bones {
+                let Some(&target) = bones.get(&(id, b.name.clone())) else { continue };
+                transform(&mut channels, target, space.bone_local(now, id, b), &mut samples.iter().map(|s| space.bone_local(s, id, b)));
+            }
+        }
+    }
+    // Every take carries every shape key, whatever plays on them meanwhile.
+    for &(id, mid) in shapes {
+        let Some(keys) = doc.mesh(mid).and_then(|m| m.shape_keys.as_ref()) else { continue };
+        for (i, key) in keys.keys.iter().enumerate() {
+            let Some(&target) = morphs.get(&id).and_then(|m| m.get(&key.name)) else { continue };
+            let values: Vec<f32> = samples.iter().map(|s| s.shapes.get(&mid).and_then(|v| v.get(i)).copied().unwrap_or(key.value) * 100.0).collect();
+            channels.push(channel_of(target, "DeformPercent", "DeformPercent", &times, vec![("d|DeformPercent", values)], vec![key.value * 100.0], factor));
+        }
+    }
+    if let Some((id, action, slot)) = restore && let Some(o) = scene.objects.get_mut(id) {
+        o.anim.action = action;
+        o.anim.action_slot = slot;
+    }
+    Ok(Baked { label: take.label.clone(), end: times.last().copied().unwrap_or(0), channels })
+}
+
 /// Returns each stack's name and length.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn bake(out: &mut Out, doc: &Document, space: &Space, models: &HashMap<Id<Object>, i64>, bones: &HashMap<(Id<Object>, String), i64>, shapes: &HashMap<Id<Object>, HashMap<String, i64>>, fps: f64, opt: &FbxExport) -> Result<Vec<(String, i64)>> {
+pub(super) fn bake(out: &mut Out, doc: &Document, now: &Sample, space: &Space, models: &HashMap<Id<Object>, i64>, bones: &HashMap<(Id<Object>, String), i64>, morphs: &HashMap<Id<Object>, HashMap<String, i64>>, fps: f64, opt: &FbxExport) -> Result<Vec<(String, i64)>> {
+    let shapes: Vec<(Id<Object>, Id<std::sync::Arc<Mesh>>)> = space.ids.iter().filter(|id| morphs.contains_key(id)).filter_map(|&id| Some((id, shape_mesh(doc, id)?))).collect();
+    let takes = takes(doc, space, opt);
+    let threads = rayon::current_num_threads().max(1);
+    // Copies of the document to assign actions in; only as many as takes run at once.
+    let copies: std::sync::Mutex<Vec<Document>> = Default::default();
     let mut stacks = vec![];
-    // One copy of the document, whose assigned actions change from take to take.
-    let mut scene = doc.clone();
-    for take in takes(doc, space, opt) {
-        let (first, last) = take.range;
-        let step = opt.bake_anim_step as f64;
-        let count = ((last - first) / step + 1e-6).floor() as usize + 1;
-        if count > 1_000_000 { return Err(XenError::invalid(format!("take '{}' spans {count} frames; raise bake_anim_step", take.label))); }
-        let times: Vec<i64> = (0..count).map(|i| (i as f64 * step / fps * SECOND).round() as i64).collect();
-        let mut restore = None;
-        if let Some((id, action)) = take.assign && let Some(o) = scene.objects.get_mut(id) && o.anim.action != Some(action) {
-            restore = Some((id, o.anim.action, std::mem::take(&mut o.anim.action_slot)));
-            o.anim.action = Some(action);
+    // In batches, so that what waits to be written stays small.
+    for batch in takes.chunks(threads * 16) {
+        let baked: Vec<Baked> = batch.par_iter().map(|take| {
+            let spare = copies.lock().ok().and_then(|mut c| c.pop());
+            let mut scene = spare.unwrap_or_else(|| doc.clone());
+            let result = sample_take(&mut scene, take, now, space, models, bones, &shapes, morphs, fps, opt, true);
+            if result.is_ok() && let Ok(mut c) = copies.lock() { c.push(scene); }
+            result
+        }).collect::<Result<_>>()?;
+        for take in baked {
+            let end = take.end;
+            let props = Node::new("Properties70").child(p("LocalStop", "KTime", "Time", "", [end.into()])).child(p("ReferenceStop", "KTime", "Time", "", [end.into()]));
+            let stack = out.add("AnimationStack", &take.label, "AnimStack", "", Node::new("").child(props));
+            let layer = out.add("AnimationLayer", &take.label, "AnimLayer", "", Node::new(""));
+            out.link(layer, stack);
+            for c in take.channels { channel(out, layer, c); }
+            stacks.push((take.label, end));
         }
-        let samples: Vec<Sample> = (0..count).into_par_iter().map(|i| space.sample(&scene, (first + i as f64 * step) as f32, true)).collect::<Result<_>>()?;
-
-        let end = times.last().copied().unwrap_or(0);
-        let props = Node::new("Properties70").child(p("LocalStop", "KTime", "Time", "", [end.into()])).child(p("ReferenceStop", "KTime", "Time", "", [end.into()]));
-        let stack = out.add("AnimationStack", &take.label, "AnimStack", "", Node::new("").child(props));
-        let layer = out.add("AnimationLayer", &take.label, "AnimLayer", "", Node::new(""));
-        out.link(layer, stack);
-
-        let transform = |out: &mut Out, target: i64, locals: &mut dyn Iterator<Item = xen_core::glam::DMat4>| {
-            let mut values: [[Vec<f32>; 3]; 3] = Default::default();
-            let mut previous: Option<DVec3> = None;
-            for m in locals {
-                let (t, r, s) = trs_of(&m, previous);
-                previous = Some(r);
-                for k in 0..3 { values[0][k].push(t[k] as f32); values[1][k].push(r[k] as f32); values[2][k].push(s[k] as f32); }
-            }
-            for (kind, (short, property)) in [("T", "Lcl Translation"), ("R", "Lcl Rotation"), ("S", "Lcl Scaling")].into_iter().enumerate() {
-                let [x, y, z] = std::mem::take(&mut values[kind]);
-                channel(out, layer, target, short, property, &times, &[("d|X", x), ("d|Y", y), ("d|Z", z)], opt.bake_anim_simplify_factor);
-            }
-        };
-        for &id in &take.objects {
-            let Some(o) = scene.objects.get(id) else { continue };
-            if let Some(&target) = models.get(&id) { transform(out, target, &mut samples.iter().map(|s| space.local(&scene, s, id))); }
-            match o.data {
-                ObjectData::Armature(a) => {
-                    let Some(a) = scene.armatures.get(a) else { continue };
-                    for b in &a.bones {
-                        let Some(&target) = bones.get(&(id, b.name.clone())) else { continue };
-                        transform(out, target, &mut samples.iter().map(|s| space.bone_local(s, id, b)));
-                    }
-                }
-                ObjectData::Mesh(mid) => {
-                    let Some(keys) = scene.mesh(mid).and_then(|m| m.shape_keys.as_ref()) else { continue };
-                    for (i, key) in keys.keys.iter().enumerate() {
-                        let Some(&target) = shapes.get(&id).and_then(|m| m.get(&key.name)) else { continue };
-                        let values: Vec<f32> = samples.iter().map(|s| s.shapes.get(&mid).and_then(|v| v.get(i)).copied().unwrap_or(key.value) * 100.0).collect();
-                        channel(out, layer, target, "DeformPercent", "DeformPercent", &times, &[("d|DeformPercent", values)], opt.bake_anim_simplify_factor);
-                    }
-                }
-                _ => {}
-            }
-        }
-        if let Some((id, action, slot)) = restore && let Some(o) = scene.objects.get_mut(id) {
-            o.anim.action = action;
-            o.anim.action_slot = slot;
-        }
-        stacks.push((take.label, end));
     }
     Ok(stacks)
 }

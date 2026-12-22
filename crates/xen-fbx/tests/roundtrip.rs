@@ -80,7 +80,9 @@ fn export_then_import_keeps_the_scene() {
     let o = source.mesh(orig).unwrap();
     assert_eq!((m.verts_len(), m.edges_len(), m.faces_len()), (8, 12, 6));
     assert_eq!(m.corner_vert, o.corner_vert);
-    assert_eq!(m.edges, o.edges);
+    // The same edges in the same order; the file stores each in the direction of its first face.
+    let undirected = |e: &[[u32; 2]]| e.iter().map(|&[a, b]| [a.min(b), a.max(b)]).collect::<Vec<_>>();
+    assert_eq!(undirected(&m.edges), undirected(&o.edges));
     for (a, b) in m.positions.iter().zip(&o.positions) { assert!((*a - *b).length() < 1e-5); }
     for (a, b) in m.uv("Main").unwrap().iter().zip(o.uv("Main").unwrap()) { assert!((*a - *b).length() < 1e-6); }
     assert_eq!(m.attr("Paint").unwrap().data, o.attr("Paint").unwrap().data);
@@ -300,4 +302,28 @@ fn constraints_drivers_cycles_and_easing_are_baked() {
     assert_eq!(follower.len(), 11);
     // frame * 2 at frame 6, in centimetres.
     near(baked(&scene, "Scene", "Driven", "Lcl Translation", 1)[5].1, 1200.0);
+}
+
+#[test]
+fn every_compatible_action_is_a_take_in_blender_order() {
+    let dir = folder("takes");
+    let file = dir.join("t.fbx");
+    let mut doc = Document::new();
+    let slide = |doc: &mut Document, name: &str, path: &str, to: f32| doc.actions.insert(Action { name: name.into(), curves: vec![curve(path, 0, &[(1.0, 0.0), (5.0, to)])], frame_range: None, custom: Default::default() });
+    let (z, a) = (slide(&mut doc, "Zed", "location", 1.0), slide(&mut doc, "alpha", "location", 2.0));
+    // No object has this bone, so no object can play it.
+    slide(&mut doc, "bone", "pose.bones[\"none\"].location", 1.0);
+    for (name, action) in [("b", z), ("C", a)] {
+        let id = doc.add_object(name, ObjectData::Empty);
+        let o = doc.objects.get_mut(id).unwrap();
+        o.anim.action = Some(action);
+        o.anim.action_slot = "OBSlot".into();
+    }
+    write(&doc, &file, &FbxExport::default());
+    let scene = load(&file);
+    let names: Vec<&str> = scene.anim_stacks.iter().map(|s| s.element.name.as_ref()).collect();
+    // Objects by byte order, actions ignoring case.
+    assert_eq!(names, ["C|alpha", "C|Zed", "b|alpha", "b|Zed"]);
+    // Object "b" playing the other object's action moves to 2 units, in centimetres.
+    assert!((baked(&scene, "b|alpha", "b", "Lcl Translation", 0).last().unwrap().1 - 200.0).abs() < 1e-3);
 }

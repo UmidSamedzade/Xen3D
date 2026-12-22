@@ -93,29 +93,38 @@ pub(super) struct Sample {
 impl Space {
     pub fn rest(b: &Bone) -> DMat4 { math::bone_matrix(b.head.as_dvec3(), b.tail.as_dvec3(), b.roll as f64) }
 
-    pub fn sample(&self, doc: &Document, frame: f32, animate: bool) -> Result<Sample> {
+    /// Matrices and shape values at `frame`. With `only`, just what that object's own node, its bones and its
+    /// parent need, which is what one take keys; `meshes` are the datablocks whose shape values are wanted.
+    pub fn sample(&self, doc: &Document, frame: f32, animate: bool, only: Option<Id<Object>>, meshes: &[Id<std::sync::Arc<Mesh>>]) -> Result<Sample> {
         let mut ev = xen_anim::Evaluator::new(doc, frame);
         if !animate { ev = ev.without_animation(); }
-        if animate { ev.settle_all()?; }
         let back = math::inverse(&self.bone);
         let mut out = Sample { objects: HashMap::new(), bones: HashMap::new(), shapes: HashMap::new() };
-        for &id in &self.ids {
+        // Which objects, and for each: every bone, or only the named one.
+        let mut wanted: Vec<(Id<Object>, Option<&str>)> = vec![];
+        match only {
+            None => wanted.extend(self.ids.iter().map(|&id| (id, None))),
+            Some(id) => {
+                wanted.push((id, None));
+                if let Some(o) = doc.objects.get(id) && let (Some(p), bone) = hung_from(doc, o) && self.set.contains(&p) { wanted.push((p, Some(bone.unwrap_or("")))); }
+            }
+        }
+        for (id, one) in wanted {
             let data = doc.objects.get(id).map(|o| o.data).unwrap_or_default();
             let unbake = if self.bake && matches!(data, ObjectData::Mesh(_) | ObjectData::Empty) { math::inverse(&self.global) } else { DMat4::IDENTITY };
             let node = self.global * ev.world(id)? * math::inverse(&fix(data)) * unbake;
             if !node.is_finite() { return Err(XenError::invalid(format!("object '{}' has a transform that is not finite", doc.objects.get(id).map(|o| o.name.as_str()).unwrap_or("?")))); }
             out.objects.insert(id, node);
-            match data {
-                ObjectData::Armature(a) => {
-                    let Some(a) = doc.armatures.get(a) else { continue };
-                    for b in &a.bones {
-                        let i = ev.bone_index(id, &b.name)?;
-                        out.bones.insert((id, b.name.clone()), node * ev.bone(id, i)? * back);
-                    }
+            if let ObjectData::Armature(a) = data && let Some(a) = doc.armatures.get(a) {
+                for b in a.bones.iter().filter(|b| one.is_none_or(|n| n == b.name)) {
+                    let i = ev.bone_index(id, &b.name)?;
+                    out.bones.insert((id, b.name.clone()), node * ev.bone(id, i)? * back);
                 }
-                ObjectData::Mesh(m) => { if let Some(s) = ev.shapes(m) { out.shapes.insert(m, s.values.clone()); } }
-                _ => {}
             }
+        }
+        for &m in meshes {
+            if animate { ev.settle(DataRef::Mesh(m))?; }
+            if let Some(s) = ev.shapes(m) { out.shapes.insert(m, s.values.clone()); }
         }
         Ok(out)
     }
@@ -447,7 +456,7 @@ pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], pa
     let primary = math::axis(&opt.primary_bone_axis).unwrap_or(DVec3::Y);
     let secondary = math::axis(&opt.secondary_bone_axis).unwrap_or(DVec3::X);
     let space = Space { ids: ids.clone(), set: ids.iter().copied().collect(), global: DMat4::from_scale(DVec3::splat(object_scale)) * turn, bone: DMat4::from_mat3(DMat3::from_cols(secondary, primary, secondary.cross(primary))), bake: opt.bake_space_transform };
-    let now = space.sample(doc, doc.scene.frame, false)?;
+    let now = space.sample(doc, doc.scene.frame, false, None, &[])?;
 
     let mut out = Out { objects: vec![], connections: vec![], next: 1_000_000, kinds: Default::default() };
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -608,7 +617,7 @@ pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], pa
     }
 
     let fps = fps_of(doc);
-    let stacks = if opt.bake_anim { anim::bake(&mut out, doc, &space, &models, &bone_models, &channels, fps, opt)? } else { vec![] };
+    let stacks = if opt.bake_anim { anim::bake(&mut out, doc, &now, &space, &models, &bone_models, &channels, fps, opt)? } else { vec![] };
 
     let time_mode = [(120.0, 1), (100.0, 2), (60.0, 3), (50.0, 4), (48.0, 5), (30.0, 6), (25.0, 10), (24.0, 11), (1000.0, 12), (96.0, 15), (72.0, 16)].iter().find(|x| (x.0 - fps).abs() < 1e-6).map(|x| x.1).unwrap_or(14);
     let axis_prop = |v: DVec3| { let a = v.abs(); let i = if a.x > 0.5 { 0 } else if a.y > 0.5 { 1 } else { 2 }; (i, if v[i as usize] < 0.0 { -1 } else { 1 }) };
