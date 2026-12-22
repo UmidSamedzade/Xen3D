@@ -434,7 +434,7 @@ fn material(out: &mut Out, doc: &Document, id: Id<Material>, images: &mut Images
 
 pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], path: &Path, opt: &FbxExport) -> Result<Vec<Node>> {
     let chosen: Vec<Id<Object>> = if objects.is_empty() { doc.scene_objects().into_iter().map(|x| x.0).collect() } else { objects.to_vec() };
-    let wanted = |o: &Object| opt.object_types.iter().any(|t| t == match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Armature(_) => "ARMATURE", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Curve(_) => "OTHER" });
+    let wanted = |o: &Object| opt.object_types.iter().any(|t| t == match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Armature(_) => "ARMATURE", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Curve(_) | ObjectData::Block(_) => "OTHER" });
     let mut ids = vec![];
     for id in chosen {
         let o = doc.objects.get(id).ok_or_else(|| XenError::not_found("an object given to FBX export"))?;

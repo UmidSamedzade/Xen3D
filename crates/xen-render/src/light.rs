@@ -200,7 +200,7 @@ mod tests {
     use xen_core::{Document, Mat4, ObjectData, PropValue};
     fn lamp(kind: &str, m: Mat4, set: &[(&str, PropValue)]) -> Lamp {
         let mut d = Document::new(); let l = d.new_light("l", kind).unwrap(); let object = d.add_object("l", ObjectData::Light(l)); let light = d.lights.get_mut(l).unwrap(); light.props.set("energy", 100.0).unwrap(); for (k, v) in set { light.props.set(k, v.clone()).unwrap(); }
-        Lamp::new(&EvalLight { object, light: light.clone(), matrix: m, visibility: Default::default(), hide_render: false }, 0, 0)
+        Lamp::new(&EvalLight { more: Default::default(), object, light: light.clone(), matrix: m, visibility: Default::default(), hide_render: false }, 0, 0)
     }
     /// Irradiance at a point by sampling the lamp, and by shooting rays at it.
     fn both(l: &Lamp, p: Vec3, n: Vec3) -> (f32, f32) {

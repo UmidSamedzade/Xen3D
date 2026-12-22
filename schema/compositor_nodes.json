@@ -1,0 +1,8604 @@
+{
+"CompositorNodeAlphaOver": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Background",
+"name": "Background",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Foreground",
+"name": "Foreground",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": "Over",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Straight Alpha",
+"name": "Straight Alpha",
+"type": "BOOLEAN"
+}
+],
+"label": "Alpha Over",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "ALPHAOVER"
+},
+"CompositorNodeAntiAliasing": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.20000000298023224,
+"enabled": true,
+"hide_value": false,
+"id": "Threshold",
+"name": "Threshold",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Contrast Limit",
+"name": "Contrast Limit",
+"type": "VALUE"
+},
+{
+"default": 0.25,
+"enabled": true,
+"hide_value": false,
+"id": "Corner Rounding",
+"name": "Corner Rounding",
+"type": "VALUE"
+}
+],
+"label": "Anti-Aliasing",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "ANTIALIASING"
+},
+"CompositorNodeBilateralblur": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Determinator",
+"name": "Determinator",
+"type": "RGBA"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "INT"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Threshold",
+"name": "Threshold",
+"type": "VALUE"
+}
+],
+"label": "Bilateral Blur",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BILATERALBLUR"
+},
+"CompositorNodeBlankImage": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": [
+1920,
+1080
+],
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "INT_VECTOR"
+}
+],
+"label": "Blank Image",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "CompositorNodeBlankImage"
+},
+"CompositorNodeBlur": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VECTOR"
+},
+{
+"default": "Gaussian",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Extend Bounds",
+"name": "Extend Bounds",
+"type": "BOOLEAN"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Separable",
+"name": "Separable",
+"type": "BOOLEAN"
+}
+],
+"label": "Blur",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BLUR"
+},
+"CompositorNodeBokehBlur": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Bokeh",
+"name": "Bokeh",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Extend Bounds",
+"name": "Extend Bounds",
+"type": "BOOLEAN"
+}
+],
+"label": "Bokeh Blur",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BOKEHBLUR"
+},
+"CompositorNodeBokehImage": {
+"inputs": [
+{
+"default": 5,
+"enabled": true,
+"hide_value": false,
+"id": "Flaps",
+"name": "Flaps",
+"type": "INT"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Angle",
+"name": "Angle",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Roundness",
+"name": "Roundness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Catadioptric Size",
+"name": "Catadioptric Size",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Color Shift",
+"name": "Color Shift",
+"type": "VALUE"
+}
+],
+"label": "Bokeh Image",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BOKEHIMAGE"
+},
+"CompositorNodeBoxMask": {
+"inputs": [
+{
+"default": "Add",
+"enabled": true,
+"hide_value": false,
+"id": "Operation",
+"name": "Operation",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": [
+0.20000000298023224,
+0.10000000149011612
+],
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+}
+],
+"label": "Box Mask",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "BOXMASK"
+},
+"CompositorNodeBrightContrast": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Bright",
+"name": "Brightness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Contrast",
+"name": "Contrast",
+"type": "VALUE"
+}
+],
+"label": "Brightness/Contrast",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BRIGHTCONTRAST"
+},
+"CompositorNodeChannelMatte": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Minimum",
+"name": "Minimum",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Maximum",
+"name": "Maximum",
+"type": "VALUE"
+},
+{
+"default": "RGB",
+"enabled": true,
+"hide_value": false,
+"id": "Color Space",
+"name": "Color Space",
+"type": "MENU"
+},
+{
+"default": "G",
+"enabled": true,
+"hide_value": false,
+"id": "RGB Key Channel",
+"name": "RGB Key Channel",
+"type": "MENU"
+},
+{
+"default": "H",
+"enabled": true,
+"hide_value": false,
+"id": "HSV Key Channel",
+"name": "HSV Key Channel",
+"type": "MENU"
+},
+{
+"default": "V",
+"enabled": true,
+"hide_value": false,
+"id": "YUV Key Channel",
+"name": "YUV Key Channel",
+"type": "MENU"
+},
+{
+"default": "Cr",
+"enabled": true,
+"hide_value": false,
+"id": "YCbCr Key Channel",
+"name": "YCbCr Key Channel",
+"type": "MENU"
+},
+{
+"default": "Max",
+"enabled": true,
+"hide_value": false,
+"id": "Limit Method",
+"name": "Limit Method",
+"type": "MENU"
+},
+{
+"default": "R",
+"enabled": true,
+"hide_value": false,
+"id": "RGB Limit Channel",
+"name": "RGB Limit Channel",
+"type": "MENU"
+},
+{
+"default": "S",
+"enabled": true,
+"hide_value": false,
+"id": "HSV Limit Channel",
+"name": "HSV Limit Channel",
+"type": "MENU"
+},
+{
+"default": "U",
+"enabled": true,
+"hide_value": false,
+"id": "YUV Limit Channel",
+"name": "YUV Limit Channel",
+"type": "MENU"
+},
+{
+"default": "Cb",
+"enabled": true,
+"hide_value": false,
+"id": "YCbCr Limit Channel",
+"name": "YCbCr Limit Channel",
+"type": "MENU"
+}
+],
+"label": "Channel Key",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "CHANNEL_MATTE"
+},
+"CompositorNodeChromaMatte": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Key Color",
+"name": "Key Color",
+"type": "RGBA"
+},
+{
+"default": 0.1745329201221466,
+"enabled": true,
+"hide_value": false,
+"id": "Minimum",
+"name": "Minimum",
+"type": "VALUE"
+},
+{
+"default": 0.5235987901687622,
+"enabled": true,
+"hide_value": false,
+"id": "Maximum",
+"name": "Maximum",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Falloff",
+"name": "Falloff",
+"type": "VALUE"
+}
+],
+"label": "Chroma Key",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "CHROMA_MATTE"
+},
+"CompositorNodeColorBalance": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": "Lift/Gamma/Gain",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Base Lift",
+"name": "Lift",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color Lift",
+"name": "Lift",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Base Gamma",
+"name": "Gamma",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color Gamma",
+"name": "Gamma",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Base Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color Gain",
+"name": "Gain",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Base Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color Offset",
+"name": "Offset",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Base Power",
+"name": "Power",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color Power",
+"name": "Power",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Base Slope",
+"name": "Slope",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color Slope",
+"name": "Slope",
+"type": "RGBA"
+},
+{
+"default": 6500.0,
+"enabled": true,
+"hide_value": false,
+"id": "Input Temperature",
+"name": "Temperature",
+"type": "VALUE"
+},
+{
+"default": 10.0,
+"enabled": true,
+"hide_value": false,
+"id": "Input Tint",
+"name": "Tint",
+"type": "VALUE"
+},
+{
+"default": 6500.0,
+"enabled": true,
+"hide_value": false,
+"id": "Output Temperature",
+"name": "Temperature",
+"type": "VALUE"
+},
+{
+"default": 10.0,
+"enabled": true,
+"hide_value": false,
+"id": "Output Tint",
+"name": "Tint",
+"type": "VALUE"
+}
+],
+"label": "Color Balance",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"input_whitepoint": {
+"default": [
+0.9993047714233398,
+1.0003489255905151,
+0.9985780119895935
+],
+"type": "FLOAT"
+},
+"output_whitepoint": {
+"default": [
+0.9993047714233398,
+1.0003489255905151,
+0.9985780119895935
+],
+"type": "FLOAT"
+}
+},
+"type": "COLORBALANCE"
+},
+"CompositorNodeColorCorrection": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Master Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Master Contrast",
+"name": "Contrast",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Master Gamma",
+"name": "Gamma",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Master Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Master Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Contrast",
+"name": "Contrast",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Gamma",
+"name": "Gamma",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones Contrast",
+"name": "Contrast",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones Gamma",
+"name": "Gamma",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Shadows Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Shadows Contrast",
+"name": "Contrast",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Shadows Gamma",
+"name": "Gamma",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Shadows Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Shadows Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 0.20000000298023224,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones Start",
+"name": "Midtones Start",
+"type": "VALUE"
+},
+{
+"default": 0.699999988079071,
+"enabled": true,
+"hide_value": false,
+"id": "Midtones End",
+"name": "Midtones End",
+"type": "VALUE"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Apply On Red",
+"name": "Red",
+"type": "BOOLEAN"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Apply On Green",
+"name": "Green",
+"type": "BOOLEAN"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Apply On Blue",
+"name": "Blue",
+"type": "BOOLEAN"
+}
+],
+"label": "Color Correction",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "COLORCORRECTION"
+},
+"CompositorNodeColorMatte": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Key Color",
+"name": "Key Color",
+"type": "RGBA"
+},
+{
+"default": 0.009999999776482582,
+"enabled": true,
+"hide_value": false,
+"id": "Hue",
+"name": "Hue",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Color Key",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "COLOR_MATTE"
+},
+"CompositorNodeColorSpill": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": "G",
+"enabled": true,
+"hide_value": false,
+"id": "Spill Channel",
+"name": "Spill Channel",
+"type": "MENU"
+},
+{
+"default": "Single",
+"enabled": true,
+"hide_value": false,
+"id": "Limit Method",
+"name": "Limit Method",
+"type": "MENU"
+},
+{
+"default": "R",
+"enabled": true,
+"hide_value": false,
+"id": "Limit Channel",
+"name": "Limit Channel",
+"type": "MENU"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Limit Strength",
+"name": "Limit Strength",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Use Spill Strength",
+"name": "Use Spill Strength",
+"type": "BOOLEAN"
+},
+{
+"default": [
+0.0,
+1.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Spill Strength",
+"name": "Strength",
+"type": "RGBA"
+}
+],
+"label": "Color Spill",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "COLOR_SPILL"
+},
+"CompositorNodeCombineColor": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Red",
+"name": "Red",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Green",
+"name": "Green",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Blue",
+"name": "Blue",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"label": "Combine Color",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"mode": {
+"default": "RGB",
+"items": [
+"RGB",
+"HSV",
+"HSL",
+"YCC",
+"YUV"
+],
+"type": "ENUM"
+},
+"ycc_mode": {
+"default": "ITUBT709",
+"items": [
+"ITUBT601",
+"ITUBT709",
+"JFIF"
+],
+"type": "ENUM"
+}
+},
+"type": "COMBINE_COLOR"
+},
+"CompositorNodeConvertColorSpace": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Convert Colorspace",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"from_color_space": {
+"default": "scene_linear",
+"items": [
+"ACES 1.3 sRGB",
+"ACES 2.0 sRGB",
+"ACES2065-1",
+"ACEScc",
+"ACEScct",
+"ACEScg",
+"ADX10",
+"ADX16",
+"ARRI LogC3 (EI800)",
+"ARRI LogC4",
+"AgX Base sRGB",
+"AgX Log",
+"Apple Log",
+"Apple Log 2",
+"BMDFilm WideGamut Gen5",
+"CanonLog2 CinemaGamut D55",
+"CanonLog3 CinemaGamut D55",
+"D-Log D-Gamut",
+"DaVinci Intermediate WideGamut",
+"Display P3",
+"Filmic Log",
+"Filmic sRGB",
+"Gamma 1.8 Encoded Rec.709",
+"Gamma 2.2 Encoded AP1",
+"Gamma 2.2 Encoded AdobeRGB",
+"Gamma 2.2 Encoded Rec.709",
+"Gamma 2.4 Encoded Rec.709",
+"Khronos PBR Neutral sRGB",
+"Linear ARRI Wide Gamut 3",
+"Linear ARRI Wide Gamut 4",
+"Linear Adobe RGB",
+"Linear Apple Wide Gamut",
+"Linear BMD WideGamut Gen5",
+"Linear CIE-XYZ D65",
+"Linear CIE-XYZ E",
+"Linear CinemaGamut D55",
+"Linear D-Gamut",
+"Linear DCI-P3 D65",
+"Linear DaVinci WideGamut",
+"Linear FilmLight E-Gamut",
+"Linear REDWideGamutRGB",
+"Linear Rec.2020",
+"Linear Rec.709",
+"Linear S-Gamut3",
+"Linear S-Gamut3.Cine",
+"Linear V-Gamut",
+"Linear Venice S-Gamut3",
+"Linear Venice S-Gamut3.Cine",
+"Log3G10 REDWideGamutRGB",
+"Non-Color",
+"Rec.1886",
+"Rec.2020",
+"Rec.2100-HLG",
+"Rec.2100-PQ",
+"S-Log3 S-Gamut3",
+"S-Log3 S-Gamut3.Cine",
+"S-Log3 Venice S-Gamut3",
+"S-Log3 Venice S-Gamut3.Cine",
+"V-Log V-Gamut",
+"sRGB",
+"sRGB Encoded AP1",
+"sRGB Encoded P3-D65",
+"scene_linear",
+"NONE"
+],
+"type": "ENUM"
+},
+"to_color_space": {
+"default": "scene_linear",
+"items": [
+"ACES 1.3 sRGB",
+"ACES 2.0 sRGB",
+"ACES2065-1",
+"ACEScc",
+"ACEScct",
+"ACEScg",
+"ADX10",
+"ADX16",
+"ARRI LogC3 (EI800)",
+"ARRI LogC4",
+"AgX Base sRGB",
+"AgX Log",
+"Apple Log",
+"Apple Log 2",
+"BMDFilm WideGamut Gen5",
+"CanonLog2 CinemaGamut D55",
+"CanonLog3 CinemaGamut D55",
+"D-Log D-Gamut",
+"DaVinci Intermediate WideGamut",
+"Display P3",
+"Filmic Log",
+"Filmic sRGB",
+"Gamma 1.8 Encoded Rec.709",
+"Gamma 2.2 Encoded AP1",
+"Gamma 2.2 Encoded AdobeRGB",
+"Gamma 2.2 Encoded Rec.709",
+"Gamma 2.4 Encoded Rec.709",
+"Khronos PBR Neutral sRGB",
+"Linear ARRI Wide Gamut 3",
+"Linear ARRI Wide Gamut 4",
+"Linear Adobe RGB",
+"Linear Apple Wide Gamut",
+"Linear BMD WideGamut Gen5",
+"Linear CIE-XYZ D65",
+"Linear CIE-XYZ E",
+"Linear CinemaGamut D55",
+"Linear D-Gamut",
+"Linear DCI-P3 D65",
+"Linear DaVinci WideGamut",
+"Linear FilmLight E-Gamut",
+"Linear REDWideGamutRGB",
+"Linear Rec.2020",
+"Linear Rec.709",
+"Linear S-Gamut3",
+"Linear S-Gamut3.Cine",
+"Linear V-Gamut",
+"Linear Venice S-Gamut3",
+"Linear Venice S-Gamut3.Cine",
+"Log3G10 REDWideGamutRGB",
+"Non-Color",
+"Rec.1886",
+"Rec.2020",
+"Rec.2100-HLG",
+"Rec.2100-PQ",
+"S-Log3 S-Gamut3",
+"S-Log3 S-Gamut3.Cine",
+"S-Log3 Venice S-Gamut3",
+"S-Log3 Venice S-Gamut3.Cine",
+"V-Log V-Gamut",
+"sRGB",
+"sRGB Encoded AP1",
+"sRGB Encoded P3-D65",
+"scene_linear",
+"NONE"
+],
+"type": "ENUM"
+}
+},
+"type": "CONVERT_COLORSPACE"
+},
+"CompositorNodeConvertToDisplay": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Invert",
+"name": "Invert",
+"type": "BOOLEAN"
+}
+],
+"label": "Convert to Display",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"display_settings": {
+"readonly": true,
+"target": "ColorManagedDisplaySettings",
+"type": "POINTER"
+},
+"view_settings": {
+"readonly": true,
+"target": "ColorManagedViewSettings",
+"type": "POINTER"
+}
+},
+"type": "CONVERT_TO_DISPLAY"
+},
+"CompositorNodeConvolve": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "Float",
+"enabled": true,
+"hide_value": false,
+"id": "Kernel Data Type",
+"name": "Kernel Data Type",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": true,
+"id": "Float Kernel",
+"name": "Kernel",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Color Kernel",
+"name": "Kernel",
+"type": "RGBA"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Normalize Kernel",
+"name": "Normalize Kernel",
+"type": "BOOLEAN"
+}
+],
+"label": "Convolve",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "CompositorNodeConvolve"
+},
+"CompositorNodeCornerPin": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Upper Left",
+"name": "Upper Left",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Upper Right",
+"name": "Upper Right",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Lower Left",
+"name": "Lower Left",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Lower Right",
+"name": "Lower Right",
+"type": "VECTOR"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Corner Pin",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Plane",
+"name": "Plane",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "CORNERPIN"
+},
+"CompositorNodeCrop": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "INT"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "INT"
+},
+{
+"default": 1920,
+"enabled": true,
+"hide_value": false,
+"id": "Width",
+"name": "Width",
+"type": "INT"
+},
+{
+"default": 1080,
+"enabled": true,
+"hide_value": false,
+"id": "Height",
+"name": "Height",
+"type": "INT"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha Crop",
+"name": "Alpha Crop",
+"type": "BOOLEAN"
+}
+],
+"label": "Crop",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "CROP"
+},
+"CompositorNodeCryptomatte": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Crypto 00",
+"name": "Crypto 00",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Crypto 01",
+"name": "Crypto 01",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Crypto 02",
+"name": "Crypto 02",
+"type": "RGBA"
+}
+],
+"label": "Cryptomatte (Legacy)",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Pick",
+"name": "Pick",
+"type": "RGBA"
+}
+],
+"props": {
+"add": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"matte_id": {
+"default": "",
+"type": "STRING"
+},
+"remove": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+}
+},
+"type": "CRYPTOMATTE"
+},
+"CompositorNodeCryptomatteV2": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Cryptomatte",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Pick",
+"name": "Pick",
+"type": "RGBA"
+}
+],
+"props": {
+"add": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"entries": {
+"readonly": true,
+"target": "CryptomatteEntry",
+"type": "COLLECTION"
+},
+"frame_duration": {
+"default": 0,
+"type": "INT"
+},
+"frame_offset": {
+"default": 0,
+"type": "INT"
+},
+"frame_start": {
+"default": 0,
+"type": "INT"
+},
+"has_layers": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"has_views": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"image": {
+"target": "Image",
+"type": "POINTER"
+},
+"layer": {
+"default": "",
+"items": [
+"PLACEHOLDER"
+],
+"type": "ENUM"
+},
+"layer_name": {
+"default": "ViewLayer.CryptoObject",
+"items": [
+"CryptoObject",
+"CryptoMaterial",
+"CryptoAsset",
+"ViewLayer.CryptoObject",
+"ViewLayer.CryptoAsset",
+"ViewLayer.CryptoMaterial"
+],
+"type": "ENUM"
+},
+"matte_id": {
+"default": "",
+"type": "STRING"
+},
+"remove": {
+"default": [
+1.0,
+1.0,
+1.0
+],
+"type": "FLOAT"
+},
+"scene": {
+"target": "Scene",
+"type": "POINTER"
+},
+"source": {
+"default": "RENDER",
+"items": [
+"RENDER",
+"IMAGE"
+],
+"type": "ENUM"
+},
+"use_auto_refresh": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_cyclic": {
+"default": false,
+"type": "BOOLEAN"
+},
+"view": {
+"default": "",
+"items": [
+"ALL"
+],
+"type": "ENUM"
+}
+},
+"type": "CRYPTOMATTE_V2"
+},
+"CompositorNodeCurveRGB": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Black Level",
+"name": "Black Level",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "White Level",
+"name": "White Level",
+"type": "RGBA"
+}
+],
+"label": "RGB Curves",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_RGB"
+},
+"CompositorNodeDBlur": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1,
+"enabled": true,
+"hide_value": false,
+"id": "Samples",
+"name": "Samples",
+"type": "INT"
+},
+{
+"default": [
+0.5,
+0.5
+],
+"enabled": true,
+"hide_value": false,
+"id": "Center",
+"name": "Center",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Translation Amount",
+"name": "Amount",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Translation Direction",
+"name": "Direction",
+"type": "VALUE"
+}
+],
+"label": "Directional Blur",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "DBLUR"
+},
+"CompositorNodeDefocus": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Z",
+"name": "Z",
+"type": "VALUE"
+}
+],
+"label": "Defocus",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"angle": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"blur_max": {
+"default": 16.0,
+"type": "FLOAT"
+},
+"bokeh": {
+"default": "CIRCLE",
+"items": [
+"OCTAGON",
+"HEPTAGON",
+"HEXAGON",
+"PENTAGON",
+"SQUARE",
+"TRIANGLE",
+"CIRCLE"
+],
+"type": "ENUM"
+},
+"f_stop": {
+"default": 128.0,
+"type": "FLOAT"
+},
+"scene": {
+"target": "Scene",
+"type": "POINTER"
+},
+"use_zbuffer": {
+"default": false,
+"type": "BOOLEAN"
+},
+"z_scale": {
+"default": 1.0,
+"type": "FLOAT"
+}
+},
+"type": "DEFOCUS"
+},
+"CompositorNodeDenoise": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Albedo",
+"name": "Albedo",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "HDR",
+"name": "HDR",
+"type": "BOOLEAN"
+},
+{
+"default": "Accurate",
+"enabled": true,
+"hide_value": false,
+"id": "Prefilter",
+"name": "Prefilter",
+"type": "MENU"
+},
+{
+"default": "Follow Scene",
+"enabled": true,
+"hide_value": false,
+"id": "Quality",
+"name": "Quality",
+"type": "MENU"
+}
+],
+"label": "Denoise",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "DENOISE"
+},
+"CompositorNodeDespeckle": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Color Threshold",
+"name": "Color Threshold",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Neighbor Threshold",
+"name": "Neighbor Threshold",
+"type": "VALUE"
+}
+],
+"label": "Despeckle",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "DESPECKLE"
+},
+"CompositorNodeDiffMatte": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image 1",
+"name": "Image 1",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image 2",
+"name": "Image 2",
+"type": "RGBA"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Tolerance",
+"name": "Tolerance",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Falloff",
+"name": "Falloff",
+"type": "VALUE"
+}
+],
+"label": "Difference Key",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "DIFF_MATTE"
+},
+"CompositorNodeDilateErode": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "INT"
+},
+{
+"default": "Steps",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Falloff Size",
+"name": "Falloff Size",
+"type": "VALUE"
+},
+{
+"default": "Smooth",
+"enabled": true,
+"hide_value": false,
+"id": "Falloff",
+"name": "Falloff",
+"type": "MENU"
+}
+],
+"label": "Dilate/Erode",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "DILATEERODE"
+},
+"CompositorNodeDisplace": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Displacement",
+"name": "Displacement",
+"type": "VECTOR"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Displace",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "DISPLACE"
+},
+"CompositorNodeDistanceMatte": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Key Color",
+"name": "Key Color",
+"type": "RGBA"
+},
+{
+"default": "RGB",
+"enabled": true,
+"hide_value": false,
+"id": "Color Space",
+"name": "Color Space",
+"type": "MENU"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Tolerance",
+"name": "Tolerance",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Falloff",
+"name": "Falloff",
+"type": "VALUE"
+}
+],
+"label": "Distance Key",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "DISTANCE_MATTE"
+},
+"CompositorNodeDoubleEdgeMask": {
+"inputs": [
+{
+"default": 0.800000011920929,
+"enabled": true,
+"hide_value": false,
+"id": "Outer Mask",
+"name": "Outer Mask",
+"type": "VALUE"
+},
+{
+"default": 0.800000011920929,
+"enabled": true,
+"hide_value": false,
+"id": "Inner Mask",
+"name": "Inner Mask",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Image Edges",
+"name": "Image Edges",
+"type": "BOOLEAN"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Only Inside Outer",
+"name": "Only Inside Outer",
+"type": "BOOLEAN"
+}
+],
+"label": "Double Edge Mask",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "DOUBLEEDGEMASK"
+},
+"CompositorNodeEllipseMask": {
+"inputs": [
+{
+"default": "Add",
+"enabled": true,
+"hide_value": false,
+"id": "Operation",
+"name": "Operation",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": [
+0.20000000298023224,
+0.10000000149011612
+],
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+}
+],
+"label": "Ellipse Mask",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "ELLIPSEMASK"
+},
+"CompositorNodeExposure": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Exposure",
+"name": "Exposure",
+"type": "VALUE"
+}
+],
+"label": "Exposure",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "EXPOSURE"
+},
+"CompositorNodeFilter": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": "Soften",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+}
+],
+"label": "Filter",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "FILTER"
+},
+"CompositorNodeFlip": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Flip X",
+"name": "Flip X",
+"type": "BOOLEAN"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Flip Y",
+"name": "Flip Y",
+"type": "BOOLEAN"
+}
+],
+"label": "Flip",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "FLIP"
+},
+"CompositorNodeGlare": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "Streaks",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": "Medium",
+"enabled": true,
+"hide_value": false,
+"id": "Quality",
+"name": "Quality",
+"type": "MENU"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Threshold",
+"name": "Threshold",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Highlights Smoothness",
+"name": "Smoothness",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Clamp Highlights",
+"name": "Clamp",
+"type": "BOOLEAN"
+},
+{
+"default": 10.0,
+"enabled": true,
+"hide_value": false,
+"id": "Maximum Highlights",
+"name": "Maximum",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Tint",
+"name": "Tint",
+"type": "RGBA"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+},
+{
+"default": 4,
+"enabled": true,
+"hide_value": false,
+"id": "Streaks",
+"name": "Streaks",
+"type": "INT"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Streaks Angle",
+"name": "Streaks Angle",
+"type": "VALUE"
+},
+{
+"default": 3,
+"enabled": true,
+"hide_value": false,
+"id": "Iterations",
+"name": "Iterations",
+"type": "INT"
+},
+{
+"default": 0.8999999761581421,
+"enabled": true,
+"hide_value": false,
+"id": "Fade",
+"name": "Fade",
+"type": "VALUE"
+},
+{
+"default": 0.25,
+"enabled": true,
+"hide_value": false,
+"id": "Color Modulation",
+"name": "Color Modulation",
+"type": "VALUE"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Diagonal Star",
+"name": "Diagonal",
+"type": "BOOLEAN"
+},
+{
+"default": [
+0.5,
+0.5
+],
+"enabled": true,
+"hide_value": false,
+"id": "Sun Position",
+"name": "Sun Position",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Jitter",
+"name": "Jitter",
+"type": "VALUE"
+},
+{
+"default": "Float",
+"enabled": true,
+"hide_value": false,
+"id": "Kernel Data Type",
+"name": "Kernel Data Type",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": true,
+"id": "Float Kernel",
+"name": "Kernel",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Color Kernel",
+"name": "Kernel",
+"type": "RGBA"
+}
+],
+"label": "Glare",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Glare",
+"name": "Glare",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Highlights",
+"name": "Highlights",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "GLARE"
+},
+"CompositorNodeGroup": {
+"inputs": [],
+"label": "Group",
+"outputs": [],
+"props": {
+"node_tree": {
+"target": "NodeTree",
+"type": "POINTER"
+}
+},
+"type": "GROUP"
+},
+"CompositorNodeHueCorrect": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"label": "Hue Correct",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "HUECORRECT"
+},
+"CompositorNodeHueSat": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Hue",
+"name": "Hue",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Saturation",
+"name": "Saturation",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"label": "Hue/Saturation/Value",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "HUE_SAT"
+},
+"CompositorNodeIDMask": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "ID value",
+"name": "ID value",
+"type": "VALUE"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Index",
+"name": "Index",
+"type": "INT"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Anti-Alias",
+"name": "Anti-Alias",
+"type": "BOOLEAN"
+}
+],
+"label": "ID Mask",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "ID_MASK"
+},
+"CompositorNodeImage": {
+"inputs": [],
+"label": "Image",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"frame_duration": {
+"default": 1,
+"type": "INT"
+},
+"frame_offset": {
+"default": 0,
+"type": "INT"
+},
+"frame_start": {
+"default": 1,
+"type": "INT"
+},
+"has_layers": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"has_views": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"image": {
+"target": "Image",
+"type": "POINTER"
+},
+"layer": {
+"default": "",
+"items": [
+"PLACEHOLDER"
+],
+"type": "ENUM"
+},
+"use_auto_refresh": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_cyclic": {
+"default": false,
+"type": "BOOLEAN"
+},
+"view": {
+"default": "",
+"items": [
+"ALL"
+],
+"type": "ENUM"
+}
+},
+"type": "IMAGE"
+},
+"CompositorNodeImageCoordinates": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Image Coordinates",
+"outputs": [
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Uniform",
+"name": "Uniform",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normalized",
+"name": "Normalized",
+"type": "VECTOR"
+},
+{
+"default": [
+0,
+0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Pixel",
+"name": "Pixel",
+"type": "INT_VECTOR"
+}
+],
+"props": {},
+"type": "CompositorNodeImageCoordinates"
+},
+"CompositorNodeImageInfo": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Image Info",
+"outputs": [
+{
+"default": [
+0,
+0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Dimensions",
+"name": "Dimensions",
+"type": "INT_VECTOR"
+},
+{
+"default": [
+0,
+0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Resolution",
+"name": "Resolution",
+"type": "INT_VECTOR"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Location",
+"name": "Location",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VECTOR"
+}
+],
+"props": {},
+"type": "CompositorNodeImageInfo"
+},
+"CompositorNodeInpaint": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "INT"
+}
+],
+"label": "Inpaint",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "INPAINT"
+},
+"CompositorNodeInvert": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Invert Color",
+"name": "Invert Color",
+"type": "BOOLEAN"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Invert Alpha",
+"name": "Invert Alpha",
+"type": "BOOLEAN"
+}
+],
+"label": "Invert Color",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "INVERT"
+},
+"CompositorNodeKeying": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Key Color",
+"name": "Key Color",
+"type": "RGBA"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Preprocess Blur Size",
+"name": "Blur Size",
+"type": "INT"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Key Balance",
+"name": "Balance",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Black Level",
+"name": "Black Level",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "White Level",
+"name": "White Level",
+"type": "VALUE"
+},
+{
+"default": 3,
+"enabled": true,
+"hide_value": false,
+"id": "Edge Search Size",
+"name": "Size",
+"type": "INT"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Edge Tolerance",
+"name": "Tolerance",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Garbage Matte",
+"name": "Garbage Matte",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Core Matte",
+"name": "Core Matte",
+"type": "VALUE"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Postprocess Blur Size",
+"name": "Blur Size",
+"type": "INT"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Postprocess Dilate Size",
+"name": "Dilate Size",
+"type": "INT"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Postprocess Feather Size",
+"name": "Feather Size",
+"type": "INT"
+},
+{
+"default": "Smooth",
+"enabled": true,
+"hide_value": false,
+"id": "Feather Falloff",
+"name": "Feather Falloff",
+"type": "MENU"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Despill Strength",
+"name": "Strength",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Despill Balance",
+"name": "Balance",
+"type": "VALUE"
+}
+],
+"label": "Keying",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Edges",
+"name": "Edges",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "KEYING"
+},
+"CompositorNodeKeyingScreen": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Smoothness",
+"name": "Smoothness",
+"type": "VALUE"
+}
+],
+"label": "Keying Screen",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Screen",
+"name": "Screen",
+"type": "RGBA"
+}
+],
+"props": {
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"tracking_object": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "KEYINGSCREEN"
+},
+"CompositorNodeKuwahara": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 6.0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+},
+{
+"default": "Anisotropic",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": 4,
+"enabled": true,
+"hide_value": false,
+"id": "Uniformity",
+"name": "Uniformity",
+"type": "INT"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Sharpness",
+"name": "Sharpness",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Eccentricity",
+"name": "Eccentricity",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "High Precision",
+"name": "High Precision",
+"type": "BOOLEAN"
+}
+],
+"label": "Kuwahara",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "KUWAHARA"
+},
+"CompositorNodeLensdist": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "Radial",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Dispersion",
+"name": "Dispersion",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Jitter",
+"name": "Jitter",
+"type": "BOOLEAN"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Fit",
+"name": "Fit",
+"type": "BOOLEAN"
+}
+],
+"label": "Lens Distortion",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "LENSDIST"
+},
+"CompositorNodeLevels": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "Combined",
+"enabled": true,
+"hide_value": false,
+"id": "Channel",
+"name": "Channel",
+"type": "MENU"
+}
+],
+"label": "Levels",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mean",
+"name": "Mean",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Standard Deviation",
+"name": "Standard Deviation",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Minimum",
+"name": "Minimum",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Maximum",
+"name": "Maximum",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "LEVELS"
+},
+"CompositorNodeLumaMatte": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Minimum",
+"name": "Minimum",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Maximum",
+"name": "Maximum",
+"type": "VALUE"
+}
+],
+"label": "Luminance Key",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Matte",
+"name": "Matte",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "LUMA_MATTE"
+},
+"CompositorNodeMapUV": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+1.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "UV",
+"name": "UV",
+"type": "VECTOR"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Map UV",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "MAP_UV"
+},
+"CompositorNodeMask": {
+"inputs": [
+{
+"default": "Scene Size",
+"enabled": true,
+"hide_value": false,
+"id": "Size Source",
+"name": "Size Source",
+"type": "MENU"
+},
+{
+"default": 256,
+"enabled": true,
+"hide_value": false,
+"id": "Size X",
+"name": "Size X",
+"type": "INT"
+},
+{
+"default": 256,
+"enabled": true,
+"hide_value": false,
+"id": "Size Y",
+"name": "Size Y",
+"type": "INT"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Feather",
+"name": "Feather",
+"type": "BOOLEAN"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Motion Blur",
+"name": "Motion Blur",
+"type": "BOOLEAN"
+},
+{
+"default": 16,
+"enabled": true,
+"hide_value": false,
+"id": "Motion Blur Samples",
+"name": "Samples",
+"type": "INT"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Motion Blur Shutter",
+"name": "Shutter",
+"type": "VALUE"
+}
+],
+"label": "Mask",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Mask",
+"name": "Mask",
+"type": "VALUE"
+}
+],
+"props": {
+"mask": {
+"target": "Mask",
+"type": "POINTER"
+}
+},
+"type": "MASK"
+},
+"CompositorNodeMaskToSDF": {
+"inputs": [
+{
+"default": false,
+"enabled": true,
+"hide_value": true,
+"id": "Mask",
+"name": "Mask",
+"type": "BOOLEAN"
+}
+],
+"label": "Mask To SDF",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "SDF",
+"name": "SDF",
+"type": "VALUE"
+},
+{
+"default": [
+0,
+0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Nearest Pixel",
+"name": "Nearest Pixel",
+"type": "INT_VECTOR"
+}
+],
+"props": {},
+"type": "CompositorNodeMaskToSDF"
+},
+"CompositorNodeMovieClip": {
+"inputs": [],
+"label": "Movie Clip",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Offset X",
+"name": "Offset X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Offset Y",
+"name": "Offset Y",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Angle",
+"name": "Angle",
+"type": "VALUE"
+}
+],
+"props": {
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+}
+},
+"type": "MOVIECLIP"
+},
+"CompositorNodeMovieDistortion": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "Undistort",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+}
+],
+"label": "Movie Distortion",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+}
+},
+"type": "MOVIEDISTORTION"
+},
+"CompositorNodeNormal": {
+"inputs": [],
+"label": "Normal",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Normal",
+"name": "Normal",
+"type": "VECTOR"
+}
+],
+"props": {},
+"type": "NORMAL"
+},
+"CompositorNodeNormalize": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Normalize",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "NORMALIZE"
+},
+"CompositorNodeOutputFile": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "File Output",
+"outputs": [],
+"props": {
+"active_item_index": {
+"default": 0,
+"type": "INT"
+},
+"directory": {
+"default": "",
+"type": "STRING"
+},
+"file_name": {
+"default": "{blend_name}",
+"type": "STRING"
+},
+"file_output_items": {
+"readonly": true,
+"target": "NodeCompositorFileOutputItem",
+"type": "COLLECTION"
+},
+"format": {
+"readonly": true,
+"target": "ImageFormatSettings",
+"type": "POINTER"
+},
+"save_as_render": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_file_extension": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"type": "OUTPUT_FILE"
+},
+"CompositorNodePixelate": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "INT"
+}
+],
+"label": "Pixelate",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "PIXELATE"
+},
+"CompositorNodePlaneTrackDeform": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Motion Blur",
+"name": "Motion Blur",
+"type": "BOOLEAN"
+},
+{
+"default": 16,
+"enabled": true,
+"hide_value": false,
+"id": "Motion Blur Samples",
+"name": "Samples",
+"type": "INT"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Motion Blur Shutter",
+"name": "Shutter",
+"type": "VALUE"
+}
+],
+"label": "Plane Track Deform",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Plane",
+"name": "Plane",
+"type": "VALUE"
+}
+],
+"props": {
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"plane_track_name": {
+"default": "",
+"type": "STRING"
+},
+"tracking_object": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "PLANETRACKDEFORM"
+},
+"CompositorNodePosterize": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 8.0,
+"enabled": true,
+"hide_value": false,
+"id": "Steps",
+"name": "Steps",
+"type": "VALUE"
+}
+],
+"label": "Posterize",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "POSTERIZE"
+},
+"CompositorNodePremulKey": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "To Premultiplied",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+}
+],
+"label": "Alpha Convert",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "PREMULKEY"
+},
+"CompositorNodeRGB": {
+"inputs": [],
+"label": "Color",
+"outputs": [
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "RGB"
+},
+"CompositorNodeRGBToBW": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "RGB to BW",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Val",
+"name": "Val",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "RGBTOBW"
+},
+"CompositorNodeRLayers": {
+"inputs": [],
+"label": "Render Layers",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"layer": {
+"default": "ViewLayer",
+"items": [
+"PLACEHOLDER",
+"ViewLayer"
+],
+"type": "ENUM"
+},
+"scene": {
+"target": "Scene",
+"type": "POINTER"
+}
+},
+"type": "R_LAYERS"
+},
+"CompositorNodeRelativeToPixel": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Vector Value",
+"name": "Value",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Float Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Relative To Pixel",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Float Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Vector Value",
+"name": "Value",
+"type": "VECTOR"
+}
+],
+"props": {
+"data_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"VECTOR"
+],
+"type": "ENUM"
+},
+"reference_dimension": {
+"default": "X",
+"items": [
+"PER_DIMENSION",
+"X",
+"Y",
+"Greater",
+"Smaller",
+"Diagonal"
+],
+"type": "ENUM"
+}
+},
+"type": "CompositorNodeRelativeToPixel"
+},
+"CompositorNodeRotate": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Angle",
+"name": "Angle",
+"type": "VALUE"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Rotate",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "ROTATE"
+},
+"CompositorNodeScale": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "Relative",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": "Stretch",
+"enabled": true,
+"hide_value": false,
+"id": "Frame Type",
+"name": "Frame Type",
+"type": "MENU"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Scale",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "SCALE"
+},
+"CompositorNodeSceneTime": {
+"inputs": [],
+"label": "Scene Time",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Seconds",
+"name": "Seconds",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Frame",
+"name": "Frame",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "SCENE_TIME"
+},
+"CompositorNodeSeparateColor": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Separate Color",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Red",
+"name": "Red",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Green",
+"name": "Green",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Blue",
+"name": "Blue",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"mode": {
+"default": "RGB",
+"items": [
+"RGB",
+"HSV",
+"HSL",
+"YCC",
+"YUV"
+],
+"type": "ENUM"
+},
+"ycc_mode": {
+"default": "ITUBT709",
+"items": [
+"ITUBT601",
+"ITUBT709",
+"JFIF"
+],
+"type": "ENUM"
+}
+},
+"type": "SEPARATE_COLOR"
+},
+"CompositorNodeSequencerStripInfo": {
+"inputs": [],
+"label": "Sequencer Strip Info",
+"outputs": [
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Start Frame",
+"name": "Start Frame",
+"type": "INT"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "End Frame",
+"name": "End Frame",
+"type": "INT"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Location",
+"name": "Location",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VECTOR"
+}
+],
+"props": {},
+"type": "CompositorNodeSequencerStripInfo"
+},
+"CompositorNodeSetAlpha": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+},
+{
+"default": "Apply Mask",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+}
+],
+"label": "Set Alpha",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "SETALPHA"
+},
+"CompositorNodeSplit": {
+"inputs": [
+{
+"default": [
+0.5,
+0.5
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": 0.7853981852531433,
+"enabled": true,
+"hide_value": false,
+"id": "Rotation",
+"name": "Rotation",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image_001",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Split",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "SPLIT"
+},
+"CompositorNodeStabilize": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": true,
+"id": "Frame",
+"name": "Frame",
+"type": "INT"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Invert",
+"name": "Invert",
+"type": "BOOLEAN"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Stabilize 2D",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+}
+},
+"type": "STABILIZE2D"
+},
+"CompositorNodeStringToImage": {
+"inputs": [
+{
+"default": "",
+"enabled": true,
+"hide_value": false,
+"id": "String",
+"name": "String",
+"type": "STRING"
+},
+{
+"default": null,
+"enabled": true,
+"hide_value": false,
+"id": "Font",
+"name": "Font",
+"type": "FONT"
+},
+{
+"default": 128.0,
+"enabled": true,
+"hide_value": false,
+"id": "Size",
+"name": "Size",
+"type": "VALUE"
+},
+{
+"default": "Center",
+"enabled": true,
+"hide_value": false,
+"id": "Horizontal Alignment",
+"name": "Horizontal Alignment",
+"type": "MENU"
+},
+{
+"default": "Middle",
+"enabled": true,
+"hide_value": false,
+"id": "Vertical Alignment",
+"name": "Vertical Alignment",
+"type": "MENU"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Wrap",
+"name": "Wrap",
+"type": "BOOLEAN"
+},
+{
+"default": 1920,
+"enabled": true,
+"hide_value": false,
+"id": "Wrap Width",
+"name": "Width",
+"type": "INT"
+}
+],
+"label": "String To Image",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "CompositorNodeStringToImage"
+},
+"CompositorNodeSwitch": {
+"inputs": [
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Switch",
+"name": "Switch",
+"type": "BOOLEAN"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Off",
+"name": "Off",
+"type": "RGBA"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "On",
+"name": "On",
+"type": "RGBA"
+}
+],
+"label": "Switch",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "SWITCH"
+},
+"CompositorNodeSwitchView": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "left",
+"name": "left",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "right",
+"name": "right",
+"type": "RGBA"
+}
+],
+"label": "Switch View",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "VIEWSWITCH"
+},
+"CompositorNodeTime": {
+"inputs": [
+{
+"default": 1,
+"enabled": true,
+"hide_value": false,
+"id": "Start Frame",
+"name": "Start Frame",
+"type": "INT"
+},
+{
+"default": 250,
+"enabled": true,
+"hide_value": false,
+"id": "End Frame",
+"name": "End Frame",
+"type": "INT"
+}
+],
+"label": "Time Curve",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"curve": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "TIME"
+},
+"CompositorNodeTonemap": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": "R/D Photoreceptor",
+"enabled": true,
+"hide_value": false,
+"id": "Type",
+"name": "Type",
+"type": "MENU"
+},
+{
+"default": 0.18000000715255737,
+"enabled": true,
+"hide_value": false,
+"id": "Key",
+"name": "Key",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Balance",
+"name": "Balance",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Gamma",
+"name": "Gamma",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Intensity",
+"name": "Intensity",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Contrast",
+"name": "Contrast",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Light Adaptation",
+"name": "Light Adaptation",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Chromatic Adaptation",
+"name": "Chromatic Adaptation",
+"type": "VALUE"
+}
+],
+"label": "Tonemap",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "TONEMAP"
+},
+"CompositorNodeTrackPos": {
+"inputs": [
+{
+"default": "Absolute",
+"enabled": true,
+"hide_value": false,
+"id": "Mode",
+"name": "Mode",
+"type": "MENU"
+},
+{
+"default": 0,
+"enabled": true,
+"hide_value": false,
+"id": "Frame",
+"name": "Frame",
+"type": "INT"
+}
+],
+"label": "Track Position",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Speed",
+"name": "Speed",
+"type": "VECTOR"
+}
+],
+"props": {
+"clip": {
+"target": "MovieClip",
+"type": "POINTER"
+},
+"track_name": {
+"default": "",
+"type": "STRING"
+},
+"tracking_object": {
+"default": "",
+"type": "STRING"
+}
+},
+"type": "TRACKPOS"
+},
+"CompositorNodeTransform": {
+"inputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Angle",
+"name": "Angle",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Transform",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "TRANSFORM"
+},
+"CompositorNodeTranslate": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": "Bilinear",
+"enabled": true,
+"hide_value": false,
+"id": "Interpolation",
+"name": "Interpolation",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension X",
+"name": "Extension X",
+"type": "MENU"
+},
+{
+"default": "Clip",
+"enabled": true,
+"hide_value": false,
+"id": "Extension Y",
+"name": "Extension Y",
+"type": "MENU"
+}
+],
+"label": "Translate",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "TRANSLATE"
+},
+"CompositorNodeVecBlur": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Speed",
+"name": "Speed",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Z",
+"name": "Depth",
+"type": "VALUE"
+},
+{
+"default": 32,
+"enabled": true,
+"hide_value": false,
+"id": "Samples",
+"name": "Samples",
+"type": "INT"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Shutter",
+"name": "Shutter",
+"type": "VALUE"
+}
+],
+"label": "Vector Blur",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "VECBLUR"
+},
+"CompositorNodeViewer": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Image",
+"name": "Image",
+"type": "RGBA"
+}
+],
+"label": "Viewer",
+"outputs": [],
+"props": {
+"ui_shortcut": {
+"default": 0,
+"type": "INT"
+}
+},
+"type": "VIEWER"
+},
+"CompositorNodeZcombine": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "A",
+"name": "A",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Depth A",
+"name": "Depth A",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "B",
+"name": "B",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Depth B",
+"name": "Depth B",
+"type": "VALUE"
+},
+{
+"default": false,
+"enabled": true,
+"hide_value": false,
+"id": "Use Alpha",
+"name": "Use Alpha",
+"type": "BOOLEAN"
+},
+{
+"default": true,
+"enabled": true,
+"hide_value": false,
+"id": "Anti-Alias",
+"name": "Anti-Alias",
+"type": "BOOLEAN"
+}
+],
+"label": "Depth Combine",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Result",
+"name": "Result",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Depth",
+"name": "Depth",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "ZCOMBINE"
+},
+"NodeFrame": {
+"inputs": [],
+"label": "Frame",
+"outputs": [],
+"props": {
+"label_size": {
+"default": 20,
+"type": "INT"
+},
+"shrink": {
+"default": true,
+"type": "BOOLEAN"
+},
+"text": {
+"target": "Text",
+"type": "POINTER"
+}
+},
+"type": "FRAME"
+},
+"NodeGroupInput": {
+"inputs": [],
+"label": "Group Input",
+"outputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"props": {},
+"type": "GROUP_INPUT"
+},
+"NodeGroupOutput": {
+"inputs": [
+{
+"enabled": true,
+"hide_value": false,
+"id": "__extend__",
+"name": "",
+"type": "CUSTOM"
+}
+],
+"label": "Group Output",
+"outputs": [],
+"props": {
+"is_active_output": {
+"default": true,
+"type": "BOOLEAN"
+}
+},
+"type": "GROUP_OUTPUT"
+},
+"NodeReroute": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Input",
+"name": "Input",
+"type": "RGBA"
+}
+],
+"label": "Reroute",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Output",
+"name": "Output",
+"type": "RGBA"
+}
+],
+"props": {
+"socket_idname": {
+"default": "NodeSocketColor",
+"type": "STRING"
+}
+},
+"type": "REROUTE"
+},
+"ShaderNodeBlackbody": {
+"inputs": [
+{
+"default": 6500.0,
+"enabled": true,
+"hide_value": false,
+"id": "Temperature",
+"name": "Temperature",
+"type": "VALUE"
+}
+],
+"label": "Blackbody",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "BLACKBODY"
+},
+"ShaderNodeClamp": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Min",
+"name": "Min",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Max",
+"name": "Max",
+"type": "VALUE"
+}
+],
+"label": "Clamp",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Result",
+"name": "Result",
+"type": "VALUE"
+}
+],
+"props": {
+"clamp_type": {
+"default": "MINMAX",
+"items": [
+"MINMAX",
+"RANGE"
+],
+"type": "ENUM"
+}
+},
+"type": "CLAMP"
+},
+"ShaderNodeCombineXYZ": {
+"inputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Z",
+"name": "Z",
+"type": "VALUE"
+}
+],
+"label": "Combine XYZ",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {},
+"type": "COMBXYZ"
+},
+"ShaderNodeFloatCurve": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Factor",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Float Curve",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_FLOAT"
+},
+"ShaderNodeGamma": {
+"inputs": [
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Gamma",
+"name": "Gamma",
+"type": "VALUE"
+}
+],
+"label": "Gamma",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {},
+"type": "GAMMA"
+},
+"ShaderNodeMapRange": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "From Min",
+"name": "From Min",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "From Max",
+"name": "From Max",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "To Min",
+"name": "To Min",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "To Max",
+"name": "To Max",
+"type": "VALUE"
+},
+{
+"default": 4.0,
+"enabled": false,
+"hide_value": false,
+"id": "Steps",
+"name": "Steps",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "From_Min_FLOAT3",
+"name": "From Min",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "From_Max_FLOAT3",
+"name": "From Max",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "To_Min_FLOAT3",
+"name": "To Min",
+"type": "VECTOR"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "To_Max_FLOAT3",
+"name": "To Max",
+"type": "VECTOR"
+},
+{
+"default": [
+4.0,
+4.0,
+4.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Steps_FLOAT3",
+"name": "Steps",
+"type": "VECTOR"
+}
+],
+"label": "Map Range",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Result",
+"name": "Result",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"clamp": {
+"default": true,
+"type": "BOOLEAN"
+},
+"data_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"FLOAT_VECTOR"
+],
+"type": "ENUM"
+},
+"interpolation_type": {
+"default": "LINEAR",
+"items": [
+"LINEAR",
+"STEPPED",
+"SMOOTHSTEP",
+"SMOOTHERSTEP"
+],
+"type": "ENUM"
+}
+},
+"type": "MAP_RANGE"
+},
+"ShaderNodeMath": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Value_001",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": false,
+"hide_value": false,
+"id": "Value_002",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"label": "Math",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"operation": {
+"default": "ADD",
+"items": [
+"ADD",
+"SUBTRACT",
+"MULTIPLY",
+"DIVIDE",
+"MULTIPLY_ADD",
+"POWER",
+"LOGARITHM",
+"SQRT",
+"INVERSE_SQRT",
+"ABSOLUTE",
+"EXPONENT",
+"MINIMUM",
+"MAXIMUM",
+"LESS_THAN",
+"GREATER_THAN",
+"SIGN",
+"COMPARE",
+"SMOOTH_MIN",
+"SMOOTH_MAX",
+"ROUND",
+"FLOOR",
+"CEIL",
+"TRUNC",
+"FRACT",
+"MODULO",
+"FLOORED_MODULO",
+"WRAP",
+"SNAP",
+"PINGPONG",
+"SINE",
+"COSINE",
+"TANGENT",
+"ARCSINE",
+"ARCCOSINE",
+"ARCTANGENT",
+"ARCTAN2",
+"SINH",
+"COSH",
+"TANH",
+"RADIANS",
+"DEGREES"
+],
+"type": "ENUM"
+},
+"use_clamp": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "MATH"
+},
+"ShaderNodeMix": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Factor_Float",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5
+],
+"enabled": false,
+"hide_value": false,
+"id": "Factor_Vector",
+"name": "Factor",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "A_Float",
+"name": "A",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "B_Float",
+"name": "B",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "A_Vector",
+"name": "A",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "B_Vector",
+"name": "B",
+"type": "VECTOR"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "A_Color",
+"name": "A",
+"type": "RGBA"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "B_Color",
+"name": "B",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "A_Rotation",
+"name": "A",
+"type": "ROTATION"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "B_Rotation",
+"name": "B",
+"type": "ROTATION"
+}
+],
+"label": "Mix",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Result_Float",
+"name": "Result",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Result_Vector",
+"name": "Result",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Result_Color",
+"name": "Result",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Result_Rotation",
+"name": "Result",
+"type": "ROTATION"
+}
+],
+"props": {
+"blend_type": {
+"default": "MIX",
+"items": [
+"MIX",
+"DARKEN",
+"MULTIPLY",
+"BURN",
+"LIGHTEN",
+"SCREEN",
+"DODGE",
+"ADD",
+"OVERLAY",
+"SOFT_LIGHT",
+"LINEAR_LIGHT",
+"DIFFERENCE",
+"EXCLUSION",
+"SUBTRACT",
+"DIVIDE",
+"HUE",
+"SATURATION",
+"COLOR",
+"VALUE"
+],
+"type": "ENUM"
+},
+"clamp_factor": {
+"default": true,
+"type": "BOOLEAN"
+},
+"clamp_result": {
+"default": false,
+"type": "BOOLEAN"
+},
+"data_type": {
+"default": "FLOAT",
+"items": [
+"FLOAT",
+"VECTOR",
+"RGBA",
+"ROTATION"
+],
+"type": "ENUM"
+},
+"factor_mode": {
+"default": "UNIFORM",
+"items": [
+"UNIFORM",
+"NON_UNIFORM"
+],
+"type": "ENUM"
+}
+},
+"type": "MIX"
+},
+"ShaderNodeMixRGB": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color1",
+"name": "Color1",
+"type": "RGBA"
+},
+{
+"default": [
+0.5,
+0.5,
+0.5,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color2",
+"name": "Color2",
+"type": "RGBA"
+}
+],
+"label": "Mix (Legacy)",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"blend_type": {
+"default": "MIX",
+"items": [
+"MIX",
+"DARKEN",
+"MULTIPLY",
+"BURN",
+"LIGHTEN",
+"SCREEN",
+"DODGE",
+"ADD",
+"OVERLAY",
+"SOFT_LIGHT",
+"LINEAR_LIGHT",
+"DIFFERENCE",
+"EXCLUSION",
+"SUBTRACT",
+"DIVIDE",
+"HUE",
+"SATURATION",
+"COLOR",
+"VALUE"
+],
+"type": "ENUM"
+},
+"use_alpha": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_clamp": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
+"type": "MIX_RGB"
+},
+"ShaderNodeRGBCurve": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+1.0,
+1.0,
+1.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"label": "RGB Curves",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_RGB"
+},
+"ShaderNodeSeparateXYZ": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Separate XYZ",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "X",
+"name": "X",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Y",
+"name": "Y",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Z",
+"name": "Z",
+"type": "VALUE"
+}
+],
+"props": {},
+"type": "SEPXYZ"
+},
+"ShaderNodeTexBrick": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color1",
+"name": "Color1",
+"type": "RGBA"
+},
+{
+"default": [
+0.20000000298023224,
+0.20000000298023224,
+0.20000000298023224,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color2",
+"name": "Color2",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Mortar",
+"name": "Mortar",
+"type": "RGBA"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.019999999552965164,
+"enabled": true,
+"hide_value": false,
+"id": "Mortar Size",
+"name": "Mortar Size",
+"type": "VALUE"
+},
+{
+"default": 0.10000000149011612,
+"enabled": true,
+"hide_value": false,
+"id": "Mortar Smooth",
+"name": "Mortar Smooth",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Bias",
+"name": "Bias",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Brick Width",
+"name": "Brick Width",
+"type": "VALUE"
+},
+{
+"default": 0.25,
+"enabled": true,
+"hide_value": false,
+"id": "Row Height",
+"name": "Row Height",
+"type": "VALUE"
+}
+],
+"label": "Brick Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"offset": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"offset_frequency": {
+"default": 2,
+"type": "INT"
+},
+"squash": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"squash_frequency": {
+"default": 2,
+"type": "INT"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_BRICK"
+},
+"ShaderNodeTexChecker": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color1",
+"name": "Color1",
+"type": "RGBA"
+},
+{
+"default": [
+0.20000000298023224,
+0.20000000298023224,
+0.20000000298023224,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color2",
+"name": "Color2",
+"type": "RGBA"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+}
+],
+"label": "Checker Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_CHECKER"
+},
+"ShaderNodeTexGabor": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Frequency",
+"name": "Frequency",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Anisotropy",
+"name": "Anisotropy",
+"type": "VALUE"
+},
+{
+"default": 0.7853981852531433,
+"enabled": true,
+"hide_value": false,
+"id": "Orientation 2D",
+"name": "Orientation",
+"type": "VALUE"
+},
+{
+"default": [
+1.4142135381698608,
+1.4142135381698608,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Orientation 3D",
+"name": "Orientation",
+"type": "VECTOR"
+}
+],
+"label": "Gabor Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Phase",
+"name": "Phase",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Intensity",
+"name": "Intensity",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"gabor_type": {
+"default": "2D",
+"items": [
+"2D",
+"3D"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_GABOR"
+},
+"ShaderNodeTexGradient": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Gradient Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"gradient_type": {
+"default": "LINEAR",
+"items": [
+"LINEAR",
+"QUADRATIC",
+"EASING",
+"DIAGONAL",
+"SPHERICAL",
+"QUADRATIC_SPHERE",
+"RADIAL"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_GRADIENT"
+},
+"ShaderNodeTexMagic": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+}
+],
+"label": "Magic Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"turbulence_depth": {
+"default": 2,
+"type": "INT"
+}
+},
+"type": "TEX_MAGIC"
+},
+"ShaderNodeTexNoise": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail",
+"name": "Detail",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Lacunarity",
+"name": "Lacunarity",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Offset",
+"name": "Offset",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Gain",
+"name": "Gain",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+}
+],
+"label": "Noise Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"noise_dimensions": {
+"default": "2D",
+"items": [
+"1D",
+"2D",
+"3D",
+"4D"
+],
+"type": "ENUM"
+},
+"noise_type": {
+"default": "FBM",
+"items": [
+"MULTIFRACTAL",
+"RIDGED_MULTIFRACTAL",
+"HYBRID_MULTIFRACTAL",
+"FBM",
+"HETERO_TERRAIN"
+],
+"type": "ENUM"
+},
+"normalize": {
+"default": true,
+"type": "BOOLEAN"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+}
+},
+"type": "TEX_NOISE"
+},
+"ShaderNodeTexVoronoi": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail",
+"name": "Detail",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Roughness",
+"name": "Roughness",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Lacunarity",
+"name": "Lacunarity",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Smoothness",
+"name": "Smoothness",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": false,
+"hide_value": false,
+"id": "Exponent",
+"name": "Exponent",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Randomness",
+"name": "Randomness",
+"type": "VALUE"
+}
+],
+"label": "Voronoi Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distance",
+"name": "Distance",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Position",
+"name": "Position",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Radius",
+"name": "Radius",
+"type": "VALUE"
+}
+],
+"props": {
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"distance": {
+"default": "EUCLIDEAN",
+"items": [
+"EUCLIDEAN",
+"MANHATTAN",
+"CHEBYCHEV",
+"MINKOWSKI"
+],
+"type": "ENUM"
+},
+"feature": {
+"default": "F1",
+"items": [
+"F1",
+"F2",
+"SMOOTH_F1",
+"DISTANCE_TO_EDGE",
+"N_SPHERE_RADIUS"
+],
+"type": "ENUM"
+},
+"normalize": {
+"default": false,
+"type": "BOOLEAN"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"voronoi_dimensions": {
+"default": "2D",
+"items": [
+"1D",
+"2D",
+"3D",
+"4D"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_VORONOI"
+},
+"ShaderNodeTexWave": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 5.0,
+"enabled": true,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Distortion",
+"name": "Distortion",
+"type": "VALUE"
+},
+{
+"default": 2.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail",
+"name": "Detail",
+"type": "VALUE"
+},
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Detail Scale",
+"name": "Detail Scale",
+"type": "VALUE"
+},
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Detail Roughness",
+"name": "Detail Roughness",
+"type": "VALUE"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Phase Offset",
+"name": "Phase Offset",
+"type": "VALUE"
+}
+],
+"label": "Wave Texture",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"props": {
+"bands_direction": {
+"default": "X",
+"items": [
+"X",
+"Y",
+"Z",
+"DIAGONAL"
+],
+"type": "ENUM"
+},
+"color_mapping": {
+"readonly": true,
+"target": "ColorMapping",
+"type": "POINTER"
+},
+"rings_direction": {
+"default": "X",
+"items": [
+"X",
+"Y",
+"Z",
+"SPHERICAL"
+],
+"type": "ENUM"
+},
+"texture_mapping": {
+"readonly": true,
+"target": "TexMapping",
+"type": "POINTER"
+},
+"wave_profile": {
+"default": "SIN",
+"items": [
+"SIN",
+"SAW",
+"TRI"
+],
+"type": "ENUM"
+},
+"wave_type": {
+"default": "BANDS",
+"items": [
+"BANDS",
+"RINGS"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_WAVE"
+},
+"ShaderNodeTexWhiteNoise": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": true,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "W",
+"name": "W",
+"type": "VALUE"
+}
+],
+"label": "White Noise Texture",
+"outputs": [
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+},
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+}
+],
+"props": {
+"noise_dimensions": {
+"default": "2D",
+"items": [
+"1D",
+"2D",
+"3D",
+"4D"
+],
+"type": "ENUM"
+}
+},
+"type": "TEX_WHITE_NOISE"
+},
+"ShaderNodeValToRGB": {
+"inputs": [
+{
+"default": 0.5,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+}
+],
+"label": "Color Ramp",
+"outputs": [
+{
+"default": [
+0.800000011920929,
+0.800000011920929,
+0.800000011920929,
+1.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Color",
+"name": "Color",
+"type": "RGBA"
+},
+{
+"default": 0.0,
+"enabled": true,
+"hide_value": false,
+"id": "Alpha",
+"name": "Alpha",
+"type": "VALUE"
+}
+],
+"props": {
+"color_ramp": {
+"readonly": true,
+"target": "ColorRamp",
+"type": "POINTER"
+}
+},
+"type": "VALTORGB"
+},
+"ShaderNodeVectorCurve": {
+"inputs": [
+{
+"default": 1.0,
+"enabled": true,
+"hide_value": false,
+"id": "Fac",
+"name": "Factor",
+"type": "VALUE"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"label": "Vector Curves",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+}
+],
+"props": {
+"mapping": {
+"readonly": true,
+"target": "CurveMapping",
+"type": "POINTER"
+}
+},
+"type": "CURVE_VEC"
+},
+"ShaderNodeVectorMath": {
+"inputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector_001",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": false,
+"hide_value": false,
+"id": "Vector_002",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 1.0,
+"enabled": false,
+"hide_value": false,
+"id": "Scale",
+"name": "Scale",
+"type": "VALUE"
+}
+],
+"label": "Vector Math",
+"outputs": [
+{
+"default": [
+0.0,
+0.0,
+0.0
+],
+"enabled": true,
+"hide_value": false,
+"id": "Vector",
+"name": "Vector",
+"type": "VECTOR"
+},
+{
+"default": 0.0,
+"enabled": false,
+"hide_value": false,
+"id": "Value",
+"name": "Value",
+"type": "VALUE"
+}
+],
+"props": {
+"operation": {
+"default": "ADD",
+"items": [
+"ADD",
+"SUBTRACT",
+"MULTIPLY",
+"DIVIDE",
+"MULTIPLY_ADD",
+"CROSS_PRODUCT",
+"PROJECT",
+"REFLECT",
+"REFRACT",
+"FACEFORWARD",
+"DOT_PRODUCT",
+"DISTANCE",
+"LENGTH",
+"SCALE",
+"NORMALIZE",
+"ABSOLUTE",
+"POWER",
+"SIGN",
+"MINIMUM",
+"MAXIMUM",
+"ROUND",
+"FLOOR",
+"CEIL",
+"FRACTION",
+"MODULO",
+"WRAP",
+"SNAP",
+"SINE",
+"COSINE",
+"TANGENT"
+],
+"type": "ENUM"
+}
+},
+"type": "VECT_MATH"
+}
+}

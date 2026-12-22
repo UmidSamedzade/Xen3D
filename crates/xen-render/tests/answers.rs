@@ -6,7 +6,7 @@ use xen_render::{bake::*, *};
 struct Set { doc: Document, instances: Vec<EvalInstance>, lights: Vec<EvalLight>, camera: Option<EvalCamera> }
 impl Set {
     fn new() -> Self { let mut doc = Document::new(); let c = doc.scene.settings.get_mut("CyclesRenderSettings").unwrap(); for (k, v) in [("use_adaptive_sampling", PropValue::Bool(false)), ("use_denoising", PropValue::Bool(false))] { c.set(k, v).unwrap(); } Self { doc, instances: vec![], lights: vec![], camera: None } }
-    fn mesh(&mut self, name: &str, m: Mesh, matrix: Mat4) -> Id<Object> { let m = Arc::new(m); let d = self.doc.meshes.insert(m.clone()); let object = self.doc.add_object(name, ObjectData::Mesh(d)); self.instances.push(EvalInstance { object, mesh: m, strands: None, matrix, materials: vec![], visibility: Default::default(), hide_render: false, random: 0.0 }); object }
+    fn mesh(&mut self, name: &str, m: Mesh, matrix: Mat4) -> Id<Object> { let m = Arc::new(m); let d = self.doc.meshes.insert(m.clone()); let object = self.doc.add_object(name, ObjectData::Mesh(d)); self.instances.push(EvalInstance { more: Default::default(), object, mesh: m, strands: None, matrix, materials: vec![], visibility: Default::default(), hide_render: false, random: 0.0 }); object }
     fn done(self) -> EvalScene { EvalScene { frame: 1.0, instances: self.instances, lights: self.lights, camera: self.camera, doc: Arc::new(self.doc) } }
 }
 /// A square of side 2 facing up, with the whole sheet as its UV map.
@@ -17,8 +17,8 @@ fn full(x: f32, y: f32) -> Vec2 { Vec2::new(x, y) }
 fn lit() -> (EvalScene, RenderOptions) {
     // A point light of 100 W, 2 m above grey ground (0.8), seen from straight above it.
     let mut s = Set::new(); s.mesh("ground", square(full), Mat4::from_scale(Vec3::splat(50.0))); let l = s.doc.new_light("l", "POINT").unwrap(); let q = s.doc.lights.get_mut(l).unwrap(); q.props.set("energy", PropValue::Float(100.0)).unwrap(); q.props.set("shadow_soft_size", PropValue::Float(0.0)).unwrap(); let light = q.clone();
-    let object = s.doc.add_object("l", ObjectData::Light(l)); s.lights.push(EvalLight { object, light, matrix: Mat4::from_translation(Vec3::Z * 2.0), visibility: Default::default(), hide_render: false });
-    let c = s.doc.new_camera("c"); let q = s.doc.cameras.get_mut(c).unwrap(); q.props.set("type", PropValue::Str("ORTHO".into())).unwrap(); q.props.set("ortho_scale", PropValue::Float(0.02)).unwrap(); let camera = q.clone(); let object = s.doc.add_object("c", ObjectData::Camera(c)); s.camera = Some(EvalCamera { object, camera, matrix: Mat4::from_translation(Vec3::Z * 5.0), focus: None });
+    let object = s.doc.add_object("l", ObjectData::Light(l)); s.lights.push(EvalLight { more: Default::default(), object, light, matrix: Mat4::from_translation(Vec3::Z * 2.0), visibility: Default::default(), hide_render: false });
+    let c = s.doc.new_camera("c"); let q = s.doc.cameras.get_mut(c).unwrap(); q.props.set("type", PropValue::Str("ORTHO".into())).unwrap(); q.props.set("ortho_scale", PropValue::Float(0.02)).unwrap(); let camera = q.clone(); let object = s.doc.add_object("c", ObjectData::Camera(c)); s.camera = Some(EvalCamera { motion: None, object, camera, matrix: Mat4::from_translation(Vec3::Z * 5.0), focus: None });
     let s = s.done(); let mut o = RenderOptions::from_scene(&s); (o.width, o.height, o.samples) = (24, 16, 8); (s, o)
 }
 #[test]

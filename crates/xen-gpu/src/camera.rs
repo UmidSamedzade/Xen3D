@@ -140,7 +140,7 @@ mod tests {
     fn cam(w: u32, h: u32, f: impl Fn(&mut xen_core::Camera)) -> Projection {
         let mut d = Document::new(); let id = d.new_camera("c"); f(d.cameras.get_mut(id).unwrap());
         let o = d.add_object("c", xen_core::ObjectData::Camera(id));
-        blender_projection(&EvalCamera { object: o, camera: d.cameras.get(id).unwrap().clone(), matrix: Mat4::IDENTITY, focus: None }, (w, h), (1.0, 1.0)).unwrap()
+        blender_projection(&EvalCamera { motion: None, object: o, camera: d.cameras.get(id).unwrap().clone(), matrix: Mat4::IDENTITY, focus: None }, (w, h), (1.0, 1.0)).unwrap()
     }
     #[test]
     fn projection_follows_blender() {

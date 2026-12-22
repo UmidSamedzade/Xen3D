@@ -47,9 +47,9 @@ impl Builder {
     pub fn light(&mut self, kind: &str, m: Mat4, props: &[(&str, PropValue)]) -> Id<Object> { let l = self.doc.new_light(kind, kind).unwrap(); for (k, v) in props { self.doc.lights.get_mut(l).unwrap().props.set(k, v.clone()).unwrap(); } let o = self.doc.add_object(kind, ObjectData::Light(l)); self.doc.objects.get_mut(o).unwrap().trs.set_matrix(&m); o }
     pub fn build(self) -> EvalScene {
         let d = Arc::new(self.doc);
-        let instances = self.inst.iter().map(|(o, x)| { let ob = d.objects.get(*o).unwrap(); let ObjectData::Mesh(m) = ob.data else { panic!() }; let mesh = d.mesh(m).unwrap().clone(); EvalInstance { object: *o, materials: mesh.materials.clone(), mesh, strands: self.strands.iter().find(|s| s.0 == *o).map(|s| Arc::new(s.1.clone())), matrix: *x, visibility: Visibility::default(), hide_render: false, random: 0.3 } }).collect();
-        let lights = d.objects.iter().filter_map(|(i, o)| match o.data { ObjectData::Light(l) => Some(EvalLight { object: i, light: d.lights.get(l).unwrap().clone(), matrix: o.trs.matrix(), visibility: Visibility::default(), hide_render: false }), _ => None }).collect();
-        let camera = d.scene.camera.map(|c| { let o = d.objects.get(c).unwrap(); let ObjectData::Camera(k) = o.data else { panic!() }; EvalCamera { object: c, camera: d.cameras.get(k).unwrap().clone(), matrix: o.trs.matrix(), focus: None } });
+        let instances = self.inst.iter().map(|(o, x)| { let ob = d.objects.get(*o).unwrap(); let ObjectData::Mesh(m) = ob.data else { panic!() }; let mesh = d.mesh(m).unwrap().clone(); EvalInstance { more: Default::default(), object: *o, materials: mesh.materials.clone(), mesh, strands: self.strands.iter().find(|s| s.0 == *o).map(|s| Arc::new(s.1.clone())), matrix: *x, visibility: Visibility::default(), hide_render: false, random: 0.3 } }).collect();
+        let lights = d.objects.iter().filter_map(|(i, o)| match o.data { ObjectData::Light(l) => Some(EvalLight { more: Default::default(), object: i, light: d.lights.get(l).unwrap().clone(), matrix: o.trs.matrix(), visibility: Visibility::default(), hide_render: false }), _ => None }).collect();
+        let camera = d.scene.camera.map(|c| { let o = d.objects.get(c).unwrap(); let ObjectData::Camera(k) = o.data else { panic!() }; EvalCamera { motion: None, object: c, camera: d.cameras.get(k).unwrap().clone(), matrix: o.trs.matrix(), focus: None } });
         EvalScene { frame: 1.0, instances, lights, camera, doc: d }
     }
 }

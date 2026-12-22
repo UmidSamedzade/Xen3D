@@ -58,6 +58,7 @@ fn key_of(doc: &Document, r: DataRef) -> Option<(&'static str, String)> {
         DataRef::Curve(i) => ("curves", doc.curves.get(i)?.name.clone()),
         DataRef::Collection(i) => ("collections", doc.collections.get(i)?.name.clone()),
         DataRef::NodeGroup(i) => ("node_groups", doc.node_groups.get(i)?.name.clone()),
+        DataRef::Block(i) => { let b = doc.blocks.get(i)?; (block_list(&b.kind), b.name.clone()) }
         DataRef::Scene => ("scenes", doc.scene.name.clone()),
     })
 }
@@ -174,6 +175,7 @@ pub fn dump(doc: &Document, dir: &Path) -> Res {
             ObjectData::Light(i) => json!(doc.lights.get(i).map(|x| ("lights", &x.name))),
             ObjectData::Camera(i) => json!(doc.cameras.get(i).map(|x| ("cameras", &x.name))),
             ObjectData::Armature(i) => json!(doc.armatures.get(i).map(|x| ("armatures", &x.name))),
+            ObjectData::Block(i) => json!(doc.blocks.get(i).map(|x| (block_list(&x.kind), &x.name))),
         };
         let pose: Map<String, Value> = o.pose.iter().map(|(n, p)| (n.clone(), json!({"trs": trs(&p.trs), "constraints": constraints(doc, &p.constraints), "props": props(doc, &p.props), "custom": custom(doc, &p.custom)}))).collect();
         let overrides: Vec<Value> = o.material_overrides.iter().map(|(s, m)| json!([s, m.and_then(|i| doc.materials.get(i)).map(|x| &x.name)])).collect();
@@ -273,3 +275,6 @@ pub fn command(mut a: Args) -> Res {
     Ok(())
 }
 
+
+/// Where `bpy.data` lists a kind of block.
+fn block_list(kind: &str) -> &'static str { match kind { "Lattice" => "lattices", "MetaBall" => "metaballs", "Volume" => "volumes", "PointCloud" => "pointclouds", "ParticleSettings" => "particles", _ => "textures" } }

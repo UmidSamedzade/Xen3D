@@ -1,0 +1,123 @@
+"""What every operator file uses: `op` registers an implementation, `_Op` checks the call and runs it."""
+import json, math, os, sys, time
+import _xen3d as X
+from _xen3d_lazy import np
+from mathutils import Matrix, Vector, Euler
+from .. import _state as S
+from .._rna import wrap, cls, nearest
+
+_ARGS = None
+_user = {}     # operators scripts registered
+_impl = {}
+DONE, NO = {'FINISHED'}, {'CANCELLED'}
+
+
+def _table():
+    global _ARGS
+    if _ARGS is None: _ARGS = json.load(open(os.path.join(os.path.dirname(os.path.dirname(__file__)), '_operators.json')))
+    return _ARGS
+
+
+def op(name, mode=None):
+    """Registers an implementation; `mode` names what must be active for the operator's poll to pass."""
+    def deco(f): _impl[name] = f; f._mode = mode; return f
+    return deco
+
+
+class _Op:
+    def __init__(self, name): self._n = name
+    def idname(self): a, b = self._n.split('.'); return f'{a.upper()}_OT_{b}'
+    def idname_py(self): return self._n
+    def __repr__(self): return f"<function bpy.ops.{self._n} at 0x{id(self):x}>"
+    def poll(self, *a):
+        f = _impl.get(self._n); u = _user.get(self._n)
+        return bool(u.poll(_ctx())) if u else f is not None and _poll(f) is None
+    def get_rna_type(self): from .._rna import RnaInfo; return RnaInfo(self.idname())
+    def __call__(self, *a, **kw):
+        if a and not (len(a) <= 2 and all(isinstance(x, (str, bool)) for x in a)): raise ValueError('1-2 positional args execution context is supported')
+        u = _user.get(self._n)
+        if u: return _run_user(self._n, u, kw, a)
+        args = _table().get(self._n)
+        if args is None and self._n not in _impl: raise AttributeError(f'Calling operator "bpy.ops.{self._n}" error, could not be found{nearest(self._n, _table())}')
+        kw = _check(self._n, args or {}, kw); f = _impl.get(self._n)
+        if f is None:
+            if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows
+            raise RuntimeError(f'not supported by Xen3D: bpy.ops.{self._n}()')
+        why = _poll(f)
+        if why: raise RuntimeError(f'Operator bpy.ops.{self._n}.poll() failed, {why}')
+        S.fresh()
+        from .mesh import _edited
+        if f._mode == 'EDIT_MESH' and self._n[:3] != 'uv.' and len(l := _edited()) > 1:  # every mesh being edited, one after the other
+            keep = S.active; r = NO
+            try:
+                for o in l: S.active = o._h; q = f(**kw) or DONE; r = q if q != NO else r
+            finally: S.active = keep
+        else: r = f(**kw) or DONE
+        S.fresh(); return r
+_VIEW = {'view3d', 'screen', 'workspace', 'graph', 'action', 'outliner', 'view2d', 'buttons', 'info', 'console', 'nla', 'preferences', 'ed', 'dopesheet', 'space_data', 'extensions', 'script', 'ui', 'geometry'}
+
+
+def _poll(f):
+    m = f._mode; o = _active()
+    if m is None: return None
+    if m == 'OBJECT': return None if S.mode == 'OBJECT' else 'context is incorrect (object mode is needed)'
+    if o is None: return 'context is incorrect (no active object)'
+    if m == 'ACTIVE': return None
+    if m == 'EDIT_MESH': return None if S.mode == 'EDIT' and o.type == 'MESH' else 'context is incorrect (a mesh in edit mode is needed)'
+    if m == 'POSE': return None if S.mode == 'POSE' else 'context is incorrect (pose mode is needed)'
+    if m == 'EDIT_ARM': return None if S.mode == 'EDIT' and o.type == 'ARMATURE' else 'context is incorrect (an armature in edit mode is needed)'
+
+
+def _check(name, args, kw):
+    """Unknown names and enum values are errors, numbers become what the operator expects. Only given values are passed on."""
+    pre = 'Converting py args to operator properties:'; out = {}
+    for k, v in kw.items():
+        d = args.get(k)
+        if d is None: raise TypeError(f'{pre}: keyword "{k}" unrecognized{nearest(k, args)}')
+        t = d['type']; items = d.get('items')
+        if t == 'ENUM':
+            for x in (v if isinstance(v, (set, frozenset, list, tuple)) else [v]):
+                if items and x not in items: raise TypeError(f'{pre} enum "{x}" not found in {tuple(items)}')
+        elif t == 'INT' and isinstance(v, float): raise TypeError(f'{pre} {name.upper().replace(".", "_OT_")}.{k} expected an int type, not float')
+        elif t in ('INT', 'FLOAT') and isinstance(v, str): raise TypeError(f'{pre} {name.upper().replace(".", "_OT_")}.{k} expected a {t.lower()} type, not str')
+        elif t == 'STRING' and not isinstance(v, str):
+            if not hasattr(v, '__fspath__'): raise TypeError(f'{pre} {name.upper().replace(".", "_OT_")}.{k} expected a string type, not {type(v).__name__}')
+            v = os.fspath(v)
+        elif t == 'BOOLEAN' and not hasattr(v, '__len__'): v = bool(v)
+        out[k] = v
+    return out
+
+
+def _run_user(name, c, kw, a):
+    ctx = _ctx()
+    if not c.poll(ctx): raise RuntimeError(f'Operator bpy.ops.{name}.poll() failed, context is incorrect')
+    s = c.__new__(c); c.__init__(s) if c.__init__ is not object.__init__ else None
+    if '_values' not in s.__dict__: s.__dict__['_values'] = {}; s.__dict__['_said'] = []
+    for k, v in kw.items():
+        if not hasattr(c, k): raise TypeError(f'Converting py args to operator properties:: keyword "{k}" unrecognized')
+        setattr(s, k, v)
+    r = s.invoke(ctx, None) if a and str(a[0]).startswith('INVOKE') and hasattr(s, 'invoke') else s.execute(ctx)
+    e = [m for t, m in s._said if t & {'ERROR', 'ERROR_INVALID_INPUT'}]
+    if e: raise RuntimeError('Error: ' + '\n'.join(e))
+    S.touch(); return r
+
+
+class _Mod:
+    def __init__(self, n): self._n = n
+    def __getattr__(self, n):
+        if n[:2] == '__': raise AttributeError(n)
+        o = self.__dict__[n] = _Op(f'{self._n}.{n}'); return o
+    def __dir__(self): return [k.split('.')[1] for k in {**_table(), **_user} if k.startswith(self._n + '.')]
+
+
+def _ctx(): from .._scene import context; return context
+def _active(): return wrap(S.doc, S.active) if S.active is not None and X.Struct(S.doc, S.active)._alive() else None
+def _sel(): from .._scene import selected; return selected()
+def _data(): from .._blenddata import data; return data
+def _new_object(name, data, location=(0, 0, 0), rotation=(0, 0, 0), scale=(1, 1, 1), **_):
+    """Links a new object to the active collection, selects only it and makes it active."""
+    from .._scene import active_collection
+    o = _data().objects.new(name, data); active_collection().objects.link(o); o.location = location; o.rotation_euler = rotation
+    o.scale = [1.0 if x == 0 else x for x in scale]; S.selected.clear(); S.selected[o._h] = True; S.active = o._h; S.touch(); return o
+def _drop(x): from .._blenddata import drop; drop(x)
+__all__ = [n for n in dir() if n[:2] != '__']

@@ -4890,6 +4890,177 @@ false
 "type": "FLOAT"
 }
 },
+"MESH_TO_VOLUME": {
+"density": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"execution_time": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"interior_band_width": {
+"default": 0.20000000298023224,
+"type": "FLOAT"
+},
+"is_active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "x",
+"type": "STRING"
+},
+"object": {
+"target": "Object",
+"type": "POINTER"
+},
+"persistent_uid": {
+"default": 569533986,
+"readonly": true,
+"type": "INT"
+},
+"resolution_mode": {
+"default": "VOXEL_AMOUNT",
+"items": [
+"VOXEL_AMOUNT",
+"VOXEL_SIZE"
+],
+"type": "ENUM"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_in_editmode": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_on_cage": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_render": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_viewport": {
+"default": true,
+"type": "BOOLEAN"
+},
+"type": {
+"default": "MESH_TO_VOLUME",
+"items": [
+"GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+"DATA_TRANSFER",
+"MESH_CACHE",
+"MESH_SEQUENCE_CACHE",
+"NORMAL_EDIT",
+"WEIGHTED_NORMAL",
+"UV_PROJECT",
+"UV_WARP",
+"VERTEX_WEIGHT_EDIT",
+"VERTEX_WEIGHT_MIX",
+"VERTEX_WEIGHT_PROXIMITY",
+"GREASE_PENCIL_COLOR",
+"GREASE_PENCIL_TINT",
+"GREASE_PENCIL_OPACITY",
+"GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+"GREASE_PENCIL_TIME",
+"GREASE_PENCIL_TEXTURE",
+"ARRAY",
+"BEVEL",
+"BOOLEAN",
+"BUILD",
+"DECIMATE",
+"EDGE_SPLIT",
+"NODES",
+"MASK",
+"MIRROR",
+"MESH_TO_VOLUME",
+"MULTIRES",
+"REMESH",
+"SCREW",
+"SKIN",
+"SOLIDIFY",
+"SUBSURF",
+"TRIANGULATE",
+"VOLUME_TO_MESH",
+"WELD",
+"WIREFRAME",
+"GREASE_PENCIL_ARRAY",
+"GREASE_PENCIL_BUILD",
+"GREASE_PENCIL_LENGTH",
+"LINEART",
+"GREASE_PENCIL_MIRROR",
+"GREASE_PENCIL_MULTIPLY",
+"GREASE_PENCIL_SIMPLIFY",
+"GREASE_PENCIL_SUBDIV",
+"GREASE_PENCIL_ENVELOPE",
+"GREASE_PENCIL_OUTLINE",
+"ARMATURE",
+"CAST",
+"CURVE",
+"DISPLACE",
+"HOOK",
+"LAPLACIANDEFORM",
+"LATTICE",
+"MESH_DEFORM",
+"SHRINKWRAP",
+"SIMPLE_DEFORM",
+"SMOOTH",
+"CORRECTIVE_SMOOTH",
+"LAPLACIANSMOOTH",
+"SURFACE_DEFORM",
+"WARP",
+"WAVE",
+"VOLUME_DISPLACE",
+"GREASE_PENCIL_HOOK",
+"GREASE_PENCIL_NOISE",
+"GREASE_PENCIL_OFFSET",
+"GREASE_PENCIL_SMOOTH",
+"GREASE_PENCIL_THICKNESS",
+"GREASE_PENCIL_LATTICE",
+"GREASE_PENCIL_DASH",
+"GREASE_PENCIL_ARMATURE",
+"GREASE_PENCIL_SHRINKWRAP",
+"CLOTH",
+"COLLISION",
+"DYNAMIC_PAINT",
+"EXPLODE",
+"FLUID",
+"OCEAN",
+"PARTICLE_INSTANCE",
+"PARTICLE_SYSTEM",
+"SOFT_BODY",
+"SURFACE"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_apply_on_spline": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pin_to_last": {
+"default": false,
+"type": "BOOLEAN"
+},
+"voxel_amount": {
+"default": 32,
+"type": "INT"
+},
+"voxel_size": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+}
+},
 "MIRROR": {
 "bisect_threshold": {
 "default": 0.0010000000474974513,
@@ -9803,6 +9974,182 @@ false
 "vertex_group": {
 "default": "",
 "type": "STRING"
+}
+},
+"VOLUME_DISPLACE": {
+"execution_time": {
+"default": 0.0,
+"readonly": true,
+"type": "FLOAT"
+},
+"is_active": {
+"default": true,
+"type": "BOOLEAN"
+},
+"is_override_data": {
+"default": false,
+"readonly": true,
+"type": "BOOLEAN"
+},
+"name": {
+"default": "x.001",
+"type": "STRING"
+},
+"persistent_uid": {
+"default": 1329852763,
+"readonly": true,
+"type": "INT"
+},
+"show_expanded": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_in_editmode": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_on_cage": {
+"default": false,
+"type": "BOOLEAN"
+},
+"show_render": {
+"default": true,
+"type": "BOOLEAN"
+},
+"show_viewport": {
+"default": true,
+"type": "BOOLEAN"
+},
+"strength": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"texture": {
+"target": "Texture",
+"type": "POINTER"
+},
+"texture_map_mode": {
+"default": "LOCAL",
+"items": [
+"LOCAL",
+"GLOBAL",
+"OBJECT"
+],
+"type": "ENUM"
+},
+"texture_map_object": {
+"target": "Object",
+"type": "POINTER"
+},
+"texture_mid_level": {
+"default": [
+0.5,
+0.5,
+0.5
+],
+"type": "FLOAT"
+},
+"texture_sample_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"type": {
+"default": "VOLUME_DISPLACE",
+"items": [
+"GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+"DATA_TRANSFER",
+"MESH_CACHE",
+"MESH_SEQUENCE_CACHE",
+"NORMAL_EDIT",
+"WEIGHTED_NORMAL",
+"UV_PROJECT",
+"UV_WARP",
+"VERTEX_WEIGHT_EDIT",
+"VERTEX_WEIGHT_MIX",
+"VERTEX_WEIGHT_PROXIMITY",
+"GREASE_PENCIL_COLOR",
+"GREASE_PENCIL_TINT",
+"GREASE_PENCIL_OPACITY",
+"GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+"GREASE_PENCIL_TIME",
+"GREASE_PENCIL_TEXTURE",
+"ARRAY",
+"BEVEL",
+"BOOLEAN",
+"BUILD",
+"DECIMATE",
+"EDGE_SPLIT",
+"NODES",
+"MASK",
+"MIRROR",
+"MESH_TO_VOLUME",
+"MULTIRES",
+"REMESH",
+"SCREW",
+"SKIN",
+"SOLIDIFY",
+"SUBSURF",
+"TRIANGULATE",
+"VOLUME_TO_MESH",
+"WELD",
+"WIREFRAME",
+"GREASE_PENCIL_ARRAY",
+"GREASE_PENCIL_BUILD",
+"GREASE_PENCIL_LENGTH",
+"LINEART",
+"GREASE_PENCIL_MIRROR",
+"GREASE_PENCIL_MULTIPLY",
+"GREASE_PENCIL_SIMPLIFY",
+"GREASE_PENCIL_SUBDIV",
+"GREASE_PENCIL_ENVELOPE",
+"GREASE_PENCIL_OUTLINE",
+"ARMATURE",
+"CAST",
+"CURVE",
+"DISPLACE",
+"HOOK",
+"LAPLACIANDEFORM",
+"LATTICE",
+"MESH_DEFORM",
+"SHRINKWRAP",
+"SIMPLE_DEFORM",
+"SMOOTH",
+"CORRECTIVE_SMOOTH",
+"LAPLACIANSMOOTH",
+"SURFACE_DEFORM",
+"WARP",
+"WAVE",
+"VOLUME_DISPLACE",
+"GREASE_PENCIL_HOOK",
+"GREASE_PENCIL_NOISE",
+"GREASE_PENCIL_OFFSET",
+"GREASE_PENCIL_SMOOTH",
+"GREASE_PENCIL_THICKNESS",
+"GREASE_PENCIL_LATTICE",
+"GREASE_PENCIL_DASH",
+"GREASE_PENCIL_ARMATURE",
+"GREASE_PENCIL_SHRINKWRAP",
+"CLOTH",
+"COLLISION",
+"DYNAMIC_PAINT",
+"EXPLODE",
+"FLUID",
+"OCEAN",
+"PARTICLE_INSTANCE",
+"PARTICLE_SYSTEM",
+"SOFT_BODY",
+"SURFACE"
+],
+"readonly": true,
+"type": "ENUM"
+},
+"use_apply_on_spline": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_pin_to_last": {
+"default": false,
+"type": "BOOLEAN"
 }
 },
 "VOLUME_TO_MESH": {

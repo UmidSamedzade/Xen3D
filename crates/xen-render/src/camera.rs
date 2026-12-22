@@ -131,7 +131,7 @@ mod tests {
     use super::*;
     fn cam(f: impl Fn(&mut xen_core::Camera)) -> Camera {
         let mut d = xen_core::Document::new(); let c = d.new_camera("c"); let o = d.add_object("c", xen_core::ObjectData::Camera(c)); let mut camera = d.cameras.get(c).unwrap().clone(); f(&mut camera);
-        Camera::new(&EvalCamera { object: o, camera, matrix: Mat4::IDENTITY, focus: None }, &RenderOptions { width: 200, height: 100, filter: Filter::Box, ..Default::default() }).unwrap()
+        Camera::new(&EvalCamera { motion: None, object: o, camera, matrix: Mat4::IDENTITY, focus: None }, &RenderOptions { width: 200, height: 100, filter: Filter::Box, ..Default::default() }).unwrap()
     }
     #[test]
     fn field_of_view_shift_and_window() {

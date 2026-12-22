@@ -22,7 +22,7 @@ fn group(c: &J, d: &Document) -> NodeGroup {
         (node.inputs, node.outputs) = (list(&x["in"]), list(&x["out"])); for (k, v) in x["props"].as_object().unwrap() { node.props.set_raw(k, value(v, d)); } tree.nodes.insert(n.clone(), node);
     }
     for l in c["links"].as_array().unwrap() { tree.links.push(Link { from_node: l[0].as_str().unwrap().into(), from_socket: l[1].as_u64().unwrap() as usize, to_node: l[2].as_str().unwrap().into(), to_socket: l[3].as_u64().unwrap() as usize }); }
-    NodeGroup { name: c["name"].as_str().unwrap().into(), kind: "GeometryNodeTree".into(), tree, inputs, outputs: vec![], custom: Default::default() }
+    NodeGroup { anim: Default::default(), name: c["name"].as_str().unwrap().into(), kind: "GeometryNodeTree".into(), tree, inputs, outputs: vec![], custom: Default::default() }
 }
 fn attach(d: &mut Document, h: Id<Object>, c: &J) { let g = group(c, d); let g = d.node_groups.insert(g); let mut m = Modifier::new("N", "NODES").unwrap(); m.node_group = Some(g); for (k, v) in c["inputs"].as_object().unwrap() { m.props.set_raw(k, value(v, d)); } d.objects.get_mut(h).unwrap().modifiers = vec![m]; }
 

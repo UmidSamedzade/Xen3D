@@ -1,0 +1,11 @@
+[package]
+name = "xen-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Simulation: rigid bodies, cloth, soft bodies, particles, smoke and liquid, with caches."
+
+[dependencies]
+xen-core.workspace = true
+rayon.workspace = true

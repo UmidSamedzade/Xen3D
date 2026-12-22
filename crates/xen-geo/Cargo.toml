@@ -1,0 +1,11 @@
+[package]
+name = "xen-geo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Geometry nodes: a node tree over fields, run on a whole geometry."
+
+[dependencies]
+xen-core.workspace = true
+rayon.workspace = true

@@ -99,6 +99,7 @@ fn dump(doc: &Document) -> Value {
             ObjectData::Empty => ("EMPTY", None),
             ObjectData::Mesh(m) => { let m = doc.mesh(m).unwrap(); meshes.push(mesh(doc, m)); ("MESH", Some(m.name.clone())) }
             ObjectData::Armature(a) => ("ARMATURE", Some(doc.armatures.get(a).unwrap().name.clone())),
+            ObjectData::Block(_) => ("BLOCK", None),
             ObjectData::Light(l) => {
                 let l = doc.lights.get(l).unwrap();
                 lights.push(json!({"name": l.name, "type": l.kind, "color": l.props.floats::<3>("color"), "energy": l.props.f32("energy"), "spot_size": l.props.f32("spot_size"), "spot_blend": l.props.f32("spot_blend"), "use_shadow": l.props.bool("use_shadow")}));

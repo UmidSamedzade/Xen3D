@@ -130,7 +130,7 @@ pub use xen_core::ShapeValues as ShapeState;
 
 /// Copies of the datablocks that animation or drivers changed, over the untouched document.
 #[derive(Default)]
-struct Over { objects: HashMap<Id<Object>, Object>, materials: HashMap<Id<Material>, Material>, lights: HashMap<Id<Light>, Light>, cameras: HashMap<Id<Camera>, Camera>, worlds: HashMap<Id<World>, World>, armatures: HashMap<Id<Armature>, Armature>, curves: HashMap<Id<Curve>, Curve>, groups: HashMap<Id<NodeGroup>, NodeGroup>, collections: HashMap<Id<Collection>, Collection>, scene: Option<Scene>, shapes: HashMap<Id<Arc<Mesh>>, ShapeState> }
+struct Over { objects: HashMap<Id<Object>, Object>, materials: HashMap<Id<Material>, Material>, lights: HashMap<Id<Light>, Light>, cameras: HashMap<Id<Camera>, Camera>, worlds: HashMap<Id<World>, World>, armatures: HashMap<Id<Armature>, Armature>, curves: HashMap<Id<Curve>, Curve>, groups: HashMap<Id<NodeGroup>, NodeGroup>, blocks: HashMap<Id<xen_core::Block>, xen_core::Block>, collections: HashMap<Id<Collection>, Collection>, scene: Option<Scene>, shapes: HashMap<Id<Arc<Mesh>>, ShapeState> }
 
 pub struct Evaluator<'a> {
     base: &'a Document, over: Over, frame: f32, lenient: bool,
@@ -185,7 +185,7 @@ impl<'a> Evaluator<'a> {
         let b = match id {
             None | Some(DataRef::Scene) => BlockMut::Scene(self.over.scene.get_or_insert_with(|| self.base.scene.clone())),
             Some(DataRef::Object(i)) => cow!(objects, objects, i, Object), Some(DataRef::Material(i)) => cow!(materials, materials, i, Material), Some(DataRef::Light(i)) => cow!(lights, lights, i, Light), Some(DataRef::Camera(i)) => cow!(cameras, cameras, i, Camera), Some(DataRef::World(i)) => cow!(worlds, worlds, i, World),
-            Some(DataRef::Armature(i)) => cow!(armatures, armatures, i, Armature), Some(DataRef::Curve(i)) => cow!(curves, curves, i, Curve), Some(DataRef::NodeGroup(i)) => cow!(groups, node_groups, i, NodeGroup), Some(DataRef::Collection(i)) => cow!(collections, collections, i, Collection),
+            Some(DataRef::Armature(i)) => cow!(armatures, armatures, i, Armature), Some(DataRef::Curve(i)) => cow!(curves, curves, i, Curve), Some(DataRef::NodeGroup(i)) => cow!(groups, node_groups, i, NodeGroup), Some(DataRef::Collection(i)) => cow!(collections, collections, i, Collection), Some(DataRef::Block(i)) => cow!(blocks, blocks, i, Block),
             // Shape keys: only the values are kept apart; copying every key's points each frame would be slow.
             Some(DataRef::Mesh(i)) => {
                 let keys = self.base.meshes.get(i).ok_or_else(gone)?.shape_keys.as_ref().ok_or("the mesh has no shape keys")?; let t: Vec<&Tok> = t.iter().skip_while(|x| matches!(x, Tok::Attr(a) if a == "shape_keys")).collect();
@@ -207,7 +207,7 @@ impl<'a> Evaluator<'a> {
         if !self.animate || !self.ready.insert(r) { return Ok(()); } let d = self.base;
         let anim = match r {
             DataRef::Object(i) => d.objects.get(i).map(|x| &x.anim), DataRef::Mesh(i) => d.meshes.get(i).and_then(|m| m.shape_keys.as_ref()).map(|x| &x.anim), DataRef::Material(i) => d.materials.get(i).map(|x| &x.anim), DataRef::Light(i) => d.lights.get(i).map(|x| &x.anim),
-            DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), _ => None,
+            DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.anim), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.anim), DataRef::Scene => Some(&d.scene.anim), _ => None,
         };
         let Some(anim) = anim else { return Ok(()) };
         if let Some(a) = anim.action.and_then(|a| d.actions.get(a)) {
@@ -404,7 +404,7 @@ impl<'a> Evaluator<'a> {
     /// Runs all animation and drivers. After it, `into_document` holds every final property value.
     pub fn settle_all(&mut self) -> Result<()> {
         let d = self.base;
-        let all = d.objects.iter().map(|x| DataRef::Object(x.0)).chain(d.meshes.iter().map(|x| DataRef::Mesh(x.0))).chain(d.materials.iter().map(|x| DataRef::Material(x.0))).chain(d.lights.iter().map(|x| DataRef::Light(x.0))).chain(d.cameras.iter().map(|x| DataRef::Camera(x.0))).chain(d.worlds.iter().map(|x| DataRef::World(x.0))).chain(d.armatures.iter().map(|x| DataRef::Armature(x.0))).chain(d.curves.iter().map(|x| DataRef::Curve(x.0)));
+        let all = d.objects.iter().map(|x| DataRef::Object(x.0)).chain(d.meshes.iter().map(|x| DataRef::Mesh(x.0))).chain(d.materials.iter().map(|x| DataRef::Material(x.0))).chain(d.lights.iter().map(|x| DataRef::Light(x.0))).chain(d.cameras.iter().map(|x| DataRef::Camera(x.0))).chain(d.worlds.iter().map(|x| DataRef::World(x.0))).chain(d.armatures.iter().map(|x| DataRef::Armature(x.0))).chain(d.curves.iter().map(|x| DataRef::Curve(x.0))).chain(d.node_groups.iter().map(|x| DataRef::NodeGroup(x.0))).chain(d.blocks.iter().map(|x| DataRef::Block(x.0))).chain([DataRef::Scene]);
         for r in all { self.ready(r)?; }
         let mut i = 0; while i < self.drivers.len() { self.run_driver(i)?; i += 1; } Ok(())
     }
@@ -412,7 +412,7 @@ impl<'a> Evaluator<'a> {
     pub fn document(&self) -> Document {
         let mut d = self.base.clone(); let o = &self.over;
         macro_rules! put { ($($m:ident $p:ident),*) => { $(for (i, x) in &o.$m { if let Some(y) = d.$p.get_mut(*i) { *y = x.clone(); } })* } }
-        put!(objects objects, materials materials, lights lights, cameras cameras, worlds worlds, armatures armatures, curves curves, groups node_groups, collections collections);
+        put!(objects objects, materials materials, lights lights, cameras cameras, worlds worlds, armatures armatures, curves curves, groups node_groups, collections collections, blocks blocks);
         if let Some(s) = &o.scene { d.scene = s.clone(); } d.scene.frame = self.frame; d.animated_shapes.extend(o.shapes.iter().map(|(i, s)| (*i, s.clone()))); d
     }
 }

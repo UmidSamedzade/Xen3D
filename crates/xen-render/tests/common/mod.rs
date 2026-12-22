@@ -51,9 +51,9 @@ pub fn build(j: &J) -> R<EvalScene> {
         }
         if let Some(s) = o.get("strands") { strands = Some(Arc::new(Strands { offsets: list(&s["offsets"]).iter().map(|x| x.as_u64().unwrap_or(0) as u32).collect(), points: list(&s["points"]).iter().map(v3).collect(), radii: list(&s["radii"]).iter().map(f).collect(), material: materials.first().copied().flatten(), root_uv: vec![] })); }
         let id = d.add_object(name, data); d.objects.get_mut(id).ok_or("object")?.props = props;
-        if mesh.is_some() || strands.is_some() { instances.push(EvalInstance { object: id, mesh: mesh.unwrap_or_default(), strands, matrix, materials, visibility, hide_render, random: 0.5 }); }
-        if let Some(l) = o.get("light") { let i = d.new_light(name, l["kind"].as_str().unwrap_or("POINT"))?; let q = d.lights.get_mut(i).ok_or("light")?; bag(&mut q.props, &l["props"]); q.use_nodes = !l["tree"].is_null(); if q.use_nodes { q.tree = tree(&l["tree"], &images)?; } lights.push(EvalLight { object: id, light: q.clone(), matrix, visibility, hide_render }); }
-        if let Some(c) = o.get("camera") { let i = d.new_camera(name); let q = d.cameras.get_mut(i).ok_or("camera")?; bag(&mut q.props, &c["props"]); bag(&mut q.dof, &c["dof"]); if j["camera"].as_str() == Some(name) { camera = Some(EvalCamera { object: id, camera: q.clone(), matrix, focus: c["focus"].as_f64().map(|x| x as f32) }); } }
+        if mesh.is_some() || strands.is_some() { instances.push(EvalInstance { more: Default::default(), object: id, mesh: mesh.unwrap_or_default(), strands, matrix, materials, visibility, hide_render, random: 0.5 }); }
+        if let Some(l) = o.get("light") { let i = d.new_light(name, l["kind"].as_str().unwrap_or("POINT"))?; let q = d.lights.get_mut(i).ok_or("light")?; bag(&mut q.props, &l["props"]); q.use_nodes = !l["tree"].is_null(); if q.use_nodes { q.tree = tree(&l["tree"], &images)?; } lights.push(EvalLight { more: Default::default(), object: id, light: q.clone(), matrix, visibility, hide_render }); }
+        if let Some(c) = o.get("camera") { let i = d.new_camera(name); let q = d.cameras.get_mut(i).ok_or("camera")?; bag(&mut q.props, &c["props"]); bag(&mut q.dof, &c["dof"]); if j["camera"].as_str() == Some(name) { camera = Some(EvalCamera { motion: None, object: id, camera: q.clone(), matrix, focus: c["focus"].as_f64().map(|x| x as f32) }); } }
     }
     Ok(EvalScene { frame: 1.0, instances, lights, camera, doc: Arc::new(d) })
 }

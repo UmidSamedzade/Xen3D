@@ -312,8 +312,11 @@ def impl(name):
 _live = weakref.WeakValueDictionary()
 _COLL = {'Object': 'objects', 'Mesh': 'meshes', 'Material': 'materials', 'Image': 'images', 'Light': 'lights', 'Camera': 'cameras', 'World': 'worlds', 'Armature': 'armatures', 'Action': 'actions', 'Curve': 'curves', 'Collection': 'collections', 'NodeGroup': 'node_groups'}
 KINDS = list(_COLL)
-def kind_of(h): return KINDS[h >> 56]
+_BLOCKS = {'Lattice': 'lattices', 'MetaBall': 'metaballs', 'Volume': 'volumes', 'PointCloud': 'pointclouds', 'Texture': 'textures', 'ParticleSettings': 'particles'}  # one pool holds all of these (tag 13)
+def kind_of(h): return KINDS[h >> 56] if h >> 56 < 12 else 'Block'
+_TEX = {'BLEND': 'BlendTexture', 'CLOUDS': 'CloudsTexture', 'DISTORTED_NOISE': 'DistortedNoiseTexture', 'IMAGE': 'ImageTexture', 'MAGIC': 'MagicTexture', 'MARBLE': 'MarbleTexture', 'MUSGRAVE': 'MusgraveTexture', 'NOISE': 'NoiseTexture', 'STUCCI': 'StucciTexture', 'VORONOI': 'VoronoiTexture', 'WOOD': 'WoodTexture'}
 def class_for(doc, h):
+    if h >> 56 == 13: b = X.Struct(doc, h)._get('kind'); return cls(_TEX.get(X.Struct(doc, h)._get('type'), 'Texture') if b == 'Texture' else b)
     k = KINDS[h >> 56]
     if k == 'Light': return cls({'POINT': 'PointLight', 'SUN': 'SunLight', 'SPOT': 'SpotLight', 'AREA': 'AreaLight'}[X.Struct(doc, h)._get('type')])
     if k == 'Curve': return cls({'FONT': 'TextCurve', 'HAIR': 'Curves', 'SURFACE': 'SurfaceCurve'}.get(X.Struct(doc, h)._get('kind'), 'Curve'))
@@ -355,7 +358,7 @@ def free(name, doc=None, **attrs):
 def _main():
     from . import _state
     return _state.doc
-def _id_repr(doc, h): return f'bpy.data.{_COLL[KINDS[h >> 56]]}[{X.Struct(doc, h)._get("name")!r}]'
+def _id_repr(doc, h): return f'bpy.data.{_BLOCKS[X.Struct(doc, h)._get("kind")] if h >> 56 == 13 else _COLL[KINDS[h >> 56]]}[{X.Struct(doc, h)._get("name")!r}]'
 
 
 # ---- collections ----

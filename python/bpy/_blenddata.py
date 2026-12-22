@@ -61,10 +61,14 @@ class Curves(Blocks):
     def _hs(self): return [h for h in S.doc.list('Curve') if X.Struct(S.doc, h)._get('kind') in self._kinds]
     def _named(self, k): h = S.doc.find('Curve', k); return wrap(S.doc, h) if h in self._hs() else None
     def new(self, name, type=None): return wrap(S.doc, S.doc.create('Curve', name, 'HAIR' if 'HAIR' in self._kinds else type))
+class Textures(Blocks):
+    def new(self, name, type):
+        from ._rna import _TEX
+        if type not in (*_TEX, 'NONE'): raise TypeError(f'BlendDataTextures.new(): error with argument 2, "type" -  enum "{type}" not found in {tuple(_TEX)}')
+        return wrap(S.doc, S.doc.create('Texture', name, type))
 class NodeGroups(Blocks):
     def new(self, name, type):
         if type not in ('ShaderNodeTree', 'GeometryNodeTree', 'CompositorNodeTree'): raise TypeError(f'BlendDataNodeTrees.new(): enum "{type}" not found in (\'ShaderNodeTree\', \'GeometryNodeTree\', \'CompositorNodeTree\')')
-        if type == 'CompositorNodeTree': raise X.Error('not supported by Xen3D: compositor node trees; process the image with numpy instead')
         return wrap(S.doc, S.doc.create('NodeGroup', name, type))
 class Images(Blocks):
     def new(self, name, width, height, alpha=False, float_buffer=False, stereo3d=False, is_data=False, tiled=False):
@@ -124,13 +128,14 @@ class BlendData:
     """`bpy.data`."""
     objects = Objects('Object', 'BlendDataObjects'); meshes = Meshes('Mesh', 'BlendDataMeshes'); materials = Blocks('Material', 'BlendDataMaterials'); images = Images('Image', 'BlendDataImages'); lights = Lights('Light', 'BlendDataLights'); cameras = Blocks('Camera', 'BlendDataCameras'); worlds = Blocks('World', 'BlendDataWorlds'); armatures = Blocks('Armature', 'BlendDataArmatures'); actions = Blocks('Action', 'BlendDataActions')
     curves = Curves('BlendDataCurves', ('CURVE', 'SURFACE', 'FONT'), 'Curve'); hair_curves = Curves('BlendDataHairCurves', ('HAIR',), 'Curves'); collections = Blocks('Collection', 'BlendDataCollections'); node_groups = NodeGroups('NodeGroup', 'BlendDataNodeTrees', 'NodeTree')
+    lattices = Blocks('Lattice', 'BlendDataLattices'); metaballs = Blocks('MetaBall', 'BlendDataMetaBalls'); volumes = Blocks('Volume', 'BlendDataVolumes'); pointclouds = Blocks('PointCloud', 'BlendDataPointClouds'); textures = Textures('Texture', 'BlendDataTextures'); particles = Blocks('ParticleSettings', 'BlendDataParticles')
     texts = Texts(); scenes = Scenes(); shape_keys = ShapeKeys(); window_managers = WindowManagers(); libraries = Libraries()
     is_dirty = property(lambda self: True); is_saved = property(lambda self: bool(S.doc.filepath)); filepath = property(lambda self: S.blend_path()); version = (5, 2, 1); use_autopack = False
     def orphans_purge(self, do_local_ids=True, do_linked_ids=True, do_recursive=False): return S.doc.purge(list(S.fake_users), do_recursive)
     def user_map(self, subset=None, key_types=None, value_types=None):
         ids = subset if subset is not None else self.all_ids; return {x: {wrap(S.doc, h) for h in S.doc.uses(x._h)} for x in ids}
     @property
-    def all_ids(self): return [x for c in (self.objects, self.meshes, self.materials, self.images, self.lights, self.cameras, self.worlds, self.armatures, self.actions, self.curves, self.hair_curves, self.collections, self.node_groups) for x in c]
+    def all_ids(self): return [x for c in (self.objects, self.meshes, self.materials, self.images, self.lights, self.cameras, self.worlds, self.armatures, self.actions, self.curves, self.hair_curves, self.collections, self.node_groups, self.lattices, self.metaballs, self.volumes, self.pointclouds, self.textures, self.particles) for x in c]
     def batch_remove(self, ids):
         for x in list(ids):
             if x._alive(): drop(x)

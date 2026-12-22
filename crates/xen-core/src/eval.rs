@@ -1,5 +1,5 @@
 //! What renderers, bakers and exporters read: the document with animation, constraints and modifiers applied (made by xen-eval).
-use crate::{doc::*, mesh::Mesh, pool::Id};
+use crate::{block::*, doc::*, mesh::Mesh, pool::Id};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
 
@@ -24,12 +24,13 @@ pub struct EvalInstance {
     pub visibility: Visibility,
     pub hide_render: bool,
     pub random: f32,
+    pub more: More,
 }
 #[derive(Clone, Debug)]
-pub struct EvalLight { pub object: Id<Object>, pub light: Light, pub matrix: Mat4, pub visibility: Visibility, pub hide_render: bool }
+pub struct EvalLight { pub object: Id<Object>, pub light: Light, pub matrix: Mat4, pub visibility: Visibility, pub hide_render: bool, pub more: More }
 #[derive(Clone, Debug)]
 pub struct EvalCamera { pub object: Id<Object>, pub camera: Camera, pub matrix: Mat4, /// Metres from the camera, from dof.focus_object or focus_distance; None: no depth of field.
-    pub focus: Option<f32> }
+    pub focus: Option<f32>, pub motion: Option<Motion> }
 /// Materials, worlds and node groups are owned copies, since drivers may change socket values.
 #[derive(Clone, Debug)]
 pub struct EvalScene { pub frame: f32, pub instances: Vec<EvalInstance>, pub lights: Vec<EvalLight>, pub camera: Option<EvalCamera>, pub doc: Arc<Document> }

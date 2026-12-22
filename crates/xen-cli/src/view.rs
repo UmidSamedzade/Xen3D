@@ -185,7 +185,7 @@ impl State {
         props.push(("clip_end", (o.distance * 40.0).into()));
         let rot = xen_core::Mat4::from_mat3(xen_core::Mat3::from_cols(right, up, -dir));
         let matrix = xen_core::Mat4::from_translation(o.target - dir * o.distance) * rot;
-        xen_core::EvalCamera { object: Id::from_raw(u32::MAX, 0), camera: vm::camera(&props), matrix, focus: None }
+        xen_core::EvalCamera { motion: None, object: Id::from_raw(u32::MAX, 0), camera: vm::camera(&props), matrix, focus: None }
     }
 
     fn visible(&self) -> Vec<Id<Object>> {

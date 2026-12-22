@@ -68,7 +68,7 @@ fn scene(doc: &Document) -> (EvalScene, Vec<Id<Object>>) {
         let mesh = doc.mesh(m).expect("mesh").clone();
         let materials = mesh.materials.clone();
         let matrix = xen_anim::Evaluator::new(doc, 1.0).without_animation().world(id).expect("world").as_mat4();
-        Some(EvalInstance { object: id, mesh, strands: None, matrix, materials, visibility: Default::default(), hide_render: false, random: 0.0 })
+        Some(EvalInstance { more: Default::default(), object: id, mesh, strands: None, matrix, materials, visibility: Default::default(), hide_render: false, random: 0.0 })
     }).collect();
     (EvalScene { frame: 1.0, instances, lights: vec![], camera: None, doc: std::sync::Arc::new(doc.clone()) }, doc.objects.ids())
 }

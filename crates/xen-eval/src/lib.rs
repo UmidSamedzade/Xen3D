@@ -69,7 +69,7 @@ fn scene(mut f: Frame) -> Result<(EvalScene, Report)> {
     let (mut instances, mut lights) = (Vec::with_capacity(shown.len()), vec![]);
     for (id, matrix, hidden, random) in shown {
         let o = f.object(id)?;
-        if let ObjectData::Light(l) = o.data { let light = doc.lights.get(l).ok_or_else(|| XenError::not_found(format!("the light of '{}'", o.name)))?.clone(); lights.push(EvalLight { object: id, light, matrix, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render") }); continue; }
+        if let ObjectData::Light(l) = o.data { let light = doc.lights.get(l).ok_or_else(|| XenError::not_found(format!("the light of '{}'", o.name)))?.clone(); lights.push(EvalLight { object: id, light, matrix, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), more: Default::default() }); continue; }
         if let Some(i) = instance(&f, id, &made, matrix, hidden, random)? { instances.push(i); }
     }
     let camera = match doc.scene.camera.and_then(|c| Some((c, doc.objects.get(c)?))) { Some((c, o)) => match o.data { ObjectData::Camera(k) => doc.cameras.get(k).map(|k| camera(&f, c, k)), _ => None }, None => None };
@@ -101,7 +101,7 @@ fn instance(f: &Frame, id: Id<Object>, made_all: &std::collections::HashMap<Id<O
     };
     let slots = mesh.materials.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1)); let materials: Vec<_> = (0..slots).map(|s| f.doc.slot_material(o, &mesh, s)).collect();
     if let Some(s) = &mut strands { let m = materials.first().copied().flatten(); if s.material != m { Arc::make_mut(s).material = m; } }
-    Ok(Some(EvalInstance { object: id, mesh, strands, matrix, materials, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), random }))
+    Ok(Some(EvalInstance { object: id, mesh, strands, matrix, materials, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), random, more: Default::default() }))
 }
 fn visibility(o: &Object) -> Visibility { let on = |k: &str| o.props.bool(k); Visibility { camera: on("visible_camera"), diffuse: on("visible_diffuse"), glossy: on("visible_glossy"), transmission: on("visible_transmission"), shadow: on("visible_shadow"), volume: on("visible_volume_scatter"), holdout: on("is_holdout"), shadow_catcher: on("is_shadow_catcher") } }
 fn camera(f: &Frame, id: Id<Object>, c: &Camera) -> EvalCamera {
@@ -111,7 +111,7 @@ fn camera(f: &Frame, id: Id<Object>, c: &Camera) -> EvalCamera {
         Some(o) if f.world.contains_key(&o) => { let bone = f.pose(o).and_then(|p| p.get(d.str("focus_subtarget"))).copied().unwrap_or(Mat4::IDENTITY); ((f.matrix(o) * bone).w_axis - matrix.w_axis).truncate().dot(matrix.z_axis.truncate().normalize_or_zero()).abs() }
         _ => d.f32("focus_distance"),
     });
-    EvalCamera { object: id, camera: c.clone(), matrix, focus }
+    EvalCamera { object: id, camera: c.clone(), matrix, focus, motion: None }
 }
 
 /// Object Info's random number is made from the name, as in Cycles (measured).

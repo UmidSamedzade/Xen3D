@@ -89,12 +89,16 @@ def save(n, d): json.dump(d, open(os.path.join(out, n + '.json'), 'w'), indent=0
 m = bpy.data.materials.new('m'); m.use_nodes = True
 save('shader_nodes', nodes(m.node_tree, ('ShaderNode', 'NodeReroute', 'NodeGroupInput', 'NodeGroupOutput', 'NodeFrame')))
 save('geometry_nodes', nodes(bpy.data.node_groups.new('g', 'GeometryNodeTree'), ('GeometryNode', 'FunctionNode', 'ShaderNodeMath', 'ShaderNodeVectorMath', 'ShaderNodeMix', 'ShaderNodeMapRange')))
+save('compositor_nodes', nodes(bpy.data.node_groups.new('c', 'CompositorNodeTree'), ('CompositorNode', 'ShaderNodeMath', 'ShaderNodeVectorMath', 'ShaderNodeMix', 'ShaderNodeMapRange', 'ShaderNodeValToRGB', 'ShaderNodeRGBCurve', 'ShaderNodeCombine', 'ShaderNodeSeparate', 'ShaderNodeClamp', 'ShaderNodeFloatCurve', 'ShaderNodeVectorCurve', 'ShaderNodeGamma', 'ShaderNodeHueSaturation', 'ShaderNodeTex', 'ShaderNodeBlackbody', 'NodeReroute', 'NodeGroupInput', 'NodeGroupOutput', 'NodeFrame')))
 me = bpy.data.meshes.new('m'); o = bpy.data.objects.new('o', me); bpy.context.scene.collection.objects.link(o)
 r = {}
 for i in bpy.types.Modifier.bl_rna.properties['type'].enum_items:
     try: x = o.modifiers.new('x', i.identifier)
     except Exception: x = None
     if x: r[i.identifier] = props(x); o.modifiers.remove(x)
+vo = bpy.data.objects.new('vo', bpy.data.volumes.new('vo'))
+for i in ('MESH_TO_VOLUME', 'VOLUME_DISPLACE'):   # these go on volume objects
+    x = vo.modifiers.new('x', i); r[i] = props(x)
 save('modifiers', r)
 r = {}
 for i in bpy.types.Constraint.bl_rna.properties['type'].enum_items:
@@ -109,9 +113,33 @@ for k, v in {'Scene': sc, 'RenderSettings': sc.render, 'BakeSettings': sc.render
     'SceneDisplay': sc.display, 'View3DShading': sc.display.shading, 'Object': o, 'Mesh': me, 'Material': m, 'Armature': arm, 'UnitSettings': sc.unit_settings,
     'Camera': bpy.data.cameras.new('c'), 'DOF': bpy.data.cameras[0].dof, 'World': bpy.data.worlds.new('w'), 'Curve': bpy.data.curves.new('c', 'CURVE'), 'TextCurve': bpy.data.curves.new('t', 'FONT'),
     'Image': bpy.data.images.new('i', 4, 4), 'ViewLayer': bpy.context.view_layer, **{'Light_' + t: bpy.data.lights.new(t, t) for t in ('POINT', 'SUN', 'SPOT', 'AREA')}}.items(): d[k] = props(v)
+def type_props(name):
+    """A type nothing can be made of here: the defaults of its definition."""
+    r = {}
+    for p in getattr(bpy.types, name).bl_rna.properties:
+        if p.identifier == 'rna_type': continue
+        q = {'type': p.type}
+        if p.is_readonly: q['readonly'] = True
+        if p.type in ('POINTER', 'COLLECTION'): q['target'] = p.fixed_type.identifier if p.fixed_type else None
+        else:
+            q['default'] = val(p.default_array) if getattr(p, 'is_array', False) else sorted(p.default_flag) if p.type == 'ENUM' and p.is_enum_flag else val(p.default)
+            if p.type == 'ENUM': q['items'] = static(p)
+        r[p.identifier] = q
+    return r
+D = bpy.data; mb = D.metaballs.new('m'); d['MetaElement'] = props(mb.elements.new())
+for k, v in {'Lattice': D.lattices.new('l'), 'MetaBall': mb, 'Volume': D.volumes.new('v'), 'PointCloud': D.pointclouds.new('p') if hasattr(D.pointclouds, 'new') else None, 'ParticleSettings': D.particles.new('p')}.items(): d[k] = props(v) if v else type_props(k)
+for i in bpy.types.Texture.bl_rna.properties['type'].enum_items: d['Texture_' + i.identifier] = props(D.textures.new('t', i.identifier))
+cu = o.animation_data_create(); ac = D.actions.new('a'); st = ac.slots.new('OBJECT', 'o'); ch = ac.layers.new('l').strips.new(type='KEYFRAME').channelbag(st, ensure=True); fc = ch.fcurves.new('location', index=0); fc.keyframe_points.insert(1, 0)
+for i in bpy.types.FModifier.bl_rna.properties['type'].enum_items:
+    try: d['FModifier_' + i.identifier] = props(fc.modifiers.new(i.identifier))
+    except Exception as e: print('no f-curve modifier', i.identifier, e)
+tr = cu.nla_tracks.new(); d['NlaTrack'] = props(tr); d['NlaStrip'] = props(tr.strips.new('s', 1, ac))
+for t in ('RigidBodyObject', 'RigidBodyWorld', 'RigidBodyConstraint', 'CollisionSettings', 'FieldSettings', 'EffectorWeights', 'ClothSettings', 'ClothCollisionSettings', 'SoftBodySettings', 'FluidDomainSettings', 'FluidFlowSettings', 'FluidEffectorSettings', 'PointCache', 'ParticleSystem', 'DynamicPaintCanvasSettings', 'DynamicPaintBrushSettings', 'DynamicPaintSurface', 'ToolSettings', 'Brush', 'VolumeRender', 'VolumeDisplay', 'CyclesLightSettings', 'CyclesObjectSettings', 'CyclesMaterialSettings', 'CyclesWorldSettings', 'CyclesVisibilitySettings', 'CyclesCameraSettings', 'CyclesCurveRenderSettings'):
+    if hasattr(bpy.types, t): d[t] = type_props(t)
+    else: print('no type', t)
 save('types', d)
 r = {}
-for mod in ('object', 'mesh', 'uv', 'wm', 'import_scene', 'export_scene', 'render', 'pose', 'armature', 'transform', 'curve', 'image', 'anim', 'geometry', 'file', 'outliner'):
+for mod in sorted(m for m in dir(bpy.ops) if m[0] != '_'):
     for n in dir(getattr(bpy.ops, mod)):
         try: t = getattr(getattr(bpy.ops, mod), n).get_rna_type()
         except Exception: continue

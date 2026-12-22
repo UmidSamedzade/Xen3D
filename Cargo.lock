@@ -3115,6 +3115,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xen-comp"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "xen-core",
+]
+
+[[package]]
 name = "xen-core"
 version = "0.1.0"
 dependencies = [
@@ -3153,6 +3161,14 @@ dependencies = [
  "xen-core",
  "xen-mesh",
  "xen-modify",
+]
+
+[[package]]
+name = "xen-geo"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "xen-core",
 ]
 
 [[package]]
@@ -3257,6 +3273,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xen-sculpt"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "xen-core",
+]
+
+[[package]]
 name = "xen-sdf"
 version = "0.1.0"
 dependencies = [
@@ -3276,6 +3300,14 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+ "xen-core",
+]
+
+[[package]]
+name = "xen-sim"
+version = "0.1.0"
+dependencies = [
+ "rayon",
  "xen-core",
 ]
 

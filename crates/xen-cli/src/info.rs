@@ -22,7 +22,7 @@ pub fn scene_info(doc: &Document, frame: Option<f32>) -> Value {
         let Some(o) = doc.objects.get(id) else { continue };
         let mut j = Map::new();
         j.insert("name".into(), json!(o.name));
-        let kind = match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Curve(_) => "CURVE", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Armature(_) => "ARMATURE" };
+        let kind = match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Curve(_) => "CURVE", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Armature(_) => "ARMATURE", ObjectData::Block(b) => match doc.blocks.get(b).map(|b| b.kind.as_str()) { Some("MetaBall") => "META", Some("Volume") => "VOLUME", Some("PointCloud") => "POINTCLOUD", _ => "LATTICE" } };
         j.insert("type".into(), json!(kind));
         j.insert("location".into(), round(o.trs.location));
         if o.trs.scale != Vec3::ONE { j.insert("scale".into(), round(o.trs.scale)); }

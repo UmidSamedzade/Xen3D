@@ -1,4 +1,4 @@
-use crate::{mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, value::*, Result, XenError};
+use crate::{block::*, mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, value::*, Result, XenError};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -8,18 +8,20 @@ use std::{collections::BTreeMap, sync::Arc};
 pub type CustomProps = BTreeMap<String, PropValue>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub enum ObjectData { #[default] Empty, Mesh(Id<Arc<Mesh>>), Curve(Id<Curve>), Light(Id<Light>), Camera(Id<Camera>), Armature(Id<Armature>) }
+pub enum ObjectData { #[default] Empty, Mesh(Id<Arc<Mesh>>), Curve(Id<Curve>), Light(Id<Light>), Camera(Id<Camera>), Armature(Id<Armature>), /// Lattice, metaball, volume or point cloud: see its `kind`.
+    Block(Id<Block>) }
 
 /// One modifier; `props.schema` is "modifiers/<KIND>", e.g. "modifiers/BEVEL". Object pointers are PropValue::Ref.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Modifier { pub name: String, pub kind: String, pub show_viewport: bool, pub show_render: bool, pub props: PropBag, pub node_group: Option<Id<NodeGroup>> }
-impl Default for Modifier { fn default() -> Self { Self { show_viewport: true, show_render: true, name: Default::default(), kind: Default::default(), props: Default::default(), node_group: Default::default() } } }
+pub struct Modifier { pub name: String, pub kind: String, pub show_viewport: bool, pub show_render: bool, pub props: PropBag, pub node_group: Option<Id<NodeGroup>>, /// Settings groups by the property that leads to them, e.g. "settings" and "collision_settings" of CLOTH.
+    pub nested: BTreeMap<String, PropBag> }
+impl Default for Modifier { fn default() -> Self { Self { show_viewport: true, show_render: true, name: Default::default(), kind: Default::default(), props: Default::default(), node_group: Default::default(), nested: Default::default() } } }
 impl Modifier {
     pub fn new(name: &str, kind: &str) -> Result<Self> {
         let s = format!("modifiers/{kind}");
         if crate::schema::type_def(&s).is_none() { return Err(XenError::invalid(format!("unknown modifier type '{kind}'"))); }
-        Ok(Self { name: name.into(), kind: kind.into(), show_viewport: true, show_render: true, props: PropBag::new(s), node_group: None })
+        Ok(Self { name: name.into(), kind: kind.into(), show_viewport: true, show_render: true, props: PropBag::new(s), node_group: None, nested: BTreeMap::new() })
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -93,13 +95,16 @@ pub struct Object {
     pub material_overrides: BTreeMap<u32, Option<Id<Material>>>,
     /// "types/Object": hide_render, hide_viewport, visible_camera, visible_diffuse, visible_glossy, visible_transmission, visible_shadow, is_holdout, is_shadow_catcher, color ...
     pub props: PropBag,
+    /// Settings groups an object may have, by property: rigid_body, rigid_body_constraint, collision, field, soft_body.
+    pub nested: BTreeMap<String, PropBag>,
+    pub particles: Vec<ParticleSystem>,
     pub anim: AnimData,
     pub custom: CustomProps,
 }
 impl Default for Object { fn default() -> Self { Self::new("", ObjectData::Empty) } }
 impl Object {
     pub fn new(name: &str, data: ObjectData) -> Self {
-        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: BTreeMap::new(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), anim: AnimData::default(), custom: CustomProps::new() }
+        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: BTreeMap::new(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), nested: BTreeMap::new(), particles: vec![], anim: AnimData::default(), custom: CustomProps::new() }
     }
 }
 
@@ -114,8 +119,8 @@ impl Default for World { fn default() -> Self { Self { use_nodes: true, props: P
 /// `kind`: ShaderNodeTree or GeometryNodeTree. The interface lists the group's own sockets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct NodeGroup { pub name: String, pub kind: String, pub tree: NodeTree, pub inputs: Vec<crate::nodes::Socket>, pub outputs: Vec<crate::nodes::Socket>, pub custom: CustomProps }
-impl Default for NodeGroup { fn default() -> Self { Self { kind: "ShaderNodeTree".into(), name: Default::default(), tree: Default::default(), inputs: Default::default(), outputs: Default::default(), custom: Default::default() } } }
+pub struct NodeGroup { pub name: String, pub kind: String, pub tree: NodeTree, pub inputs: Vec<crate::nodes::Socket>, pub outputs: Vec<crate::nodes::Socket>, pub anim: AnimData, pub custom: CustomProps }
+impl Default for NodeGroup { fn default() -> Self { Self { kind: "ShaderNodeTree".into(), name: Default::default(), tree: Default::default(), inputs: Default::default(), outputs: Default::default(), anim: Default::default(), custom: Default::default() } } }
 /// `kind`: POINT SUN SPOT AREA; `props.schema` "types/Light_<KIND>": energy (W; sun: W/m2), color, shape, size, size_y, spread, spot_size, spot_blend, shadow_soft_size, angle ...
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -197,8 +202,9 @@ impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool, /// How automatic handles are laid: CONT_ACCEL or NONE.
-    pub auto_smoothing: String }
-impl Default for FCurve { fn default() -> Self { Self { auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
+    pub auto_smoothing: String, /// Beside plain `cycles`, which stands for a CYCLES modifier with its default settings.
+    pub modifiers: Vec<FModifier> }
+impl Default for FCurve { fn default() -> Self { Self { modifiers: vec![], auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Action { pub name: String, pub curves: Vec<FCurve>, pub frame_range: Option<[f32; 2]>, pub custom: CustomProps }
@@ -218,9 +224,11 @@ impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".i
 pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool, /// Beyond `keys`: CONSTANT or LINEAR.
     pub extrapolation: String }
 impl Default for Driver { fn default() -> Self { Self { extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// `blend`: how the action lies over the NLA tracks (REPLACE COMBINE ADD SUBTRACT MULTIPLY); `hold`: HOLD HOLD_FORWARD NOTHING.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct AnimData { pub action: Option<Id<Action>>, pub action_slot: String, pub drivers: Vec<Driver> }
+pub struct AnimData { pub action: Option<Id<Action>>, pub action_slot: String, pub drivers: Vec<Driver>, pub nla: Vec<NlaTrack>, pub use_nla: bool, pub influence: f32, pub blend: String, pub hold: String }
+impl Default for AnimData { fn default() -> Self { Self { action: None, action_slot: String::new(), drivers: vec![], nla: vec![], use_nla: true, influence: 1.0, blend: "REPLACE".into(), hold: "HOLD".into() } } }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -280,6 +288,12 @@ pub struct Scene {
     /// types/Scene (frame_start, frame_end ...), RenderSettings (resolution_x, film_transparent, engine ...), BakeSettings, ImageFormatSettings,
     /// CyclesRenderSettings (samples ...), ColorManagedViewSettings (view_transform, look, exposure, gamma), UnitSettings, SceneDisplay, View3DShading, EEVEE.
     pub settings: BTreeMap<String, PropBag>,
+    /// As an object's: rigidbody_world.
+    pub nested: BTreeMap<String, PropBag>,
+    /// The compositor's tree, a CompositorNodeTree.
+    pub compositor: Option<Id<NodeGroup>>,
+    /// Animates `settings`, by paths such as "cycles.samples" and "view_settings.exposure".
+    pub anim: AnimData,
     pub custom: CustomProps,
 }
 pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
@@ -293,7 +307,7 @@ impl Scene {
 }
 fn plain_settings() -> BTreeMap<String, PropBag> { SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect() }
 /// The scene of a new document, whose root collection is the first one made.
-impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), custom: Default::default() } } }
+impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), custom: Default::default() } } }
 
 /// Everything. Always holds a scene.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -301,7 +315,7 @@ impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), roo
 pub struct Document {
     pub scene: Scene,
     pub objects: Pool<Object>, pub meshes: Pool<Arc<Mesh>>, pub materials: Pool<Material>, pub images: Pool<Image>, pub lights: Pool<Light>, pub cameras: Pool<Camera>, pub worlds: Pool<World>,
-    pub armatures: Pool<Armature>, pub actions: Pool<Action>, pub curves: Pool<Curve>, pub collections: Pool<Collection>, pub node_groups: Pool<NodeGroup>,
+    pub armatures: Pool<Armature>, pub actions: Pool<Action>, pub curves: Pool<Curve>, pub collections: Pool<Collection>, pub node_groups: Pool<NodeGroup>, pub blocks: Pool<Block>,
     /// The folder "//" paths are relative to, and the file last opened or saved.
     pub filepath: Option<std::path::PathBuf>,
     /// In an evaluated document: shape-key values that animation or drivers changed. Read them through `shape_values`.
@@ -317,7 +331,7 @@ impl Document {
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
+        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
     }
     /// Shape-key values of a mesh, animated ones first. None: it has no keys.
     pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }
@@ -346,6 +360,8 @@ impl Document {
         let name = unique_name(name, |s| self.lights.iter().any(|x| x.1.name == s));
         Ok(self.lights.insert(Light { name, kind: kind.into(), props: PropBag::new(format!("types/Light_{kind}")), use_nodes: false, tree: NodeTree::default(), anim: Default::default(), custom: Default::default() }))
     }
+    /// `kind` as for `Block`.
+    pub fn new_block(&mut self, name: &str, kind: &str) -> Id<Block> { let name = unique_name(name, |s| self.blocks.iter().any(|x| x.1.kind == kind && x.1.name == s)); self.blocks.insert(Block::new(&name, kind)) }
     pub fn new_camera(&mut self, name: &str) -> Id<Camera> {
         let name = unique_name(name, |s| self.cameras.iter().any(|x| x.1.name == s));
         self.cameras.insert(Camera { name, props: PropBag::new("types/Camera"), dof: PropBag::new("types/DOF"), anim: Default::default(), custom: Default::default() })

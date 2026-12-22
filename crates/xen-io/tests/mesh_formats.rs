@@ -35,7 +35,7 @@ fn scene(doc: &Document) -> (EvalScene, Vec<Id<Object>>) {
         let ObjectData::Mesh(m) = o.data else { return None };
         let mesh = doc.mesh(m).expect("mesh").clone();
         let materials = mesh.materials.clone();
-        Some(EvalInstance { object: id, mesh, strands: None, matrix: world(doc, id), materials, visibility: Default::default(), hide_render: false, random: 0.0 })
+        Some(EvalInstance { more: Default::default(), object: id, mesh, strands: None, matrix: world(doc, id), materials, visibility: Default::default(), hide_render: false, random: 0.0 })
     }).collect();
     let ids = instances.iter().map(|i| i.object).collect();
     (EvalScene { frame: 1.0, instances, lights: vec![], camera: None, doc: Arc::new(doc.clone()) }, ids)

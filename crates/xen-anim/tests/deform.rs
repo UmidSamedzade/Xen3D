@@ -22,7 +22,7 @@ fn armature(j: &J) -> Armature {
 fn worst(a: &[Vec3], b: &[Vec3]) -> f32 { assert_eq!(a.len(), b.len()); a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0, |m, x| if x.is_nan() { f32::INFINITY } else { m.max(x) }) }
 fn curve(j: &J) -> FCurve {
     let keys = l(&j["keys"]).iter().map(|k| Keyframe { frame: f(&k[0]), value: f(&k[1]), handle_left: [f(&k[2]), f(&k[3])], handle_right: [f(&k[4]), f(&k[5])], interpolation: s(&k[6]), easing: s(&k[7]), handle_left_type: s(&k[8]), handle_right_type: s(&k[9]) }).collect();
-    FCurve { data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: s(&j["extrapolation"]), mute: false, keys, cycles: j["cycles"] == true, auto_smoothing: s(&j["smooth"]) }
+    FCurve { modifiers: vec![], data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: s(&j["extrapolation"]), mute: false, keys, cycles: j["cycles"] == true, auto_smoothing: s(&j["smooth"]) }
 }
 
 #[test]

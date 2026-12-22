@@ -53,8 +53,8 @@ pub fn mode_from(s: &str) -> Option<RotationMode> { match s { "QUATERNION" => So
 
 /// One datablock that properties can be read from.
 #[derive(Clone, Copy)]
-pub enum Block<'a> { Object(&'a Object), Mesh(&'a Mesh), Material(&'a Material), Image(&'a Image), Light(&'a Light), Camera(&'a Camera), World(&'a World), Armature(&'a Armature), Action(&'a Action), Curve(&'a Curve), Collection(&'a Collection), NodeGroup(&'a NodeGroup), Scene(&'a Scene) }
-pub enum BlockMut<'a> { Object(&'a mut Object), Mesh(&'a mut Mesh), Material(&'a mut Material), Image(&'a mut Image), Light(&'a mut Light), Camera(&'a mut Camera), World(&'a mut World), Armature(&'a mut Armature), Action(&'a mut Action), Curve(&'a mut Curve), Collection(&'a mut Collection), NodeGroup(&'a mut NodeGroup), Scene(&'a mut Scene) }
+pub enum Block<'a> { Object(&'a Object), Mesh(&'a Mesh), Material(&'a Material), Image(&'a Image), Light(&'a Light), Camera(&'a Camera), World(&'a World), Armature(&'a Armature), Action(&'a Action), Curve(&'a Curve), Collection(&'a Collection), NodeGroup(&'a NodeGroup), Block(&'a xen_core::Block), Scene(&'a Scene) }
+pub enum BlockMut<'a> { Object(&'a mut Object), Mesh(&'a mut Mesh), Material(&'a mut Material), Image(&'a mut Image), Light(&'a mut Light), Camera(&'a mut Camera), World(&'a mut World), Armature(&'a mut Armature), Action(&'a mut Action), Curve(&'a mut Curve), Collection(&'a mut Collection), NodeGroup(&'a mut NodeGroup), Block(&'a mut xen_core::Block), Scene(&'a mut Scene) }
 
 /// Where a path ends: a typed place in the datablock.
 pub enum Slot<'a> { F(&'a f32), I(&'a u32), B(&'a bool), NotB(&'a bool), S(&'a String), V3(&'a Vec3), Q(&'a Quat), A4(&'a [f32; 4]), Mode(&'a RotationMode), M4(&'a Mat4), Id(&'a Option<Id<Object>>), Value(&'a PropValue), Bag(&'a PropBag, String), Custom(&'a CustomProps, String), StopF(&'a ColorRamp, usize), StopC(&'a ColorRamp, usize) }
@@ -124,7 +124,7 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
         }
         /// `t` without the trailing array index.
         pub fn walk<'a>(b: $Block<'a>, t: &[Tok]) -> Out<$Slot<'a>> {
-            if let Some(Tok::Key(_)) = t.first() { return custom(match b { $Block::Object(x) => $($r)* x.custom, $Block::Mesh(x) => $($r)* x.custom, $Block::Material(x) => $($r)* x.custom, $Block::Image(x) => $($r)* x.custom, $Block::Light(x) => $($r)* x.custom, $Block::Camera(x) => $($r)* x.custom, $Block::World(x) => $($r)* x.custom, $Block::Armature(x) => $($r)* x.custom, $Block::Action(x) => $($r)* x.custom, $Block::Curve(x) => $($r)* x.custom, $Block::Collection(x) => $($r)* x.custom, $Block::NodeGroup(x) => $($r)* x.custom, $Block::Scene(x) => $($r)* x.custom }, t); }
+            if let Some(Tok::Key(_)) = t.first() { return custom(match b { $Block::Object(x) => $($r)* x.custom, $Block::Mesh(x) => $($r)* x.custom, $Block::Material(x) => $($r)* x.custom, $Block::Image(x) => $($r)* x.custom, $Block::Light(x) => $($r)* x.custom, $Block::Camera(x) => $($r)* x.custom, $Block::World(x) => $($r)* x.custom, $Block::Armature(x) => $($r)* x.custom, $Block::Action(x) => $($r)* x.custom, $Block::Curve(x) => $($r)* x.custom, $Block::Collection(x) => $($r)* x.custom, $Block::NodeGroup(x) => $($r)* x.custom, $Block::Scene(x) => $($r)* x.custom, $Block::Block(x) => $($r)* x.custom }, t); }
             let k = attr(t)?; let r = &t[1..];
             match b {
                 $Block::Object(o) => match k {
@@ -150,7 +150,7 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
                 $Block::Material(m) => if k == "nodes" || k == "node_tree" { tree($($r)* m.tree, t) } else { bag($($r)* m.props, t) },
                 $Block::World(m) => if k == "nodes" || k == "node_tree" { tree($($r)* m.tree, t) } else { bag($($r)* m.props, t) },
                 $Block::Light(m) => if k == "nodes" || k == "node_tree" { tree($($r)* m.tree, t) } else { bag($($r)* m.props, t) },
-                $Block::NodeGroup(m) => tree($($r)* m.tree, t),
+                $Block::NodeGroup(m) => tree($($r)* m.tree, t), $Block::Block(m) => bag($($r)* m.props, t),
                 $Block::Camera(m) => if k == "dof" { bag($($r)* m.dof, r) } else { bag($($r)* m.props, t) },
                 $Block::Armature(m) => if k == "bones" {
                     let i = named(r, m.bones.iter().map(|b| b.name.as_str()), "bone")?; let x = $($r)* m.bones[i]; let t = &r[1..]; if let Some(Tok::Key(_)) = t.first() { return custom($($r)* x.custom, t); }
@@ -234,18 +234,18 @@ pub fn block(d: &Document, id: Option<DataRef>) -> Option<Block<'_>> {
     Some(match id {
         None | Some(DataRef::Scene) => Block::Scene(&d.scene), Some(DataRef::Object(i)) => Block::Object(d.objects.get(i)?), Some(DataRef::Mesh(i)) => Block::Mesh(d.meshes.get(i)?), Some(DataRef::Material(i)) => Block::Material(d.materials.get(i)?), Some(DataRef::Image(i)) => Block::Image(d.images.get(i)?),
         Some(DataRef::Light(i)) => Block::Light(d.lights.get(i)?), Some(DataRef::Camera(i)) => Block::Camera(d.cameras.get(i)?), Some(DataRef::World(i)) => Block::World(d.worlds.get(i)?), Some(DataRef::Armature(i)) => Block::Armature(d.armatures.get(i)?), Some(DataRef::Action(i)) => Block::Action(d.actions.get(i)?),
-        Some(DataRef::Curve(i)) => Block::Curve(d.curves.get(i)?), Some(DataRef::Collection(i)) => Block::Collection(d.collections.get(i)?), Some(DataRef::NodeGroup(i)) => Block::NodeGroup(d.node_groups.get(i)?),
+        Some(DataRef::Curve(i)) => Block::Curve(d.curves.get(i)?), Some(DataRef::Collection(i)) => Block::Collection(d.collections.get(i)?), Some(DataRef::NodeGroup(i)) => Block::NodeGroup(d.node_groups.get(i)?), Some(DataRef::Block(i)) => Block::Block(d.blocks.get(i)?),
     })
 }
 pub fn block_mut(d: &mut Document, id: Option<DataRef>) -> Option<BlockMut<'_>> {
     Some(match id {
         None | Some(DataRef::Scene) => BlockMut::Scene(&mut d.scene), Some(DataRef::Object(i)) => BlockMut::Object(d.objects.get_mut(i)?), Some(DataRef::Mesh(i)) => BlockMut::Mesh(d.mesh_mut(i)?), Some(DataRef::Material(i)) => BlockMut::Material(d.materials.get_mut(i)?), Some(DataRef::Image(i)) => BlockMut::Image(d.images.get_mut(i)?),
         Some(DataRef::Light(i)) => BlockMut::Light(d.lights.get_mut(i)?), Some(DataRef::Camera(i)) => BlockMut::Camera(d.cameras.get_mut(i)?), Some(DataRef::World(i)) => BlockMut::World(d.worlds.get_mut(i)?), Some(DataRef::Armature(i)) => BlockMut::Armature(d.armatures.get_mut(i)?), Some(DataRef::Action(i)) => BlockMut::Action(d.actions.get_mut(i)?),
-        Some(DataRef::Curve(i)) => BlockMut::Curve(d.curves.get_mut(i)?), Some(DataRef::Collection(i)) => BlockMut::Collection(d.collections.get_mut(i)?), Some(DataRef::NodeGroup(i)) => BlockMut::NodeGroup(d.node_groups.get_mut(i)?),
+        Some(DataRef::Curve(i)) => BlockMut::Curve(d.curves.get_mut(i)?), Some(DataRef::Collection(i)) => BlockMut::Collection(d.collections.get_mut(i)?), Some(DataRef::NodeGroup(i)) => BlockMut::NodeGroup(d.node_groups.get_mut(i)?), Some(DataRef::Block(i)) => BlockMut::Block(d.blocks.get_mut(i)?),
     })
 }
 /// `data.` on an object means its data.
-pub fn data_ref(o: &Object) -> Option<DataRef> { match o.data { ObjectData::Empty => None, ObjectData::Mesh(i) => Some(DataRef::Mesh(i)), ObjectData::Curve(i) => Some(DataRef::Curve(i)), ObjectData::Light(i) => Some(DataRef::Light(i)), ObjectData::Camera(i) => Some(DataRef::Camera(i)), ObjectData::Armature(i) => Some(DataRef::Armature(i)) } }
+pub fn data_ref(o: &Object) -> Option<DataRef> { match o.data { ObjectData::Empty => None, ObjectData::Mesh(i) => Some(DataRef::Mesh(i)), ObjectData::Curve(i) => Some(DataRef::Curve(i)), ObjectData::Light(i) => Some(DataRef::Light(i)), ObjectData::Camera(i) => Some(DataRef::Camera(i)), ObjectData::Armature(i) => Some(DataRef::Armature(i)), ObjectData::Block(i) => Some(DataRef::Block(i)) } }
 fn redirect<'t>(d: &Document, id: Option<DataRef>, t: &'t [Tok]) -> (Option<DataRef>, &'t [Tok]) {
     if let (Some(DataRef::Object(i)), [Tok::Attr(a), rest @ ..]) = (id, t) && a == "data" && let Some(r) = d.objects.get(i).and_then(data_ref) { return (Some(r), rest); }
     (id, t)

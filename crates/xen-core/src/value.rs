@@ -1,4 +1,4 @@
-use crate::{doc::*, mesh::Mesh, pool::Id, schema, Result, XenError};
+use crate::{block::Block, doc::*, mesh::Mesh, pool::Id, schema, Result, XenError};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum DataRef {
     Object(Id<Object>), Mesh(Id<Arc<Mesh>>), Material(Id<Material>), Image(Id<Image>), Light(Id<Light>), Camera(Id<Camera>), World(Id<World>),
-    Armature(Id<Armature>), Action(Id<Action>), Curve(Id<Curve>), Collection(Id<Collection>), NodeGroup(Id<NodeGroup>), /// The document's scene.
+    Armature(Id<Armature>), Action(Id<Action>), Curve(Id<Curve>), Collection(Id<Collection>), NodeGroup(Id<NodeGroup>), Block(Id<Block>), /// The document's scene.
     Scene,
 }
 

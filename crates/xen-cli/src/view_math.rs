@@ -97,7 +97,7 @@ pub fn framed(lo: Vec3, hi: Vec3, azimuth: f32, elevation: f32, ortho: bool, asp
     props.push(("clip_end", (dist + radius * 4.0).into()));
     let rot = Mat4::from_quat(Quat::from_mat3(&Mat3::from_cols(right, up, -dir)).normalize());
     let matrix = Mat4::from_translation(centre - dir * dist) * rot;
-    EvalCamera { object: Id::from_raw(u32::MAX, 0), camera: camera(&props), matrix, focus: None }
+    EvalCamera { motion: None, object: Id::from_raw(u32::MAX, 0), camera: camera(&props), matrix, focus: None }
 }
 
 /// The camera a view stands for in this scene.

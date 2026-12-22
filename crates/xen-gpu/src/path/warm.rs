@@ -34,7 +34,7 @@ fn scene(subsurface: f32) -> Result<EvalScene> {
     let mut m = Mesh::from_polygons("T", vec![Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, -1.0, 0.0), Vec3::Y], &[], vec![[0u32, 1, 2]])?; m.materials = vec![Some(mat)];
     let m = d.add_mesh(m); let o = d.add_object("T", ObjectData::Mesh(m)); let l = d.new_light("L", "POINT")?; let lo = d.add_object("L", ObjectData::Light(l)); let c = d.new_camera("C"); let co = d.add_object("C", ObjectData::Camera(c)); let up = Mat4::from_translation(Vec3::Z * 3.0);
     let missing = || XenError::invalid("the scene for preparing the GPU is incomplete");
-    let instances = vec![EvalInstance { object: o, mesh: d.mesh(m).ok_or_else(missing)?.clone(), matrix: Mat4::IDENTITY, materials: vec![Some(mat)], strands: None, visibility: Default::default(), hide_render: false, random: 0.0 }];
-    let lights = vec![EvalLight { object: lo, light: d.lights.get(l).ok_or_else(missing)?.clone(), matrix: up, visibility: Default::default(), hide_render: false }]; let camera = Some(EvalCamera { object: co, camera: d.cameras.get(c).ok_or_else(missing)?.clone(), matrix: up, focus: None });
+    let instances = vec![EvalInstance { more: Default::default(), object: o, mesh: d.mesh(m).ok_or_else(missing)?.clone(), matrix: Mat4::IDENTITY, materials: vec![Some(mat)], strands: None, visibility: Default::default(), hide_render: false, random: 0.0 }];
+    let lights = vec![EvalLight { more: Default::default(), object: lo, light: d.lights.get(l).ok_or_else(missing)?.clone(), matrix: up, visibility: Default::default(), hide_render: false }]; let camera = Some(EvalCamera { motion: None, object: co, camera: d.cameras.get(c).ok_or_else(missing)?.clone(), matrix: up, focus: None });
     Ok(EvalScene { frame: 1.0, instances, lights, camera, doc: Arc::new(d) })
 }

@@ -36,6 +36,7 @@ static TABLES: LazyLock<BTreeMap<&'static str, Table>> = LazyLock::new(|| {
     BTreeMap::from([
         ("shader_nodes", nodes(include_str!("../../../schema/shader_nodes.json"))),
         ("geometry_nodes", nodes(include_str!("../../../schema/geometry_nodes.json"))),
+        ("compositor_nodes", nodes(include_str!("../../../schema/compositor_nodes.json"))),
         ("modifiers", types(include_str!("../../../schema/modifiers.json"))),
         ("constraints", types(include_str!("../../../schema/constraints.json"))),
         ("types", types(include_str!("../../../schema/types.json"))),

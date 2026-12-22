@@ -34,10 +34,10 @@ pub struct NodeTree { pub nodes: IndexMap<String, Node>, pub links: Vec<Link>, p
 
 impl Node {
     pub fn new(idname: &str) -> Result<Self> {
-        let table = if schema::type_def(&format!("shader_nodes/{idname}")).is_some() { "shader_nodes" } else { "geometry_nodes" };
+        let table = if schema::type_def(&format!("shader_nodes/{idname}")).is_some() { "shader_nodes" } else if schema::type_def(&format!("geometry_nodes/{idname}")).is_some() { "geometry_nodes" } else { "compositor_nodes" };
         let path = format!("{table}/{idname}");
         let Some(d) = schema::type_def(&path) else {
-            let near = schema::nearest(idname, schema::type_names("shader_nodes").into_iter().chain(schema::type_names("geometry_nodes")));
+            let near = schema::nearest(idname, schema::type_names("shader_nodes").into_iter().chain(schema::type_names("geometry_nodes")).chain(schema::type_names("compositor_nodes")));
             return Err(XenError::invalid(format!("unknown node type '{idname}'{}", near.map(|n| format!(" (did you mean '{n}'?)")).unwrap_or_default())));
         };
         let s = |v: &[schema::SocketDef]| v.iter().map(|s| Socket { name: s.name.clone(), identifier: s.identifier.clone(), kind: s.kind.clone(), default: s.default.clone(), hide_value: s.hide_value }).collect();

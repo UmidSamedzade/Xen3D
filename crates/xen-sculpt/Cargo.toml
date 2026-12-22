@@ -1,0 +1,11 @@
+[package]
+name = "xen-sculpt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sculpting and painting by strokes given as data."
+
+[dependencies]
+xen-core.workspace = true
+rayon.workspace = true
