@@ -2,7 +2,19 @@
 use xen_core::{DVec2, Vec2};
 
 pub(crate) fn hull(points: &[Vec2]) -> Vec<Vec2> {
+    // Large sets: drop what lies inside the quadrilateral of the extreme points before sorting.
     let mut p = points.to_vec();
+    if p.len() > 64 {
+        let mut e = [p[0]; 4];
+        for &q in points {
+            if q.x < e[0].x { e[0] = q; }
+            if q.y < e[1].y { e[1] = q; }
+            if q.x > e[2].x { e[2] = q; }
+            if q.y > e[3].y { e[3] = q; }
+        }
+        p.retain(|&q| !(0..4).all(|i| (e[(i + 1) % 4] - e[i]).perp_dot(q - e[i]) > 0.0));
+        p.extend_from_slice(&e);
+    }
     p.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     p.dedup();
     if p.len() < 3 { return p; }
@@ -61,4 +73,30 @@ pub(crate) fn tris_overlap(a: &[DVec2; 3], b: &[DVec2; 3], eps: f64) -> bool {
         }
     }
     true
+}
+
+/// Whether any two of the triangles overlap, using a uniform grid.
+pub(crate) fn any_overlap(tris: &[[DVec2; 3]]) -> bool {
+    if tris.len() < 2 { return false; }
+    let boxes: Vec<(DVec2, DVec2)> = tris.iter().map(|t| (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]))).collect();
+    let (lo, hi) = boxes.iter().fold((DVec2::MAX, DVec2::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+    let side = ((tris.len() as f64).sqrt() as usize).clamp(1, 1024);
+    let cell = ((hi - lo) / side as f64).max(DVec2::splat(1e-12));
+    let at = |p: DVec2| { let q = (p - lo) / cell; ((q.x as usize).min(side - 1), (q.y as usize).min(side - 1)) };
+    let mut grid: Vec<Vec<u32>> = vec![vec![]; side * side];
+    let eps = 1e-9 * cell.max_element();
+    for (i, b) in boxes.iter().enumerate() {
+        let (a, z) = (at(b.0), at(b.1));
+        for y in a.1..=z.1 {
+            for x in a.0..=z.0 {
+                let list = &mut grid[y * side + x];
+                for &j in list.iter() {
+                    let o = &boxes[j as usize];
+                    if o.0.x < b.1.x && b.0.x < o.1.x && o.0.y < b.1.y && b.0.y < o.1.y && at(o.0.max(b.0)) == (x, y) && tris_overlap(&tris[i], &tris[j as usize], eps) { return true; }
+                }
+                list.push(i as u32);
+            }
+        }
+    }
+    false
 }

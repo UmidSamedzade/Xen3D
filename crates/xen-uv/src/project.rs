@@ -4,7 +4,7 @@ use crate::geom;
 use crate::pack::pack_core;
 use crate::*;
 use rayon::prelude::*;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
 use xen_core::{DVec2, Mesh, Result, Vec2, Vec3, XenError};
 
@@ -52,11 +52,12 @@ pub fn cube_project(m: &mut Mesh, faces: Option<&[bool]>, opt: &ProjectOptions) 
         let a = n.abs();
         let axis = if a.z >= a.x && a.z >= a.y { 2 } else if a.y >= a.x { 1 } else { 0 };
         // u runs to the viewer's right when looking at the face from outside.
-        let (u, v, sign) = match axis {
+        let (u, v, mut sign) = match axis {
             0 => (1, 2, n.x.signum()),
             1 => (0, 2, -n.y.signum()),
             _ => (0, 1, n.z.signum()),
         };
+        if opt.blender_compatible { sign = 1.0; }
         for (o, &i) in out.iter_mut().zip(m.face_verts(f)) {
             let p = (m.positions[i as usize] - centre) / opt.cube_size;
             *o = Vec2::new(0.5 + sign * p[u], 0.5 + p[v]);
@@ -111,7 +112,7 @@ fn directions(normals: &[Vec3], areas: &[f32], order: &[u32], limit: f32, area_w
     let mut dirs: Vec<Vec3> = vec![];
     // Largest dot of each face with any direction so far.
     let mut near = vec![-2.0f32; normals.len()];
-    let mut seed = free.first().copied();
+    let mut seed = free.iter().copied().reduce(|a, b| if areas[b as usize] > areas[a as usize] { b } else { a });
     while let Some(s) = seed {
         let axis = normals[s as usize];
         let mut sum = Vec3::ZERO;
@@ -125,55 +126,119 @@ fn directions(normals: &[Vec3], areas: &[f32], order: &[u32], limit: f32, area_w
         });
         let dir = sum.try_normalize().unwrap_or(axis);
         dirs.push(dir);
-        for &f in &free { near[f as usize] = near[f as usize].max(normals[f as usize].dot(dir)); }
         // Next: the face furthest from every direction, if it is past the limit.
-        seed = free.iter().copied().filter(|&f| near[f as usize] < outside).min_by(|&a, &b| near[a as usize].total_cmp(&near[b as usize]).then(a.cmp(&b)));
+        let mut worst = (outside, None);
+        for &f in &free {
+            let n = &mut near[f as usize];
+            *n = n.max(normals[f as usize].dot(dir));
+            if *n < worst.0 { worst = (*n, Some(f)); }
+        }
+        seed = worst.1;
     }
     dirs
 }
 
-/// Splits islands whose projection folds over itself, so no two faces share UV space.
-fn unfold(m: &Mesh, uvs: &[Vec2], islands: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
-    let mut tris: Vec<Vec<[DVec2; 3]>> = vec![vec![]; m.faces_len()];
-    for t in m.loop_tris() { tris[t.face as usize].push(t.corners.map(|c| uvs[c as usize].as_dvec2())); }
-    let out: Vec<Vec<Vec<u32>>> = islands.into_par_iter().map(|isl| split_folded(m, &tris, isl)).collect();
+/// Triangles of each face in UV space, stored flat.
+pub(crate) struct FaceTris<'a> { uvs: &'a [Vec2], start: Vec<u32>, tris: Vec<[DVec2; 3]> }
+impl<'a> FaceTris<'a> {
+    pub(crate) fn new(m: &Mesh, uvs: &'a [Vec2]) -> Self {
+        let list = m.loop_tris();
+        let mut start = vec![0u32; m.faces_len() + 1];
+        for t in &list { start[t.face as usize + 1] += 1; }
+        for f in 0..m.faces_len() { start[f + 1] += start[f]; }
+        FaceTris { uvs, start, tris: list.iter().map(|t| t.corners.map(|c| uvs[c as usize].as_dvec2())).collect() }
+    }
+    pub(crate) fn of(&self, f: u32) -> &[[DVec2; 3]] { &self.tris[self.start[f as usize] as usize..self.start[f as usize + 1] as usize] }
+}
+
+/// The pairs of faces of an island whose triangles overlap, using a uniform grid filled by counting.
+fn folds(t: &FaceTris, isl: &[u32]) -> Vec<(u32, u32)> {
+    if isl.len() < 2 { return vec![]; }
+    let tris: Vec<(u32, &[DVec2; 3], DVec2, DVec2)> = isl.iter().flat_map(|&f| t.of(f).iter().map(move |p| (f, p, p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2])))).collect();
+    let (lo, hi) = tris.iter().fold((DVec2::MAX, DVec2::MIN), |a, t| (a.0.min(t.2), a.1.max(t.3)));
+    let side = ((tris.len() as f64).sqrt() as usize).clamp(1, 1024);
+    let cell = ((hi - lo) / side as f64).max(DVec2::splat(1e-12));
+    let at = |p: DVec2| { let q = (p - lo) / cell; (((q.x as usize).min(side - 1)), (q.y as usize).min(side - 1)) };
+    let mut count = vec![0u32; side * side + 1];
+    for t in &tris { let (a, b) = (at(t.2), at(t.3)); for y in a.1..=b.1 { for x in a.0..=b.0 { count[y * side + x + 1] += 1; } } }
+    for i in 0..side * side { count[i + 1] += count[i]; }
+    let mut list = vec![0u32; count[side * side] as usize];
+    let mut fill = count.clone();
+    for (i, t) in tris.iter().enumerate() { let (a, b) = (at(t.2), at(t.3)); for y in a.1..=b.1 { for x in a.0..=b.0 { let c = &mut fill[y * side + x]; list[*c as usize] = i as u32; *c += 1; } } }
+    let eps = 1e-9 * cell.max_element();
+    let mut out = vec![];
+    for y in 0..side {
+        for x in 0..side {
+            let c = &list[count[y * side + x] as usize..count[y * side + x + 1] as usize];
+            for (k, &i) in c.iter().enumerate() {
+                let p = &tris[i as usize];
+                for &j in &c[k + 1..] {
+                    let q = &tris[j as usize];
+                    if p.0 == q.0 || q.2.x >= p.3.x || p.2.x >= q.3.x || q.2.y >= p.3.y || p.2.y >= q.3.y { continue; }
+                    // Test a pair once, in the first cell both reach.
+                    if at(p.2.max(q.2)) == (x, y) && geom::tris_overlap(p.1, q.1, eps) { out.push((p.0.min(q.0), p.0.max(q.0))); }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Splits islands that fold over themselves, so no two faces share UV space. Islands keep their lowest-face order.
+pub(crate) fn unfold(m: &Mesh, uvs: &[Vec2], islands: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    let t = FaceTris::new(m, uvs);
+    let split = |isl: Vec<u32>| split_island(m, &t, isl);
+    let out: Vec<Vec<Vec<u32>>> = if t.tris.len() < 4_000 { islands.into_iter().map(split).collect() } else { islands.into_par_iter().map(split).collect() };
     let mut out: Vec<Vec<u32>> = out.into_iter().flatten().collect();
     out.sort_by_key(|i| i[0]);
     out
 }
 
-fn split_folded(m: &Mesh, tris: &[Vec<[DVec2; 3]>], isl: Vec<u32>) -> Vec<Vec<u32>> {
-    let (mut lo, mut hi, mut size, mut n) = (DVec2::MAX, DVec2::MIN, 0.0, 0);
-    for t in isl.iter().flat_map(|&f| &tris[f as usize]) {
-        let (a, b) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
-        (lo, hi, size, n) = (lo.min(a), hi.max(b), size + (b - a).max_element(), n + 1);
-    }
-    if n < 2 { return vec![isl]; }
-    let cell = (size / n as f64).max((hi - lo).max_element() / 512.0).max(1e-12);
-    let cells = |f: u32| tris[f as usize].iter().map(move |t| {
-        let (a, b) = ((t[0].min(t[1]).min(t[2]) - lo) / cell, (t[0].max(t[1]).max(t[2]) - lo) / cell);
-        (t, (a.x as i32, a.y as i32), (b.x as i32, b.y as i32))
-    });
-    // Grow pieces across edges, taking a face only when it lies clear of the piece so far.
-    let edge_faces = {
-        let mut map: HashMap<u32, Vec<u32>> = HashMap::new();
-        for &f in &isl { for c in m.face(f as usize) { map.entry(m.corner_edge[c]).or_default().push(f); } }
-        map
+/// The island in pieces that do not overlap themselves (itself, when it already does not).
+pub(crate) fn split_island(m: &Mesh, t: &FaceTris, isl: Vec<u32>) -> Vec<Vec<u32>> {
+    let pairs = folds(t, &isl);
+    if pairs.is_empty() { vec![isl] } else { split_folded(m, t.uvs, isl, pairs) }
+}
+
+/// Grows pieces across edges whose UVs meet, taking a face only when it overlaps nothing already in the piece.
+fn split_folded(m: &Mesh, uvs: &[Vec2], isl: Vec<u32>, pairs: Vec<(u32, u32)>) -> Vec<Vec<u32>> {
+    let mut clash: Vec<(u32, u32)> = pairs.iter().flat_map(|&(a, b)| [(a, b), (b, a)]).collect();
+    clash.sort_unstable();
+    clash.dedup();
+    // (edge, face, corner)
+    let mut edges: Vec<(u32, u32, u32)> = isl.iter().flat_map(|&f| m.face(f as usize).map(move |c| (m.corner_edge[c], f, c as u32))).collect();
+    edges.sort_unstable();
+    let range = |list: &[(u32, u32)], key: u32| { let a = list.partition_point(|x| x.0 < key); a..a + list[a..].partition_point(|x| x.0 == key) };
+    // The UVs of the edge leaving corner `c` of face `f`, by mesh vertex.
+    let ends = |f: u32, c: usize| {
+        let n = common::next_corner(m, f as usize, c);
+        let (a, b) = ((m.corner_vert[c], uvs[c]), (m.corner_vert[n], uvs[n]));
+        if a.0 < b.0 { (a.1, b.1) } else { (b.1, a.1) }
     };
-    let mut left: HashSet<u32> = isl.iter().copied().collect();
+    // Position of each face in the island, to keep state in flat vectors.
+    let index = |f: u32| isl.binary_search(&f).unwrap_or(0);
+    let mut taken = vec![false; isl.len()];
+    let mut banned = vec![0u32; isl.len()];
     let mut pieces = vec![];
     for &seed in &isl {
-        if !left.remove(&seed) { continue; }
-        let mut grid: HashMap<(i32, i32), Vec<&[DVec2; 3]>> = HashMap::new();
+        if taken[index(seed)] { continue; }
+        let round = pieces.len() as u32 + 1;
         let mut piece = vec![];
         let mut queue = VecDeque::from([seed]);
+        taken[index(seed)] = true;
         while let Some(f) = queue.pop_front() {
-            let clear = cells(f).all(|(t, a, b)| (a.1..=b.1).all(|y| (a.0..=b.0).all(|x| grid.get(&(x, y)).is_none_or(|l| l.iter().all(|o| !geom::tris_overlap(t, o, 1e-9 * cell))))));
-            if !clear && f != seed { left.insert(f); continue; }
+            if banned[index(f)] == round { taken[index(f)] = false; continue; }
             piece.push(f);
-            for (t, a, b) in cells(f) { for y in a.1..=b.1 { for x in a.0..=b.0 { grid.entry((x, y)).or_default().push(t); } } }
+            for k in range(&clash, f) { banned[index(clash[k].1)] = round; }
             for c in m.face(f as usize) {
-                for &g in &edge_faces[&m.corner_edge[c]] { if left.remove(&g) { queue.push_back(g); } }
+                let e = m.corner_edge[c];
+                let from = edges.partition_point(|x| x.0 < e);
+                for &(_, g, d) in edges[from..].iter().take_while(|x| x.0 == e) {
+                    let i = index(g);
+                    if g == f || taken[i] || banned[i] == round { continue; }
+                    let (p, q) = (ends(f, c), ends(g, d as usize));
+                    if (p.0 - q.0).abs().max_element() <= 1e-6 && (p.1 - q.1).abs().max_element() <= 1e-6 { taken[i] = true; queue.push_back(g); }
+                }
             }
         }
         piece.sort_unstable();
@@ -190,15 +255,14 @@ pub fn smart_project(m: &mut Mesh, faces: Option<&[bool]>, opt: &SmartProjectOpt
     let name = common::ensure_uv(m)?;
     let mut uvs = common::read_uv(m, &name);
     let normals = m.face_normals();
-    let areas: Vec<f32> = (0..m.faces_len()).map(|f| m.face_area(f) as f32).collect();
-    let mut order: Vec<u32> = (0..m.faces_len() as u32).filter(|&f| faces.is_none_or(|s| s[f as usize])).collect();
+    let areas: Vec<f32> = (0..m.faces_len()).into_par_iter().with_min_len(4096).map(|f| m.face_area(f) as f32).collect();
+    let order: Vec<u32> = (0..m.faces_len() as u32).filter(|&f| faces.is_none_or(|s| s[f as usize])).collect();
     if order.is_empty() { return Ok(PackReport::default()); }
-    order.sort_by(|&a, &b| areas[b as usize].total_cmp(&areas[a as usize]).then(a.cmp(&b)));
     // Faces without area have no direction of their own; they do not start or steer groups.
     let solid: Vec<u32> = order.iter().copied().filter(|&f| normals[f as usize] != Vec3::ZERO).collect();
     let mut dirs = directions(&normals, &areas, &solid, opt.angle_limit, opt.area_weight.clamp(0.0, 1.0));
     if dirs.is_empty() { dirs.push(Vec3::Z); }
-    let group: Vec<u32> = normals.iter().map(|n| (0..dirs.len()).max_by(|&a, &b| n.dot(dirs[a]).total_cmp(&n.dot(dirs[b])).then(b.cmp(&a))).unwrap_or(0) as u32).collect();
+    let group: Vec<u32> = normals.par_iter().with_min_len(4096).map(|n| (0..dirs.len()).max_by(|&a, &b| n.dot(dirs[a]).total_cmp(&n.dot(dirs[b])).then(b.cmp(&a))).unwrap_or(0) as u32).collect();
     let cf = m.corner_faces();
     let seam = m.bools("uv_seam", xen_core::Domain::Edge);
     let islands = common::components(m, faces, |e, a, b| group[cf[a[0]] as usize] == group[cf[b[0]] as usize] && !seam.is_some_and(|s| s[e]));
@@ -226,6 +290,7 @@ pub fn smart_project(m: &mut Mesh, faces: Option<&[bool]>, opt: &SmartProjectOpt
         rotate_method: opt.rotate_method,
         target: Target::Region { min: Vec2::ZERO, max: Vec2::new(opt.aspect, 1.0) },
         faces: faces.map(|f| f.to_vec()),
+        quality: opt.quality,
         ..Default::default()
     };
     let report = pack_core(&mut [PackMesh { mesh: m, matrix: Mat4::IDENTITY, faces: None }], &pack, Some(islands.clone()))?;

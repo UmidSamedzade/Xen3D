@@ -64,6 +64,18 @@ pub struct Chart {
     pub weight: f32,
 }
 
+/// How much time packing may spend.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Quality {
+    /// Bounding boxes on a skyline (a coarse bitmap when a few curved islands would waste their boxes): milliseconds.
+    Fast,
+    /// Concave bitmap packing.
+    #[default]
+    Balanced,
+    /// Balanced with a finer bitmap, more rotations and more placement orders.
+    Best,
+}
+
 /// Texel density multipliers: 2.0 gives an island twice the pixels per metre (four times the area).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Weights {
@@ -88,6 +100,7 @@ pub struct PackOptions {
     /// Minimum distance between islands in texels of `texture_size`; overrides `margin`. Islands keep half of it from the border.
     pub margin_pixels: Option<f32>,
     pub texture_size: u32,
+    pub quality: Quality,
     pub rotate: bool,
     pub rotate_method: RotateMethod,
     /// false: islands keep their size; packing fails with the needed factor when they do not fit.
@@ -107,7 +120,7 @@ pub struct PackOptions {
 }
 impl Default for PackOptions {
     fn default() -> Self {
-        Self { margin: 0.001, margin_method: MarginMethod::Scaled, margin_pixels: None, texture_size: 1024, rotate: true, rotate_method: RotateMethod::Any, scale: true, shape: ShapeMethod::Concave, merge_overlap: false, pin: false, pin_method: PinMethod::Locked, target: Target::Unit, weights: Weights::Uniform, average_scale: false, faces: None }
+        Self { margin: 0.001, margin_method: MarginMethod::Scaled, margin_pixels: None, texture_size: 1024, quality: Quality::Balanced, rotate: true, rotate_method: RotateMethod::Any, scale: true, shape: ShapeMethod::Concave, merge_overlap: false, pin: false, pin_method: PinMethod::Locked, target: Target::Unit, weights: Weights::Uniform, average_scale: false, faces: None }
     }
 }
 
@@ -159,15 +172,27 @@ pub struct UnwrapOptions {
     pub use_original_bounds: bool,
     /// Pack the islands into 0..1 afterwards; false leaves them scaled to their 3D size.
     pub pack: bool,
+    pub quality: Quality,
+    /// Cut islands that cannot lie flat (closed, tubes, handles) along short loops, so the result has no overlaps or
+    /// flips. false leaves them as the seams say (Blender's behaviour) and lists them in the report.
+    pub auto_seams: bool,
+    /// Minimum stretch: give vertices of `weight_group` more texels, up to 1 + `weight_factor` times the area at weight 1.
+    pub use_weights: bool,
+    pub weight_group: String,
+    pub weight_factor: f32,
 }
 impl Default for UnwrapOptions {
-    fn default() -> Self { Self { margin: 0.001, margin_method: MarginMethod::Scaled, fill_holes: true, iterations: 10, aspect: 1.0, no_flip: false, use_original_bounds: false, pack: true } }
+    fn default() -> Self { Self { margin: 0.001, margin_method: MarginMethod::Scaled, fill_holes: true, iterations: 10, aspect: 1.0, no_flip: false, use_original_bounds: false, pack: true, quality: Quality::Fast, auto_seams: true, use_weights: false, weight_group: "uv_importance".into(), weight_factor: 1.0 } }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct UnwrapReport {
     pub islands: usize,
-    /// Closed surfaces without seams that were cut automatically to make them flattenable.
+    /// Islands that were cut automatically because they could not lie flat.
     pub auto_cut: usize,
+    /// Mesh edges cut automatically (not written to "uv_seam").
+    pub cut_edges: Vec<u32>,
+    /// Islands (numbered as `islands` numbers them) that overlap themselves or have flipped faces.
+    pub problem_islands: Vec<u32>,
     /// Faces whose UVs ended up mirrored.
     pub flipped_faces: usize,
 }
@@ -183,9 +208,10 @@ pub struct SmartProjectOptions {
     pub aspect: f32,
     pub scale_to_bounds: bool,
     pub rotate_method: RotateMethod,
+    pub quality: Quality,
 }
 impl Default for SmartProjectOptions {
-    fn default() -> Self { Self { angle_limit: 66f32.to_radians(), island_margin: 0.0, margin_method: MarginMethod::Scaled, area_weight: 0.0, aspect: 1.0, scale_to_bounds: false, rotate_method: RotateMethod::AxisAlignedY } }
+    fn default() -> Self { Self { angle_limit: 66f32.to_radians(), island_margin: 0.0, margin_method: MarginMethod::Scaled, area_weight: 0.0, aspect: 1.0, scale_to_bounds: false, rotate_method: RotateMethod::AxisAlignedY, quality: Quality::Fast } }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,9 +230,11 @@ pub struct ProjectOptions {
     pub clip_to_bounds: bool,
     pub scale_to_bounds: bool,
     pub aspect: f32,
+    /// Cube projection: mirror the faces looking along -X, +Y and -Z as Blender does.
+    pub blender_compatible: bool,
 }
 impl Default for ProjectOptions {
-    fn default() -> Self { Self { cube_size: 1.0, radius: 1.0, matrix: Mat4::IDENTITY, pole: Pole::Pinch, preserve_seam: false, clip_to_bounds: false, scale_to_bounds: false, aspect: 1.0 } }
+    fn default() -> Self { Self { cube_size: 1.0, radius: 1.0, matrix: Mat4::IDENTITY, pole: Pole::Pinch, preserve_seam: false, clip_to_bounds: false, scale_to_bounds: false, aspect: 1.0, blender_compatible: false } }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

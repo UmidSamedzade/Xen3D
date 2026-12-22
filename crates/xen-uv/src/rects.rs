@@ -65,3 +65,66 @@ pub(crate) fn skyline(sizes: &[(f64, f64)], order: &[u32], w: f64, h: f64, turn:
     }
     Some(out)
 }
+
+/// Next fit shelves for very many rectangles (already sorted tallest first, lying flat): linear time.
+pub(crate) fn shelves(sizes: &[(f64, f64)], order: &[u32], w: f64, h: f64, turn: bool) -> Option<Vec<(f64, f64, bool)>> {
+    let mut out = vec![(0.0, 0.0, false); sizes.len()];
+    let (mut x, mut y, mut tall) = (0.0f64, 0.0f64, 0.0f64);
+    for &i in order {
+        let (mut a, mut b) = sizes[i as usize];
+        let turned = turn && b > a;
+        if turned { std::mem::swap(&mut a, &mut b); }
+        if x + a > w {
+            y += tall;
+            x = 0.0;
+            tall = 0.0;
+        }
+        tall = tall.max(b);
+        if a > w || y + tall > h { return None; }
+        out[i as usize] = (x, y, turned);
+        x += a;
+    }
+    Some(out)
+}
+
+/// MaxRects, best short side fit (Jylanki 2010): denser than a skyline for a few hundred rectangles.
+pub(crate) fn maxrects(sizes: &[(f64, f64)], order: &[u32], w: f64, h: f64, turn: bool, tight: bool) -> Option<Vec<(f64, f64, bool)>> {
+    // Maximal free rectangles (x, y, width, height).
+    let mut free = vec![(0.0f64, 0.0f64, w, h)];
+    let mut out = vec![(0.0, 0.0, false); sizes.len()];
+    let mut next = Vec::new();
+    for &i in order {
+        let (rw, rh) = sizes[i as usize];
+        let mut best: Option<(f64, f64, f64, f64, bool)> = None;
+        for &(x, y, fw, fh) in &free {
+            for turned in [false, true] {
+                if turned && !turn { break; }
+                let (a, b) = if turned { (rh, rw) } else { (rw, rh) };
+                if a > fw || b > fh { continue; }
+                // Lowest top first and then the tighter fit, or the other way round.
+                let (top, side) = (y + b, (fw - a).min(fh - b));
+                let score = if tight { (side, top) } else { (top, side) };
+                if best.is_none_or(|c| (score.0, score.1, x) < (c.0, c.1, c.2)) { best = Some((score.0, score.1, x, y, turned)); }
+            }
+        }
+        let (_, _, x, y, turned) = best?;
+        let (a, b) = if turned { (rh, rw) } else { (rw, rh) };
+        out[i as usize] = (x, y, turned);
+        next.clear();
+        free.retain(|&(fx, fy, fw, fh)| {
+            if x >= fx + fw || x + a <= fx || y >= fy + fh || y + b <= fy { return true; }
+            if x > fx { next.push((fx, fy, x - fx, fh)); }
+            if x + a < fx + fw { next.push((x + a, fy, fx + fw - x - a, fh)); }
+            if y > fy { next.push((fx, fy, fw, y - fy)); }
+            if y + b < fy + fh { next.push((fx, y + b, fw, fy + fh - y - b)); }
+            false
+        });
+        let inside = |p: (f64, f64, f64, f64), q: (f64, f64, f64, f64)| p.0 >= q.0 && p.1 >= q.1 && p.0 + p.2 <= q.0 + q.2 && p.1 + p.3 <= q.1 + q.3;
+        for k in 0..next.len() {
+            let p = next[k];
+            if free.iter().any(|&q| inside(p, q)) || next.iter().enumerate().any(|(j, &q)| j != k && inside(p, q) && (j < k || !inside(q, p))) { continue; }
+            free.push(p);
+        }
+    }
+    Some(out)
+}

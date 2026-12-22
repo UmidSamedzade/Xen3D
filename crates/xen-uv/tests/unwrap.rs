@@ -144,6 +144,8 @@ fn projections_match_blender_without_mirroring() {
     // Blender gives the -X face u = 0.6 here, mirrored; ours is its reflection.
     close(corner(&m, 1, 0), [0.4, 0.525]);
     assert_eq!(stats(&m).unwrap().flipped_faces, 0);
+    cube_project(&mut m, None, &ProjectOptions { cube_size: 2.0, blender_compatible: true, ..Default::default() }).unwrap();
+    close(corner(&m, 1, 0), [0.6, 0.525]);
     cylinder_project(&mut m, None, &ProjectOptions::default()).unwrap();
     close(corner(&m, 0, 0), [0.2814, 0.525]);
     close(corner(&m, 1, 0), [0.7186, 0.525]);
@@ -190,4 +192,63 @@ fn bad_input_is_an_error() {
     assert!(smart_project(&mut m, None, &SmartProjectOptions { angle_limit: 0.0, ..Default::default() }).is_err());
     let mut empty = Mesh::default();
     unwrap(&mut empty, None, Method::AngleBased, &UnwrapOptions::default()).unwrap();
+}
+
+fn torus(major: usize, minor: usize) -> Mesh {
+    let mut p = vec![];
+    for i in 0..major {
+        for j in 0..minor {
+            let (a, b) = (TAU * i as f32 / major as f32, TAU * j as f32 / minor as f32);
+            p.push(Vec3::new((2.0 + 0.6 * b.cos()) * a.cos(), (2.0 + 0.6 * b.cos()) * a.sin(), 0.6 * b.sin()));
+        }
+    }
+    let at = |i: usize, j: usize| ((i % major) * minor + j % minor) as u32;
+    let faces = (0..major).flat_map(|i| (0..minor).map(move |j| vec![at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)])).collect();
+    mesh(p, faces)
+}
+
+#[test]
+fn tubes_and_handles_without_seams_are_cut() {
+    // Closed torus (genus 1), torus with a hole, open tube, closed cube.
+    let tube = || {
+        let mut m = torus(32, 12);
+        let faces: Vec<Vec<u32>> = m.iter_faces().take(12 * 24).map(|f| f.to_vec()).collect();
+        m = mesh(m.positions.clone(), faces);
+        m
+    };
+    let holed = || {
+        let m = torus(32, 12);
+        let faces: Vec<Vec<u32>> = m.iter_faces().enumerate().filter(|(i, _)| *i != 40).map(|(_, f)| f.to_vec()).collect();
+        mesh(m.positions.clone(), faces)
+    };
+    for method in METHODS {
+        for (name, mut m) in [("torus", torus(32, 12)), ("holed", holed()), ("tube", tube()), ("cube", cube())] {
+            let (r, s) = unwrapped(&mut m, method);
+            assert_eq!((s.overlapping_pairs, s.flipped_faces, r.problem_islands.len()), (0, 0, 0), "{name} {method:?}: {r:?}");
+            if name != "tube" { assert!(r.auto_cut == 1 && !r.cut_edges.is_empty(), "{name}: {r:?}"); }
+        }
+        // Left alone, as Blender would: the island is listed.
+        let mut m = torus(32, 12);
+        let r = unwrap(&mut m, None, method, &UnwrapOptions { auto_seams: false, ..Default::default() }).unwrap();
+        assert_eq!((r.auto_cut, r.problem_islands.as_slice()), (0, &[0u32][..]), "{method:?}");
+    }
+    // A torus cut to one disk is one island.
+    let mut m = torus(32, 12);
+    assert_eq!(unwrap(&mut m, None, Method::MinimumStretch, &UnwrapOptions::default()).unwrap().islands, 1);
+}
+
+#[test]
+fn weights_give_texels_to_the_weighted_side() {
+    let mut m = grid(20, 20, |u, v| Vec3::new(u, v, 0.0));
+    m.vertex_groups = vec!["uv_importance".into()];
+    m.weights = m.positions.iter().map(|p| if p.x > 0.5 { [(0u16, 1.0f32)].into_iter().collect() } else { Default::default() }).collect();
+    let o = UnwrapOptions { use_weights: true, weight_factor: 3.0, iterations: 40, pack: false, ..Default::default() };
+    unwrap(&mut m, None, Method::MinimumStretch, &o).unwrap();
+    let uv = m.active_uv_map().unwrap();
+    let area = |f: usize| { let r = m.face(f); (uv[r.start + 2] - uv[r.start]).perp_dot(uv[r.start + 3] - uv[r.start + 1]).abs() * 0.5 };
+    // Far left and far right columns, middle row: weight 1 asks for 4 times the area.
+    let ratio = area(10 * 20 + 19) / area(10 * 20);
+    assert!(ratio > 2.5 && ratio < 5.0, "{ratio}");
+    assert_eq!(stats(&m).unwrap().flipped_faces, 0);
+    assert!(unwrap(&mut m, None, Method::Conformal, &o).unwrap_err().to_string().contains("MinimumStretch"));
 }

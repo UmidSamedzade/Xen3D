@@ -8,7 +8,7 @@ use crate::*;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
-use xen_core::{DVec2, Mesh, Result, Vec2, XenError};
+use xen_core::{DVec2, Mesh, Result, Vec2, Vec3, XenError};
 
 /// Padding around each island as a part of the sheet for `MarginMethod::Scaled`, per unit of margin (as measured in Blender 5.2.1).
 const SCALED_UNIT: f32 = 0.1;
@@ -44,25 +44,50 @@ struct Item {
 struct Rot { angle: f32, min: Vec2, size: Vec2, geo: Geo }
 enum Geo { Outline(Vec<[[f32; 2]; 2]>), Tris(Vec<[[f32; 2]; 3]>) }
 
-fn build_island(mesh: usize, m: &Mesh, matrix: Mat4, uv: &[Vec2], tris_of: &[Vec<[u32; 3]>], faces: Vec<u32>, pins: Option<&[bool]>) -> Island {
-    let mut ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
-    let mut at: HashMap<u32, u32> = HashMap::new();
-    let mut isl = Island { mesh, points: vec![], corners: vec![], tris: vec![], area3d: 0.0, uv_area: 0.0, pinned: false, faces: vec![] };
+/// Per mesh scratch: the last point made for each vertex.
+struct Scratch { last: Vec<(u32, u32)>, corner_point: Vec<u32> }
+
+/// `tris`: the triangles of each face as ranges, or None when only boxes are packed (areas then come from the polygons).
+#[allow(clippy::too_many_arguments)]
+fn build_island(mesh: usize, stamp: u32, m: &Mesh, matrix: Mat4, uv: &[Vec2], tris: Option<&(Vec<xen_core::LoopTri>, Vec<u32>)>, faces: Vec<u32>, pins: Option<&[bool]>, need_3d: bool, scratch: &mut Scratch) -> Island {
+    let corners: usize = faces.iter().map(|&f| m.face(f as usize).len()).sum();
+    let mut isl = Island { mesh, points: Vec::with_capacity(corners / 2 + 4), corners: Vec::with_capacity(corners), tris: vec![], area3d: 0.0, uv_area: 0.0, pinned: false, faces: vec![] };
+    let position = |v: u32| matrix.transform_point3(m.positions[v as usize]);
     for &f in &faces {
-        for c in m.face(f as usize) {
+        let r = m.face(f as usize);
+        for c in r.clone() {
             let p = uv[c];
-            let k = *ids.entry((m.corner_vert[c], p.x.to_bits(), p.y.to_bits())).or_insert_with(|| { isl.points.push(p); isl.points.len() as u32 - 1 });
-            at.insert(c as u32, k);
+            let v = m.corner_vert[c] as usize;
+            let (seen, at) = scratch.last[v];
+            let k = if seen == stamp && isl.points[at as usize] == p {
+                at
+            } else {
+                isl.points.push(p);
+                let k = isl.points.len() as u32 - 1;
+                scratch.last[v] = (stamp, k);
+                k
+            };
+            scratch.corner_point[c] = k;
             isl.corners.push((c as u32, k));
             isl.pinned |= pins.is_some_and(|s| s[c]);
         }
-        for t in &tris_of[f as usize] {
-            let k = t.map(|c| at[&c]);
-            let [a, b, c] = k.map(|i| isl.points[i as usize].as_dvec2());
-            isl.uv_area += (b - a).perp_dot(c - a).abs() * 0.5;
-            let [a, b, c] = t.map(|c| matrix.transform_point3(m.positions[m.corner_vert[c as usize] as usize]).as_dvec3());
-            isl.area3d += (b - a).cross(c - a).length() * 0.5;
-            isl.tris.push(k);
+        match tris {
+            Some((list, start)) => {
+                for t in &list[start[f as usize] as usize..start[f as usize + 1] as usize] {
+                    let k = t.corners.map(|c| scratch.corner_point[c as usize]);
+                    let [a, b, c] = k.map(|i| isl.points[i as usize].as_dvec2());
+                    isl.uv_area += (b - a).perp_dot(c - a).abs() * 0.5;
+                    isl.tris.push(k);
+                }
+            }
+            None => {
+                let o = uv[r.start].as_dvec2();
+                isl.uv_area += (r.start + 1..r.end - 1).map(|c| (uv[c].as_dvec2() - o).perp_dot(uv[c + 1].as_dvec2() - o)).sum::<f64>().abs() * 0.5;
+            }
+        }
+        if need_3d {
+            let p: Vec<Vec3> = m.face_verts(f as usize).iter().map(|&v| position(v)).collect();
+            isl.area3d += xen_core::newell(p.into_iter()).length() * 0.5;
         }
     }
     isl.faces = faces;
@@ -149,7 +174,7 @@ fn angles(opt: &PackOptions, hull: &[Vec2], fill: f32, relative_size: f32) -> Ve
                 // Align the longest edge too: triangles and wedges then pair up.
                 if let Some(e) = (0..hull.len()).map(|i| hull[(i + 1) % hull.len()] - hull[i]).max_by(|a, b| a.length_squared().total_cmp(&b.length_squared())) { v.extend(quarters(-e.y.atan2(e.x))); }
             }
-            if relative_size > 0.12 { v.extend(quarters(base + PI / 4.0)); v.extend(quarters(base + PI / 8.0)); v.extend(quarters(base - PI / 8.0)); }
+            if relative_size > 0.12 || opt.quality == Quality::Best && relative_size > 0.02 { v.extend(quarters(base + PI / 4.0)); v.extend(quarters(base + PI / 8.0)); v.extend(quarters(base - PI / 8.0)); }
             v
         }
     };
@@ -259,6 +284,12 @@ fn attempt(items: &[Item], locked: &[Spans], sheet: &Sheet, s: f32, strategy: us
 }
 
 const STRATEGIES: usize = 3;
+/// Fast packing tries outlines only for this many islands or fewer.
+const RASTER_LIMIT: usize = 8;
+/// Up to this many rectangles MaxRects is tried as well as the skyline.
+const MAXRECTS_LIMIT: usize = 250;
+/// Above this many items shelves replace the skyline in fast packing.
+const SHELF_LIMIT: usize = 3000;
 /// Above this many items only rectangles are packed: each island is small and its box is close to its shape.
 const RECTS_ONLY: usize = 4000;
 
@@ -338,7 +369,8 @@ fn pairing(items: &[Item], movable: &[usize], shapes: &[Option<[Half; 2]>], k: f
 }
 
 /// Bounding rectangles (of islands, or of nested pairs) at scale `s`, placed by skyline.
-fn attempt_rects(items: &[Item], movable: &[usize], sheet: &Sheet, s: f32, turn: bool, shapes: &[Option<[Half; 2]>], pairs: &[(u32, u32)]) -> Option<Vec<Placement>> {
+#[allow(clippy::too_many_arguments)]
+fn attempt_rects(items: &[Item], movable: &[usize], sheet: &Sheet, s: f32, turn: bool, shapes: &[Option<[Half; 2]>], pairs: &[(u32, u32)], fast: bool, extra: bool) -> Option<Vec<Placement>> {
     let pad = sheet.pad(s);
     let gap = 2.0 * pad;
     let scale = |n: usize| if items[movable[n]].fixed_scale { 1.0 } else { s };
@@ -365,7 +397,32 @@ fn attempt_rects(items: &[Item], movable: &[usize], sheet: &Sheet, s: f32, turn:
     };
     let keys: [fn(Vec2) -> (f32, f32); 2] = [|v| (v.y, v.x), |v| (v.max_element(), v.min_element())];
     if sizes.iter().map(|z| z.0 * z.1).sum::<f64>() > w * h * 1.000001 { return None; }
-    let placed = keys.iter().find_map(|&k| rects::skyline(&sizes, &by(k), w * (1.0 + 1e-7), h * (1.0 + 1e-7), turn))?;
+    let (w, h) = (w * (1.0 + 1e-7), h * (1.0 + 1e-7));
+    let placed = if units.len() > SHELF_LIMIT && fast {
+        // Shelf height is the short side when rectangles may lie down, else the height as it is.
+        let key: fn(Vec2) -> (f32, f32) = if turn { |v| (v.min_element(), v.max_element()) } else { |v| (v.y, v.x) };
+        rects::shelves(&sizes, &by(key), w, h, turn)?
+    } else {
+        let skyline = keys.iter().find_map(|&k| rects::skyline(&sizes, &by(k), w, h, turn)).or_else(|| {
+            if !extra || units.len() > MAXRECTS_LIMIT { return None; }
+            // The same growing sideways: columns instead of rows. Only positions swap, no rectangle is mirrored.
+            let swapped: Vec<(f64, f64)> = sizes.iter().map(|s| (s.1, s.0)).collect();
+            let across: [fn(Vec2) -> (f32, f32); 2] = [|v| (v.x, v.y), keys[1]];
+            across.iter().find_map(|&k| rects::skyline(&swapped, &by(k), h, w, turn)).map(|p| p.into_iter().map(|(x, y, t)| (y, x, t)).collect())
+        });
+        // A few hundred rectangles are worth trying harder: MaxRects over more placement orders.
+        match skyline {
+            Some(p) => p,
+            None if extra && units.len() <= MAXRECTS_LIMIT => {
+                let more: [fn(Vec2) -> (f32, f32); 4] = [keys[0], keys[1], |v| (v.x * v.y, v.y), |v| (v.x, v.y)];
+                more.iter().find_map(|&k| {
+                    let order = by(k);
+                    [false, true].into_iter().find_map(|tight| rects::maxrects(&sizes, &order, w, h, turn, tight))
+                })?
+            }
+            None => return None,
+        }
+    };
     let mut out: Vec<Option<Placement>> = movable.iter().map(|_| None).collect();
     let cell = sheet.cell;
     for (u, &(x, y, turned)) in units.iter().zip(&placed) {
@@ -397,7 +454,7 @@ fn bisect<T: Send>(mut lo: f32, mut upper: f32, mut best: Option<(f32, T)>, lane
             let t = if best.is_some() { (i + 1) as f32 / (lanes + 1) as f32 } else { i as f32 / lanes as f32 };
             lo + (upper - lo) * t
         }).collect();
-        let results: Vec<Option<T>> = scales.par_iter().map(|&s| test(s)).collect();
+        let results: Vec<Option<T>> = if lanes == 1 { vec![test(scales[0])] } else { scales.par_iter().map(|&s| test(s)).collect() };
         match results.iter().rposition(|r| r.is_some()) {
             Some(k) => {
                 if let Some(next) = scales.get(k + 1) { upper = *next; }
@@ -422,14 +479,27 @@ fn search(items: &[Item], islands: &[Island], locked: &[Spans], sheet: &Sheet, h
     let turn = opt.rotate && items.iter().all(|i| i.locked || i.quarter.is_some());
     let mut boxes = None;
     if locked.is_empty() {
-        boxes = bisect(hi * 0.3, upper, None, 8, 1.003, |s| attempt_rects(items, &movable, sheet, s, turn, &[], &[]));
+        let (lanes, fine) = if opt.quality == Quality::Fast { (1, 1.002) } else { (8, 1.003) };
+        boxes = bisect(hi * 0.3, upper, None, lanes, fine, |s| attempt_rects(items, &movable, sheet, s, turn, &[], &[], opt.quality == Quality::Fast, false));
+        // The costlier placements (columns, MaxRects) are only tried just above what the plain ones reached.
+        if let (Some(found), true) = (&boxes, movable.len() <= MAXRECTS_LIMIT) {
+            let mut at = found.0;
+            for step in [1.03, 1.012, 1.004, 1.012, 1.004] {
+                let s = at * step;
+                if s > upper { continue; }
+                if let Some(p) = attempt_rects(items, &movable, sheet, s, turn, &[], &[], false, true) {
+                    at = s;
+                    boxes = Some((s, p));
+                }
+            }
+        }
         // Many irregular islands: nest them in pairs and try again from there.
-        if let (Some(found), true) = (&boxes, turn && opt.shape != ShapeMethod::Aabb && movable.len() > 64) {
+        if let (Some(found), true) = (&boxes, opt.quality != Quality::Fast && turn && opt.shape != ShapeMethod::Aabb && movable.len() > 64) {
             let at = found.0;
             let shapes: Vec<Option<[Half; 2]>> = movable.par_iter().map(|&i| if items[i].fixed_scale { None } else { halves(&items[i], islands) }).collect();
             let pairs = pairing(items, &movable, &shapes, at, 2.0 * sheet.pad(at));
             if !pairs.is_empty() {
-                if let Some(better) = bisect(at, upper, None, 8, 1.003, |s| attempt_rects(items, &movable, sheet, s, turn, &shapes, &pairs)) {
+                if let Some(better) = bisect(at, upper, None, 8, 1.003, |s| attempt_rects(items, &movable, sheet, s, turn, &shapes, &pairs, false, false)) {
                     if better.0 > at { boxes = Some(better); }
                 }
             }
@@ -441,6 +511,11 @@ fn search(items: &[Item], islands: &[Island], locked: &[Spans], sheet: &Sheet, h
     if boxes.is_some() && used > 0.93 * boxed { return boxes; }
     // Raster search from the rectangles' result up.
     let lo = boxes.as_ref().map_or(hi * 0.5, |b| b.0);
+    if opt.quality == Quality::Fast {
+        // A few curved islands: a coarse bitmap, kept only if it beats the boxes.
+        if boxes.is_some() && movable.len() > RASTER_LIMIT { return boxes; }
+        return bisect(lo, upper, boxes, 4, 1.02, |s| try_scale(items, locked, sheet, s, 0..1));
+    }
     let first = bisect(lo, upper, boxes, 8, 1.012, |s| try_scale(items, locked, sheet, s, 0..1))?;
     // Other placement orders may still do a little better.
     let above: Vec<f32> = [1.012, 1.028, 1.05, 1.08].iter().map(|f| first.0 * f).filter(|&s| s <= upper).collect();
@@ -492,6 +567,26 @@ fn chart_table(meshes: &[PackMesh], w: &Weights) -> Result<(Vec<(String, f32)>, 
     Ok((names, of))
 }
 
+/// Just the bounding box lying and standing, for fast packing of many islands.
+fn boxes_of(it: &mut Item, opt: &PackOptions, hull: &[Vec2]) {
+    let base = if !opt.rotate || it.fixed_rotation { 0.0 } else {
+        match opt.rotate_method {
+            RotateMethod::Cardinal => 0.0,
+            RotateMethod::AxisAlignedY => geom::min_rect_angle(hull) + FRAC_PI_2,
+            _ => geom::min_rect_angle(hull),
+        }
+    };
+    let turns = opt.rotate && !it.fixed_rotation && matches!(opt.rotate_method, RotateMethod::Any | RotateMethod::Cardinal);
+    for k in 0..1 + turns as usize {
+        let angle = base + k as f32 * FRAC_PI_2;
+        // The hull is already centred and scaled, and its box is the box of the island.
+        let sc = angle.sin_cos();
+        let (min, max) = geom::bounds(hull.iter().map(|&p| rotate(p, sc)));
+        it.rots.push(Rot { angle, min, size: max - min, geo: Geo::Outline(vec![]) });
+    }
+    it.quarter = turns.then_some(1);
+}
+
 /// Rotated geometry of an item for each angle.
 fn build_rots(it: &Item, islands: &[Island], opt: &PackOptions, list: Vec<f32>, hull: &[Vec2]) -> Vec<Rot> {
     let edges: Vec<(usize, Option<Vec<[u32; 2]>>)> = if opt.shape == ShapeMethod::Concave && !it.locked { it.islands.iter().map(|&i| (i, boundary(&islands[i]))).collect() } else { vec![] };
@@ -530,10 +625,19 @@ pub(crate) fn pack_core(meshes: &mut [PackMesh], opt: &PackOptions, preset: Opti
         let uv = common::read_uv(pm.mesh, &name);
         let m = &*pm.mesh;
         let pins = if opt.pin { m.bools(&format!(".pn.{name}"), xen_core::Domain::Corner) } else { None };
-        let mut tris_of: Vec<Vec<[u32; 3]>> = vec![vec![]; m.faces_len()];
-        for t in m.loop_tris() { tris_of[t.face as usize].push(t.corners); }
         let list = preset.take().unwrap_or_else(|| common::uv_islands(m, &uv, faces.as_deref()));
-        for f in list { islands.push(build_island(mi, m, pm.matrix, &uv, &tris_of, f, pins)); }
+        // Triangles are only needed to rasterise outlines, test stacks or keep locked islands.
+        let fast = opt.quality == Quality::Fast && !opt.merge_overlap && pins.is_none() && list.len() > RASTER_LIMIT;
+        let tris = (!fast).then(|| {
+            let t = m.loop_tris();
+            let mut start = vec![0u32; m.faces_len() + 1];
+            for x in &t { start[x.face as usize + 1] += 1; }
+            for f in 0..m.faces_len() { start[f + 1] += start[f]; }
+            (t, start)
+        });
+        let need_3d = opt.average_scale || matches!(opt.weights, Weights::Charts(_) | Weights::Named { .. });
+        let mut scratch = Scratch { last: vec![(u32::MAX, 0); m.verts_len()], corner_point: vec![0; m.corners_len()] };
+        for f in list { let stamp = islands.len() as u32; islands.push(build_island(mi, stamp, m, pm.matrix, &uv, tris.as_ref(), f, pins, need_3d, &mut scratch)); }
         map_names.push(name);
         uvs.push(uv);
     }
@@ -600,18 +704,31 @@ pub(crate) fn pack_core(meshes: &mut [PackMesh], opt: &PackOptions, preset: Opti
     }).collect();
 
     // With very many islands only their boxes are packed (see `search`), so no outlines are needed.
-    let boxes_only = items.len() > RECTS_ONLY && items.iter().all(|i| !i.locked && !i.fixed_scale);
+    let fast = opt.quality == Quality::Fast;
+    let boxes_only = items.len() > if fast { RASTER_LIMIT } else { RECTS_ONLY } && items.iter().all(|i| !i.locked && !i.fixed_scale);
     let shape_opt = if boxes_only { PackOptions { shape: ShapeMethod::Aabb, ..opt.clone() } } else { opt.clone() };
     // Rotations depend on each island's size relative to all of them.
     let total_area: f64 = items.iter().map(|i| i.area).sum::<f64>().max(1e-300);
-    items.par_iter_mut().for_each(|it| {
+    let small = islands.iter().map(|i| i.points.len()).sum::<usize>() < 4000;
+    items.par_iter_mut().with_min_len(if small { usize::MAX } else { 64 }).for_each(|it| {
         let pts: Vec<Vec2> = it.islands.iter().flat_map(|&i| islands[i].points.iter().copied()).map(|p| (p - it.center) * it.factor).collect();
         let hull = geom::hull(&pts);
+        if fast && boxes_only {
+            boxes_of(it, opt, &hull);
+            return;
+        }
         let list = if it.locked || it.fixed_rotation { vec![0.0] } else {
             let a = geom::min_rect_angle(&hull).sin_cos();
             let (lo, hi) = geom::bounds(hull.iter().map(|&p| rotate(p, a)));
             let fill = (it.area / ((hi.x - lo.x) as f64 * (hi.y - lo.y) as f64).max(1e-300)) as f32;
-            angles(opt, &hull, fill, (it.area / total_area).sqrt() as f32)
+            if fast {
+                // The box lying and standing; a few curved islands also get the half turns for nesting.
+                let mut v = angles(opt, &hull, fill.max(if boxes_only { 1.0 } else { 0.0 }), 0.0);
+                if boxes_only { v.truncate(2); }
+                v
+            } else {
+                angles(opt, &hull, fill, (it.area / total_area).sqrt() as f32)
+            }
         };
         let turned = |by: f32| (1..list.len()).find(|&k| ((list[k] - list[0]).rem_euclid(2.0 * PI) - by).abs() < 1e-3);
         it.quarter = turned(FRAC_PI_2).or_else(|| turned(3.0 * FRAC_PI_2));
@@ -633,7 +750,11 @@ pub(crate) fn pack_core(meshes: &mut [PackMesh], opt: &PackOptions, preset: Opti
     if 2.0 * pad.0 >= size.min_element() { return Err(XenError::invalid(format!("the margin ({} of the sheet) leaves no room for islands", pad.0))); }
 
     
-    let resolution = if items.len() > 1500 { 2048usize } else { 1024 };
+    let resolution = match opt.quality {
+        Quality::Fast => 256usize,
+        Quality::Balanced if items.len() <= 1500 => 1024,
+        _ => 2048,
+    };
     let cell = long / resolution as f32;
     let cells = (((size.x / cell) + 1e-4).floor().max(1.0) as usize, ((size.y / cell) + 1e-4).floor().max(1.0) as usize);
     let sheet = Sheet { size, cells, cell, pad };

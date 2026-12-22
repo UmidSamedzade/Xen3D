@@ -11,6 +11,8 @@ use xen_core::{DVec2, DVec3};
 pub(crate) struct Patch {
     pub pos: Vec<DVec3>,
     pub tris: Vec<[u32; 3]>,
+    /// Area factor of each triangle (importance weights); empty: all 1. Triangles past the end count 1.
+    pub weight: Vec<f64>,
 }
 
 fn edges_of(tris: &[[u32; 3]]) -> Vec<(u32, u32)> {
@@ -46,9 +48,11 @@ impl Patch {
         loops
     }
 
+    /// Surface area, by importance.
     pub fn area(&self) -> f64 {
-        self.tris.iter().map(|t| { let [a, b, c] = t.map(|i| self.pos[i as usize]); (b - a).cross(c - a).length() * 0.5 }).sum()
+        self.tris.iter().enumerate().map(|(k, t)| { let [a, b, c] = t.map(|i| self.pos[i as usize]); (b - a).cross(c - a).length() * 0.5 * self.factor(k) }).sum()
     }
+    pub fn factor(&self, tri: usize) -> f64 { self.weight.get(tri).copied().unwrap_or(1.0) }
 
     fn order(&self) -> Vec<u32> { dissect(&self.pos.iter().map(|p| p.to_array()).collect::<Vec<_>>(), &edges_of(&self.tris)) }
 
@@ -72,6 +76,13 @@ pub(crate) fn areas(tris: &[[u32; 3]], uv: &[DVec2]) -> Vec<f64> {
 }
 pub(crate) fn flips(tris: &[[u32; 3]], uv: &[DVec2]) -> usize { areas(tris, uv).iter().filter(|&&a| !(a > 0.0)).count() }
 
+/// Area weighted mean of |ln(local UV area / 3D area / global ratio)|.
+pub(crate) fn area_stretch(patch: &Patch, uv: &[DVec2]) -> f64 {
+    let sizes: Vec<(f64, f64)> = patch.tris.iter().zip(areas(&patch.tris, uv)).map(|(t, a)| { let [p, q, r] = t.map(|i| patch.pos[i as usize]); ((q - p).cross(r - p).length() * 0.5, a.abs() * 0.5) }).collect();
+    let (d3, d2) = sizes.iter().fold((0.0, 0.0), |a, s| (a.0 + s.0, a.1 + s.1));
+    sizes.iter().filter(|s| s.0 > d3 / sizes.len() as f64 * 1e-6).map(|s| s.0 * (s.1 / s.0 * d3 / d2).max(1e-12).ln().abs()).sum::<f64>() / d3.max(1e-300)
+}
+
 /// A flat triangle with these angles and 3D area.
 fn shape(angles: [f64; 3], area: f64) -> [DVec2; 3] {
     // Unit base p0-p1; p2 by the law of sines.
@@ -83,10 +94,11 @@ fn shape(angles: [f64; 3], area: f64) -> [DVec2; 3] {
 }
 
 /// Solves the assembled 2n system with some unknowns held. `local` yields 6x6 blocks over (2a, 2a+1, 2b, ...).
-struct System { ldl: Ldl, n: usize }
+pub(crate) struct System { ldl: Ldl, n: usize }
 
 impl System {
-    fn new(patch: &Patch) -> System {
+    /// Orders and analyses the chart's pattern; every solve on the chart reuses it.
+    pub(crate) fn new(patch: &Patch) -> System {
         let n = patch.pos.len();
         let order: Vec<u32> = patch.order().iter().flat_map(|&v| [2 * v, 2 * v + 1]).collect();
         let mut pairs = Vec::with_capacity(patch.tris.len() * 21 + 2 * n);
@@ -96,6 +108,14 @@ impl System {
         }
         for i in 0..2 * n as u32 { pairs.push((i, i)); }
         System { ldl: Ldl::analyze(2 * n, &pairs, &order), n }
+    }
+
+    /// Factors the unheld system once, with `shift` on the diagonal, for repeated solves.
+    fn factor(&mut self, tris: &[[u32; 3]], blocks: &[[[f64; 6]; 6]], fixed: &HashMap<u32, f64>, shift: f64) {
+        let mut values = Vec::with_capacity(tris.len() * 21 + 2 * self.n);
+        for k in blocks.iter().take(tris.len()) { for i in 0..6 { for j in 0..=i { values.push(k[i][j]); } } }
+        for i in 0..2 * self.n as u32 { values.push(if fixed.contains_key(&i) { 1.0 } else { shift }); }
+        self.ldl.factor(&values);
     }
 
     /// `blocks[t]`, `rhs`: the normal equations; `fixed`: held values; `soft`: (weight, target) added to every unknown.
@@ -132,7 +152,7 @@ fn farthest(patch: &Patch, among: &[u32], from: DVec3) -> u32 {
 
 /// Least squares conformal map for target triangle angles (the chart's own angles give LSCM).
 /// `pins`: held UVs; fewer than two are completed with two far apart boundary vertices.
-pub(crate) fn lscm(patch: &Patch, angles: &[[f64; 3]], pins: &[(u32, DVec2)]) -> Vec<DVec2> {
+pub(crate) fn lscm(sys: &mut System, patch: &Patch, angles: &[[f64; 3]], pins: &[(u32, DVec2)]) -> Vec<DVec2> {
     let n = patch.pos.len();
     let mut fixed: HashMap<u32, f64> = HashMap::new();
     let mut hold = |v: u32, p: DVec2| { fixed.insert(2 * v, p.x); fixed.insert(2 * v + 1, p.y); };
@@ -148,37 +168,66 @@ pub(crate) fn lscm(patch: &Patch, angles: &[[f64; 3]], pins: &[(u32, DVec2)]) ->
                 hold(w, p + DVec2::new(patch.pos[v as usize].distance(patch.pos[w as usize]).max(1e-9), 0.0));
             }
             None => {
-                // The two ends of the rim along its longest axis.
-                let (lo, hi) = rim.iter().fold((DVec3::MAX, DVec3::MIN), |(a, b), &v| (a.min(patch.pos[v as usize]), b.max(patch.pos[v as usize])));
-                let size = hi - lo;
-                let axis = if size.x >= size.y && size.x >= size.z { 0 } else if size.y >= size.z { 1 } else { 2 };
-                let at = |v: u32| (patch.pos[v as usize][axis], patch.pos[v as usize][(axis + 1) % 3], patch.pos[v as usize][(axis + 2) % 3]);
-                let order = |a: &u32, b: &u32| { let (p, q) = (at(*a), at(*b)); p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)).then(p.2.total_cmp(&q.2)).then(a.cmp(b)) };
-                let a = rim.iter().copied().min_by(order).unwrap_or(0);
-                // The far end on the same side of the other axes, so a square is pinned along an edge, not across.
-                let far = |a: &u32, b: &u32| { let (p, q) = (at(*a), at(*b)); p.0.total_cmp(&q.0).then(q.1.total_cmp(&p.1)).then(q.2.total_cmp(&p.2)).then(a.cmp(b)) };
-                let mut b = rim.iter().copied().max_by(far).unwrap_or(0);
-                if patch.pos[a as usize].distance_squared(patch.pos[b as usize]) == 0.0 { b = farthest(patch, &rim, patch.pos[a as usize]); }
+                let a = farthest(patch, &rim, patch.pos[rim[0] as usize]);
+                let b = farthest(patch, &rim, patch.pos[a as usize]);
                 hold(a, DVec2::ZERO);
                 hold(b, DVec2::new(patch.pos[a as usize].distance(patch.pos[b as usize]).max(1e-9), 0.0));
             }
         }
     }
-    let blocks: Vec<[[f64; 6]; 6]> = patch.tris.iter().zip(angles).map(|(t, &ang)| {
-        let [a, b, c] = t.map(|i| patch.pos[i as usize]);
-        let q = shape(ang, (b - a).cross(c - a).length() * 0.5);
-        let twice = (q[1] - q[0]).perp_dot(q[2] - q[0]).abs().max(1e-300);
-        let w = [0, 1, 2].map(|k| (q[(k + 2) % 3] - q[(k + 1) % 3]) / twice.sqrt());
-        let real = [w[0].x, -w[0].y, w[1].x, -w[1].y, w[2].x, -w[2].y];
-        let imag = [w[0].y, w[0].x, w[1].y, w[1].x, w[2].y, w[2].x];
-        let mut k = [[0.0; 6]; 6];
-        for i in 0..6 { for j in 0..6 { k[i][j] = real[i] * real[j] + imag[i] * imag[j]; } }
-        k
-    }).collect();
-    let mut sys = System::new(patch);
+    let blocks: Vec<[[f64; 6]; 6]> = patch.tris.iter().zip(angles).map(|(t, &a)| conformal_block(patch, t, a)).collect();
     let zero = vec![0.0; 2 * n];
     let x = sys.solve(&patch.tris, &blocks, vec![0.0; 2 * n], &fixed, (1e-10, &zero));
     (0..n).map(|i| DVec2::new(x[2 * i], x[2 * i + 1])).collect()
+}
+
+/// Spectral conformal map (Mullen et al. 2008): the least conformal energy for a given spread of the boundary, with no
+/// pinned vertices, by inverse iteration from `start`. None when the chart has no boundary.
+pub(crate) fn spectral(sys: &mut System, patch: &Patch, start: &[DVec2]) -> Option<Vec<DVec2>> {
+    let n = patch.pos.len();
+    let rim: Vec<usize> = patch.loops().concat().into_iter().map(|v| v as usize).collect();
+    if rim.len() < 3 { return None; }
+    let angles = patch.angles();
+    let blocks: Vec<[[f64; 6]; 6]> = patch.tris.iter().zip(&angles).map(|(t, &a)| conformal_block(patch, t, a)).collect();
+    let diagonal = blocks.iter().map(|k| (0..6).map(|i| k[i][i]).sum::<f64>()).sum::<f64>() / (2 * n) as f64;
+    let zero = vec![0.0; 2 * n];
+    sys.factor(&patch.tris, &blocks, &HashMap::new(), diagonal * 1e-8);
+    // B: the boundary coordinates about their mean.
+    let weigh = |x: &[f64]| -> Vec<f64> {
+        let mean = [0, 1].map(|c| rim.iter().map(|&v| x[2 * v + c]).sum::<f64>() / rim.len() as f64);
+        let mut out = zero.clone();
+        for &v in &rim { for c in 0..2 { out[2 * v + c] = x[2 * v + c] - mean[c]; } }
+        out
+    };
+    let mut x: Vec<f64> = start.iter().flat_map(|p| [p.x, p.y]).collect();
+    let mut last = f64::INFINITY;
+    for _ in 0..20 {
+        let mut y = weigh(&x);
+        sys.ldl.solve(&mut y);
+        let mean = [0, 1].map(|c| rim.iter().map(|&v| y[2 * v + c]).sum::<f64>() / rim.len() as f64);
+        for (i, v) in y.iter_mut().enumerate() { *v -= mean[i % 2]; }
+        let norm = weigh(&y).iter().zip(&y).map(|(a, b)| a * b).sum::<f64>().sqrt();
+        if !(norm > 1e-300 && norm.is_finite()) { return None; }
+        y.iter_mut().for_each(|v| *v /= norm);
+        x = y;
+        // The norm settles at the reciprocal eigenvalue.
+        if (norm - last).abs() < 1e-3 * norm { break; }
+        last = norm;
+    }
+    Some((0..n).map(|i| DVec2::new(x[2 * i], x[2 * i + 1])).collect())
+}
+
+/// The normal equations of one triangle's Cauchy-Riemann residual.
+fn conformal_block(patch: &Patch, t: &[u32; 3], angles: [f64; 3]) -> [[f64; 6]; 6] {
+    let [a, b, c] = t.map(|i| patch.pos[i as usize]);
+    let q = shape(angles, (b - a).cross(c - a).length() * 0.5);
+    let twice = (q[1] - q[0]).perp_dot(q[2] - q[0]).abs().max(1e-300);
+    let w = [0, 1, 2].map(|k| (q[(k + 2) % 3] - q[(k + 1) % 3]) / twice.sqrt());
+    let real = [w[0].x, -w[0].y, w[1].x, -w[1].y, w[2].x, -w[2].y];
+    let imag = [w[0].y, w[0].x, w[1].y, w[1].x, w[2].y, w[2].x];
+    let mut k = [[0.0; 6]; 6];
+    for i in 0..6 { for j in 0..6 { k[i][j] = real[i] * real[j] + imag[i] * imag[j]; } }
+    k
 }
 
 /// ABF++ : the closest angles to the surface's that can be laid flat.
@@ -228,7 +277,8 @@ pub(crate) fn abf(patch: &Patch) -> Vec<[f64; 3]> {
     };
     let mut previous = f64::INFINITY;
     let mut stalls = 0;
-    for _ in 0..30 {
+    // Very large charts stop early: the reconstruction evens out what is left.
+    for _ in 0..if nt > 20_000 { 4 } else { 12 } {
         // Constraint values.
         let mut cv = vec![0.0; 2 * ni];
         for (i, _) in interior.iter().enumerate() { cv[2 * i] = -2.0 * PI; }
@@ -246,7 +296,7 @@ pub(crate) fn abf(patch: &Patch) -> Vec<[f64; 3]> {
             g
         }).collect();
         let error: f64 = cv.iter().chain(&ct).map(|v| v * v).sum::<f64>() + grad.iter().zip(&beta).map(|(g, b)| (0..3).map(|k| (g[k] * b[k] * b[k]).powi(2)).sum::<f64>()).sum::<f64>();
-        if error.sqrt() < 1e-5 * (nt as f64).sqrt() { break; }
+        if error.sqrt() < 1e-3 * (nt as f64).sqrt() { break; }
         stalls = if error > previous * 0.7 { stalls + 1 } else { 0 };
         if stalls >= 3 { break; }
         previous = error;
@@ -357,15 +407,15 @@ pub(crate) fn tutte(patch: &Patch) -> Option<Vec<DVec2>> {
 }
 
 /// Minimum symmetric Dirichlet energy from a flip free start; flips are never introduced. `pins` stay put.
-pub(crate) fn slim(patch: &Patch, uv: &mut [DVec2], iterations: u32, pins: &[u32]) {
+pub(crate) fn slim(sys: &mut System, patch: &Patch, uv: &mut [DVec2], iterations: u32, pins: &[u32]) {
     let n = patch.pos.len();
     let nt = patch.tris.len();
     if nt == 0 || iterations == 0 { return; }
     // Rest shapes: gradient of each hat function, and area.
     let angles = patch.angles();
-    let rest: Vec<([DVec2; 3], f64)> = patch.tris.iter().zip(&angles).map(|(t, &a)| {
+    let rest: Vec<([DVec2; 3], f64)> = patch.tris.iter().zip(&angles).enumerate().map(|(k, (t, &a))| {
         let [p, q, r] = t.map(|i| patch.pos[i as usize]);
-        let area = (q - p).cross(r - p).length() * 0.5;
+        let area = (q - p).cross(r - p).length() * 0.5 * patch.factor(k);
         let s = shape(a, area);
         let twice = (s[1] - s[0]).perp_dot(s[2] - s[0]);
         ([0, 1, 2].map(|k| (s[(k + 2) % 3] - s[(k + 1) % 3]).perp() / twice), twice * 0.5)
@@ -393,7 +443,6 @@ pub(crate) fn slim(patch: &Patch, uv: &mut [DVec2], iterations: u32, pins: &[u32
     };
     let mut current = energy(uv);
     if !current.is_finite() { return; }
-    let mut sys = System::new(patch);
     let fixed: HashMap<u32, f64> = pins.iter().flat_map(|&v| [(2 * v, uv[v as usize].x), (2 * v + 1, uv[v as usize].y)]).collect();
     for _ in 0..iterations {
         let mut rhs = vec![0.0; 2 * n];
