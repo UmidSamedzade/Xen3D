@@ -56,8 +56,13 @@ pub fn build(w: &World, a: &Arrangement, keep: &[u8], opt: &BoolOptions) -> Resu
     let nt = w.tris.len(); let n0 = a.touched.iter().zip(&w.dead).filter(|(t, d)| !**t && !**d).count();
     let gface = |t: u32| w.ops[w.tri_op[t as usize] as usize].f0 + w.tri_face[t as usize]; let nfaces = w.ops.iter().map(|o| o.mesh.faces_len()).sum::<usize>();
 
-    // Faces to rebuild: those the cut touched, and their neighbours, which may have to take in a sliver.
+    // Faces to rebuild: those the cut touched, those that visit one place twice (two of their vertices were welded), and their neighbours, which may have to take in a sliver.
     let mut hot = vec![false; nfaces]; for t in 0..nt { if a.touched[t] || w.dead[t] { hot[gface(t as u32) as usize] = true; } }
+    let mut multi = vec![false; w.node.len()]; let mut any = false; for (i, &n) in w.node.iter().enumerate() { if n as usize != i { multi[n as usize] = true; any = true; } }
+    if any { for o in &w.ops { let m = &*o.mesh; let nd = |v: u32| w.node[(o.v0 + v) as usize]; for f in 0..m.faces_len() {
+        let l = m.face_verts(f); if l.iter().filter(|&&v| multi[nd(v) as usize]).count() < 2 { continue; }
+        let mut k: Loop = l.iter().map(|&v| nd(v)).collect(); k.sort_unstable(); if k.windows(2).any(|p| p[0] == p[1]) { hot[o.f0 as usize + f] = true; }
+    } } }
     if hot.iter().any(|&h| h) {
         let mut rim = vec![false; w.te.iter().flatten().fold(0, |m, &e| m.max(e as usize + 1))]; for t in 0..nt { if hot[gface(t as u32) as usize] { for e in w.te[t] { rim[e as usize] = true; } } }
         for t in 0..nt { if w.te[t].iter().any(|&e| rim[e as usize]) { hot[gface(t as u32) as usize] = true; } }

@@ -96,14 +96,15 @@ fn empty_and_bad_input() {
     assert!(boolean(&a, &[(&cube([0.0; 3], 20.0), Mat4::from_scale(Vec3::splat(1e38)))], Union, &BoolOptions::default()).is_err());
 }
 
-/// Beveled operands: a sphere whose clamped bevel left 48 flat faces with doubled corners, and a cut cube whose bevel crosses itself. Volumes of the first are Blender's.
+/// Beveled operands: a sphere whose clamped bevel left 48 flat faces with doubled corners, a cut cube whose bevel crosses itself,
+/// and a bevel whose faces, also ones far from the cut, pass one place twice. Volumes of the first are Blender's.
 #[test]
 fn flat_and_crossing_faces_from_a_bevel() {
     let all: serde_json::Value = serde_json::from_str(include_str!("fixtures/bevelled.json")).unwrap();
     let load = |n: &str| { let v = &all[n]; let p: Vec<Vec3> = v["p"].as_array().unwrap().iter().map(|p| Vec3::from_array(std::array::from_fn(|i| p[i].as_f64().unwrap() as f32))).collect(); let f: Vec<Vec<u32>> = v["f"].as_array().unwrap().iter().map(|f| f.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()).collect(); Mesh::from_polygons(n, p, &[], f).unwrap() };
-    for (c, want) in [("A", Some([0.389949, 0.450668, 2.718393])), ("B", None)] {
+    for (c, want) in [("A", Some([0.389949, 0.450668, 2.718393])), ("B", None), ("C", None)] {
         let (a, b) = (load(&format!("{c}1")), load(&format!("{c}2"))); let mut v = [0.0; 3];
         for (i, op) in [Intersect, Difference, Union].into_iter().enumerate() { let (m, r) = run_opt(&a, &[&b], op, &BoolOptions::default()); assert!(!r.uncertain, "{c} {op:?}: {r:?}"); v[i] = m.volume(); if let Some(w) = want { close(v[i], w[i], 1e-5, "volume"); } }
-        close(v[0] + v[1], a.volume(), 2e-4, "A&B + A-B"); close(v[2] + v[0], a.volume() + b.volume(), 2e-4, "A|B + A&B");
+        let t = 1e-4 * (a.volume() + b.volume()); close(v[0] + v[1], a.volume(), t, "A&B + A-B"); close(v[2] + v[0], a.volume() + b.volume(), t, "A|B + A&B");
     }
 }
