@@ -21,6 +21,7 @@ indexmap.workspace = true
 xen-anim.workspace = true
 bytemuck.workspace = true
 xen-mesh.workspace = true
+xen-edit.workspace = true
 xen-io.workspace = true
 xen-render.workspace = true
 xen-eval.workspace = true

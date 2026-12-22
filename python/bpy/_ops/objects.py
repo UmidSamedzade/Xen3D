@@ -1,9 +1,14 @@
 from .base import *
 
 
+def _edited(): from .mesh import _edited as f; return f()
+
+
 # ---- modes and selection ----
 def _leave():
-    o = _active()
+    o = _active(); b = sys.modules.get('bmesh')
+    if b and b._edit and S.mode == 'EDIT' and o is not None and o.type == 'MESH':
+        for x in _edited(): b._leave(x.data)
     if S.mode == 'EDIT' and o is not None and o.type == 'ARMATURE':
         X.bones_finish(o.data); names = {n for n, _ in X.bone_names(o.data)}; o.data.__dict__.pop('_edit', None); s = S.bones_selected.get(o.data._h, {})
         for n in list(s): n in names or s.pop(n)

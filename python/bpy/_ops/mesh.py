@@ -49,14 +49,6 @@ def _picked(m, k): return np.nonzero(X.mesh_array(m, k))[0]
 def _bm(name, m, **k):
     from bmesh import _bmesh_op
     return _bmesh_op(name, m, k)
-@op('mesh.select_all', 'EDIT_MESH')
-def _(action='TOGGLE'):
-    m = _mesh(); now = X.mesh_array(m, 'v.select'); total = _pick(action, [1] if now.any() else [], [1])
-    if action == 'INVERT':
-        for k in ('v.select', 'e.select', 'p.select'): X.mesh_assign(m, k, ~X.mesh_array(m, k))
-    else: _select(m, lambda k: bool(total))
-@op('mesh.select_mode', 'EDIT_MESH')
-def _(type='VERT', **k): S.scene().tool_settings.mesh_select_mode = [type == t for t in ('VERT', 'EDGE', 'FACE')]
 @op('mesh.normals_make_consistent', 'EDIT_MESH')
 def _(inside=False):
     m = _mesh(); f = _picked(m, 'p.select'); _bm('recalc_face_normals', m, faces=f)

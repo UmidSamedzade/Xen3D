@@ -18290,7 +18290,7 @@ false
 },
 "mesh_select_mode": {
 "default": [
-false,
+true,
 false,
 false
 ],

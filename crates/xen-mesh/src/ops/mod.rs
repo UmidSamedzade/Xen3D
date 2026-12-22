@@ -85,5 +85,5 @@ pub use remove::{delete, duplicate, split, split_edges};
 pub use solid::{convex_hull, hull, mirror, symmetrize};
 pub use subdiv::{connect_verts, poke, subdivide_edges};
 pub use tri::{join_triangles, triangulate};
-pub(crate) use weld::{root, union};
+pub use weld::{root, union};
 pub use weld::{collapse, dissolve_degenerate, find_doubles, remove_doubles, weld};

@@ -119,6 +119,7 @@ fn bag_mut<'a>(d: &'a mut Document, id: Option<DataRef>, loc: &Loc) -> Option<&'
         Loc::PoseBone(n) => obj_mut(d, id)?.pose.entry(n.clone()).or_insert_with(|| PoseBone { props: PropBag::new("types/PoseBone"), ..Default::default() }).props_mut(),
         Loc::Bone(n) => bone_mut(d, id, n).map(|b| &mut b.props),
         Loc::Node(n) => tree_mut(d, id)?.nodes.get_mut(n).map(|n| &mut n.props),
+        Loc::Nested(k) if k == "ToolSettings" => Some(d.scene.nested.entry(k.clone()).or_insert_with(|| PropBag::new("types/ToolSettings"))), // older files have none
         Loc::Nested(k) => match id { None | Some(DataRef::Scene) => d.scene.nested.get_mut(k), _ => obj_mut(d, id)?.nested.get_mut(k) }, Loc::ModNested(m, k) => obj_mut(d, id)?.modifiers.iter_mut().find(|x| &x.name == m)?.nested.get_mut(k), Loc::Particles(i) => obj_mut(d, id)?.particles.get_mut(*i).map(|x| &mut x.props),
         _ => None,
     }

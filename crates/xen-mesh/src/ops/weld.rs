@@ -48,8 +48,8 @@ pub fn collapse(m: &mut Mesh, edges: &[u32]) -> Result<()> {
     for (e, _) in m.edges.iter().zip(&sel).filter(|x| *x.1) { union(&mut t, e[0], e[1]); }
     let mid = centres(m, &mut t); reweave(m, &t, &mid, &HashMap::new(), true); Ok(())
 }
-pub(crate) fn root(p: &mut [u32], mut i: u32) -> u32 { while p[i as usize] != i { p[i as usize] = p[p[i as usize] as usize]; i = p[i as usize]; } i }
-pub(crate) fn union(p: &mut [u32], a: u32, b: u32) -> bool { let (a, b) = (root(p, a), root(p, b)); if a == b { return false; } p[a.max(b) as usize] = a.min(b); true }
+pub fn root(p: &mut [u32], mut i: u32) -> u32 { while p[i as usize] != i { p[i as usize] = p[p[i as usize] as usize]; i = p[i as usize]; } i }
+pub fn union(p: &mut [u32], a: u32, b: u32) -> bool { let (a, b) = (root(p, a), root(p, b)); if a == b { return false; } p[a.max(b) as usize] = a.min(b); true }
 /// Flattens the union-find and returns each merged group's mean point.
 fn centres(m: &Mesh, t: &mut [u32]) -> HashMap<u32, Vec3> {
     let mut g: HashMap<u32, (DVec3, u32)> = HashMap::new();

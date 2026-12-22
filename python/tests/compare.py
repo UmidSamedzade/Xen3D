@@ -24,10 +24,15 @@ OUT = _o.environ['XEN_CASE_OUT']
 '''
 
 
+def source(case):
+    """The text of a case; one that starts with `# kit: x` gets python/tests/x.py put before it."""
+    s = open(case, encoding='utf-8').read(); return open(os.path.join(HERE, s[7:].split('\n')[0].strip() + '.py'), encoding='utf-8').read() + s if s.startswith('# kit: ') else s
+
+
 def run(case, blender):
     out = os.path.join(os.path.dirname(ROOT), 'out', 'cases', 'blender' if blender else 'xen').replace('\\', '/'); os.makedirs(out, exist_ok=True)
     path = os.path.join(out, os.path.basename(case))
-    with open(path, 'w', encoding='utf-8') as f: f.write(PRELUDE + open(case, encoding='utf-8').read())
+    with open(path, 'w', encoding='utf-8') as f: f.write(PRELUDE + source(case))
     env = dict(os.environ, XEN_CASE_OUT=out)
     if blender: cmd = [BLENDER, '-b', '--factory-startup', '--python-exit-code', '3', '--python', path]
     else: cmd = [sys.executable, path]; env['PYTHONPATH'] = ROOT
@@ -51,9 +56,44 @@ def differ(a, b, tol, path=''):
     return f'{path}: {a!r} != {b!r}'
 
 
+def meshes(a, b, tol):
+    """Two meshes given as {v, e, f, s}: the same shape, topology and selection, whatever the order of the elements. Facts named `...#` are compared so."""
+    if not (isinstance(a, dict) and isinstance(b, dict) and 'v' in a and 'v' in b): return differ(a, b, tol)
+    if a.get('r') != b.get('r'): return f"returned {a.get('r')} != {b.get('r')}"
+    n = [len(x[k]) for x in (a, b) for k in 'vef']
+    if n[:3] != n[3:]: return f'vertices, edges, faces {n[:3]} != {n[3:]}'
+    import numpy as np
+    pa, pb = (np.array(x['v'], 'f8').reshape(-1, 3) for x in (a, b)); size = max(1.0, float(np.abs(pa).max(initial=0))); P = np.concatenate([pa, pb]); c = list(range(len(P)))
+    def root(i):
+        while c[i] != i: c[i] = c[c[i]]; i = c[i]
+        return i
+    for i in range(len(P)):
+        for j in np.flatnonzero(np.abs(P[i + 1:] - P[i]).max(1) <= tol * size): c[root(int(j) + i + 1)] = root(i)
+    c = [root(i) for i in range(len(P))]; k = len(pa); from collections import Counter
+    if Counter(c[:k]) != Counter(c[k:]): bad = [i for i in range(k) if Counter(c[:k])[c[i]] != Counter(c[k:]).get(c[i], 0)]; far = np.abs(pb - pa[bad[0]]).max(1).min() if bad else 0; return f'{len(bad)} of {k} vertices lie elsewhere, the first ({bad[0]}) by {far:.3g}' if bad else 'vertices lie elsewhere'
+    def turn(l): i = min(range(len(l)), key=lambda i: l[i:] + l[:i]); return tuple(l[i:] + l[:i])
+    col = [c[:k], c[k:]]
+    for _ in range(3):  # vertices in one place are told apart by what surrounds them
+        for m, x in enumerate((a, b)):
+            near = [[] for _ in range(k)]
+            for e in x['e']: near[e[0]].append((0, col[m][e[1]])); near[e[1]].append((0, col[m][e[0]]))
+            for f in x['f']: t = turn([col[m][v] for v in f]); [near[v].append((1, hash(t))) for v in f]
+            col[m] = [hash((col[m][i], tuple(sorted(near[i])))) for i in range(k)]
+    first = {'e': lambda m, e: tuple(sorted(c[m * k + v] for v in e)), 'f': lambda m, f: turn([c[m * k + v] for v in f])}; deep = {'e': lambda m, e: tuple(sorted(col[m][v] for v in e)), 'f': lambda m, f: turn([col[m][v] for v in f])}
+    for w in 'ef':
+        for g, t in ((lambda m, x: tuple(sorted(c[m * k + v] for v in x)), {'e': 'edges join other vertices', 'f': 'faces join other vertices'}[w]), (first[w], 'faces wind the other way'), (deep[w], {'e': 'edges', 'f': 'faces'}[w] + ' are connected otherwise')):
+            x, y = (Counter(g(m, q) for q in z[w]) for m, z in enumerate((a, b)))
+            if x != y: return f'{sum((x - y).values())} of {len(a[w])} {t}: ' + str([z for z in a[w] if x[g(0, z)] != y.get(g(0, z), 0)][:3]) + ' != ' + str([z for z in b[w] if x.get(g(1, z), 0) != y[g(1, z)]][:3])
+    if 's' in a:
+        for i, w in enumerate('vef'):
+            g = (lambda m, q: col[m][q]) if w == 'v' else (lambda m, q: deep[w](m, (a, b)[m][w][q])); x, y = (Counter(g(m, q) for q in z['s'][i]) for m, z in enumerate((a, b)))
+            if x != y: return f"selected {('vertices', 'edges', 'faces')[i]} differ: {a['s'][i][:12]} != {b['s'][i][:12]}"
+    return None
+
+
 def compare(case, tol=2e-5):
     cache = os.path.join(HERE, 'expected', os.path.basename(case)[:-3] + '.json')
-    src = open(case, encoding='utf-8').read(); import hashlib; key = hashlib.sha1((PRELUDE + src).encode()).hexdigest()
+    src = source(case); import hashlib; key = hashlib.sha1((PRELUDE + src).encode()).hexdigest()
     want = json.load(open(cache)) if os.path.exists(cache) else {}
     if want.get('key') != key:
         want = {'key': key, 'facts': run(case, True)}
@@ -62,7 +102,7 @@ def compare(case, tol=2e-5):
     want, got = want['facts'], run(case, False); bad = 0
     for k in {**want, **got}:
         if k not in got or k not in want: d = 'missing in ' + ('Xen3D' if k not in got else 'Blender')
-        else: d = differ(want[k], got[k], 1e-3 if k.endswith('~') else tol)
+        else: d = meshes(want[k], got[k], 1e-4 if k.endswith('~#') else tol) if k.endswith('#') else differ(want[k], got[k], 1e-3 if k.endswith('~') else tol)
         if d: bad += 1; print(f'  {k}: {d}' if bad < 60 else '', end='\n' if bad < 60 else '')
     print(f'{os.path.basename(case)}: {len(want) - bad}/{len(want)} facts agree')
     return bad, len(want)

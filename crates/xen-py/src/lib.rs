@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 mod bm;
 mod bridge;
 mod doc;
+mod edit;
 mod files;
 mod make;
 mod mesh;
@@ -27,6 +28,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     files::register(m)?;
     refs::register(m)?;
     make::register(m)?;
+    edit::register(m)?;
     m.add_class::<bm::BMeshCore>()?;
     m.add("Error", m.py().get_type::<doc::Error>())?;
     m.add_class::<doc::Doc>()?; m.add_class::<doc::Struct>()?; m.add_class::<doc::Handle>()?;
