@@ -1,0 +1,22 @@
+//! Timings, best of three. cargo run --release -p xen-mesh --example speed
+use std::time::Instant;
+use xen_core::*;
+use xen_mesh::{check, normals, ops::*, prim, query::*, tangent};
+
+fn best<T, S>(name: &str, setup: impl Fn() -> S, f: impl Fn(S) -> T) -> T { let mut b = f64::INFINITY; let mut out = None; for _ in 0..if name.starts_with("fill") { 1 } else { 3 } { let s = setup(); let t = Instant::now(); let r = f(s); b = b.min(t.elapsed().as_secs_f64()); out = Some(r); } println!("{name:<34}{:>9.1} ms", b * 1e3); out.unwrap_or_else(|| std::process::exit(1)) }
+/// As a triangle soup would arrive: every face with its own vertices.
+fn loose(m: &Mesh) -> Mesh { let mut o = Mesh { positions: m.corner_vert.iter().map(|&v| m.positions[v as usize]).collect(), corner_vert: (0..m.corners_len() as u32).collect(), face_offsets: m.face_offsets.clone(), ..Default::default() }; xen_mesh::edit::rebuild_edges(&mut o); if let Some(u) = m.uv("UVMap") { o.set_uv("UVMap", u.to_vec()).ok(); } o }
+fn main() -> Result<()> {
+    let args: Vec<usize> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect(); let sizes = if args.is_empty() { vec![131_072, 1_000_000] } else { args };
+    for n in sizes {
+        let seg = ((n * 2) as f64).sqrt() as u32; let src = prim::uv_sphere(seg, seg / 2, 1.0)?; println!("\n{} faces, {} vertices", src.faces_len(), src.verts_len()); let soup = loose(&src); let g = || src.clone(); let all = Geom::all(&src); let some: Vec<u32> = all.faces.iter().copied().filter(|f| f % 7 < 3).collect();
+        best("weld + recalc normals", || soup.clone(), |mut m| { remove_doubles(&mut m, None, 1e-5).ok(); recalc_face_normals(&mut m, None).ok(); assert_eq!(m.verts_len(), src.verts_len()); });
+        best("remove_doubles", || soup.clone(), |mut m| remove_doubles(&mut m, None, 1e-5)).ok(); best("remove_doubles, nothing to weld", g, |mut m| remove_doubles(&mut m, None, 1e-7)).ok(); best("recalc_face_normals", g, |mut m| recalc_face_normals(&mut m, None)).ok(); best("rebuild_edges", g, |mut m| xen_mesh::edit::rebuild_edges(&mut m));
+        best("triangulate", g, |mut m| triangulate(&mut m, None, QuadMethod::Beauty, NgonMethod::Beauty)).ok(); best("dissolve_limit", g, |mut m| dissolve_limit(&mut m, 0.0001, Delimit::default(), None, None)).ok(); best("dissolve_degenerate", g, |mut m| dissolve_degenerate(&mut m, None, 1e-7)).ok(); best("bisect_plane", g, |mut m| bisect_plane(&mut m, Vec3::splat(0.01), Vec3::ONE, true, false, 1e-6).map(|_| ())).ok(); best("delete 3/7 of faces", g, |mut m| delete(&mut m, &Geom::faces(some.clone()), DeleteContext::Faces)).ok();
+        best("extrude region", g, |mut m| extrude_face_region(&mut m, &some, &ExtrudeOptions::default()).map(|_| ())).ok(); best("inset individual", g, |mut m| inset_individual(&mut m, &some, &InsetOptions { thickness: 1e-4, ..Default::default() }).map(|_| ())).ok(); best("subdivide, 1 cut", g, |mut m| subdivide_edges(&mut m, &all.edges, &SubdivideOptions { cuts: 1, grid_fill: true, ..Default::default() }).map(|_| ())).ok(); best("symmetrize", g, |mut m| symmetrize(&mut m, "X", 1e-6)).ok();
+        best("shade_smooth_by_angle", g, |mut m| normals::shade_smooth_by_angle(&mut m, 0.5, false)).ok(); best("mikktspace", || (), |_| tangent::mikktspace(&src, "UVMap").map(|_| ())).ok(); best("lint", || (), |_| check::lint(&src)); let b = best("Bvh::new", || (), |_| Bvh::new(&src)); best("KdTree::new", || (), |_| KdTree::new(&src.positions));
+        best("1M rays", || (), |_| { use rayon::prelude::*; (0..1_000_000u32).into_par_iter().filter(|&i| { let a = i as f32 * 2.399_963; let z = i as f32 * 2e-6 - 1.0; let r = (1.0 - z * z).sqrt(); b.ray_cast(Vec3::new(a.cos() * r, a.sin() * r, z) * 2.0, Vec3::new(-a.cos() * r, -a.sin() * r, -z) + Vec3::splat(0.1), 9.0).is_some() }).count() });
+        best("1M nearest", || (), |_| { use rayon::prelude::*; (0..1_000_000u32).into_par_iter().filter(|&i| { let a = i as f32 * 2.399_963; let z = i as f32 * 2e-6 - 1.0; let r = (1.0 - z * z).sqrt(); b.nearest(Vec3::new(a.cos() * r, a.sin() * r, z) * 1.02, 9.0).is_some() }).count() });
+    }
+    let ring: Vec<Vec2> = (0..1_000_000).map(|i| { let a = i as f32 * std::f32::consts::TAU / 1e6; let r = 1.0 + 0.1 * (a * 50.0).sin(); Vec2::new(a.cos() * r, a.sin() * r) }).collect(); println!(); best("fill an outline of 1M points", || (), |_| xen_mesh::build::extrude_polygon(&ring, &[], 1.0).map(|_| ())).ok(); Ok(())
+}
