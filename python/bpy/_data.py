@@ -1536,12 +1536,14 @@ class _BoneBase:
         old = self.name; n = X.bone_rename(self._arm, old, v); _bone_moved(self._arm, old, n)
     @property
     def id_data(self): return self._arm
-    def _sel(self): return S.bones_selected.setdefault(self._arm._h, {})
-    @property
-    def select(self): return self.name in self._sel()
-    @select.setter
-    def select(self, v): self._sel().__setitem__(self.name, True) if v else self._sel().pop(self.name, None)
-    select_head = select_tail = select
+    def _flag(bit):  # 1 the bone, 2 its head, 4 its tail
+        def get(self): return bool(S.bones_selected.get(self._arm._h, {}).get(self.name, 0) & bit)
+        def put(self, v):
+            s = S.bones_selected.setdefault(self._arm._h, {}); n = self.name; f = s.get(n, 0); f = f | bit if v else f & ~bit
+            if f: s[n] = f
+            else: s.pop(n, None)
+        return property(get, put)
+    select = _flag(1); select_head = _flag(2); select_tail = _flag(4); del _flag
     children_recursive = property(lambda self: [x for c in self.children for x in (c, *c.children_recursive)]); parent_recursive = property(lambda self: [self.parent, *self.parent.parent_recursive] if self.parent else [])
     children_recursive_basename = property(lambda self: []); basename = property(lambda self: self.name.rsplit('.', 1)[0])
     @property
@@ -1559,7 +1561,7 @@ def _bone_moved(arm, old, new):
             loc = (k[2][0], new) + k[2][2:]; _live.pop(k); w._move(loc); _live[k[:2] + (loc,)] = w
             if k[2][0] == 'pbcon': w._bone = new
     s = S.bones_selected.get(arm._h, {})
-    if s.pop(old, None): s[new] = True
+    if old in s: s[new] = s.pop(old)
     if S.active_bone.get(arm._h) == old: S.active_bone[arm._h] = new
 
 

@@ -91,7 +91,7 @@ impl<'a> Topo<'a> {
     }
     /// Which edges bound a face for the given delimiters.
     pub fn delimiters(&self, d: &xen_mesh::ops::Delimit) -> Vec<bool> {
-        let m = self.m; let mut o = vec![false; m.edges_len()]; if d.seam { if let Some(a) = m.bools("uv_seam", Domain::Edge) { for (o, x) in o.iter_mut().zip(a) { *o |= x; } } } if d.sharp { if let Some(a) = m.bools("sharp_edge", Domain::Edge) { for (o, x) in o.iter_mut().zip(a) { *o |= x; } } }
+        let m = self.m; let mut o = vec![false; m.edges_len()]; if d.seam && let Some(a) = m.bools("uv_seam", Domain::Edge) { for (o, x) in o.iter_mut().zip(a) { *o |= x; } } if d.sharp && let Some(a) = m.bools("sharp_edge", Domain::Edge) { for (o, x) in o.iter_mut().zip(a) { *o |= x; } }
         let uv = if d.uv { m.active_uv_map() } else { None };
         for (e, o) in o.iter_mut().enumerate() { let l = self.ec.row(e as u32); if l.len() != 2 { continue; } let (a, b) = (l[0], l[1]); let (f, g) = (self.cf[a as usize], self.cf[b as usize]);
             if d.material && m.material_index(f as usize) != m.material_index(g as usize) { *o = true; } if d.normal && m.corner_vert[a as usize] == m.corner_vert[b as usize] { *o = true; }
@@ -122,7 +122,7 @@ impl<'a> Topo<'a> {
     /// The edges of the ring through `e`: opposite sides of faces with an even number of them.
     pub fn edge_ring(&self, e: u32, stop: &Stop, seen: &mut [bool]) -> Vec<u32> {
         let mut out = std::collections::VecDeque::from([e]); seen[e as usize] = true;
-        for (i, &c) in self.ec.row(e).iter().take(2).enumerate() { let mut c = c; loop { let f = self.cf[c as usize]; if self.hide.f[f as usize] { break; } let r = self.m.face(f as usize); let n = r.len(); if n % 2 != 0 || stop.ngons && n > 4 { break; } let o = r.start + (c as usize - r.start + n / 2) % n; let x = self.m.corner_edge[o]; if seen[x as usize] || stop.seam.as_ref().is_some_and(|s| s[x as usize]) || stop.sharp.as_ref().is_some_and(|s| s[x as usize]) { break; } seen[x as usize] = true; if i == 0 { out.push_back(x); } else { out.push_front(x); }
+        for (i, &c) in self.ec.row(e).iter().take(2).enumerate() { let mut c = c; loop { let f = self.cf[c as usize]; if self.hide.f[f as usize] { break; } let r = self.m.face(f as usize); let n = r.len(); if !n.is_multiple_of(2) || stop.ngons && n > 4 { break; } let o = r.start + (c as usize - r.start + n / 2) % n; let x = self.m.corner_edge[o]; if seen[x as usize] || stop.seam.as_ref().is_some_and(|s| s[x as usize]) || stop.sharp.as_ref().is_some_and(|s| s[x as usize]) { break; } seen[x as usize] = true; if i == 0 { out.push_back(x); } else { out.push_front(x); }
             let l = self.ec.row(x); if l.len() != 2 { break; } c = if l[0] as usize == o { l[1] } else { l[0] }; } }
         out.into()
     }

@@ -78,3 +78,15 @@ run('segmix', ['BEZIER:3', 'POLY:4'], [(0, 2), (1, 0)], lambda: U.make_segment()
 run('nth', ALL3, 'ALL', lambda: U.select_nth(skip=1, nth=1)); run('vadd', ALL3, [(0, 5)], lambda: U.vertex_add(location=(7, 1, 0))); run('vaddp', ALL3, [(1, 5)], lambda: U.vertex_add(location=(7, 1, 0))); run('vaddn', ALL3, [], lambda: U.vertex_add(location=(7, 1, 0)))
 def sep(): x = U.separate(); O.object.mode_set(mode='OBJECT'); fact('c.sepall', [[o.name, state(o)] for o in sorted(D.objects, key=lambda o: o.name)]); return x
 run('sep', ALL3, [(1, 2), (2, 3)], sep)
+
+
+# joining objects: splines go to where they are, materials are put together
+def joined():
+    if C.mode != 'OBJECT': O.object.mode_set(mode='OBJECT')
+    for o in list(D.objects): D.objects.remove(o)
+    ms = [D.materials.new(n) for n in 'xyz']; obs = []
+    for k, (f, at, slots) in enumerate(((U.primitive_bezier_curve_add, (1, 2, 3), ms[:1]), (U.primitive_nurbs_circle_add, (-1, 0, 2), ms[1:]), (U.primitive_bezier_circle_add, (0, 3, 0), ms[:2]))):
+        f(location=at, rotation=(.3 * k, .2, .5)); o = C.object; o.scale = (1, 1 + k, .5); [o.data.materials.append(m) for m in slots]; o.data.splines[0].material_index = len(slots) - 1; obs.append(o)
+    for o in obs: o.select_set(True)
+    C.view_layer.objects.active = obs[0]; C.view_layer.update(); x = O.object.join(); return [sorted(x), state(obs[0]), [m.name for m in obs[0].data.materials], [s.material_index for s in obs[0].data.splines], len(D.objects)]
+fact('c.join', joined())

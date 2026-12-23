@@ -7,9 +7,10 @@ def _prim(name, kind, args, calc_uvs=True, enter_editmode=False, align='WORLD', 
     """In edit mode a primitive joins the mesh being edited, as in Blender."""
     p = X.primitive(kind, args)
     if not calc_uvs: [X.mesh_remove_attribute(p, u) for u in X.mesh_uvs(p)[0]]
+    n = X.mesh_counts(p); X.mesh_assign(p, 'v.select', np.ones(n[0], bool)); X.mesh_assign(p, 'e.select', np.ones(n[1], bool)); X.mesh_assign(p, 'p.select', np.ones(n[2], bool))  # new things are chosen, also after going into edit mode
     if S.mode == 'EDIT' and _active().type == 'MESH':
         o = _active(); X.mesh_transform(p, o.matrix_world.inverted_safe() @ Matrix.LocRotScale(Vector(k.get('location', (0, 0, 0))), Euler(k.get('rotation', (0, 0, 0))), Vector([s or 1.0 for s in k.get('scale', (1, 1, 1))])))
-        _select(o.data, lambda a: False); d = X.MeshData._of(o.data); n = X.mesh_counts(p); X.mesh_assign(p, 'v.select', np.ones(n[0], bool)); X.mesh_assign(p, 'e.select', np.ones(n[1], bool)); X.mesh_assign(p, 'p.select', np.ones(n[2], bool)); d._append(p); X.mesh_replace(o.data, d); return
+        _select(o.data, lambda a: False); d = X.MeshData._of(o.data); d._append(p); X.mesh_replace(o.data, d); return
     m = _data().meshes.new(name); X.mesh_replace(m, p); _new_object(name, m, **k)
     if enter_editmode: S.mode = 'EDIT'
 @op('mesh.primitive_cube_add')

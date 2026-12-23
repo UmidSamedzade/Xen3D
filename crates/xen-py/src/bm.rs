@@ -23,7 +23,8 @@ impl Core {
     fn grow(&mut self, d: Domain) { let n = self.m.domain_len(d); for a in self.m.attributes.values_mut().filter(|a| a.domain == d) { a.data.resize(n); } }
     fn vert(&mut self, co: Vec3, like: Option<usize>) -> u32 {
         self.m.positions.push(co); self.dead[0].push(false); if self.linked { self.ve.push(SmallVec::new()); } self.grow(Domain::Point); let i = self.m.verts_len() - 1;
-        if !self.m.weights.is_empty() { let w = like.map(|l| self.m.weights[l].clone()).unwrap_or_default(); self.m.weights.push(w); } if let Some(k) = &mut self.m.shape_keys { for k in &mut k.keys { let p = like.map(|l| k.positions[l]).unwrap_or(co); k.positions.push(p); } }
+        if !self.m.weights.is_empty() { let w = like.map(|l| self.m.weights[l].clone()).unwrap_or_default(); self.m.weights.push(w); }
+        if let Some(k) = &mut self.m.shape_keys { for k in &mut k.keys { let p = like.map(|l| k.positions[l]).unwrap_or(co); k.positions.push(p); } }
         if let Some(l) = like { self.copy_attrs(Domain::Point, l, i); } i as u32
     }
     fn copy_attrs(&mut self, d: Domain, from: usize, to: usize) { for (n, a) in self.m.attributes.iter_mut().filter(|a| a.1.domain == d) { if n.starts_with("_xen:i") { continue; } macro_rules! c { ($($k:ident)*) => { match &mut a.data { $(AttrData::$k(v) => { let x = v[from].clone(); v[to] = x; })* } } } c!(Bool Int Float Float2 Float3 Color ByteColor Quat Str); } }
@@ -47,7 +48,8 @@ impl Core {
         for d in 0..3 { let mut n = 0; to[d] = self.dead[d].iter().enumerate().map(|(i, x)| if *x { NONE } else { keep[d].push(i as u32); n += 1; n - 1 }).collect(); }
         let m = &mut self.m; let corners: Vec<u32> = keep[2].iter().flat_map(|&f| m.face(f as usize)).map(|c| c as u32).collect(); let mut off = vec![0u32]; let mut end = 0; for &f in &keep[2] { end += m.face(f as usize).len() as u32; off.push(end); }
         for a in m.attributes.values_mut() { a.data = a.data.gather(match a.domain { Domain::Point => &keep[0], Domain::Edge => &keep[1], Domain::Face => &keep[2], Domain::Corner => &corners }); }
-        m.positions = keep[0].iter().map(|&v| m.positions[v as usize]).collect(); if !m.weights.is_empty() { m.weights = keep[0].iter().map(|&v| m.weights[v as usize].clone()).collect(); } if let Some(k) = &mut m.shape_keys { for k in &mut k.keys { k.positions = keep[0].iter().map(|&v| k.positions[v as usize]).collect(); } }
+        m.positions = keep[0].iter().map(|&v| m.positions[v as usize]).collect(); if !m.weights.is_empty() { m.weights = keep[0].iter().map(|&v| m.weights[v as usize].clone()).collect(); }
+        if let Some(k) = &mut m.shape_keys { for k in &mut k.keys { k.positions = keep[0].iter().map(|&v| k.positions[v as usize]).collect(); } }
         m.edges = keep[1].iter().map(|&e| m.edges[e as usize].map(|v| to[0][v as usize])).collect(); m.corner_vert = corners.iter().map(|&c| to[0][m.corner_vert[c as usize] as usize]).collect(); m.corner_edge = corners.iter().map(|&c| to[1][m.corner_edge[c as usize] as usize]).collect(); m.face_offsets = off;
         self.dead = [vec![false; keep[0].len()], vec![false; keep[1].len()], vec![false; keep[2].len()]]; self.gone = [0; 3]; self.linked = false; Some(to)
     }

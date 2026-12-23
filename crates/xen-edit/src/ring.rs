@@ -3,6 +3,8 @@ use crate::{live::*, shape::chains};
 use std::collections::{HashMap, HashSet};
 use xen_core::*;
 use xen_mesh::{edit::NONE, ops::Geom};
+/// A face, its corners with what they become, and its number.
+type Turn = (u32, Vec<(u32, u32)>, u32);
 
 /// Cuts every edge `cuts` times and joins the cuts across faces with two of the edges. `place(edge, first end, last end, i, cuts)`: the i-th new
 /// vertex counted from the first end; none: evenly on the edge. Returns the pieces of the edges, the faces and the new vertices.
@@ -27,7 +29,7 @@ pub fn offset_loops(l: &mut Live, edges: &[u32], cap: bool) -> Vec<u32> {
         if k == 1 && far.iter().any(|&e| l.ef[e as usize].len() > 1) { ends.insert(v); for e in far { if cap || l.ef[e as usize].iter().any(|&f| l.faces[f as usize].iter().any(|c| on.contains(&c.e) && l.ends[c.e as usize].contains(&v))) { let c = fresh(l); copy_at.insert((v, e | TOP), c); } } continue; }
         let faces = l.vf(v); let mut seen = HashSet::new(); for &f in &faces { if !seen.insert(f) { continue; } let c = fresh(l); let mut q = vec![f]; while let Some(f) = q.pop() { copy_at.insert((v, f), c); let Some(i) = l.at(f, v) else { continue }; let r = &l.faces[f as usize]; for e in [r[i].e, r[(i + r.len() - 1) % r.len()].e] { if !on.contains(&e) { for &g in &l.ef[e as usize] { if seen.insert(g) { q.push(g); } } } } } }
     }
-    let mut faces: Vec<u32> = verts.iter().flat_map(|&v| l.vf(v)).collect(); faces.sort_unstable(); faces.dedup(); let mut out = vec![]; let mut todo: Vec<(u32, Vec<(u32, u32)>, u32)> = vec![]; let mut loose: Vec<(u32, u32, u32)> = vec![];
+    let mut faces: Vec<u32> = verts.iter().flat_map(|&v| l.vf(v)).collect(); faces.sort_unstable(); faces.dedup(); let mut out = vec![]; let mut todo: Vec<Turn> = vec![]; let mut loose: Vec<(u32, u32, u32)> = vec![];
     for f in faces {
         let r = l.faces[f as usize].clone(); let n = r.len(); let like = l.face_like(f); let mut row: Vec<(u32, u32)> = vec![]; let mut lead = vec![NONE; n]; let mut trail = vec![NONE; n]; // the corner's copy on the side of its own edge, and of the one before
         for i in 0..n {

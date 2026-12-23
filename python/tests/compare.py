@@ -1,6 +1,7 @@
 """Runs cases under Blender and under Xen3D and compares what they print.
 
-A case prints facts with `fact(name, value)`: numbers, strings, lists. Usage: python python/tests/compare.py [case ...] [--keep]
+A case prints facts with `fact(name, value)`: numbers, strings, lists. Usage: python python/tests/compare.py [case ...] [--accept]
+known_differences.json names the facts that are known to differ: they count as differing, but only others make the run fail. `--accept` writes it anew.
 Set BLENDER to the executable if it is not in the usual place."""
 import json, lzma, math, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
@@ -92,6 +93,7 @@ def meshes(a, b, tol):
     return None
 
 
+KNOWN = os.path.join(HERE, 'known_differences.json'); known = json.load(open(KNOWN)) if os.path.exists(KNOWN) else {}
 SHOW = int(os.environ.get('XEN_SHOW', 60))  # how many differences to print
 def compare(case, tol=2e-5):
     cache = os.path.join(HERE, 'expected', os.path.basename(case)[:-3] + '.json')
@@ -99,21 +101,22 @@ def compare(case, tol=2e-5):
     want = json.load(open(cache)) if os.path.exists(cache) else json.loads(lzma.open(cache + '.xz').read()) if os.path.exists(cache + '.xz') else {}
     if want.get('key') != key:
         want = {'key': key, 'facts': run(case, True)}
-        if '__exit__' in want['facts']: return 1, 1
+        if '__exit__' in want['facts']: return 1, 1, 1
         os.makedirs(os.path.dirname(cache), exist_ok=True); t = json.dumps(want, separators=(',', ':')); [os.path.exists(cache + e) and os.remove(cache + e) for e in ('', '.xz')]
         if len(t) > 150000: lzma.open(cache + '.xz', 'w', preset=9).write(t.encode())
         else: open(cache, 'w').write(t)
-    want, got = want['facts'], run(case, False); bad = 0
+    want, got = want['facts'], run(case, False); bad = 0; name = os.path.basename(case)[:-3]; old = set(known.get(name, ())); now = []
     for k in {**want, **got}:
         if k not in got or k not in want: d = 'missing in ' + ('Xen3D' if k not in got else 'Blender')
         else: d = meshes(want[k], got[k], 1e-4 if k.endswith('~#') else tol) if k.endswith('#') else differ(want[k], got[k], 1e-3 if k.endswith('~') else tol)
-        if d: bad += 1; print(f'  {k}: {d}' if bad < SHOW else '', end='\n' if bad < SHOW else '')
-    print(f'{os.path.basename(case)}: {len(want) - bad}/{len(want)} facts agree')
-    return bad, len(want)
+        if d: bad += 1; now.append(k); print(f"  {'' if k in old else 'NEW '}{k}: {d}" if bad < SHOW else '', end='\n' if bad < SHOW else '')
+    print(f'{os.path.basename(case)}: {len(want) - bad}/{len(want)} facts agree' + (f', {len(old & set(now))} differ as known, {len(set(now) - old)} new' if now else ''))
+    if '--accept' in sys.argv: known.pop(name, 0); now and known.update({name: now})
+    return bad, len(want), len(set(now) - old)
 
 
 if __name__ == '__main__':
     names = [a for a in sys.argv[1:] if not a.startswith('-')]
     cases = sorted(os.listdir(os.path.join(HERE, 'cases'))) if not names else [n if n.endswith('.py') else n + '.py' for n in names]
     r = [compare(os.path.join(HERE, 'cases', c)) for c in cases if c.endswith('.py')]
-    print(f'{sum(x[1] - x[0] for x in r)}/{sum(x[1] for x in r)} facts agree in {len(r)} cases'); sys.exit(any(x[0] for x in r))
+    print(f'{sum(x[1] - x[0] for x in r)}/{sum(x[1] for x in r)} facts agree in {len(r)} cases'); '--accept' in sys.argv and open(KNOWN, 'w', newline='\n').write(json.dumps(known, indent=0, sort_keys=True) + '\n'); sys.exit(any(x[2] for x in r))

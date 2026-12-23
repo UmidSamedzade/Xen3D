@@ -13,13 +13,13 @@ pub fn draw(w: usize, h: usize, uv: &[Vec2], sizes: &[usize], colors: &[[f32; 3]
         let n = rows.len() / 4; let mut fill = vec![[0.0f32; 4]; n]; let mut ink = vec![0.0f32; n]; let mut xs: Vec<f32> = vec![];
         for &f in list { let (_, _, p, c) = &faces[f as usize]; for row in 0..n / w {
             let y = (k * band + row) as f32 + 0.5; xs.clear(); for i in 0..p.len() { let (a, b) = (p[i], p[(i + 1) % p.len()]); if (a.y > y) != (b.y > y) { xs.push(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)); } } xs.sort_unstable_by(f32::total_cmp);
-            for s in xs.chunks_exact(2) { for x in (s[0] - 0.5).ceil().max(0.0) as usize..((s[1] - 0.5).ceil().max(0.0) as usize).min(w) { let d = &mut fill[row * w + x]; let a = opacity + d[3] * (1.0 - opacity); if a > 0.0 { for i in 0..3 { d[i] = (c[i] * opacity + d[i] * d[3] * (1.0 - opacity)) / a; } d[3] = a; } } }
+            for s in xs.as_chunks::<2>().0.iter() { for x in (s[0] - 0.5).ceil().max(0.0) as usize..((s[1] - 0.5).ceil().max(0.0) as usize).min(w) { let d = &mut fill[row * w + x]; let a = opacity + d[3] * (1.0 - opacity); if a > 0.0 { for i in 0..3 { d[i] = (c[i] * opacity + d[i] * d[3] * (1.0 - opacity)) / a; } d[3] = a; } } }
             for i in 0..p.len() { let (a, b) = (p[i], p[(i + 1) % p.len()]); if y < a.y.min(b.y) - 1.0 || y > a.y.max(b.y) + 1.0 { continue; } let e = b - a; let l = e.length_squared();
                 // Where the line passes within a pixel of this row.
                 let (mut lo, mut hi) = (a.x.min(b.x) - 1.0, a.x.max(b.x) + 1.0); if e.y.abs() > 1e-6 { let m = a.x + (y - a.y) / e.y * e.x; let r = (l.sqrt() / e.y.abs()).max(1.0) + 1.0; lo = lo.max(m - r); hi = hi.min(m + r); }
                 for x in lo.floor().max(0.0) as usize..(hi.ceil().max(0.0) as usize).min(w) { let q = Vec2::new(x as f32 + 0.5, y); let t: f32 = if l > 0.0 { ((q - a).dot(e) / l).clamp(0.0, 1.0) } else { 0.0 }; let v: f32 = (1.0 - (q - a - e * t).length()).clamp(0.0, 1.0); let d = &mut ink[row * w + x]; *d = d.max(v); } }
         } }
-        for (o, (f, i)) in rows.chunks_exact_mut(4).zip(fill.iter().zip(&ink)) { let a = i + f[3] * (1.0 - i); if a > 0.0 { for c in 0..3 { o[c] = (f[c].clamp(0.0, 1.0) * f[3] * (1.0 - i) / a * 255.0).round() as u8; } o[3] = (a * 255.0).round() as u8; } }
+        for (o, (f, i)) in rows.as_chunks_mut::<4>().0.iter_mut().zip(fill.iter().zip(&ink)) { let a = i + f[3] * (1.0 - i); if a > 0.0 { for c in 0..3 { o[c] = (f[c].clamp(0.0, 1.0) * f[3] * (1.0 - i) / a * 255.0).round() as u8; } o[3] = (a * 255.0).round() as u8; } }
     });
     out
 }

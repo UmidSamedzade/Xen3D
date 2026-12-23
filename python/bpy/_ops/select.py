@@ -188,7 +188,7 @@ def _path(m, d, a, b, edge_mode, face_step, topo, fill, skip, nth, offset):
 def _(type=None, compare='EQUAL', threshold=0.0):
     m = _mesh(); type = type or {0: 'VERT_NORMAL', 1: 'EDGE_LENGTH', 2: 'FACE_MATERIAL'}[_low()]; d = {'V': 0, 'E': 1, 'F': 2}[type[0]]; on = _get(m, KINDS[d]).astype(bool)
     if not on.any(): raise RuntimeError(f"Error: No {('vertex', 'edge', 'face')[d]} selected")
-    v = _trait(m, type); keep = _alike(v, v[on], compare, threshold, type); _put(m, d, keep | on)
+    v = _trait(m, type); keep = on if type == 'FACE_MATERIAL' and not len(m.materials) else _alike(v, v[on], compare, threshold, type); _put(m, d, keep | on)
 def _trait(m, t):
     n = X.mesh_counts(m); ev = _ev(m); W = np.array(_active().matrix_world)[:3, :3]
     if t == 'VERT_NORMAL': return _dirs(_get(m, 'v.normal').reshape(-1, 3), W, True)
@@ -212,20 +212,23 @@ def _trait(m, t):
     if t == 'FACE_PERIMETER': lv, le, c, lf = _loops(m); return np.bincount(lf, _trait(m, 'EDGE_LENGTH')[le], len(c))
     nor = _dirs(_get(m, 'p.normal').reshape(-1, 3), W, True)
     if t == 'FACE_NORMAL': return nor
-    if t == 'FACE_COPLANAR': w = np.array(_active().matrix_world); c = _get(m, 'p.center').reshape(-1, 3) @ W.T + w[:3, 3]; return np.concatenate([nor, (nor * c).sum(1, keepdims=True)], 1)
+    if t == 'FACE_COPLANAR': w = np.array(_active().matrix_world); c = _co(m)[_get(m, 'l.vertex_index')[_get(m, 'p.loop_start')]] @ W.T + w[:3, 3]; return np.concatenate([nor, (nor * c).sum(1, keepdims=True)], 1)
     raise RuntimeError(f'not supported by Xen3D: select_similar {t}')
 def _dirs(n, W, normal): d = n @ (np.linalg.inv(W) if normal else W.T); return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30)
 def _column(m, name, n):
     return X.mesh_array(m, 'a.' + name) if any(a[0] == name for a in X.mesh_attributes(m)) else np.zeros(n)
 def _alike(v, want, compare, t, kind):
+    """As Blender 5.2.1 answers, also where it is odd: some traits ignore `compare`, lengths are compared squared, and LESS finds nothing for lengths, areas and perimeters."""
     if kind in ('VERT_NORMAL', 'FACE_NORMAL', 'EDGE_DIR', 'FACE_COPLANAR'):
-        out = np.zeros(len(v), bool); want = np.unique(want.round(6), axis=0)
-        for w in want:
-            d = v[:, :3] @ w[:3]; a = np.arccos(np.clip(np.abs(d) if kind in ('EDGE_DIR', 'FACE_COPLANAR') else d, -1, 1)) / math.pi
-            hit = a <= t + 1e-6
-            if kind == 'FACE_COPLANAR': hit &= np.abs(np.where(d < 0, -1, 1) * v[:, 3] - w[3]) <= t + 1e-6
-            out |= hit
-        return out
+        r = t if kind == 'FACE_COPLANAR' else 2 * math.sin(min(t, 1) * math.pi / 2)
+        if kind == 'EDGE_DIR': want = np.concatenate([want, -want])
+        return X.near_any(v.shape[1], v.astype('f4').ravel(), np.unique(want.round(6), axis=0).astype('f4').ravel(), r + 2e-6)
+    if kind == 'EDGE_LENGTH': v, want = v * v, want * want
+    if kind in ('EDGE_FACE_ANGLE', 'FACE_SMOOTH'): compare = 'EQUAL'
+    if kind == 'EDGE_FACE_ANGLE':  # an edge without two faces is like no other
+        want = want[want < 7]
+        if not len(want): return np.zeros(len(v), bool)
+    if compare == 'LESS' and kind in ('EDGE_LENGTH', 'FACE_AREA', 'FACE_PERIMETER'): return np.zeros(len(v), bool)
     if kind == 'VERT_GROUPS': return (v[:, want.any(0)]).any(1)
     if v.dtype.kind in 'iu' or kind in ('VERT_FACES', 'VERT_EDGES', 'EDGE_FACES', 'FACE_SIDES'): return {'EQUAL': np.isin(v, want), 'GREATER': v > want.min(), 'LESS': v < want.max()}[compare]
     want = np.sort(want)

@@ -35,6 +35,7 @@ impl<'p> Args<'_, 'p> {
     let n = py.detach(|| { let t = Topo::new(&m, mode); let s = Flags::read(&m, SEL); run(&t, &s) }).map_err(err)?; drop(m); let Some(n) = n else { return Ok(false) }; edit(mesh, |m| n.write(m, SEL).map_err(err))?; Ok(true)
 }
 /// The cheapest way between two elements.
+#[allow(clippy::too_many_arguments)]
 #[pyfunction] fn mesh_path(py: Python<'_>, mesh: &Bound<'_, PyAny>, kind: &str, from: u32, to: u32, face_step: bool, topology: bool, fill: bool) -> PyResult<Vec<u32>> {
     let m = get(mesh)?; let k = match kind { "VERT" => Kind::Vert, "EDGE" => Kind::Edge, _ => Kind::Face }; let n = m.domain_len(match k { Kind::Vert => Domain::Point, Kind::Edge => Domain::Edge, Kind::Face => Domain::Face }) as u32; if from >= n || to >= n { return Err(PyIndexError::new_err("no such element")); }
     Ok(py.detach(|| { let t = Topo::new(&m, Mode::of(false, false, false)); if fill { t.path_region(k, from, to, face_step) } else { t.path(k, from, to, face_step, topology) } }))
@@ -69,6 +70,7 @@ pub fn plan(name: &str, kw: &Bound<'_, PyDict>, vs: Option<Vec<u32>>, es: Option
         })
 }
 /// Runs an operator on a mesh; returns the new elements it names.
+#[allow(clippy::type_complexity)]
 #[pyfunction] fn mesh_edit(py: Python<'_>, mesh: &Bound<'_, PyAny>, name: &str, kw: &Bound<'_, PyDict>) -> PyResult<(Vec<u32>, Vec<u32>, Vec<u32>, usize)> {
     let a = Args(kw); let old = get(mesh)?; let run = plan(name, kw, a.ids("verts")?, a.ids("edges")?, a.ids("faces")?, a.ids("target")?, &old)?; let mut m = (*old).clone(); drop(old); let (g, n) = py.detach(|| run(&mut m)).map_err(err)?; edit(mesh, |x| { *x = m; Ok(()) })?; Ok((g.verts, g.edges, g.faces, n))
 }
@@ -91,4 +93,4 @@ pub fn plan(name: &str, kw: &Bound<'_, PyDict>, vs: Option<Vec<u32>>, es: Option
     edit(mesh, |m| { let mut o = [old.0, old.1, old.2].map(|n| vec![u32::MAX; n]); for i in 0..3 { if let Some(Attribute { data: AttrData::Int(v), .. }) = m.attributes.shift_remove(MARK[i]) { for (k, &x) in v.iter().enumerate() { if let Some(s) = o[i].get_mut(x as usize).filter(|s| **s == u32::MAX) { *s = k as u32; } } } } let [a, b, c] = o; Ok((a, b, c)) })
 }
 const MARK: [&str; 3] = [".xen_id_live_v", ".xen_id_live_e", ".xen_id_live_f"];
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } use crate::edit_ops::*; f!(components uv_layout shell_factors mesh_reorder mesh_symmetry_snap mesh_edit mesh_select mesh_path shuffle_ids random_units nearest_ids reach mesh_is mesh_mark mesh_marks); Ok(()) }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } use crate::edit_ops::*; f!(components near_any uv_spots corner_pairs uv_layout shell_factors mesh_reorder mesh_symmetry_snap mesh_edit mesh_select mesh_path shuffle_ids random_units nearest_ids reach mesh_is mesh_mark mesh_marks); Ok(()) }

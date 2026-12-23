@@ -26,6 +26,15 @@ def _curve():
     o = _active(); return o.data
 def _splines(c): return [Sp(d) for d in X.splines_read(c)]
 def _save(c, l): X.splines_write(c, [handles(s) if s.bez else s for s in l])
+def join(o, rest):
+    """The splines of other curve objects put into the curve of `o`, where they are."""
+    c = o.data; out = _splines(c); inv = o.matrix_world.inverted_safe()
+    for b in rest:
+        x = np.array(inv @ b.matrix_world)
+        for s in _splines(b.data):
+            for k in WIDE: s[k][:, :3] = s[k][:, :3] @ x[:3, :3].T + x[:3, 3]
+            out.append(s)  # Blender keeps the numbers and takes no materials over
+    _save(c, out)
 def _cat(a, b): return Sp({k: np.concatenate([v, b[k]]) if isinstance(v, np.ndarray) else v for k, v in a.items()})
 def _unit(v): n = np.linalg.norm(v, axis=1, keepdims=True); return v / np.maximum(n, 1e-30) * (n > 1e-30)
 def _around(s):
@@ -47,7 +56,7 @@ def handles(s):
         i = (t == AUTO) | (t == CLAMP); h[i] = q[i]; i = t == VEC; h[i] = p[i] + (w - p)[i] / 3
     def turn(h, o, i): d = _unit(p - o); n = np.linalg.norm(h - p, axis=1, keepdims=True); ok = i & (np.linalg.norm(d, axis=1) > 0); h[ok] = (p + d * n)[ok]
     fixed = lambda t: (t == VEC) | (t == AUTO) | (t == CLAMP)
-    turn(left, right, (tl == ALI) & (fixed(tr) | (tr == FREE))); turn(right, left, (tr == ALI) & ((tl == ALI) | fixed(tl) | (tl == FREE)) & ~((tl == ALI) & fixed(tr))); s['left'], s['right'] = left, right; return s
+    lead = s.pop('lead', np.zeros(s.n, bool)) & (tl == ALI) & (tr == ALI); turn(left, right, (tl == ALI) & (fixed(tr) | (tr == FREE)) | lead); turn(right, left, ~lead & (tr == ALI) & ((tl == ALI) | fixed(tl) | (tl == FREE)) & ~((tl == ALI) & fixed(tr))); s['left'], s['right'] = left, right; return s
 
 
 # ---- primitives ----

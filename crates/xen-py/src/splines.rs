@@ -1,5 +1,5 @@
 //! The splines of a curve as arrays, for the operators that edit them.
-use crate::doc::{err, Struct};
+use crate::doc::{err, Loc, Struct};
 use crate::parts::{read, write};
 use crate::mesh::{take_f32, to_v3};
 use numpy::PyArray1;
@@ -33,5 +33,20 @@ fn splines_write(c: &Bound<'_, Struct>, list: Vec<Bound<'_, PyDict>>) -> PyResul
         out.push(Spline { kind: get("kind")?.extract()?, points, cyclic: get("cyclic")?.extract()?, order: get("order")?.extract()?, use_endpoint: get("endpoint")?.extract()?, use_bezier: get("bezier")?.extract()?, resolution: get("resolution")?.extract()?, smooth: get("smooth")?.extract()?, material_index: get("material")?.extract()? });
     }
     write(c, |d, id, _| match id { Some(DataRef::Curve(i)) => { d.curves.get_mut(i).ok_or_else(|| err(XenError::invalid("the curve was removed")))?.splines = out; Ok(()) } _ => Err(err(XenError::invalid("expected a curve"))) })
+}
+/// Places the computed handles of one point; an aligned handle follows the other side, the left one when both are aligned.
+fn lay(s: &mut Spline, i: usize) {
+    let n = s.points.len(); let q = &s.points[i]; let auto = |t: &str| t.starts_with("AUTO"); let fixed = |t: &str| auto(t) || t == "VECTOR"; let (tl, tr) = (q.handle_left_type.as_str(), q.handle_right_type.as_str()); if tl == "FREE" && tr == "FREE" { return; }
+    let p = q.co; let at = |j: usize| s.points[j].co; let (a, b) = if n == 1 { (p - Vec3::X, p + Vec3::X) } else { (if i > 0 { at(i - 1) } else if s.cyclic { at(n - 1) } else { 2.0 * p - at(1) }, if i + 1 < n { at(i + 1) } else if s.cyclic { at(0) } else { 2.0 * p - at(n - 2) }) };
+    let (al, ar) = if n == 1 { (a, b) } else { let t = (b - p).normalize_or_zero() + (p - a).normalize_or_zero(); let k = (t.length() * 2.5614).max(1e-30); (p - t * p.distance(a) / k, p + t * b.distance(p) / k) };
+    let place = |t: &str, old: Vec3, free: Vec3, next: Vec3| if auto(t) { free } else if t == "VECTOR" { p + (next - p) / 3.0 } else { old }; let (mut l, mut r) = (place(tl, q.handle_left, al, a), place(tr, q.handle_right, ar, b));
+    let turn = |h: Vec3, o: Vec3| { let d = (p - o).normalize_or_zero(); if d == Vec3::ZERO { h } else { p + d * h.distance(p) } }; if tl == "ALIGNED" { l = turn(l, r); } else if tr == "ALIGNED" && (fixed(tl) || tl == "FREE") { r = turn(r, l); }
+    let q = &mut s.points[i]; q.handle_left = l; q.handle_right = r;
+}
+/// After a value was set: the handles that depend on it are placed again, as Blender does.
+pub fn lay_after(d: &mut Document, id: Option<DataRef>, loc: &Loc, name: &str) {
+    let Some(DataRef::Curve(c)) = id else { return }; let (i, j) = match loc { Loc::Point(i, j) if name == "co" || name.starts_with("handle_") => (*i, Some(*j)), Loc::Spline(i) if name == "use_cyclic_u" => (*i, None), _ => return };
+    let Some(s) = d.curves.get_mut(c).and_then(|c| c.splines.get_mut(i)) else { return }; let n = s.points.len(); if s.kind != "BEZIER" || n == 0 { return; }
+    match j { None => { lay(s, 0); lay(s, n - 1); } Some(j) => { lay(s, j); if name == "co" && n > 1 { lay(s, (j + 1) % n); lay(s, (j + n - 1) % n); } } }
 }
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { m.add_function(wrap_pyfunction!(splines_read, m)?)?; m.add_function(wrap_pyfunction!(splines_write, m)?)?; Ok(()) }

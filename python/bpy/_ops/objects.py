@@ -163,6 +163,10 @@ def _(type='GEOMETRY_ORIGIN', center='MEDIAN'):
 @op('object.join', 'ACTIVE')
 def _():
     a = _active(); rest = [o for o in _sel() if o != a and o.type == a.type]
+    if a.type == 'CURVE':
+        from .curves import join
+        if a not in _sel(): raise RuntimeError('Error: Active object is not a selected curve')
+        join(a, rest); [_drop(o) for o in rest]; S.touch(); return
     if a.type != 'MESH': raise RuntimeError(f'not supported by Xen3D: joining {a.type.lower()} objects')
     if a not in _sel(): raise RuntimeError('Error: Active object is not a selected mesh')
     m = a.data; inv = a.matrix_world.inverted_safe(); slots = list(X.material_slots(m)); groups = X.group_names(m); full = X.MeshData._of(m)

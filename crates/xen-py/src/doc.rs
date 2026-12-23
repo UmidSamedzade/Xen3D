@@ -389,7 +389,7 @@ impl Struct {
     pub fn write_value(&self, name: &str, v: PropValue) -> PyResult<bool> {
         let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); }
         let mut st = self.doc.get().write(); self.check(&st)?;
-        if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
+        if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { crate::splines::lay_after(&mut st.doc, self.id, &loc, name); return Ok(true); }
         if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
         if matches!(loc, Loc::Id) { if let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); } }
         Ok(false)

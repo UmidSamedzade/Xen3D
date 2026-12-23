@@ -21,17 +21,11 @@ class Uv:
     @property
     def spot(self):
         """Corners that lie on one another at a vertex have the same number."""
-        if self._spot is None:
-            o = np.argsort(self.lv, kind='stable'); a, b = [], []; k = 1
-            while True:  # each with those that follow it round the same vertex
-                same = self.lv[o[k:]] == self.lv[o[:-k]] if k < self.c else np.zeros(0, bool)
-                if not same.any(): break
-                i, j = o[:-k][same], o[k:][same]; near = np.abs(self.uv[i] - self.uv[j]).max(1) < NEAR; a.append(i[near]); b.append(j[near]); k += 1
-            self._spot = X.components(self.c, np.stack([np.concatenate(a), np.concatenate(b)], 1).astype('i4').ravel()) if a else np.arange(self.c)
+        if self._spot is None: self._spot = X.uv_spots(self.lv, self.uv.astype('f4').ravel(), NEAR).astype('i8')
         return self._spot
     def twins(self):
         """Pairs of corners whose edges are one edge of the mesh, and whether both ends lie together."""
-        o = np.argsort(self.le, kind='stable'); s = self.le[o]; w = np.flatnonzero(s[1:] == s[:-1]); i, j = o[w], o[w + 1]; same = self.lv[i] == self.lv[j]; t = self.spot; a, b = t[i], t[self.nx[i]]; c, d = np.where(same, t[j], t[self.nx[j]]), np.where(same, t[self.nx[j]], t[j]); return i, j, (a == c) & (b == d)
+        i, j = X.corner_pairs(self.le).reshape(-1, 2).astype('i8').T; same = self.lv[i] == self.lv[j]; t = self.spot; a, b = t[i], t[self.nx[i]]; c, d = np.where(same, t[j], t[self.nx[j]]), np.where(same, t[self.nx[j]], t[j]); return i, j, (a == c) & (b == d)
     @property
     def isle(self):
         """The island of each face."""

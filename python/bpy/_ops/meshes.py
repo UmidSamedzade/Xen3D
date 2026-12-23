@@ -71,7 +71,7 @@ def _(offset_type='OFFSET', offset=0.0, profile_type='SUPERELLIPSE', offset_pct=
     if profile_type == 'CUSTOM': raise RuntimeError('not supported by Xen3D: mesh.bevel with a custom profile')
     m = _mesh(); c = X.BMeshCore(m); e, v = _picked(m, SELS[1]), _picked(m, SELS[0])
     if not len(e if affect == 'EDGES' else v): return NO
-    e_ends = _ev(m).copy(); (nv, _, _), _f = c.bevel(v.tolist(), e.tolist() if affect == 'EDGES' else [], {'width': offset_pct if offset_type == 'PERCENT' else offset, 'offset_type': offset_type, 'segments': max(segments, 1), 'profile': profile, 'affect': affect, 'use_clamp_overlap': clamp_overlap, 'material': material, 'loop_slide': loop_slide, 'mark_seam': mark_seam, 'mark_sharp': mark_sharp, 'harden_normals': harden_normals, 'face_strength_mode': 'FSTR_' + face_strength_mode, 'miter_outer': 'MITER_' + miter_outer, 'miter_inner': 'MITER_' + miter_inner, 'spread': spread, 'vmesh_method': vmesh_method}); n, _ = c.finish(); X.mesh_replace(m, n, keep_materials=True); _unpick(m); nv = np.asarray(nv, 'u4'); s = np.ones(X.mesh_counts(m)[0], bool); at = np.zeros(len(nv), bool); at[_ends(e_ends, e) if affect == 'EDGES' else v] = True; s[nv[(nv != 0xffffffff) & ~at]] = False; X.mesh_assign(m, SELS[0], s); _raise(m)
+    e_ends = _ev(m).copy(); was = _co(m).copy(); (nv, _, _), _f = c.bevel(v.tolist(), e.tolist() if affect == 'EDGES' else [], {'width': offset, 'width_pct': offset_pct, 'offset_type': offset_type, 'segments': max(segments, 1), 'profile': profile, 'affect': affect, 'use_clamp_overlap': clamp_overlap, 'material': material, 'loop_slide': loop_slide, 'mark_seam': mark_seam, 'mark_sharp': mark_sharp, 'harden_normals': harden_normals, 'face_strength_mode': 'FSTR_' + face_strength_mode, 'miter_outer': 'MITER_' + miter_outer, 'miter_inner': 'MITER_' + miter_inner, 'spread': spread, 'vmesh_method': vmesh_method}); n, _ = c.finish(); X.mesh_replace(m, n, keep_materials=True); _unpick(m); nv = np.asarray(nv, 'u4'); s = np.ones(X.mesh_counts(m)[0], bool); at = np.zeros(len(nv), bool); at[_ends(e_ends, e) if affect == 'EDGES' else v] = True; k = nv != 0xffffffff; at[k] &= (was[k] != _co(m)[nv[k]]).any(1); s[nv[k & ~at]] = False; X.mesh_assign(m, SELS[0], s); _raise(m)
 
 
 # ---- removing ----
@@ -419,7 +419,7 @@ def _(angle=0.523599, extend=False):
 def _():
     m = _mesh()
     if len(X.mesh_uvs(m)[0]) >= 8: return NO
-    m.uv_layers.new(name='UVMap'); m.uv_layers.active_index = len(m.uv_layers) - 1
+    m.uv_layers.new(name='UVMap'); m.uv_layers.active_index = len(m.uv_layers) - 1; k = 'a.' + m.uv_layers.active.name; f = np.repeat(_get(m, SELS[2]).astype(bool), _get(m, 'p.loop_total')); a = X.mesh_array(m, k).reshape(-1, 2).copy(); a[~f] = 0; X.mesh_assign(m, k, a.ravel())  # only chosen faces get the square
 @op('mesh.uv_texture_remove', 'EDIT_MESH')
 def _():
     m = _mesh(); a = m.uv_layers.active
