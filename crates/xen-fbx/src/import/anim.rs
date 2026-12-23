@@ -35,7 +35,7 @@ fn channels(c: &Channel, base: DVec3, t: f64) -> DVec3 {
 }
 
 fn key(frame: f32, value: f32) -> Keyframe {
-    Keyframe { frame, value, handle_left: [frame, value], handle_right: [frame, value], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into() }
+    Keyframe { frame, value, handle_left: [frame, value], handle_right: [frame, value], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into(), ..Default::default() }
 }
 
 /// Linear keys get handles a third of the way to their neighbours.

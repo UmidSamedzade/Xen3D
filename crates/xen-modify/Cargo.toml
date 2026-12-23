@@ -7,6 +7,9 @@ license.workspace = true
 [dependencies]
 xen-core.workspace = true
 xen-mesh.workspace = true
+xen-shade.workspace = true
+xen-sdf = { path = "../xen-sdf" }
+xen-anim.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

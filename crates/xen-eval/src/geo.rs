@@ -19,7 +19,7 @@ fn keep(k: Key, g: &Arc<Geo>, n: &Notes) { let mut s = KEPT.lock().unwrap_or_els
 pub fn clear() { sims(|s| s.by.clear()); KEPT.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
 
 /// Hair without a mesh of its own.
-pub fn hair(c: &Curve) -> Made { let mut h = Hash::new("hair"); h.curve(c); Made { mesh: Arc::new(Mesh { name: c.name.clone(), materials: c.materials.clone(), ..Default::default() }), key: h.end() } }
+pub fn hair(c: &Curve) -> Made { let mut h = Hash::new("hair"); h.curve(c); Made { mesh: Arc::new(Mesh { name: c.name.clone(), materials: c.materials.clone(), ..Default::default() }), key: h.end(), volumes: None } }
 
 /// Every datablock a modifier's nodes may look at, those inside groups included.
 struct Reads { objects: Vec<Id<Object>>, collections: Vec<Id<Collection>>, images: Vec<Id<Image>>, groups: Vec<Id<NodeGroup>>, /// Looks at where things are.
@@ -57,12 +57,23 @@ impl Host for Here<'_> {
 }
 /// An object's finished geometry with all its parts.
 pub fn whole(f: &Frame, o: Id<Object>, d: &Made) -> Geo {
-    match f.rests.get(o) { Some(r) => { let mut g = (*r).clone(); if g.mesh.is_some() { g.mesh = Some(d.mesh.clone()); } g } None => match f.doc.objects.get(o).map(|o| o.data) { Some(ObjectData::Curve(c)) if f.is_hair(o) => f.doc.curves.get(c).map(|c| Geo::of_curves(Curves::from_core(c))).unwrap_or_default(), _ => Geo { mesh: Some(d.mesh.clone()), ..Default::default() } } }
+    match f.rests.get(o) { Some(r) => { let mut g = (*r).clone(); if g.mesh.is_some() { g.mesh = Some(d.mesh.clone()); } if g.volumes.is_some() { g.volumes = grids(d); } g } None => plain(f, o, d) }
+}
+/// Grids as nodes have them.
+fn grids(d: &Made) -> Option<Arc<Vec<(String, Arc<xen_geo::grid::Grid>)>>> { d.volumes.as_ref().map(|v| Arc::new(v.iter().map(|v| (v.name.clone(), Arc::new(xen_geo::grid::Grid::from_core(v)))).collect())) }
+/// What an object's data gives without nodes.
+fn plain(f: &Frame, o: Id<Object>, d: &Made) -> Geo {
+    match f.doc.objects.get(o).map(|o| o.data) {
+        Some(ObjectData::Curve(c)) if f.is_hair(o) => f.doc.curves.get(c).map(|c| Geo::of_curves(Curves::from_core(c))).unwrap_or_default(),
+        Some(ObjectData::Block(b)) => match f.doc.blocks.get(b).map(|b| b.kind.as_str()) { Some("PointCloud") if d.mesh.faces_len() == 0 => Geo { points: Some(d.mesh.clone()), ..Default::default() }, Some("Volume") => Geo { volumes: grids(d), ..Default::default() }, _ => Geo { mesh: Some(d.mesh.clone()), ..Default::default() } },
+        _ => Geo { mesh: Some(d.mesh.clone()), ..Default::default() }
+    }
 }
 
 pub fn step(f: &Frame, id: Id<Object>, m: &Modifier, now: &Made, done: &HashMap<Id<Object>, Made>) -> Result<Option<(Made, Notes)>> {
     let Some(g) = m.node_group.and_then(|g| f.doc.node_groups.get(g)) else { return Ok(None) }; let o = f.object(id)?; let first = f.active(o).next().is_some_and(|x| std::ptr::eq(x, m) || x.name == m.name);
-    let start = || match o.data { ObjectData::Curve(c) if first && !f.is_hair(id) => f.doc.curves.get(c).map(|c| Geo::of_curves(Curves::from_core(c))).unwrap_or_default(), _ => if first { let mut g = Geo::default(); if f.is_hair(id) { if let ObjectData::Curve(c) = o.data { g.curves = f.doc.curves.get(c).map(|c| Arc::new(Curves::from_core(c))); } } else { g.mesh = Some(now.mesh.clone()); } g } else { whole(f, id, now) } };
+    let start = || match o.data { // Surfaces come as the mesh they make.
+        ObjectData::Curve(c) if first && !f.is_hair(id) && f.doc.curves.get(c).is_none_or(|c| c.splines.iter().all(|s| s.across.is_none())) => f.doc.curves.get(c).map(|c| Geo::of_curves(Curves::from_core(c))).unwrap_or_default(), _ => if first { plain(f, id, now) } else { whole(f, id, now) } };
     let r = reads(f, m); let mut h = Hash::new("NODES"); h.key(now.key).add(&first).props(&m.props.values).add(&f.render);
     for g in &r.groups { if let Some(g) = f.doc.node_groups.get(*g) { h.add(&(&g.tree, &g.inputs, &g.outputs, &g.interface)); } } if r.place { h.mat(&f.matrix(id)); } if r.time { h.add(&f.doc.scene.frame); } if r.time || r.camera { h.add(&f.doc.scene.settings).add(&f.doc.scene.camera); }
     let object = |h: &mut Hash, o: Id<Object>| { h.mat(&f.matrix(o)); if let Some(d) = done.get(&o) { h.key(d.key); } if let Some(p) = f.pose(o) { for b in p.bones.values() { h.mat(b); } } if let Some(ObjectData::Camera(c)) = f.doc.objects.get(o).map(|o| o.data) { h.add(&f.doc.cameras.get(c)); } };
@@ -71,7 +82,7 @@ pub fn step(f: &Frame, id: Id<Object>, m: &Modifier, now: &Made, done: &HashMap<
     let key = h.end(); let (out, notes) = match kept(key).filter(|_| !r.sim) { Some(k) => k, None => { let host = Here { f, own: id, modifier: &m.name, done }; let (g, n) = modifier(g, &m.props, start(), &host)?; let g = g.strip(); let n: Notes = Arc::new(n.into_iter().map(|t| (0, t)).collect()); if !r.sim { keep(key, &g, &n); } (g, n) } };
     // What comes of a simulation depends on the frames before as well.
     let key = if r.sim { let mut h = Hash::new("sim"); h.key(key).add(&sims(|s| s.turn)); h.end() } else { key };
-    let mesh = out.mesh.clone().unwrap_or_else(|| Arc::new(Mesh { name: now.mesh.name.clone(), materials: now.mesh.materials.clone(), ..Default::default() })); f.rests.put(id, out); Ok(Some((Made { mesh, key }, notes)))
+    let mesh = out.mesh.clone().unwrap_or_else(|| Arc::new(Mesh { name: now.mesh.name.clone(), materials: now.mesh.materials.clone(), ..Default::default() })); let volumes = out.volumes.as_ref().filter(|v| !v.is_empty()).map(|v| Arc::new(v.iter().map(|(n, g)| g.to_core(n)).collect())); f.rests.put(id, out); Ok(Some((Made { mesh, key, volumes }, notes)))
 }
 
 /// The number or name of a menu's item as the name that nodes pass on.
@@ -122,7 +133,11 @@ impl Draw<'_> {
         let mut out = vec![]; let mats = |m: &[Option<Id<Material>>]| -> Vec<Option<Id<Material>>> { let shell = Mesh { materials: m.to_vec(), ..Default::default() }; (0..m.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1))).map(|s| self.f.doc.slot_material(o, &shell, s)).collect() };
         if let Some(c) = &g.curves && !c.is_empty() { let m = mats(&c.materials); for s in strands(c, &m) { let mut i = self.base(id, o, Arc::new(Mesh { materials: vec![s.material], ..Default::default() }), matrix, random, vec![s.material]); i.strands = Some(Arc::new(s)); out.push(i); } }
         if let Some(p) = &g.points && p.verts_len() > 0 { let mut i = self.base(id, o, Arc::new(Mesh { materials: p.materials.clone(), ..Default::default() }), matrix, random, mats(&p.materials)); i.more.points = Some(p.clone()); out.push(i); }
-        if let Some(v) = &g.volumes && !v.is_empty() { let mut i = self.base(id, o, Arc::new(Mesh::default()), matrix, random, mats(&[])); i.more.volumes = Some(Arc::new(v.iter().map(|(n, g)| g.to_core(n)).collect())); out.push(i); } out
+        if let Some(v) = &g.volumes && !v.is_empty() { out.push(self.volume(id, o, Arc::new(v.iter().map(|(n, g)| g.to_core(n)).collect()), matrix, random)); } out
+    }
+    fn volume(&self, id: Id<Object>, o: &Object, v: Arc<Vec<VolumeGrid>>, matrix: Mat4, random: f32) -> EvalInstance {
+        // The materials are those of the object's own data, a volume's too.
+        let own = match o.data { ObjectData::Block(b) => self.f.doc.blocks.get(b).map(|b| b.materials.clone()).unwrap_or_default(), _ => vec![] }; let mesh = Arc::new(Mesh { materials: own, ..Default::default() }); let n = mesh.materials.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1)); let m = (0..n).map(|s| self.f.doc.slot_material(o, &mesh, s)).collect(); let mut i = self.base(id, o, mesh, matrix, random, m); i.more.volumes = Some(v); i
     }
     fn copies(&mut self, id: Id<Object>, g: &Geo, matrix: Mat4, random: u32) -> Result<()> {
         let Some(n) = &g.inst else { return Ok(()) }; if self.depth > 64 { return Err(XenError::invalid("instances are nested too deeply")); } self.depth += 1; self.out.reserve(n.len());
@@ -143,8 +158,10 @@ impl Draw<'_> {
 }
 /// Adds what an object's nodes made beside its mesh: strands, points, volumes and copies.
 pub(crate) fn expand(f: &Frame, id: Id<Object>, made: &HashMap<Id<Object>, Made>, matrix: Mat4, hidden: bool, random: f32, out: &mut Vec<EvalInstance>, lights: &mut Vec<EvalLight>) -> Result<()> {
-    let o = f.object(id)?; if f.is_hair(id) && f.rests.get(id).is_none() { return Ok(()); } let Some(g) = f.rests.get(id) else { return Ok(()) };
-    let mut d = Draw { f, made, owner: o, id, hidden: hidden || o.props.bool("hide_render"), out, lights, cache: HashMap::new(), depth: 0 }; let parts = if f.is_hair(id) { let mut p = d.parts(id, o, &g, matrix, random); p.retain(|e| e.strands.is_none()); p } else { d.parts(id, o, &g, matrix, random) }; d.out.extend(parts); d.copies(d.id, &g, matrix, crate::hash2(crate::hash(&o.name), 0)).map_err(|e| wrap(e, &format!("object '{}'", o.name)))
+    let o = f.object(id)?; if f.is_hair(id) && f.rests.get(id).is_none() { return Ok(()); } let Some(mut g) = f.rests.get(id) else { return Ok(()) };
+    // A modifier after the nodes may have changed the grids.
+    let grids = if g.volumes.is_some() { let mut own = (*g).clone(); own.volumes = None; g = Arc::new(own); made.get(&id).and_then(|m| m.volumes.clone()) } else { None };
+    let mut d = Draw { f, made, owner: o, id, hidden: hidden || o.props.bool("hide_render"), out, lights, cache: HashMap::new(), depth: 0 }; let parts = if f.is_hair(id) { let mut p = d.parts(id, o, &g, matrix, random); p.retain(|e| e.strands.is_none()); p } else { d.parts(id, o, &g, matrix, random) }; d.out.extend(parts); if let Some(v) = grids { let i = d.volume(id, o, v, matrix, random); d.out.push(i); } d.copies(d.id, &g, matrix, crate::hash2(crate::hash(&o.name), 0)).map_err(|e| wrap(e, &format!("object '{}'", o.name)))
 }
 /// The strands of a hair object, kept so that an unchanged object gives the very same ones.
 pub(crate) fn hair_strands(f: &Frame, id: Id<Object>, made: &Made) -> Arc<Strands> { if let Some(s) = cache::strands(made.key) { return s; } let g = whole(f, id, made); let mut l = g.curves.as_ref().map(|c| strands(c, &[])).unwrap_or_default(); let s = Arc::new(if l.len() == 1 { l.swap_remove(0) } else { let mut o = Strands { offsets: vec![0], ..Default::default() }; for s in l { let b = o.points.len() as u32; o.points.extend(s.points); o.radii.extend(s.radii); o.offsets.extend(s.offsets[1..].iter().map(|x| x + b)); } o }); cache::put_strands(made.key, &s); s }

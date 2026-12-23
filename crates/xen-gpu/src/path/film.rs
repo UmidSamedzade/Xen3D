@@ -34,9 +34,10 @@ pub(super) fn note(what: &str, since: Instant) { if std::env::var_os("XEN_GPU_PR
 /// Like `xen_render::render`, on the GPU. `progress` gets the share done and may return false to stop; it is called on this thread.
 pub fn render(scene: &EvalScene, opt: &RenderOptions, progress: &dyn Fn(f32) -> bool) -> Result<Frame> {
     let start = Instant::now(); if opt.width == 0 || opt.height == 0 || opt.width as u64 * opt.height as u64 > 1 << 28 { return Err(XenError::invalid(format!("cannot render {} x {} pixels", opt.width, opt.height))); }
+    if opt.fast_gi.is_some() { return Err(XenError::unsupported("Fast GI Approximation on the GPU")); }
     // Opening the device and preparing the scene need nothing of each other.
-    let (c, s) = rayon::join(|| { let c = ctx(); note("device", start); c }, || { let s = Prepared::new(scene, opt); note("scene", start); s }); let (c, s) = (c?, s?); let p = programs(&s)?; note("programs", start); let mut f = trace(&c, &s, &p, opt, start, progress)?;
-    if scene.doc.scene.get("CyclesRenderSettings").bool("use_fast_gi") { f.stats.warnings.push("Fast GI Approximation is not supported: full bounces were traced".into()); } Ok(f)
+    let (c, s) = rayon::join(|| { let c = ctx(); note("device", start); c }, || { let s = Prepared::new(scene, opt); note("scene", start); s }); let (c, s) = (c?, s?); let p = programs(&s)?; note("programs", start); let f = trace(&c, &s, &p, opt, start, progress)?;
+    Ok(f)
 }
 
 pub fn trace(c: &Ctx, s: &Prepared, p: &Programs, opt: &RenderOptions, start: Instant, progress: &dyn Fn(f32) -> bool) -> Result<Frame> {
@@ -59,7 +60,7 @@ pub fn trace(c: &Ctx, s: &Prepared, p: &Programs, opt: &RenderOptions, start: In
         let stats = Stats { samples: total, max_samples: from, triangles: e.scene.triangles, lights: s.lamps.len() + s.glows.len(), prepare, trace: begin.elapsed(), stopped, ..Default::default() };
         if direct { let (core, guides) = (e.film[0].clone(), e.film[3].clone()); drop(e); let t = Instant::now(); let v = crate::denoise::of_film(c, &core, &guides, w as usize, h as usize, opt.exposure)?; return Ok((None, v, Stats { denoiser: Some("xen"), denoise: t.elapsed(), ..stats })); }
         let n = area as usize; let core: Vec<Core> = e.fetch(&e.film[0], n)?; let xs: Vec<Extra> = if data { e.fetch(&e.film[1], n)? } else { vec![] }; let gs: Vec<Guide> = if extra { e.fetch(&e.film[3], n)? } else { vec![] }; let cs: Vec<Catch> = if s.catchers { e.fetch(&e.film[2], n)? } else { vec![] };
-        let film = Film {
+        let film = Film { plan: xen_render::passes::Plan::new(&RenderOptions { passes: vec![], ..Default::default() }), view: Default::default(), more: vec![], ids: vec![],
             core: core.iter().map(|c| path::Core { rgb: c.rgb, clear: c.clear, half: c.half, n: c.n }).collect(),
             extra: gs.iter().enumerate().map(|(i, g)| { let e = xs.get(i).copied().unwrap_or_default(); path::Extra { albedo: g.albedo, albedo_half: g.albedo_half, normal: g.normal, normal_half: g.normal_half, shown_normal: e.shown, emission: e.emission, ao: e.ao, uv: e.uv, position: e.position, depth: e.depth, object: e.object, material: e.material } }).collect(),
             catch: cs.iter().map(|c| path::Catch { matte: c.matte, catcher: c.catcher, n: c.n, back: c.back }).collect(), done: vec![],

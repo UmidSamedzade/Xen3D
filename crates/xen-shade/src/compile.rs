@@ -9,7 +9,7 @@ pub fn compile_surface(doc: &Document, mat: Id<Material>) -> Result<Program> {
     let m = doc.materials.get(mat).ok_or_else(|| XenError::not_found(format!("material {mat:?}")))?; let mut c = Compiler::new(doc, Kind::Surface, &m.name);
     c.correction = !matches!(m.props.get("use_bump_map_correction"), Some(PropValue::Bool(false))); c.pass_index = m.props.i32("pass_index") as f32;
     if !m.use_nodes { let d = m.props.floats::<4>("diffuse_color"); let (w, col, r, n) = (c.b.f(1.0), c.b.v([d[0], d[1], d[2]]), c.b.f(0.0), c.b.ask(Ask::Normal, &[])); c.emit(Fn::CDiffuse, &[A(w), A(col), A(r), A(n)], 3, 1, &[1, 2]); return Ok(c.finish()); }
-    let true_displacement = matches!(m.props.str("displacement_method"), "DISPLACEMENT" | "BOTH");
+    let true_displacement = m.props.str("displacement_method") == "DISPLACEMENT"; c.moved = m.props.str("displacement_method") == "BOTH"; // the mesh itself moves: see `compile_displacement`
     big_stack(|| { c.tree(&m.tree, "ShaderNodeOutputMaterial", true_displacement)?; Ok(c.finish()) })
 }
 /// The background: run it with the world `Hit` described at `Hit`, and read `Closures::emission`.
@@ -17,6 +17,30 @@ pub fn compile_world(doc: &Document, world: Id<World>) -> Result<Program> {
     let w = doc.worlds.get(world).ok_or_else(|| XenError::not_found(format!("world {world:?}")))?; let mut c = Compiler::new(doc, Kind::World, &w.name);
     if !w.use_nodes { let col = w.props.floats::<3>("color"); let (w, col, s) = (c.b.f(1.0), c.b.v(col), c.b.f(1.0)); c.emission(w, col, s); return Ok(c.finish()); }
     big_stack(|| { c.tree(&w.tree, "ShaderNodeOutputWorld", false)?; Ok(c.finish()) })
+}
+/// What fills the inside of an object with this material; None when nothing is linked to Volume. The program leaves in `Closures` the
+/// extinction (`transparent`) and emission a metre, and one phase function a lobe weighted by its scattering. Run it with a `Hit` whose
+/// normal, ng and incoming point against the ray.
+pub fn compile_volume(doc: &Document, mat: Id<Material>) -> Result<Option<Program>> {
+    let m = doc.materials.get(mat).ok_or_else(|| XenError::not_found(format!("material {mat:?}")))?; if !m.use_nodes { return Ok(None); }
+    let mut c = Compiler::new(doc, Kind::Surface, &m.name); c.pass_index = m.props.i32("pass_index") as f32; c.volume(&m.tree, "ShaderNodeOutputMaterial")
+}
+/// What the material's AOV Output node of this name gives, as emission; None without such a node.
+pub fn compile_aov(doc: &Document, mat: Id<Material>, name: &str, color: bool) -> Result<Option<Program>> {
+    let m = doc.materials.get(mat).ok_or_else(|| XenError::not_found(format!("material {mat:?}")))?; if !m.use_nodes { return Ok(None); } let mut c = Compiler::new(doc, Kind::Surface, &m.name);
+    let Some(o) = m.tree.nodes.values().position(|n| n.idname == "ShaderNodeOutputAOV" && !n.mute && n.props.str("aov_name") == name) else { return Ok(None) }; let (key, want) = if color { ("Color", Want::Color) } else { ("Value", Want::F) };
+    let Some(i) = m.tree.nodes[o].input_index(key) else { return Ok(None) };
+    big_stack(move || { let s = c.scope(&m.tree, None, None); let v = match c.linked(s, o, i, want, Cx { ox: 0, oy: 0, late: true })? { Some(v) => v, None => c.literal(&m.tree.nodes[o].inputs[i].default, want) }; let v = c.to(Compiler::wrap(v, want), Want::Color); let one = c.b.f(1.0); c.emission(one, v, one); Ok(Some(c.finish())) })
+}
+/// Where the material's Displacement output moves a point to, in world space, as emission; None where nothing is linked or the material only bumps.
+pub fn compile_displacement(doc: &Document, mat: Id<Material>) -> Result<Option<Program>> {
+    let m = doc.materials.get(mat).ok_or_else(|| XenError::not_found(format!("material {mat:?}")))?; if !m.use_nodes || !matches!(m.props.str("displacement_method"), "DISPLACEMENT" | "BOTH") { return Ok(None); }
+    let Some(o) = Compiler::output_node(&m.tree, "ShaderNodeOutputMaterial") else { return Ok(None) }; let Some(i) = m.tree.nodes[o].input_index("Displacement") else { return Ok(None) }; let mut c = Compiler::new(doc, Kind::Surface, &m.name);
+    big_stack(move || { let s = c.scope(&m.tree, None, None); if c.source(s, o, i)?.is_none() { return Ok(None); } let Some(v) = c.linked(s, o, i, Want::Vector, Cx { ox: 0, oy: 0, late: false })? else { return Ok(None) }; let one = c.b.f(1.0); c.emission(one, v, one); Ok(Some(c.finish())) })
+}
+/// The same for what fills the whole world.
+pub fn compile_world_volume(doc: &Document, world: Id<World>) -> Result<Option<Program>> {
+    let w = doc.worlds.get(world).ok_or_else(|| XenError::not_found(format!("world {world:?}")))?; if !w.use_nodes { return Ok(None); } Compiler::new(doc, Kind::World, &w.name).volume(&w.tree, "ShaderNodeOutputWorld")
 }
 /// A light's nodes. `Closures::emission` multiplies the light's own colour and power. A light without nodes gives white.
 pub fn compile_light(doc: &Document, light: &Light) -> Result<Program> {
@@ -46,8 +70,10 @@ type At = (usize, usize, usize);
 
 struct Compiler<'a> {
     doc: &'a Document, kind: Kind, b: Builder, p: Program, scopes: Vec<Scope<'a>>, inside: HashMap<(usize, usize), usize>, memo: HashMap<(At, Cx), Option<Got>>, busy: HashSet<(At, Cx)>,
-    correction: bool, pass_index: f32, /// The shading normal after displacement.
-    normal: Option<Val>, glow: Option<[f32; 3]>, tables: Vec<(u32, usize)>,
+    /// The displacement also moves the surface, and what is bumped is the surface before that.
+    moved: bool, correction: bool, pass_index: f32, /// The shading normal after displacement.
+    normal: Option<Val>, glow: Option<[f32; 3]>, /// Compiling the Volume output.
+    fog: bool, tables: Vec<(u32, usize)>,
 }
 macro_rules! call { ($s:expr, $f:ident $(, $a:expr)*) => {{ let a = [$(Arg::from($a)),*]; $s.b.call(Fn::$f, &a) }} }
 impl From<Val> for Arg { fn from(v: Val) -> Self { A(v) } }
@@ -62,11 +88,11 @@ const SSS: [&str; 4] = ["BURLEY", "RANDOM_WALK", "RANDOM_WALK_SKIN", "RANDOM_WAL
 
 impl<'a> Compiler<'a> {
     fn new(doc: &'a Document, kind: Kind, name: &str) -> Self {
-        Self { doc, kind, b: Builder::default(), p: Program { name: name.into(), ..Default::default() }, scopes: vec![], inside: HashMap::new(), memo: HashMap::new(), busy: HashSet::new(), correction: true, pass_index: 0.0, normal: None, glow: Some([0.0; 3]), tables: vec![] }
+        Self { doc, kind, b: Builder::default(), p: Program { name: name.into(), ..Default::default() }, scopes: vec![], inside: HashMap::new(), memo: HashMap::new(), busy: HashSet::new(), moved: false, correction: true, pass_index: 0.0, normal: None, glow: Some([0.0; 3]), fog: false, tables: vec![] }
     }
     fn finish(self) -> Program {
         let mut p = self.p; p.block = self.b.finish(); p.data = self.b.data; p.info.bump_correction = self.correction; p.info.constant_emission = self.glow; p.info.max_closures = p.info.max_closures.min(MAX_CLOSURES as u32);
-        for o in &p.block.ops { match o.code { crate::ir::Code::Ask(Ask::Ao) => p.info.uses_ao = true, crate::ir::Code::Ask(Ask::Bevel) => p.info.uses_bevel = true, crate::ir::Code::Fn(Fn::Bump) => p.info.uses_bump = true, crate::ir::Code::Ask(Ask::RayLength | Ask::RayDepth | Ask::DiffuseDepth | Ask::GlossyDepth | Ask::TransparentDepth | Ask::TransmissionDepth) => p.info.uses_light_path = true, crate::ir::Code::Fn(Fn::Flag) if p.block.args[o.at as usize + 1] != flag::BACKFACING && p.block.args[o.at as usize + 1] != flag::CURVE => p.info.uses_light_path = true, _ => {} } }
+        for o in &p.block.ops { match o.code { crate::ir::Code::Ask(Ask::Ao) => p.info.uses_ao = true, crate::ir::Code::Ask(Ask::Bevel) => p.info.uses_bevel = true, crate::ir::Code::Fn(Fn::Bump) => p.info.uses_bump = true, crate::ir::Code::Ask(Ask::Position) => p.info.uses_position = true, crate::ir::Code::Ask(Ask::RayLength | Ask::RayDepth | Ask::DiffuseDepth | Ask::GlossyDepth | Ask::TransparentDepth | Ask::TransmissionDepth) => p.info.uses_light_path = true, crate::ir::Code::Fn(Fn::Flag) if p.block.args[o.at as usize + 1] != flag::BACKFACING && p.block.args[o.at as usize + 1] != flag::CURVE => p.info.uses_light_path = true, _ => {} } }
         p
     }
     fn warn(&mut self, s: impl Into<String>) { let s = s.into(); if !self.p.warnings.contains(&s) { self.p.warnings.push(s); } }
@@ -156,33 +182,51 @@ impl<'a> Compiler<'a> {
         if let Some(&(at, _)) = self.tables.iter().find(same) { return at; } let at = d.len() as u32; self.tables.push((at, t.len())); self.b.data.extend(t); at
     }
 
-    fn tree(&mut self, tree: &'a NodeTree, output: &str, true_displacement: bool) -> Result<()> {
-        let s = self.scope(tree, None, None); let mut best: Option<(u8, usize)> = None;
+    fn output_node(tree: &NodeTree, output: &str) -> Option<usize> {
+        let mut best: Option<(u8, usize)> = None;
         for (i, (_, n)) in tree.nodes.iter().enumerate() {
             if n.idname != output || n.mute { continue; } let t = n.props.str("target"); if t == "EEVEE" { continue; }
             let score = if n.props.bool("is_active_output") { 2 } else { 0 } + (t == "CYCLES") as u8; if best.is_none_or(|b| score > b.0) { best = Some((score, i)); }
         }
-        let Some((_, o)) = best else { if self.kind == Kind::Light { return Ok(()); } self.warn("no active output node: nothing is shaded"); return Ok(()) };
+        best.map(|b| b.1)
+    }
+    fn volume(mut self, tree: &'a NodeTree, output: &str) -> Result<Option<Program>> {
+        let Some(o) = Self::output_node(tree, output) else { return Ok(None) }; let Some(i) = tree.nodes[o].input_index("Volume") else { return Ok(None) };
+        big_stack(move || {
+            self.fog = true; let s = self.scope(tree, None, None); let cx = Cx { ox: 0, oy: 0, late: true };
+            match self.source(s, o, i)? {
+                None => return Ok(None), Some(Source::Node(s, n, o)) if self.node(s, n).outputs[o].kind == "SHADER" => self.shader((s, n, o), cx)?,
+                Some(_) => { let one = self.b.f(1.0); if let Some(c) = self.linked(s, o, i, Want::Color, cx)? { self.emission(one, c, one); } }
+            }
+            Ok(Some(self.finish()))
+        })
+    }
+    fn tree(&mut self, tree: &'a NodeTree, output: &str, only_moves: bool) -> Result<()> {
+        let s = self.scope(tree, None, None); let best = Self::output_node(tree, output);
+        let Some(o) = best else { if self.kind == Kind::Light { return Ok(()); } self.warn("no active output node: nothing is shaded"); return Ok(()) };
         let n = self.node(s, o); let slot = |k: &str| n.input_index(k); let mut cx = Cx { ox: 0, oy: 0, late: false };
-        let volume = match slot("Volume") { Some(v) => self.source(s, o, v)?.is_some(), None => false }; if volume { self.warn("the Volume output is not rendered"); }
-        if let Some(d) = slot("Displacement") && self.source(s, o, d)?.is_some() {
-            if true_displacement { self.warn("displacement is rendered as bump; the surface itself does not move"); }
-            let normal = self.b.ask(Ask::Normal, &[]); let w = 0.1f32; let mut h = vec![];
+        let volume = match slot("Volume") { Some(v) => self.source(s, o, v)?.is_some(), None => false }; self.p.info.volume = volume;
+        if !only_moves && let Some(d) = slot("Displacement") && self.source(s, o, d)?.is_some() {
+            let normal = if self.moved { let (n, f) = (self.before(UNDISPLACED_NORMAL, [0.0; 2]), self.b.ask(Ask::Flags, &[])); let n = self.place(Fn::TransformNormal, n, Ask::ToObject); let n = call!(self, Vnormalize, n); call!(self, NegateBack, n, f) } else { self.b.ask(Ask::Normal, &[]) }; let w = 0.1f32; let mut h = vec![];
             for (x, y) in [(0.0, 0.0), (w, 0.0), (0.0, w)] { let c = Cx { ox: x.to_bits(), oy: y.to_bits(), late: false }; let v = match self.linked(s, o, d, Want::Vector, c)? { Some(v) => v, None => self.b.v([0.0; 3]) }; h.push(call!(self, Vdot, v, normal)); }
-            let one = self.b.f(1.0); let n = self.bump(normal, [h[0], h[1], h[2]], one, one, w, false); if n != normal { self.normal = Some(n); self.b.ask(Ask::SetNormal, &[A(n)]); }
+            let one = self.b.f(1.0); let n = self.bump(normal, [h[0], h[1], h[2]], one, one, w, false); if n != normal || self.moved { self.normal = Some(n); self.b.ask(Ask::SetNormal, &[A(n)]); }
         }
         cx.late = true;
         let Some(i) = slot("Surface") else { return Ok(()) };
         match self.source(s, o, i)? {
-            None => { if volume { let (w, c) = (self.b.f(1.0), self.b.v([1.0; 3])); self.emit(Fn::CTransparent, &[A(w), A(c)], has::TRANSPARENT, 1, &[kind::TRANSPARENT]); } Ok(()) }
+            None => { if volume { self.p.info.hollow = true; let (w, c) = (self.b.f(1.0), self.b.v([1.0; 3])); self.emit(Fn::CTransparent, &[A(w), A(c)], has::TRANSPARENT, 1, &[kind::TRANSPARENT]); } Ok(()) }
             Some(Source::Node(s, n, o)) => self.shader((s, n, o), cx),
             // A colour plugged into Surface shines, as Cycles converts it.
             Some(Source::Border(..)) => { let c = match self.linked(s, o, i, Want::Color, cx)? { Some(c) => c, None => return Ok(()) }; let one = self.b.f(1.0); self.emission(one, c, one); Ok(()) }
         }
     }
+    /// The surface before it was displaced, in object space.
+    fn before(&mut self, what: &str, o: [f32; 2]) -> Val { let a = AttributeRef::Geometry(what.into()); let t = &mut self.p.attributes; let i = t.iter().position(|x| *x == a).unwrap_or_else(|| { t.push(a); t.len() - 1 }); self.b.ask(Ask::Attribute, &[I(i as u32), I(o[0].to_bits()), I(o[1].to_bits())]).part(0, 3) }
+    fn place(&mut self, f: Fn, v: Val, a: Ask) -> Val { let m = self.b.ask(a, &[]); self.b.call(f, &[A(v), A(m.part(0, 4)), A(m.part(4, 4)), A(m.part(8, 4))]) }
     fn bump(&mut self, n: Val, h: [Val; 3], strength: Val, distance: Val, width: f32, invert: bool) -> Val {
         if h[0] == h[1] && h[0] == h[2] || self.b.known1(strength).is_some_and(|s| s <= 0.0) || self.b.known1(distance) == Some(0.0) { return n; }
-        let (dx, dy, w) = (self.b.ask(Ask::Dpdx, &[]), self.b.ask(Ask::Dpdy, &[]), self.b.f(width)); call!(self, Bump, n, dx, dy, h[0], h[1], h[2], strength, distance, w, invert)
+        let (dx, dy, w) = (self.b.ask(Ask::Dpdx, &[]), self.b.ask(Ask::Dpdy, &[]), self.b.f(width));
+        let (dx, dy) = if self.moved && self.normal.is_none() { let p = self.before(UNDISPLACED, [0.0; 2]); let d = [[1.0, 0.0], [0.0, 1.0]].map(|o| { let q = self.before(UNDISPLACED, o); let d = call!(self, Vsub, q, p); self.place(Fn::TransformDir, d, Ask::ToWorld) }); (d[0], d[1]) } else { (dx, dy) }; call!(self, Bump, n, dx, dy, h[0], h[1], h[2], strength, distance, w, invert)
     }
 
     /// Follows the shader links from the output, giving each closure node the sum of its weights along all paths.
@@ -254,10 +298,11 @@ impl<'a> N<'_, 'a> {
     fn ask(&mut self, a: Ask) -> Val { self.c.b.ask(a, &[]) }
     fn normal(&mut self) -> Val { match self.c.normal { Some(n) if self.cx.late => n, _ => self.ask(Ask::Normal) } }
     fn n_in(&mut self, k: &str) -> Result<Val> { Ok(match self.linked(k, Want::Vector)? { Some(v) => v, None => self.normal() }) }
-    fn position(&mut self) -> Val { let o = self.off(); self.c.b.ask(Ask::Position, &o) }
+    fn position(&mut self) -> Val { if self.c.moved && !self.cx.late { let p = self.c.before(UNDISPLACED, [self.cx.ox, self.cx.oy].map(f32::from_bits)); return self.c.place(Fn::TransformPoint, p, Ask::ToWorld); } let o = self.off(); self.c.b.ask(Ask::Position, &o) }
     fn attribute(&mut self, a: AttributeRef) -> Val { let t = &mut self.c.p.attributes; let i = t.iter().position(|x| *x == a).unwrap_or_else(|| { t.push(a); t.len() - 1 }); let o = self.off(); self.c.b.ask(Ask::Attribute, &[I(i as u32), o[0], o[1]]) }
     fn generated(&mut self) -> Val { if self.c.kind == Kind::Surface { self.attribute(AttributeRef::Generated).part(0, 3) } else { self.position() } }
     fn uv(&mut self, name: &str) -> Val {
+        if self.c.fog { return self.c.b.v([0.0; 3]); }
         match self.c.kind { Kind::Surface => self.attribute(AttributeRef::Uv(name.into())).part(0, 3), Kind::World => self.c.b.v([0.0; 3]), Kind::Light => self.parametric() }
     }
     fn parametric(&mut self) -> Val { let o = self.off(); let uv = self.c.b.ask(Ask::Uv, &o); let z = self.c.b.f(0.0); let one = self.c.b.f(1.0); let a = call!(self.c, Sub, one, uv.x()); let a = call!(self.c, Sub, a, uv.y()); call!(self.c, Vec, a, uv.x(), z) }
@@ -342,6 +387,10 @@ impl<'a> N<'_, 'a> {
                     _ => { let h = self.attribute(AttributeRef::Hair); let x = match o { "Intercept" => h.x(), "Length" => h.y(), "Random" => h.z(), _ => h.part(3, 1) }; F(call!(self.c, Mul, x, strand)) }
                 }
             }
+            "ShaderNodeVolumeInfo" => {
+                let n = match o { "Color" => "color", "Density" => "density", "Flame" => "flame", _ => "temperature" }; if !self.c.fog || self.c.kind == Kind::World { return Ok(Some(if n == "color" { Color(self.c.b.v([0.0; 3])) } else { F(zero) })); }
+                let v = self.attribute(AttributeRef::Grid(n.into())); if n == "color" { Color(v.part(0, 3)) } else { F(call!(self.c, Average, v.part(0, 3))) }
+            }
             "ShaderNodeFresnel" => { let (i, n, w, f) = (self.f("IOR")?, self.n_in("Normal")?, self.ask(Ask::Incoming), self.ask(Ask::Flags)); F(call!(self.c, Fresnel, i, n, w, f)) }
             "ShaderNodeLayerWeight" => { let (b, n, w, f) = (self.f("Blend")?, self.n_in("Normal")?, self.ask(Ask::Incoming), self.ask(Ask::Flags)); F(if o == "Fresnel" { call!(self.c, LayerFresnel, b, n, w, f) } else { call!(self.c, LayerFacing, b, n, w) }) }
             "ShaderNodeLightFalloff" => { let (s, m, t) = (self.f("Strength")?, self.f("Smooth")?, self.ask(Ask::RayLength)); F(call!(self.c, LightFalloff, s, m, t, out.min(2) as u32)) }
@@ -361,6 +410,12 @@ impl<'a> N<'_, 'a> {
                 }
                 Vector(self.rows(Fn::TransformDir, d, Ask::ToWorld))
             }
+            "ShaderNodePointInfo" => { if self.c.kind != Kind::Surface { return Ok(Some(if o == "Position" { Vector(self.c.b.v([0.0; 3])) } else { F(zero) })); } if o == "Random" { F(self.attribute(AttributeRef::Geometry(POINT_RANDOM.into())).x()) } else { let a = self.attribute(AttributeRef::Geometry(POINT.into())); if o == "Position" { Vector(a.part(0, 3)) } else { F(a.part(3, 1)) } } }
+            "ShaderNodeRaycast" => {
+                let p = match self.linked("Position", Want::Vector)? { Some(v) => v, None => self.position() }; let d = match self.linked("Direction", Want::Vector)? { Some(v) => v, None => self.normal() }; let far = self.f("Length")?;
+                let r = self.c.b.ask(Ask::Raycast, &[A(p), A(d), A(far), I(q.props.bool("only_local") as u32), I(self.cx.ox), I(self.cx.oy)]);
+                match o { "Is Hit" => F(r.part(0, 1)), "Self Hit" => F(r.part(1, 1)), "Hit Distance" => F(r.part(2, 1)), "Hit Normal" => Vector(r.part(3, 3)), "Hit Position" => { let k = call!(self.c, Vscale, d, r.part(2, 1)); let h = call!(self.c, Vadd, p, k); Vector(call!(self.c, Vscale, h, r.part(0, 1))) } _ => return Err(self.no("attributes of what a ray hits")) }
+            }
             "ShaderNodeAmbientOcclusion" => { let (d, n) = (self.f("Distance")?, self.n_in("Normal")?); let n = call!(self.c, Vnormalize, n); let k = self.c.b.ask(Ask::Ao, &[A(n), A(d), I(q.props.i32("samples").clamp(1, 1024) as u32), I(q.props.bool("inside") as u32), I(q.props.bool("only_local") as u32)]); if o == "AO" { F(k) } else { let c = self.col("Color")?; Color(call!(self.c, Vscale, c, k)) } }
             "ShaderNodeBevel" => {
                 let r = self.f("Radius")?; let b = self.c.b.ask(Ask::Bevel, &[A(r), I(q.props.i32("samples").clamp(1, 1024) as u32)]);
@@ -369,7 +424,7 @@ impl<'a> N<'_, 'a> {
             "ShaderNodeWireframe" => { let s = self.f("Size")?; let w = self.off(); F(self.c.b.ask(Ask::Wireframe, &[A(s), I(q.props.bool("use_pixel_size") as u32), w[0], w[1]])) }
             "ShaderNodeSqueeze" => { let (v, w, c) = (self.f("Value")?, self.f("Width")?, self.f("Center")?); let d = call!(self.c, Sub, v, c); let e = call!(self.c, Mul, d, w); let k = self.c.b.f(std::f32::consts::E); let n = call!(self.c, Sub, zero, e); let p = call!(self.c, Pow, k, n); let s = call!(self.c, Add, one, p); F(call!(self.c, Div, one, s)) }
             "ShaderNodeShaderToRGB" => return Err(self.no("Shader to RGB works only in EEVEE")),
-            t if t.starts_with("ShaderNodeTex") => return self.texture(o).map(Some),
+            t if t.starts_with("ShaderNodeTex") || t == "ShaderNodeRadialTiling" => return self.texture(o).map(Some),
             _ => return Err(self.no("this node type")),
         }))
     }
@@ -499,6 +554,11 @@ impl<'a> N<'_, 'a> {
                 let both = q.output_index("Color").is_some_and(|c| self.c.scopes[self.s].used.contains(&(self.n, c)));
                 if !both { return Ok(F(call!(self.c, NoiseValue, p, w, a[0], a[1], a[2], a[3], a[4], a[5], a[6], d, k, norm))); } let v = call!(self.c, NoiseColor, p, w, a[0], a[1], a[2], a[3], a[4], a[5], a[6], d, k, norm); if o == "Fac" { F(v.x()) } else { Color(v.part(0, 3)) }
             }
+            "ShaderNodeRadialTiling" => {
+                let (p, n) = (self.v("Vector")?, self.f("Sides")?); let two = self.c.b.f(2.0); let n = call!(self.c, Max, n, two); if o == "Segment ID" { return Ok(F(call!(self.c, RadialSegment, n, p.part(0, 2)))); }
+                let (r, one) = (self.f("Roundness")?, self.c.b.f(1.0)); let r = call!(self.c, Clamp, r, zero, one, false); let norm = q.props.bool("normalize") as u32; let v = call!(self.c, RadialTiling, norm, n, r, p.part(0, 2));
+                match o { "Segment Coordinates" => Vector(call!(self.c, Vec, v.y(), v.x(), zero)), "Segment Width" => F(v.z()), _ => F(v.part(3, 1)) }
+            }
             "ShaderNodeTexWhiteNoise" => { let d = pick(&DIMS, self.prop("noise_dimensions"), "dimensions")? + 1; let p = if d == 1 { z3 } else { self.v("Vector")? }; let w = if d == 1 || d == 4 { self.f("W")? } else { zero }; let v = call!(self.c, WhiteNoise, p, w, d); if o == "Value" { F(v.x()) } else { Color(v.part(0, 3)) } }
             "ShaderNodeTexVoronoi" => {
                 let d = pick(&DIMS, self.prop("voronoi_dimensions"), "dimensions")? + 1; let f = pick(&["F1", "F2", "SMOOTH_F1", "DISTANCE_TO_EDGE", "N_SPHERE_RADIUS"], self.prop("feature"), "feature")?; let m = pick(&["EUCLIDEAN", "MANHATTAN", "CHEBYCHEV", "MINKOWSKI"], self.prop("distance"), "distance")?;
@@ -512,6 +572,10 @@ impl<'a> N<'_, 'a> {
                 let p = self.coord(|s| s.generated())?; let a = [self.f("Scale")?, self.f("Distortion")?, self.f("Detail")?, self.f("Detail Scale")?, self.f("Detail Roughness")?, self.f("Phase Offset")?]; let v = call!(self.c, Wave, p, a[0], a[1], a[2], a[3], a[4], a[5], rings, axis, k); if o == "Fac" { F(v) } else { Color(call!(self.c, Splat, v)) }
             }
             "ShaderNodeTexMagic" => { let p = self.coord(|s| s.generated())?; let (s, d) = (self.f("Scale")?, self.f("Distortion")?); let v = call!(self.c, Magic, p, s, d, q.props.i32("turbulence_depth").clamp(0, 10) as u32); if o == "Fac" { F(call!(self.c, Average, v)) } else { Color(v) } }
+            "ShaderNodeTexIES" => {
+                let text = if self.prop("mode") == "EXTERNAL" { let f = self.c.doc.abspath(self.prop("filepath")); std::fs::read(&f).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| self.no(&format!("IES file {}: {e}", f.display())))? } else { return Err(self.no("IES texture that reads a text block; save it as a file and use the mode EXTERNAL")) };
+                let t = self.c.table(crate::ies::table(&text)?); let p = self.coord(|s| { let i = s.ask(Ask::Incoming); if s.c.kind == Kind::Light { s.rows(Fn::TransformDir, i, Ask::ToObject) } else { i } })?; let s = self.f("Strength")?; F(call!(self.c, Ies, p, s, t))
+            }
             "ShaderNodeTexGradient" => { let p = self.coord(|s| s.generated())?; let k = pick(&["LINEAR", "QUADRATIC", "EASING", "DIAGONAL", "RADIAL", "QUADRATIC_SPHERE", "SPHERICAL"], self.prop("gradient_type"), "gradient")?; let v = call!(self.c, Gradient, p, k); if o == "Fac" { F(v) } else { Color(call!(self.c, Splat, v)) } }
             "ShaderNodeTexChecker" => { let p = self.coord(|s| s.generated())?; let s = self.f("Scale")?; let v = call!(self.c, Checker, p, s); if o == "Fac" { F(v) } else { let (a, b) = (self.col("Color1")?, self.col("Color2")?); Color(call!(self.c, Vmix, v, b, a)) } }
             "ShaderNodeTexBrick" => {
@@ -533,7 +597,7 @@ impl<'a> N<'_, 'a> {
     fn aniso_tangent(&mut self, amount: Val, key: &str) -> Result<Val> { if self.c.b.known1(amount) == Some(0.0) { return Ok(self.c.b.v([0.0; 3])); } Ok(match self.linked(key, Want::Vector)? { Some(t) => t, None => self.tangent() }) }
     /// A shader node reached with weight `w`.
     fn closure(&mut self, out: usize, w: Val) -> Result<()> {
-        let q = self.q(); let zero = self.c.b.f(0.0); if self.c.kind != Kind::Surface && !matches!(q.idname.as_str(), "ShaderNodeEmission" | "ShaderNodeBackground") { self.c.warn(format!("{} has no effect in a world or light", q.idname)); return Ok(()); }
+        let q = self.q(); let zero = self.c.b.f(0.0); if self.c.fog { return self.fog(w); } if self.c.kind != Kind::Surface && !matches!(q.idname.as_str(), "ShaderNodeEmission" | "ShaderNodeBackground") { self.c.warn(format!("{} has no effect in a world or light", q.idname)); return Ok(()); }
         let smooth = |s: &Self, r: Val| s.c.b.known1(r).is_some_and(|r| r <= 0.0); let lobe = |s: bool| if s { has::BSDF } else { has::BSDF | has::EVAL }; let dist = |s: &Self| pick(&["GGX", "MULTI_GGX", "BECKMANN", "ASHIKHMIN_SHIRLEY"], s.prop("distribution"), "distribution");
         match q.idname.as_str() {
             "ShaderNodeEmission" | "ShaderNodeBackground" => { let (c, s) = (self.col("Color")?, self.f("Strength")?); self.c.emission(w, c, s); }
@@ -558,8 +622,33 @@ impl<'a> N<'_, 'a> {
             "ShaderNodeBsdfHair" => { let a = [self.col("Color")?, self.f("Offset")?, self.f("RoughnessU")?, self.f("RoughnessV")?]; let t = self.linked("Tangent", Want::Vector)?; let z = self.c.b.v([0.0; 3]); let x = self.prop("component") == "Transmission"; self.c.emit(Fn::CHair, &[A(w), A(a[0]), A(a[1]), A(a[2]), A(a[3]), A(t.unwrap_or(z)), I(t.is_some() as u32), I(x as u32)], if x { 7 } else { 3 }, 1, &[if x { kind::HAIR_TRANSMISSION } else { kind::HAIR_REFLECTION }]); }
             "ShaderNodeBsdfHairPrincipled" => self.hair(w)?, "ShaderNodeBsdfPrincipled" => self.principled(w)?,
             "ShaderNodeEeveeSpecular" => return Err(self.no("Specular BSDF works only in EEVEE")),
-            t if t.starts_with("ShaderNodeVolume") => self.c.warn("a volume shader linked to Surface is not rendered"),
+            t if t.starts_with("ShaderNodeVolume") => self.c.warn(format!("{} has no effect in a surface", q.idname)),
             _ => { let _ = (out, zero); return Err(self.no("this shader")); }
+        }
+        Ok(())
+    }
+    /// A node of the Volume output.
+    fn fog(&mut self, w: Val) -> Result<()> {
+        let q = self.q(); let both = has::BSDF | has::EVAL;
+        let phase = |s: &mut Self| -> Result<([Arg; 3], &'static [u32], u32)> {
+            const K: [(&str, &str, &str, &[u32]); 5] = [("HENYEY_GREENSTEIN", "Anisotropy", "", &[kind::VOLUME_HG]), ("FOURNIER_FORAND", "Backscatter", "IOR", &[kind::VOLUME_FOURNIER]), ("DRAINE", "Anisotropy", "Alpha", &[kind::VOLUME_DRAINE]), ("RAYLEIGH", "", "", &[kind::VOLUME_RAYLEIGH]), ("MIE", "Diameter", "", &[kind::VOLUME_HG, kind::VOLUME_DRAINE])];
+            let p = s.prop("phase"); let k = K.iter().position(|k| k.0 == p).ok_or_else(|| s.no(&format!("phase function '{p}'")))?; let mut v = |n: &str| if n.is_empty() { Ok(s.c.b.f(0.0)) } else { s.f(n) }; Ok(([I(k as u32), A(v(K[k].1)?), A(v(K[k].2)?)], K[k].3, K[k].3.len() as u32))
+        };
+        match q.idname.as_str() {
+            "ShaderNodeEmission" => { let (c, s) = (self.col("Color")?, self.f("Strength")?); self.c.emission(w, c, s); }
+            "ShaderNodeVolumeAbsorption" => { let (c, d) = (self.col("Color")?, self.f("Density")?); self.c.emit(Fn::CVolumeAbsorb, &[A(w), A(c), A(d)], has::TRANSPARENT, 0, &[]); }
+            "ShaderNodeVolumeScatter" => { let (c, d) = (self.col("Color")?, self.f("Density")?); let (p, k, n) = phase(self)?; self.c.emit(Fn::CVolumeScatter, &[A(w), A(c), A(d), p[0], p[1], p[2]], both | has::TRANSPARENT, n, k); }
+            "ShaderNodeVolumeCoefficients" => { let (a, s, e) = (self.v("Absorption Coefficients")?, self.v("Scatter Coefficients")?, self.v("Emission Coefficients")?); let (p, k, n) = phase(self)?; let glows = self.c.b.known(e).is_none_or(|e| e.iter().any(|x| *x != 0.0)); if glows { self.c.glow = None; } self.c.emit(Fn::CVolumeCoefficients, &[A(w), A(a), A(s), A(e), p[0], p[1], p[2]], both | has::TRANSPARENT | if glows { has::EMISSION } else { 0 }, n, k); }
+            "ShaderNodeVolumePrincipled" => {
+                let one = self.c.b.f(1.0); let (mut c, mut d) = (self.col("Color")?, self.f("Density")?); let (g, a, s, t, b, warm, mut k) = (self.f("Anisotropy")?, self.col("Absorption Color")?, self.f("Emission Strength")?, self.col("Emission Color")?, self.f("Blackbody Intensity")?, self.col("Blackbody Tint")?, self.f("Temperature")?);
+                // A grid that is not there counts as one everywhere.
+                let grid = |s: &mut Self, socket: &str| -> Option<Val> { let n = s.q().input(socket).and_then(|x| x.default.as_str().map(str::to_string)).filter(|n| !n.is_empty()); n.filter(|_| s.c.kind != Kind::World).map(|n| s.attribute(AttributeRef::Grid(n))) };
+                if self.c.b.known1(d).is_none_or(|d| d > 0.0) { if let Some(v) = grid(self, "Density Attribute") { let f = call!(self.c, Mix, v.part(3, 1), one, v.x()); d = call!(self.c, Mul, d, f); } if let Some(v) = grid(self, "Color Attribute") { let u = self.c.b.v([1.0; 3]); let f = call!(self.c, Vmix, v.part(3, 1), u, v.part(0, 3)); c = call!(self.c, Vmul, c, f); } }
+                let hot = self.c.b.known1(b).is_none_or(|b| b > 0.0); if hot && let Some(v) = grid(self, "Temperature Attribute") { let z = self.c.b.f(0.0); let t = call!(self.c, Max, v.x(), z); let f = call!(self.c, Mix, v.part(3, 1), one, t); k = call!(self.c, Mul, k, f); }
+                let glows = hot || self.c.b.known1(s).is_none_or(|s| s > 0.0); if glows { self.c.glow = None; }
+                self.c.emit(Fn::CVolumePrincipled, &[A(w), A(c), A(d), A(g), A(a), A(s), A(t), A(b), A(warm), A(k)], both | has::TRANSPARENT | if glows { has::EMISSION } else { 0 }, 1, &[kind::VOLUME_HG]);
+            }
+            _ => self.c.warn(format!("{} has no effect in a volume", q.idname)),
         }
         Ok(())
     }

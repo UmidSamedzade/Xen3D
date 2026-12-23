@@ -99,7 +99,7 @@ fn wanted(k: u32) -> bool { let o = P.only; if (k_diffuse(k) || k_deep(k)) { ret
   }
   let held = (i.flags & INST_HOLDOUT) != 0u;
   if ((held || (c.flags & H_HOLDOUT) != 0u) && p_has(&p, F_BACKGROUND)) { var q = c.holdout; if (held) { q = vec3<f32>(1.0) - c.transparent; drop_lobes(slot, n, true); c.emission = vec3<f32>(0.0); c.flags &= H_TRANSPARENT; } p_clear(&p, slot, r_avg(q * p.thr)); if (r_min3(q) >= 1.0) { return; } }
-  if (any(c.emission != vec3<f32>(0.0)) && p_sees(&p, i.visible)) {
+  if (any(c.emission != vec3<f32>(0.0)) && p_sees(&p, i.visible) && !((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS))) {
     var k = NONE; if (i.glow_base != NONE) { k = words[P.glow_of + i.glow_base + h.prim]; } var m = 1.0; if (k != NONE && !p_has(&p, F_NO_MIS)) { var j = i; m = p_weigh(&p, tri_pdf(world_tri(&j, h.prim), p.origin, p.d, h.ray_length), k); }
     if (p.bounce == 0u) { p.flags |= F_AT_START; } p_shine(&p, slot, c.emission * m); p.flags &= ~F_AT_START;
   }
@@ -141,11 +141,11 @@ fn record(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<funct
   if (k.what >= DISTANT) { let i = k.what - DISTANT; if (i < P.sun_count) { lamp = words[P.suns + i]; } else { let s = env_sample(r.xy); if (s.w <= 0.0) { return; } q.d = s.xyz; q.dist = R_INF; pdf = s.w; q.at = s.xyz; q.visible = P.sky_visible | 256u; q.shader = P.sky_shader; q.light = vec3<f32>(1.0); } }
   else if (k.what < P.local_count) { lamp = words[P.local_lamps + k.what]; }
   else {
-    let t = glows[k.what - P.local_count]; if (t.x == hits[slot].instance && t.y == hits[slot].prim) { return; } var i = insts[t.x]; let s = tri_sample(world_tri(&i, t.y), from_, r.xy); if (s.pdf <= 0.0) { return; }
+    let t = glows[k.what - P.local_count]; if (t.x == hits[slot].instance && t.y == hits[slot].prim) { return; } var i = insts[t.x]; if ((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = tri_sample(world_tri(&i, t.y), from_, r.xy); if (s.pdf <= 0.0) { return; }
     q.d = s.d; q.dist = s.dist; pdf = s.pdf; q.at = s.p; q.lit = t; q.uv = s.uv; q.visible = i.visible & SEE_ALL | 256u; let m = words[slot_of(&i, t.y)]; q.light = vec3<f32>(1.0); if ((shaders[m].flags & SH_GLOW) != 0u) { q.light = shaders[m].glow; } else { q.shader = m; }
   }
   if (lamp != NONE) {
-    var l = lamps[lamp]; let s = lamp_sample(&l, from_, n, through, r.xy); if (s.pdf <= 0.0) { return; } q.d = s.d; q.dist = s.t; pdf = s.pdf; q.at = s.p; q.light = l.strength * s.eval; q.visible = (l.visible & SEE_ALL) | select(0u, 256u, (l.flags & LAMP_SHADOW) != 0u); q.shader = l.shader; q.lit = vec2<u32>(NONE, lamp);
+    var l = lamps[lamp]; if ((l.flags & LAMP_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = lamp_sample(&l, from_, n, through, r.xy); if (s.pdf <= 0.0) { return; } q.d = s.d; q.dist = s.t; pdf = s.pdf; q.at = s.p; q.light = l.strength * s.eval; q.visible = (l.visible & SEE_ALL) | select(0u, 256u, (l.flags & LAMP_SHADOW) != 0u); q.shader = l.shader; q.lit = vec2<u32>(NONE, lamp);
     // Bounced rays never meet lamps without a size, and leave those without shadows out.
     var sized = l.radius > 0.0; if (l.kind == LAMP_SUN) { sized = l.a > 0.0; } if (l.kind == LAMP_AREA) { sized = l.c > 0.0; } if (!sized || (l.flags & LAMP_SHADOW) == 0u) { q.visible |= 512u; }
   }

@@ -134,12 +134,44 @@ impl Topo {
     }
 }
 
+/// How a smooth border with k faces at a vertex leans inwards: weights of the vertex, its k + 1 edges and k faces. The second left eigenvector of one step of subdivision, among those alike from both sides, found by iteration.
+fn across(k: usize) -> Vec<f32> {
+    if k == 0 { return vec![]; } let n = 2 * k + 2; let mut s = vec![vec![0f64; n]; n]; let (e, f) = (|i: usize| 1 + i, |i: usize| k + 2 + i); s[0][0] = 0.75; s[0][e(0)] = 0.125; s[0][e(k)] = 0.125; for i in [0, k] { s[e(i)][0] = 0.5; s[e(i)][e(i)] = 0.5; } for i in 0..k { for j in [0, e(i), e(i + 1), f(i)] { s[f(i)][j] = 0.25; } }
+    for i in 1..k { s[e(i)][0] = 0.25; s[e(i)][e(i)] = 0.25; for j in 0..n { s[e(i)][j] += (s[f(i - 1)][j] + s[f(i)][j]) * 0.25; } } let mut w: Vec<f64> = (0..n).map(|j| if j == 0 { 0.0 } else if j == e(0) || j == e(k) { -(k as f64) } else { 1.0 }).collect(); let sum: f64 = w.iter().sum(); w[0] -= sum;
+    for _ in 0..400 { let mut q = vec![0f64; n]; for (i, r) in s.iter().enumerate() { for (q, r) in q.iter_mut().zip(r) { *q += r * w[i]; } } let m = q.iter().map(|x| x.abs()).fold(1e-300, f64::max); w = q.iter().map(|x| x / m).collect(); let off = w.iter().sum::<f64>(); w[0] -= off; } let turn = w[f(0)].signum(); w.into_iter().map(|x| (x * turn) as f32).collect()
+}
+/// Which way the limit surface runs at each vertex of a quad level: along an edge or border, to one side of that, and across. Tangent masks: Halstead et al. 1993 inside, [across] on borders and creases.
+fn frames(t: &Topo, p: &[Vec3]) -> Vec<Mat3> {
+    // Corners by vertex: the next vertex round the quad, the opposite one, the previous one.
+    let mut start = vec![0u32; t.nv + 1]; for v in &t.fv { start[*v as usize + 1] += 1; } for i in 0..t.nv { start[i + 1] += start[i]; } let mut at = start.clone(); let mut fan = vec![[0u32; 3]; t.fv.len()]; for q in t.fv.chunks_exact(4) { for i in 0..4 { let a = &mut at[q[i] as usize]; fan[*a as usize] = [q[(i + 1) % 4], q[(i + 2) % 4], q[(i + 3) % 4]]; *a += 1; } }
+    let mut hard: std::collections::HashMap<u32, SmallVec<[u32; 4]>> = Default::default(); for (i, e) in t.edges.iter().enumerate() { if t.ef[i].1 != 2 || t.es[i] > 0.0 { hard.entry(e[0]).or_default().push(e[1]); hard.entry(e[1]).or_default().push(e[0]); } } let masks: Vec<Vec<f32>> = (0..=if hard.is_empty() { 0 } else { start.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(0) as usize }.min(64)).map(across).collect(); let cos = |k: usize, i: usize| (std::f32::consts::TAU * (i % k) as f32 / k as f32).cos();
+    (0..t.nv).into_par_iter().with_min_len(1024).map(|v| {
+        let all = &fan[start[v] as usize..start[v + 1] as usize]; let n = all.len(); if n == 0 { return Mat3::IDENTITY; } let creases: &[u32] = hard.get(&(v as u32)).map_or(&[], |h| h); let edge = |u: u32| p[u as usize] - p[v];
+        // Faces side by side, from one hard edge to the next or all the way round.
+        let mut f: SmallVec<[[u32; 3]; 8]> = SmallVec::new(); let mut first = all[0]; if creases.len() > 1 { for _ in 0..n { if creases.contains(&first[0]) { break; } match all.iter().find(|q| q[2] == first[0]) { Some(q) => first = *q, None => break } } } f.push(first); while f.len() < n { let l = f[f.len() - 1][2]; if creases.len() > 1 && creases.contains(&l) { break; } match all.iter().find(|q| q[0] == l) { Some(q) => f.push(*q), None => break } } let k = f.len(); let last = f[k - 1][2];
+        let (a, b) = if creases.len() < 2 && k == n && last == f[0][0] {
+            let c = cos(k, 1); let w = 1.0 + c + (std::f32::consts::PI / k as f32).cos() * (2.0 * (9.0 + c)).sqrt();
+            let along = |d: usize| f.iter().enumerate().map(|(i, f)| { let q = i + k - d; edge(f[0]) * (w * cos(k, q)) + edge(f[1]) * (cos(k, q) + cos(k, q + 1)) }).sum::<Vec3>(); (along(0), along(1))
+        } else if t.vs[v] > 0.0 || creases.len() > 2 || k == 1 || k >= masks.len() { (edge(f[0][0]), edge(last)) } else {
+            let w = &masks[k]; (edge(f[0][0]) - edge(last), (edge(f[0][0]) + edge(last)) * w[1] + f.iter().enumerate().map(|(i, f)| (if i > 0 { edge(f[0]) * w[1 + i] } else { Vec3::ZERO }) + edge(f[1]) * w[k + 2 + i]).sum::<Vec3>())
+        };
+        let (a, b) = (a.normalize_or_zero(), b.normalize_or_zero()); let c = a.cross(b).normalize_or_zero(); if c == Vec3::ZERO { let n = if a == Vec3::ZERO { Vec3::Z } else { a }; let (x, y) = n.any_orthonormal_pair(); return Mat3::from_cols(n, x, y); } Mat3::from_cols(a, b, c)
+    }).collect()
+}
+/// The smooth surface at a level, with a frame at each vertex that turns and shears as the surface does.
+pub fn surface(m: &Mesh, o: &SubsurfParams) -> Result<(Mesh, Vec<Mat3>)> {
+    let out = subsurf(m, o)?; if o.levels == 0 { return Ok((out, vec![Mat3::IDENTITY; m.verts_len()])); } let (t, control) = refine(base(m, o), m.positions.clone(), o, true); let mut f = frames(&t, &control); let l = layout(m, &t, o.levels);
+    // Where Blender goes deeper before it takes the limit, so do the frames.
+    if o.levels < o.quality { let on = t.unsettled(); if t.any_sharp && on.iter().any(|x| *x) { let (mut s, ids) = t.around(&on); let mut q: Vec<Vec3> = ids.iter().map(|v| control[*v as usize]).collect(); for _ in o.levels..o.quality { q = s.refine_values(&q, true); s = s.refine(); } s.settle(); let g = frames(&s, &q); for (i, v) in ids.iter().enumerate() { if on[*v as usize] { f[*v as usize] = g[i]; } } } }
+    Ok((out, l.verts.par_iter().with_min_len(4096).map(|i| if *i == NONE { Mat3::IDENTITY } else { f[*i as usize] }).collect()))
+}
+
+fn refine<T: Val>(mut t: Topo, mut p: Vec<T>, o: &SubsurfParams, limit: bool) -> (Topo, Vec<T>) { for l in 0..o.levels { if limit && l == o.quality { t.settle(); } p = t.refine_values(&p, !o.simple); t = t.refine(); } if limit && o.levels == o.quality { t.settle(); } (t, p) }
 /// The values at the end of `levels` of refinement, in hierarchy order, with the last level.
-fn run<T: Val>(mut t: Topo, mut p: Vec<T>, o: &SubsurfParams) -> (Topo, Vec<T>) {
+fn run<T: Val>(t: Topo, p: Vec<T>, o: &SubsurfParams) -> (Topo, Vec<T>) {
     let limit = o.limit && !o.simple;
-    for l in 0..o.levels { if limit && l == o.quality { t.settle(); } p = t.refine_values(&p, !o.simple); t = t.refine(); }
-    if !limit { return (t, p); }
-    if o.levels >= o.quality { if o.levels == o.quality { t.settle(); } let p = t.limit(&p); return (t, p); }
+    let (t, p) = refine(t, p, o, limit); if !limit { return (t, p); }
+    if o.levels >= o.quality { let p = t.limit(&p); return (t, p); }
     // Blender evaluates features that are still changing at the quality level: take only the faces round them that far.
     let mut on = t.unsettled(); let rest = t.any_sharp && on.iter().any(|&x| x); let mut out = t.limit(&p);
     if rest {

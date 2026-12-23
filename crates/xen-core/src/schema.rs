@@ -1,6 +1,6 @@
 //! Blender 5.2.1's public property tables (schema/*.json, dumped by tools/dump_schema.py), parsed once.
 use crate::value::PropValue;
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::{collections::{BTreeMap, HashMap}, hash::{BuildHasherDefault, Hasher}, sync::LazyLock};
 
 #[derive(Clone, Debug)]
 pub struct PropDef { pub kind: String, pub default: PropValue, pub items: Vec<String>, pub target: Option<String>, pub readonly: bool }
@@ -60,7 +60,18 @@ fn nodes(s: &str) -> Table {
 /// `path` is "<table>/<type>".
 pub fn type_def(path: &str) -> Option<&'static TypeDef> { let (t, k) = path.split_once('/')?; TABLES.get(t)?.get(k) }
 pub fn type_names(table: &str) -> Vec<&'static str> { TABLES.get(table).into_iter().flat_map(|t| t.keys().map(|k| k.as_str())).collect() }
-pub fn prop(path: &str, key: &str) -> Option<&'static PropDef> { type_def(path)?.props.get(key) }
+/// Every property by type path and name in one table: this is asked for each time a stored setting is at its default.
+static PROPS: LazyLock<HashMap<(&'static str, &'static str), &'static PropDef, BuildHasherDefault<Words>>> = LazyLock::new(|| TABLES.iter().flat_map(|(t, types)| types.iter().flat_map(move |(k, d)| { let path: &'static str = format!("{t}/{k}").leak(); d.props.iter().map(move |(n, p)| ((path, n.as_str()), p)) })).collect());
+/// A quick hash for tables that only we fill: text and numbers eight bytes at a time.
+#[derive(Default)]
+pub struct Words(u64);
+impl Words { fn mix(&mut self, w: u64) { self.0 = (self.0.rotate_left(23) ^ w).wrapping_mul(0x9e37_79b9_7f4a_7c15); } }
+impl Hasher for Words {
+    fn write(&mut self, b: &[u8]) { let mut c = b.chunks_exact(8); for w in &mut c { self.mix(u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]])); } let r = c.remainder(); if !r.is_empty() { self.mix(r.iter().fold(r.len() as u64, |a, x| a << 8 | *x as u64)); } }
+    fn write_u8(&mut self, _: u8) {}
+    fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
+}
+pub fn prop(path: &str, key: &str) -> Option<&'static PropDef> { PROPS.get(&(path, key)).copied() }
 pub fn default_of(path: &str, key: &str) -> Option<&'static PropValue> { prop(path, key).map(|p| &p.default) }
 
 /// " (did you mean 'x'?)", or an empty string.

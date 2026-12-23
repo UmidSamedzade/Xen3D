@@ -60,7 +60,10 @@ class Curves(Blocks):
     def __init__(self, what, kinds, rna): super().__init__('Curve', what, rna); self._kinds = kinds
     def _hs(self): return [h for h in S.doc.list('Curve') if X.Struct(S.doc, h)._get('kind') in self._kinds]
     def _named(self, k): h = S.doc.find('Curve', k); return wrap(S.doc, h) if h in self._hs() else None
-    def new(self, name, type=None): return wrap(S.doc, S.doc.create('Curve', name, 'HAIR' if 'HAIR' in self._kinds else type))
+    def new(self, name, type=None):
+        c = wrap(S.doc, S.doc.create('Curve', name, 'HAIR' if 'HAIR' in self._kinds else type))
+        if type == 'SURFACE': c._set('resolution_u', 4); c._set('resolution_v', 4)
+        return c
 class Textures(Blocks):
     def new(self, name, type):
         from ._rna import _TEX
@@ -95,9 +98,15 @@ class Texts(bpy_prop_collection):
     def load(self, filepath, internal=False): from .path import abspath; t = self.new(os.path.basename(filepath)); t.from_string(open(abspath(filepath), encoding='utf-8').read()); return t
 class Scenes(bpy_prop_collection):
     _what = 'BlendDataScenes'
-    def _items(self): return [S.scene()]
-    def new(self, name): raise X.Error('not supported by Xen3D: more than one scene in a file; save each as its own file')
-    def remove(self, *a, **k): raise RuntimeError('Error: the last scene cannot be removed')
+    def __len__(self): return len(S.doc.scenes()[0])
+    def _names(self): return [n for _u, n in S.doc.scenes()[0]]
+    def _items(self): return [S.scene(u) for u, _n in S.doc.scenes()[0]]
+    def new(self, name): return S.scene(S.doc.scene_new(name))
+    def remove(self, scene, do_unlink=True, do_id_user=True, do_ui_user=True):
+        _need(scene, 'Scene', 'BlendDataScenes.remove()'); current = S.doc.current_scene()
+        if len(self) < 2: raise RuntimeError(f"Error: Scene '{scene.name}' is the last scene, it cannot be removed")
+        if scene._scene == current: S.activate(next(u for u, _n in S.doc.scenes()[0] if u != current))
+        S._by_scene.pop(scene._scene, None); S.doc.scene_remove(scene._scene); S.touch()
 class ShapeKeys(bpy_prop_collection):
     _what = 'BlendDataShapeKeys'
     def _items(self): return [m.shape_keys for m in data.meshes if m.shape_keys]

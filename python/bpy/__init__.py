@@ -3,7 +3,7 @@ import _xen3d as _X
 from . import _rna, _state
 def _notice(owner, name): _rna.notice(owner, name)
 _X.set_hooks(_rna.wrap, _notice)
-from . import _data, _geo
+from . import _data, _blocks, _geo
 from . import app, path, props, types, utils, msgbus, ops
 from ._scene import context
 from ._blenddata import data

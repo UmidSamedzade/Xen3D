@@ -71,5 +71,5 @@ def save_file(path, copy=False, remap=True):
     os.makedirs(new, exist_ok=True); S.save_state(); X.doc_save(S.doc, out)
     if copy:
         for i, p in moved: i.filepath = p
-    else: S.doc.filepath = out; S.shown_path = full
+    else: S.doc.filepath = out; S.shown_path = full; X.sim_save(S.doc)
     app.handlers._run('save_post', full); return out

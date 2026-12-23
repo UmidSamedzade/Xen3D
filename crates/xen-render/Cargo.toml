@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 xen-core.workspace = true
 xen-mesh.workspace = true
 xen-shade.workspace = true
@@ -13,5 +14,4 @@ glam.workspace = true
 bytemuck.workspace = true
 indexmap.workspace = true
 [dev-dependencies]
-serde_json.workspace = true
 image.workspace = true

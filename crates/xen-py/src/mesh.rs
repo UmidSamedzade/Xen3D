@@ -18,7 +18,7 @@ pub fn get(o: &Bound<'_, PyAny>) -> PyResult<Arc<Mesh>> {
 pub fn edit<T>(o: &Bound<'_, PyAny>, f: impl FnOnce(&mut Mesh) -> PyResult<T>) -> PyResult<T> {
     if let Ok(m) = o.cast::<MeshData>() { return f(Arc::make_mut(&mut lock(&m.get().m))); }
     let s = o.cast::<Struct>().map_err(|_| PyTypeError::new_err(format!("expected a mesh, not {}", crate::mu::type_name(o))))?.get();
-    let mut st = s.doc.get().write(); s.check(&st)?; let Some(DataRef::Mesh(i)) = s.id else { return Err(PyTypeError::new_err("expected a mesh")) };
+    let mut st = s.doc.get().write(); s.check(&st)?; if let Some(DataRef::Block(i)) = s.id { return crate::blocks::edit(st.doc.blocks.get_mut(i).ok_or_else(|| PyReferenceError::new_err("this data has been removed"))?, f); } let Some(DataRef::Mesh(i)) = s.id else { return Err(PyTypeError::new_err("expected a mesh")) };
     f(st.doc.mesh_mut(i).ok_or_else(|| PyReferenceError::new_err("the mesh has been removed"))?)
 }
 
@@ -276,6 +276,10 @@ fn material_slots(m: &Bound<'_, PyAny>, set: Option<Vec<Option<i64>>>) -> PyResu
     let list = |v: &[Option<Id<Material>>]| v.iter().map(|x| x.map(|i| handle(DataRef::Material(i)))).collect::<Vec<_>>();
     if let Ok(s) = m.cast::<Struct>() && let Some(DataRef::Curve(c)) = s.get().id {
         let mut st = s.get().doc.get().write(); s.get().check(&st)?; let c = st.doc.curves.get_mut(c).ok_or_else(|| PyReferenceError::new_err("the curve has been removed"))?; if let Some(v) = set { c.materials = v; }
+        return Ok(list(&c.materials));
+    }
+    if let Ok(s) = m.cast::<Struct>() && let Some(DataRef::Block(c)) = s.get().id {
+        let mut st = s.get().doc.get().write(); s.get().check(&st)?; let c = st.doc.blocks.get_mut(c).ok_or_else(|| PyReferenceError::new_err("this data has been removed"))?; if let Some(v) = set { c.materials = v; }
         return Ok(list(&c.materials));
     }
     if let Some(v) = set { edit(m, |m| { m.materials = v; Ok(()) })?; }

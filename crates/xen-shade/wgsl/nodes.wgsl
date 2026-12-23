@@ -194,6 +194,25 @@ fn n_curves(f: f32, c: vec3<f32>, lo: f32, hi: f32, base: u32, size: u32, extrap
   let p = (c - v3(lo)) / (hi - lo);
   return (1.0 - f) * c + f * vec3<f32>(ramp1(base, size, 4u, p.x, true, extrapolate), ramp1(base + 1u, size, 4u, p.y, true, extrapolate), ramp1(base + 2u, size, 4u, p.z, true, extrapolate));
 }
+// Light distribution of a lamp (Cycles kernel/util/ies.h, Apache-2.0): turns, angles, then the light of every turn.
+fn ies_down(at: u32, i: u32, n: u32, t: f32, low: bool) -> f32 {
+  let b = xen_ramp(at + i); let c = xen_ramp(at + i + 1u); var a = b; var d = c;
+  if (i > 0u) { a = xen_ramp(at + i - 1u); } else if (low) { a = c; }
+  if (i + 2u < n) { d = xen_ramp(at + i + 2u); }
+  return ies_cubic(a, b, c, d, t);
+}
+fn ies_cubic(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 { return 0.5 * (((d + 3.0 * (b - c) - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d)) * t + (c - a)) * t + b; }
+fn n_ies(p: vec3<f32>, strength: f32, base: u32) -> f32 {
+  let l = length(p); if (!(l > 0.0)) { return 0.0; } let v = acos(clamp(-p.z / l, -1.0, 1.0)); let h = atan2(p.x, p.y) + 3.1415927;
+  let nh = u32(xen_ramp(base)); let nv = u32(xen_ramp(base + 1u)); let ha = base + 2u; let va = ha + nh; let low = xen_ramp(va);
+  if (v < low || v >= xen_ramp(va + nv - 1u) || h < xen_ramp(ha) || h >= xen_ramp(ha + nh - 1u)) { return 0.0; }
+  var i = 0u; var top = nh - 1u; for (var k = 0u; k < 32u; k++) { if (top - i <= 1u) { break; } let m = (i + top) / 2u; if (xen_ramp(ha + m) < h) { i = m; } else { top = m; } }
+  var j = 0u; top = nv - 1u; for (var k = 0u; k < 32u; k++) { if (top - j <= 1u) { break; } let m = (j + top) / 2u; if (xen_ramp(va + m) < v) { j = m; } else { top = m; } }
+  let s = (h - xen_ramp(ha + i)) / (xen_ramp(ha + i + 1u) - xen_ramp(ha + i)); let t = (v - xen_ramp(va + j)) / (xen_ramp(va + j + 1u) - xen_ramp(va + j)); let at = va + nv; let w = low < 1e-7;
+  let b = ies_down(at + i * nv, j, nv, t, w); let c = ies_down(at + (i + 1u) * nv, j, nv, t, w); var a = b; var d = b;
+  if (i > 0u) { a = ies_down(at + (i - 1u) * nv, j, nv, t, w); } if (i + 2u < nh) { d = ies_down(at + (i + 2u) * nv, j, nv, t, w); }
+  return strength * max(ies_cubic(a, b, c, d, s), 0.0);
+}
 fn n_float_curve(f: f32, x: f32, lo: f32, hi: f32, base: u32, size: u32, extrapolate: bool) -> f32 { return (1.0 - f) * x + f * ramp1(base, size, 1u, (x - lo) / (hi - lo), true, extrapolate); }
 
 // kind: 0 point, 1 texture, 2 vector, 3 normal.

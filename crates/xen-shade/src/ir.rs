@@ -23,6 +23,8 @@ pub enum Ask { /// [ox, oy]
     Ao, /// [radius register, samples]
     Bevel, /// [size register, pixels, ox, oy]
     Wireframe,
+    /// [from, direction, longest, only_local, ox, oy] -> hit or not, whether it is the same object, distance, normal
+    Raycast,
     /// [value register]: sets `Closures::normal`.
     SetNormal }
 impl Ask {
@@ -31,11 +33,11 @@ impl Ask {
         use Ask::*;
         match self {
             Position | Normal | Ng | Incoming | Dpdu | Dpdv | Dpdx | Dpdy | Bevel => &[("", 3)], RayLength | Flags | RayDepth | DiffuseDepth | GlossyDepth | TransparentDepth | TransmissionDepth | Ao | Wireframe => &[("", 1)],
-            Uv => &[("", 2)], Attribute | Texture => &[("", 4)], ToWorld | ToObject | OtherToObject | ToCamera | CameraToWorld | ToWindow => &[("a", 4), ("b", 4), ("c", 4)], ObjectProps => &[("a", 4), ("b", 1), ("c", 1)], SetNormal => &[],
+            Raycast => &[("hit", 1), ("own", 1), ("distance", 1), ("normal", 3)], Uv => &[("", 2)], Attribute | Texture => &[("", 4)], ToWorld | ToObject | OtherToObject | ToCamera | CameraToWorld | ToWindow => &[("a", 4), ("b", 4), ("c", 4)], ObjectProps => &[("a", 4), ("b", 1), ("c", 1)], SetNormal => &[],
         }
     }
     /// Which arguments are registers, by their width (0: an immediate).
-    pub fn args(self) -> &'static [usize] { use Ask::*; match self { Position | Uv => &[0, 0], Attribute => &[0, 0, 0], Texture => &[0, 2], OtherToObject => &[0], Ao => &[3, 1, 0, 0, 0], Bevel => &[1, 0], Wireframe => &[1, 0, 0, 0], SetNormal => &[3], _ => &[] } }
+    pub fn args(self) -> &'static [usize] { use Ask::*; match self { Position | Uv => &[0, 0], Attribute => &[0, 0, 0], Texture => &[0, 2], OtherToObject => &[0], Ao => &[3, 1, 0, 0, 0], Bevel => &[1, 0], Wireframe => &[1, 0, 0, 0], Raycast => &[3, 3, 1, 0, 0, 0], SetNormal => &[3], _ => &[] } }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

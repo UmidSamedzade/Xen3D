@@ -19,6 +19,11 @@ pub struct Info {
     pub bump_correction: bool,
     /// Bit k: the program can make closures of kind k (`kind::*`).
     pub kinds: u64,
+    /// A surface whose material also has a volume (`compile_volume`); `hollow`: it has nothing but the volume, so rays go through as if
+    /// nothing were there.
+    pub volume: bool, pub hollow: bool,
+    /// The outcome depends on where the point is, apart from attributes.
+    pub uses_position: bool,
 }
 
 /// A typed straight-line program over f32, vec3 and vec4. The same input always gives the same program.
@@ -91,6 +96,8 @@ fn ask<const L: usize>(q: Ask, a: &[u32], to: usize, r: &mut [[f32; L]], host: &
         Ask::Ao => { let (v, d): ([[f32; L]; 3], _) = (rt::get(r, a[0]), r[a[1] as usize]); fill(r, to, hits, |l, h| [host.ao(h, Vec3::new(v[0][l], v[1][l], v[2][l]), d[l], a[2], a[3] != 0, a[4] != 0)]) }
         Ask::Bevel => { let d = r[a[0] as usize]; fill(r, to, hits, |l, h| host.bevel(h, d[l], a[1]).to_array()) }
         Ask::Wireframe => { let d = r[a[0] as usize]; let o = Vec2::new(imm(2), imm(3)); fill(r, to, hits, |l, h| [host.wireframe(h, d[l], a[1] != 0, o) as u32 as f32]) }
+        Ask::Raycast => { let (p, d): ([[f32; L]; 3], [[f32; L]; 3]) = (rt::get(r, a[0]), rt::get(r, a[1])); let far = r[a[2] as usize]; let v = |v: &[[f32; L]; 3], l: usize| Vec3::new(v[0][l], v[1][l], v[2][l]); let bump = imm(4) != 0.0 || imm(5) != 0.0;
+            fill(r, to, hits, |l, h| match host.raycast(h, v(&p, l), v(&d, l), far[l], a[3] != 0, bump) { Some((t, own, n)) => [1.0, own as u32 as f32, t, n.x, n.y, n.z], None => [0.0, 0.0, far[l], 0.0, 0.0, 0.0] }) }
         Ask::SetNormal => { let v: [[f32; L]; 3] = rt::get(r, a[0]); for (l, o) in out.iter_mut().enumerate() { o.normal = Vec3::new(v[0][l], v[1][l], v[2][l]); } }
     }
 }

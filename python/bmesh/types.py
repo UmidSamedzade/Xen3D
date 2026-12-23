@@ -119,6 +119,8 @@ class BMEdge(_Elem):
 
 class BMFace(_Elem):
     __slots__ = (); _d = 2; _hid = '_xen:if'; _sel = '.select_poly'; _hide = '.hide_poly'; _tag = '_xen:tf'
+    uv_select = property(lambda self: self._flag('.uv_select_face'), lambda self, v: self._put('.uv_select_face', v))
+    def uv_select_set(self, v): self.uv_select = v; [l.uv_select_edge_set(v) for l in self.loops]
     verts = property(lambda self: _Seq(self._near('fv', 0))); edges = property(lambda self: _Seq(self._near('fe', 1))); loops = property(lambda self: _Seq(self._near('fl', 3)))
     @property
     def normal(self): return Vector(self._live().face_info(self._i)[0])
@@ -147,6 +149,9 @@ class BMLoop(_Elem):
     def calc_normal(self): c = self.vert.co; n = (c - self.link_loop_prev.vert.co).cross(self.link_loop_next.vert.co - c); return n.normalized() if n.length else self.face.normal
     def calc_tangent(self): c = self.vert.co; d = (self.link_loop_prev.vert.co - c).normalized() + (self.link_loop_next.vert.co - c).normalized(); return d.normalized()
     is_convex = property(lambda self: self.calc_normal().dot(self.face.normal) > 0)
+    uv_select_vert = property(lambda self: self._flag('.uv_select_vert'), lambda self, v: self._put('.uv_select_vert', v)); uv_select_edge = property(lambda self: self._flag('.uv_select_edge'), lambda self, v: self._put('.uv_select_edge', v))
+    def uv_select_vert_set(self, v): self.uv_select_vert = v
+    def uv_select_edge_set(self, v): self.uv_select_edge = v; self.uv_select_vert = self.link_loop_next.uv_select_vert = v
 _KINDS = (BMVert, BMEdge, BMFace, BMLoop)
 
 

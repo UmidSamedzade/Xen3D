@@ -24,7 +24,7 @@ fn cons_mut<'a>(d: &'a mut Document, id: Option<DataRef>, loc: &Loc) -> PyResult
 #[pyfunction] fn constraint_new(o: &Bound<'_, Struct>, kind: &str) -> PyResult<String> {
     let schema = format!("constraints/{kind}"); if xen_core::schema::type_def(&schema).is_none() { return Err(PyTypeError::new_err(format!("constraint type '{kind}' is not one of {}", xen_core::schema::type_names("constraints").join(", ")))); }
     let base = xen_core::schema::default_of(&schema, "name").and_then(|n| n.as_str()).unwrap_or(kind).to_string();
-    write(o, |d, id, l| { let c = cons_mut(d, id, l)?; let n = unique_name(&base, |s| c.iter().any(|c| c.name == s)); c.push(Constraint { name: n.clone(), kind: kind.into(), mute: false, influence: 1.0, props: PropBag::new(schema), targets: vec![] }); Ok(n) })
+    write(o, |d, id, l| { let c = cons_mut(d, id, l)?; let n = unique_name(&base, |s| c.iter().any(|c| c.name == s)); let mut props = PropBag::new(schema); if kind == "CHILD_OF" && matches!(l, Loc::PoseBone(_)) { props.set("owner_space", PropValue::Str("POSE".into())).map_err(err)?; } c.push(Constraint { name: n.clone(), kind: kind.into(), mute: false, influence: 1.0, props, targets: vec![] }); Ok(n) })
 }
 #[pyfunction] fn constraint_remove(o: &Bound<'_, Struct>, name: &str) -> PyResult<()> { write(o, |d, id, l| { let c = cons_mut(d, id, l)?; let n = c.len(); c.retain(|c| c.name != name); if c.len() == n { return Err(PyRuntimeError::new_err(format!("constraint '{name}' not found"))); } Ok(()) }) }
 #[pyfunction] fn constraint_move(o: &Bound<'_, Struct>, from: usize, to: usize) -> PyResult<()> { write(o, |d, id, l| { let c = cons_mut(d, id, l)?; if from >= c.len() || to >= c.len() { return Err(PyRuntimeError::new_err("constraint index out of range")); } let x = c.remove(from); c.insert(to, x); Ok(()) }) }
@@ -99,7 +99,7 @@ fn arm_mut(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Armature> { m
 #[pyfunction] fn bone_rename(a: &Bound<'_, Struct>, name: &str, to: &str) -> PyResult<String> {
     write(a, |d, id, _| {
         let Some(DataRef::Armature(aid)) = id else { return Err(PyTypeError::new_err("expected an armature")) }; let a = arm_mut(d, id)?; let n = unique_name(to, |s| s != name && a.bones.iter().any(|b| b.name == s)); if n == name { return Ok(n); }
-        for b in &mut a.bones { if b.name == name { b.name.clone_from(&n); } if b.parent.as_deref() == Some(name) { b.parent = Some(n.clone()); } }
+        for b in &mut a.bones { if b.name == name { b.name.clone_from(&n); } if b.parent.as_deref() == Some(name) { b.parent = Some(n.clone()); } for k in ["bbone_custom_handle_start", "bbone_custom_handle_end"] { if b.props.str(k) == name { b.props.set_raw(k, n.as_str()); } } }
         let users: Vec<Id<Object>> = d.objects.iter().filter(|o| o.1.data == ObjectData::Armature(aid)).map(|o| o.0).collect(); let mut meshes = vec![]; let (q, r) = (format!("bones[\"{name}\"]"), format!("bones[\"{n}\"]"));
         let fix = |c: &mut Constraint| { if c.props.object("target").is_some_and(|t| users.contains(&t)) && c.props.str("subtarget") == name { c.props.set_raw("subtarget", n.as_str()); } if c.props.object("pole_target").is_some_and(|t| users.contains(&t)) && c.props.str("pole_subtarget") == name { c.props.set_raw("pole_subtarget", n.as_str()); } for t in &mut c.targets { if t.object.is_some_and(|o| users.contains(&o)) && t.bone == name { t.bone.clone_from(&n); } } };
         let mut actions = vec![];
@@ -135,27 +135,28 @@ fn arm_mut(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Armature> { m
 #[pyfunction] fn curve_list(a: &Bound<'_, Struct>) -> PyResult<Vec<(String, u32, String, String)>> { read(a, |d, id, _| Ok(action(d, id).ok_or_else(gone)?.curves.iter().map(|c| (c.data_path.clone(), c.array_index, c.group.clone(), c.slot.clone())).collect())) }
 #[pyfunction] fn curve_new(a: &Bound<'_, Struct>, path: &str, index: u32, group: &str, slot: &str) -> PyResult<usize> { write(a, |d, id, _| { let c = &mut action_mut(d, id).ok_or_else(gone)?.curves; if c.iter().any(|c| c.data_path == path && c.array_index == index && c.slot == slot) { return Err(PyRuntimeError::new_err(format!("F-Curve '{path}[{index}]' already exists"))); } c.push(FCurve { data_path: path.into(), array_index: index, group: group.into(), slot: slot.into(), extrapolation: "CONSTANT".into(), mute: false, keys: vec![], cycles: false, ..Default::default() }); Ok(c.len() - 1) }) }
 #[pyfunction] fn curve_remove(a: &Bound<'_, Struct>, i: usize) -> PyResult<()> { write(a, |d, id, _| { let c = &mut action_mut(d, id).ok_or_else(gone)?.curves; if i < c.len() { c.remove(i); } Ok(()) }) }
-fn curve_of<'a>(d: &'a mut Document, id: Option<DataRef>, loc: &Loc) -> PyResult<&'a mut FCurve> { let Loc::FCurve(i) = loc else { return Err(PyTypeError::new_err("expected an F-Curve")) }; action_mut(d, id).and_then(|a| a.curves.get_mut(*i)).ok_or_else(gone) }
 /// Sets a key at `frame` (replacing one there) and returns its position.
 #[pyfunction]
 #[pyo3(signature = (c, frame, value, interpolation="BEZIER", handle="AUTO_CLAMPED"))]
 fn key_insert(c: &Bound<'_, Struct>, frame: f32, value: f32, interpolation: &str, handle: &str) -> PyResult<usize> {
-    write(c, |d, id, l| {
-        let c = curve_of(d, id, l)?; let at = c.keys.partition_point(|k| k.frame < frame - 0.01);
+    write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { let at = c.keys.partition_point(|k| k.frame < frame - 0.01);
         if let Some(k) = c.keys.get_mut(at).filter(|k| (k.frame - frame).abs() <= 0.01) { let dy = value - k.value; k.value = value; k.handle_left[1] += dy; k.handle_right[1] += dy; }
-        else { let interpolation = if at > 0 { c.keys[at - 1].interpolation.clone() } else { interpolation.into() }; c.keys.insert(at, Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation, easing: "AUTO".into(), handle_left_type: handle.into(), handle_right_type: handle.into() }); }
+        else { let interpolation = if at > 0 { c.keys[at - 1].interpolation.clone() } else { interpolation.into() }; c.keys.insert(at, Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation, easing: "AUTO".into(), handle_left_type: handle.into(), handle_right_type: handle.into(), more: KeyMore { select: 7, ..Default::default() }, ..Default::default() }); }
         xen_anim::recalc_handles(c); Ok(at)
-    })
+    }))
 }
 /// Adds `n` blank keys at the end, as `keyframe_points.add`.
-#[pyfunction] fn keys_add(c: &Bound<'_, Struct>, n: usize) -> PyResult<()> { write(c, |d, id, l| { let c = curve_of(d, id, l)?; for _ in 0..n { c.keys.push(Keyframe { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "FREE".into(), handle_right_type: "FREE".into() }); } Ok(()) }) }
-#[pyfunction] fn key_remove_at(c: &Bound<'_, Struct>, i: usize) -> PyResult<()> { write(c, |d, id, l| { let c = curve_of(d, id, l)?; if i < c.keys.len() { c.keys.remove(i); } Ok(()) }) }
-#[pyfunction] fn curve_update(c: &Bound<'_, Struct>) -> PyResult<()> { write(c, |d, id, l| { let c = curve_of(d, id, l)?; c.keys.sort_by(|a, b| a.frame.total_cmp(&b.frame)); xen_anim::recalc_handles(c); Ok(()) }) }
-#[pyfunction] fn curve_eval(c: &Bound<'_, Struct>, frame: f32) -> PyResult<f32> { read(c, |d, id, l| { let Loc::FCurve(i) = l else { return Err(PyTypeError::new_err("expected an F-Curve")) }; Ok(xen_anim::eval_fcurve(action(d, id).and_then(|a| a.curves.get(*i)).ok_or_else(gone)?, frame)) }) }
+#[pyfunction] fn keys_add(c: &Bound<'_, Struct>, n: usize) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { for _ in 0..n { c.keys.push(Keyframe { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), ..Default::default() }); } Ok(()) })) }
+#[pyfunction] fn key_remove_at(c: &Bound<'_, Struct>, i: usize) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { if i < c.keys.len() { c.keys.remove(i); } Ok(()) })) }
+/// Sorts the keys and lays their handles. With `merge` the last of keys on one frame stays.
+#[pyfunction]
+#[pyo3(signature = (c, merge=false))]
+fn curve_update(c: &Bound<'_, Struct>, merge: bool) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { c.keys.sort_by(|a, b| a.frame.total_cmp(&b.frame)); if merge { c.keys.dedup_by(|b, a| { let s = b.frame - a.frame <= 0.01; if s { std::mem::swap(a, b); } s }); } xen_anim::recalc_handles(c); Ok(()) })) }
+#[pyfunction] fn curve_eval(c: &Bound<'_, Struct>, frame: f32) -> PyResult<f32> { read(c, |d, id, l| match l { Loc::FCurve(i) => Ok(xen_anim::eval_fcurve(action(d, id).and_then(|a| a.curves.get(*i)).ok_or_else(gone)?, frame)), l => Ok(xen_anim::eval_fcurve(&crate::anim::at_of(l).and_then(|a| crate::anim::curve(d, id, &a)).ok_or_else(gone)?, frame)) }) }
 /// All keys as a flat list of frame, value pairs; pass values to overwrite them.
 #[pyfunction]
 #[pyo3(signature = (c, set=None))]
-fn key_values(c: &Bound<'_, Struct>, set: Option<Vec<f32>>) -> PyResult<Vec<f32>> { write(c, |d, id, l| { let c = curve_of(d, id, l)?; if let Some(v) = set { if v.len() != c.keys.len() * 2 { return Err(PyTypeError::new_err(format!("{} values for {} keys", v.len(), c.keys.len()))); } for (k, x) in c.keys.iter_mut().zip(v.as_chunks::<2>().0) { [k.frame, k.value] = *x; } } Ok(c.keys.iter().flat_map(|k| [k.frame, k.value]).collect()) }) }
+fn key_values(c: &Bound<'_, Struct>, set: Option<Vec<f32>>) -> PyResult<Vec<f32>> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { if let Some(v) = set { if v.len() != c.keys.len() * 2 { return Err(PyTypeError::new_err(format!("{} values for {} keys", v.len(), c.keys.len()))); } for (k, x) in c.keys.iter_mut().zip(v.as_chunks::<2>().0) { [k.frame, k.value] = *x; } } Ok(c.keys.iter().flat_map(|k| [k.frame, k.value]).collect()) })) }
 /// The datablock's action; pass a handle to assign one, 0 or less to clear it.
 #[pyfunction]
 #[pyo3(signature = (s, set=None, slot=None))]
@@ -165,7 +166,10 @@ fn anim_action(s: &Bound<'_, Struct>, set: Option<i64>, slot: Option<String>) ->
 }
 /// (path, index) of every driver.
 #[pyfunction] fn driver_list(s: &Bound<'_, Struct>) -> PyResult<Vec<(String, u32)>> { read(s, |d, id, _| Ok(anim_ref(d, id).map(|a| a.drivers.iter().map(|d| (d.data_path.clone(), d.array_index)).collect()).unwrap_or_default())) }
-#[pyfunction] fn driver_new(s: &Bound<'_, Struct>, path: &str, index: u32) -> PyResult<usize> { write(s, |d, id, _| { let a = anim_mut(d, id).ok_or_else(|| PyTypeError::new_err("this datablock cannot have drivers"))?; if let Some(i) = a.drivers.iter().position(|d| d.data_path == path && d.array_index == index) { return Ok(i); } a.drivers.push(Driver { data_path: path.into(), array_index: index, kind: "SCRIPTED".into(), expression: String::new(), vars: vec![], keys: vec![], polynomial: vec![0.0, 1.0], mute: false, ..Default::default() }); Ok(a.drivers.len() - 1) }) }
+/// A driver for a property; the one it has, unless `again` asks for a second.
+#[pyfunction]
+#[pyo3(signature = (s, path, index, again=false))]
+fn driver_new(s: &Bound<'_, Struct>, path: &str, index: u32, again: bool) -> PyResult<usize> { write(s, |d, id, _| { let a = anim_mut(d, id).ok_or_else(|| PyTypeError::new_err("this datablock cannot have drivers"))?; if !again && let Some(i) = a.drivers.iter().position(|d| d.data_path == path && d.array_index == index) { return Ok(i); } a.drivers.push(Driver { data_path: path.into(), array_index: index, kind: "SCRIPTED".into(), expression: String::new(), vars: vec![], keys: crate::anim::plain_line(), polynomial: vec![], mute: false, ..Default::default() }); Ok(a.drivers.len() - 1) }) }
 #[pyfunction] fn driver_remove(s: &Bound<'_, Struct>, i: usize) -> PyResult<()> { write(s, |d, id, _| { let a = anim_mut(d, id).ok_or_else(gone)?; if i < a.drivers.len() { a.drivers.remove(i); } Ok(()) }) }
 #[pyfunction]
 #[pyo3(signature = (s, i, add=false, remove=None))]
@@ -176,13 +180,13 @@ fn driver_vars(s: &Bound<'_, Struct>, i: usize, add: bool, remove: Option<usize>
 
 // ---- curves ----
 fn cv(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Curve> { match id { Some(DataRef::Curve(i)) => d.curves.get_mut(i).ok_or_else(gone), _ => Err(PyTypeError::new_err("expected a curve")) } }
-fn point(w: f32) -> SplinePoint { SplinePoint { co: Vec3::ZERO, handle_left: Vec3::ZERO, handle_right: Vec3::ZERO, handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w, radius: 1.0, tilt: 0.0 } }
-#[pyfunction] fn spline_new(c: &Bound<'_, Struct>, kind: &str) -> PyResult<usize> { write(c, |d, id, _| { let c = cv(d, id)?; c.splines.push(Spline { kind: kind.into(), points: vec![point(0.0)], cyclic: false, order: 4, use_endpoint: false, use_bezier: false, resolution: 12, smooth: true, material_index: 0 }); Ok(c.splines.len() - 1) }) }
+fn point(w: f32) -> SplinePoint { SplinePoint { co: Vec3::ZERO, handle_left: Vec3::ZERO, handle_right: Vec3::ZERO, handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w, radius: 1.0, tilt: 0.0, flags: 0 } }
+#[pyfunction] fn spline_new(c: &Bound<'_, Struct>, kind: &str) -> PyResult<usize> { write(c, |d, id, _| { let c = cv(d, id)?; let of = c.kind == "SURFACE"; c.splines.push(Spline { kind: kind.into(), points: vec![point(0.0)], cyclic: false, order: 4, use_endpoint: false, use_bezier: false, resolution: if of { 4 } else { 12 }, smooth: true, material_index: 0, across: of.then(Default::default) }); Ok(c.splines.len() - 1) }) }
 #[pyfunction] fn spline_remove(c: &Bound<'_, Struct>, i: Option<usize>) -> PyResult<()> { write(c, |d, id, _| { let c = cv(d, id)?; match i { Some(i) if i < c.splines.len() => { c.splines.remove(i); } Some(_) => return Err(PyIndexError::new_err("no such spline")), None => c.splines.clear() } Ok(()) }) }
 #[pyfunction] fn spline_kinds(c: &Bound<'_, Struct>) -> PyResult<Vec<(String, usize)>> { write(c, |d, id, _| Ok(cv(d, id)?.splines.iter().map(|s| (s.kind.clone(), s.points.len())).collect())) }
 #[pyfunction] fn points_add(c: &Bound<'_, Struct>, i: usize, n: usize) -> PyResult<()> { write(c, |d, id, _| { let s = cv(d, id)?.splines.get_mut(i).ok_or_else(gone)?; let k = s.points.len() + n; s.points.resize(k, point(0.0)); Ok(()) }) }
 /// Strands: replaces a hair curve's splines by `sizes` points each. Positions are flat xyz, radii one a point.
-#[pyfunction] fn curves_fill(c: &Bound<'_, Struct>, sizes: Vec<usize>, co: &Bound<'_, PyAny>, radius: &Bound<'_, PyAny>, kind: &str) -> PyResult<()> { let (p, r) = (crate::mesh::to_v3(&crate::mesh::take_f32(co)?), crate::mesh::take_f32(radius)?); let n: usize = sizes.iter().sum(); if p.len() != n || r.len() != n { return Err(PyValueError::new_err(format!("{} positions and {} radii for {n} points", p.len(), r.len()))); } write(c, |d, id, _| { let c = cv(d, id)?; let mut k = 0; c.splines = sizes.iter().map(|&n| { let points = (k..k + n).map(|i| SplinePoint { co: p[i], radius: r[i], ..point(1.0) }).collect(); k += n; Spline { kind: kind.into(), points, cyclic: false, order: 4, use_endpoint: true, use_bezier: false, resolution: 12, smooth: true, material_index: 0 } }).collect(); Ok(()) }) }
+#[pyfunction] fn curves_fill(c: &Bound<'_, Struct>, sizes: Vec<usize>, co: &Bound<'_, PyAny>, radius: &Bound<'_, PyAny>, kind: &str) -> PyResult<()> { let (p, r) = (crate::mesh::to_v3(&crate::mesh::take_f32(co)?), crate::mesh::take_f32(radius)?); let n: usize = sizes.iter().sum(); if p.len() != n || r.len() != n { return Err(PyValueError::new_err(format!("{} positions and {} radii for {n} points", p.len(), r.len()))); } write(c, |d, id, _| { let c = cv(d, id)?; let mut k = 0; c.splines = sizes.iter().map(|&n| { let points = (k..k + n).map(|i| SplinePoint { co: p[i], radius: r[i], ..point(1.0) }).collect(); k += n; Spline { kind: kind.into(), points, cyclic: false, order: 4, use_endpoint: true, use_bezier: false, resolution: 12, smooth: true, material_index: 0, across: None } }).collect(); Ok(()) }) }
 
 /// A named array of a hair curves block. `kind` is "<POINT|CURVE> <type>"; empty removes it; without values it only reads.
 #[pyfunction]

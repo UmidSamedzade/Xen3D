@@ -17,6 +17,9 @@ impl Dom {
 }
 pub fn dom_of(d: Domain, curves: bool) -> Dom { match d { Domain::Point => Dom::Point, Domain::Edge => Dom::Edge, Domain::Face => if curves { Dom::Curve } else { Dom::Face }, Domain::Corner => Dom::Corner } }
 pub type Attrs = IndexMap<String, Attribute>;
+/// What a document's splines have and nodes only pass on: which points are chosen, and the other direction of a surface.
+pub const FLAGS: &str = ".flags";
+pub const ACROSS: &str = ".across";
 
 #[derive(Clone, Debug, Default)]
 pub struct Geo { pub name: String, pub mesh: Option<Arc<Mesh>>, pub curves: Option<Arc<Curves>>, /// Vertices only, sizes in "radius".
@@ -83,7 +86,9 @@ impl Curves {
     pub fn from_core(c: &Curve) -> Curves {
         let n = c.points_len(); let mut o = Curves { offsets: Vec::with_capacity(c.splines.len() + 1), positions: Vec::with_capacity(n), attributes: Default::default(), materials: c.materials.clone() }; o.offsets.push(0);
         for s in &c.splines { o.positions.extend(s.points.iter().map(|p| p.co)); o.offsets.push(o.positions.len() as u32); }
-        let points = || c.splines.iter().flat_map(|s| s.points.iter()); let ty = |s: &Spline| match s.kind.as_str() { "BEZIER" => 2, "NURBS" => 3, k if k.contains("CATMULL") => 0, _ => 1 };
+        let points = || c.splines.iter().flat_map(|s| s.points.iter()); if points().any(|p| p.flags != 0) { o.set(FLAGS, Domain::Point, Col::I(points().map(|p| p.flags as i32).collect())); }
+        if c.splines.iter().any(|s| s.across.is_some()) { o.set(ACROSS, CURVE, Col::C(c.splines.iter().map(|s| s.across.as_ref().map_or(Vec4::ZERO, |a| Vec4::new(a.count as f32, a.order as f32, a.resolution as f32, (a.cyclic as u32 | (a.use_endpoint as u32) << 1 | (a.use_bezier as u32) << 2) as f32))).collect())); }
+        let ty = |s: &Spline| match s.kind.as_str() { "BEZIER" => 2, "NURBS" => 3, k if k.contains("CATMULL") => 0, _ => 1 };
         if c.kind == "HAIR" {
             let ty = match c.props.get("curve_type") { Some(PropValue::Floats(k)) if k.len() == c.splines.len() => k.iter().map(|x| *x as i32).collect(), _ => c.splines.iter().map(ty).collect::<Vec<i32>>() }; o.set("curve_type", CURVE, Col::I(ty)); o.set("radius", Domain::Point, Col::F(points().map(|p| p.radius).collect()));
             if c.splines.iter().any(|s| s.cyclic) { o.set("cyclic", CURVE, Col::B(c.splines.iter().map(|s| s.cyclic).collect())); }
@@ -101,10 +106,11 @@ impl Curves {
     pub fn to_core(&self, name: &str) -> Curve {
         let (ty, cyc, res, rad, tilt) = (self.types(), self.cyclic(), self.resolution(), self.radius(), self.floats("tilt", Domain::Point, 0.0)); let (hl, hr) = (self.vecs("handle_left", Domain::Point), self.vecs("handle_right", Domain::Point)); let (tl, tr) = (self.ints("handle_type_left", Domain::Point, 0), self.ints("handle_type_right", Domain::Point, 0)); let (ord, knots, w, mi) = (self.ints("nurbs_order", CURVE, 4), self.ints("knots_mode", CURVE, 0), self.floats("nurbs_weight", Domain::Point, 1.0), self.ints("material_index", CURVE, 0));
         let h = |t: i32| ["FREE", "AUTO", "VECTOR", "ALIGNED"][t.clamp(0, 3) as usize].to_string();
-        let splines = (0..self.len()).map(|c| Spline { kind: ["CATMULL_ROM", "POLY", "BEZIER", "NURBS"][ty[c].clamp(0, 3) as usize].into(), cyclic: cyc[c], order: ord[c].max(2) as u32, use_endpoint: knots[c] & 1 != 0, use_bezier: knots[c] & 2 != 0, resolution: res[c].max(1) as u32, smooth: true, material_index: mi[c].max(0) as u32,
-            points: self.span(c).map(|p| SplinePoint { co: self.positions[p], handle_left: hl[p], handle_right: hr[p], handle_left_type: h(tl[p]), handle_right_type: h(tr[p]), w: w[p], radius: rad[p], tilt: tilt[p] }).collect() }).collect();
+        let (flags, across) = (self.ints(FLAGS, Domain::Point, 0), match self.attributes.get(ACROSS).map(|a| &a.data) { Some(AttrData::Color(v)) => v.clone(), _ => vec![] });
+        let splines = (0..self.len()).map(|c| Spline { across: across.get(c).filter(|a| a[0] >= 1.0 && self.span(c).len().is_multiple_of(a[0] as usize)).map(|a| Across { count: a[0] as u32, order: a[1] as u32, resolution: a[2] as u32, cyclic: a[3] as u32 & 1 != 0, use_endpoint: a[3] as u32 & 2 != 0, use_bezier: a[3] as u32 & 4 != 0 }), kind: ["CATMULL_ROM", "POLY", "BEZIER", "NURBS"][ty[c].clamp(0, 3) as usize].into(), cyclic: cyc[c], order: ord[c].max(2) as u32, use_endpoint: knots[c] & 1 != 0, use_bezier: knots[c] & 2 != 0, resolution: res[c].max(1) as u32, smooth: true, material_index: mi[c].max(0) as u32,
+            points: self.span(c).map(|p| SplinePoint { co: self.positions[p], handle_left: hl[p], handle_right: hr[p], handle_left_type: h(tl[p]), handle_right_type: h(tr[p]), w: w[p], radius: rad[p], tilt: tilt[p], flags: flags[p] as u8 }).collect() }).collect();
         let mut o = Curve { name: name.into(), kind: "HAIR".into(), splines, materials: self.materials.clone(), props: PropBag::new("types/Curves"), ..Default::default() };
-        o.props.set_raw("curve_type", PropValue::Floats(ty.iter().map(|x| *x as f64).collect())); for (k, a) in &self.attributes { if !k.contains('\0') { let _ = o.set_attribute(k, if a.domain == CURVE { CurveDomain::Curve } else { CurveDomain::Point }, &a.data); } } o
+        o.props.set_raw("curve_type", PropValue::Floats(ty.iter().map(|x| *x as f64).collect())); for (k, a) in &self.attributes { if !k.contains('\0') && k != FLAGS && k != ACROSS { let _ = o.set_attribute(k, if a.domain == CURVE { CurveDomain::Curve } else { CurveDomain::Point }, &a.data); } } o
     }
 }
 impl Inst {

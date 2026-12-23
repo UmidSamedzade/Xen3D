@@ -444,11 +444,13 @@ class _Shown:
 class DepsgraphInstance:
     """One thing as drawn: an object itself, or a copy that a collection or nodes put somewhere."""
     show_self = True; show_particles = False; particle_system = None; orco = Vector(); uv = Vector((0, 0))
-    def __init__(self, o, m, parent=None, ids=()):
+    def __init__(self, o, m, parent=None, ids=(), rnd=None):
+        self._rnd = rnd
         self.object, self.matrix_world, self.parent, self.is_instance = o, m, parent, parent is not None; self.instance_object = o if parent is not None else None; self.persistent_id = (tuple(ids) + (2147483647,) * 8)[:8] if parent is not None else (0,) * 8
     @property
     def random_id(self):
         if not self.is_instance: return 0
+        if self._rnd is not None: return int(self._rnd * 4294967295) & 0xffffffff
         h = 0
         for i in self.persistent_id: h = (h * 1000003 ^ i * 2654435761 & 0xffffffff) & 0xffffffff
         h ^= h >> 15; return h * 2246822519 & 0xffffffff
@@ -477,10 +479,15 @@ class Instances:
                 e = wrap(d, x._h)
                 if e.type != 'EMPTY': yield DepsgraphInstance(e, m, top, ids)
                 yield from copies(e, m, top, ids)
-        def copies(o, m, top, ids):
+        def copies(o, m, top, ids, unfold=True):
             if len(ids) > 32: return
             if any(k.type == 'NODES' for k in o.modifiers): yield from geometry(o, GeometrySet(X.evaluate_geometry(S.doc, o._h, r), d), m, top, ids, True)
-            if o.instance_type == 'COLLECTION' and o.instance_collection: yield from shown(o, o.instance_collection, m, top, ids)
+            if unfold and o.instance_type == 'COLLECTION' and o.instance_collection: yield from shown(o, o.instance_collection, m, top, ids)
+        if any(o.instance_type != 'NONE' for o in S.scene().objects):
+            # Copies on vertices, faces and by collections are listed already; what nodes make comes on top.
+            for h, m, path, rnd in X.shown(S.doc, r):
+                o = wrap(d, h); m = Matrix((m[:4], m[4:8], m[8:12], m[12:])) if m else o.matrix_world.copy(); top = wrap(d, path[-1][0]) if path else None; ids = tuple(p[1] for p in reversed(path)); yield DepsgraphInstance(o, m, top, ids, rnd if path else None); yield from copies(o, m, top or o, ids, False)
+            return
         for o in self._dg.objects: m = o.matrix_world.copy(); yield DepsgraphInstance(o, m); yield from copies(o, m, o, ())
     def __len__(self):
         if self._n is None: self._n = sum(1 for _ in self)
