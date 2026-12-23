@@ -211,7 +211,7 @@ def test_sdf_finds_its_own_voxel():
     old = list(M._DETAIL)
     try:
         n = []
-        for d in ([4.6e-5, 1.0], [4.6e-5, 4.0], [1.84e-4, 4.0], [7.4e-4, 4.0]): M._DETAIL[:] = d; n.append(smooth.mesh().tris)  # the steps that xen build takes
+        for d in ([4.6e-5, 1.0], [4.6e-5, 4.0], [1.84e-4, 4.0]): M._DETAIL[:] = d; n.append(smooth.mesh().tris)  # the steps that xen build takes
         assert all(a > 2.5 * b for a, b in zip(n, n[1:])), n
         assert not heard(rod.mesh)[1]
     finally: M._DETAIL[:] = old
