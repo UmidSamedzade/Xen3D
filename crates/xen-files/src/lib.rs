@@ -5,9 +5,11 @@ pub mod abc;
 mod bake;
 pub mod look;
 pub mod lz4;
+pub mod svg;
 pub mod usd;
 pub mod vdb;
 pub mod walk;
+mod xml;
 pub mod zip;
 
 use std::{path::Path, sync::atomic::{AtomicU32, Ordering}};
