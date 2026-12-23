@@ -106,7 +106,7 @@ def test_joint_views_see_the_seam():
     cup = M.revolve([(0, 0), (.035, 0, .006), (.04, .09)], wall=.002); top = T(M.plate(M.rounded_rect(.6, .4, .05), .03, .008), move=(0, 0, -.03))
     for a, b, ends in ((cup, M.tube([(.038, 0, .02), (.07, 0, .02, .012), (.07, 0, .07, .012), (.038, 0, .07)], .004), [(.038, 0, .02), (.0385, 0, .07)]), (top, T(M.sphere(.012), move=(0, -.2, -.015)), [(0, -.2, -.015)]), (top, M.bar((.2, .1, -.4), (.2, .1, -.01), .014), [(.2, .1, -.03)]), (top, cup, [(0, 0, 0)])):
         s = scene.Scene(); s.add('A', a); s.add('B', b); r = s.report(); j = r['joints'][0]; P = [X.BVHTree._of(M.triangulate(q)) for q in (a, b)]; V = [M.verts(q)[np.asarray(X.mesh_array(q, 'l.vertex_index')).reshape(-1, 3).astype(int)] for q in map(M.triangulate, (a, b))]
-        size = sorted(M.facts(b)['size']); eye, at = review._crease((P[0], V[0]), (P[1], V[1]), np.array(j['at']), size[0], float(np.linalg.norm(size)), float(np.linalg.norm(r['size'])), X.BVHTree._of(M.join([a, b])))
+        size = sorted(M.facts(b)['size']); eye, at, _ = review._crease((P[0], V[0]), (P[1], V[1]), np.array(j['at']), size[0], float(np.linalg.norm(size)), float(np.linalg.norm(r['size'])), X.BVHTree._of(M.join([a, b])))
         assert min(np.linalg.norm(at - np.array(e)) for e in ends) < .035, (at, ends); assert np.linalg.norm(eye - at) < .45
         h = X.BVHTree._of(M.join([a, b])).ray_cast(eye.tolist(), ((at - eye) / np.linalg.norm(at - eye)).tolist()); assert h[0] is not None
 def test_room_in_the_limit_is_used():
@@ -123,7 +123,38 @@ def test_fixed_parts_over_the_limit_are_named():
 def test_a_corner_turned_inward_is_righted():
     m = M.smooth(M.cut(M.box((.1, .1, .02)), M.cylinder(.02, .1))); n = np.array(X.mesh_array(m, 'l.normal'), 'f8').reshape(-1, 3); good = n.copy(); n[7] = -n[7]; X.set_custom_normals(m, n.tolist(), False); assert check(m, closed=True)['inward_normals'] == 1
     q = M._righted(m); assert check(q, closed=True); o = np.array(X.mesh_array(q, 'l.normal'), 'f8').reshape(-1, 3); assert np.abs(np.delete(o - good, 7, 0)).max() < 1e-3 and o[7] @ good[7] > .7
-
+CHAIR = """import xen3d as x
+from xen3d import mesh as m
+s = x.Scene()
+s.add('Seat', m.transform(m.plate(m.rounded_rect(.44, .42, .06), .05, .018), move=(0, 0, .45)))
+s.add('Pad', m.transform(m.revolve([(0, 0), (.09, 0, .02), (.09, .06, .025), (0, .06)]), move=(0, 0, .499)))
+for i, (u, v) in enumerate([(-.18, -.17), (.18, -.17), (-.18, .17), (.18, .17)]): s.add(f'Leg {i}', m.bar((u, v, .46), (u * 1.15, v * 1.15, 0), .016, rounding=.004))
+for i in (-1, 1): s.add(f'Rail {i}', m.bar((.19 * i, -.19, .25), (.19 * i, .19, .25), .009))
+"""
+def _widest(m, least):
+    "The widest angle between facets that show, of round shapes only."
+    a = np.abs(M.edge_angles(m)); E, V = M.edges(m), M.verts(m).astype('f8'); l = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1); return float(np.nanmax(np.where((a < 62) & (l > least), a, 0)))
+def test_the_limit_is_used():
+    "With room left, facets that show get narrower until the limit is nearly full; under a tight one no part falls to corners while others have plenty."
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'c.py'); open(p, 'w').write(CHAIR); got = {}
+    for lim in (20000, 12000, 5000, 3000):
+        r = build.build(p, max_tris=lim, final=False); s = scene.Scene.open(os.path.join(d, 'c.xen')); got[lim] = max(_widest(s.mesh(o), .008) for o in s.objects.values()); n = r['triangles'] if 'triangles' in r else build._count(s)
+        assert r and .75 * lim <= n <= lim, (lim, n, r['problems'])
+    assert got[20000] < 12 and got[5000] < 31 and got[20000] <= got[12000] <= got[5000] <= got[3000], got
+    assert M._SPEND == [] and M._DETAIL == [2e-4, 1.0]
+def test_a_full_graphics_card_costs_no_model():
+    from xen3d import render as R, Error as E
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('B', m.box(.1))\n"); kept = R.render, R.preview
+    def none(*a, device='auto', **k):
+        if device == 'cpu': return kept[0](*a, device='cpu', **k)
+        raise E('rendering needs 0.37 GB of video memory, but this has 0.30 GB free')
+    try:
+        R.render = none; r = build.build(p, size=(80, 60), samples=1); assert r and any('reduced one from the CPU' in n for n in r['notes']) and os.path.isfile(os.path.join(d, 'k_final.png'))
+        R.preview = none; r = build.build(p, size=(80, 60), samples=1); assert r and any('no review picture' in n for n in r['notes']) and scene.Scene.open(os.path.join(d, 'k.glb')).objects, r['notes']
+    finally: R.render, R.preview = kept
+def test_joints_inside_a_case_are_seen():
+    s = scene.Scene(); s.add('Case', M.box((.12, .12, .12))); s.add('Core', M.cylinder(.012, .05, center=(0, 0, .02))); s.add('Disc', M.cylinder(.03, .006, center=(0, 0, .02)))
+    t = '; '.join(review.review(s, None, size=80)['legend']); assert 'Core - Disc, without the parts before it' in t, t
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

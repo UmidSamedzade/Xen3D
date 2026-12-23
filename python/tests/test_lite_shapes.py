@@ -261,6 +261,19 @@ def test_seats_and_sinks():
     from xen3d import sdf
     assert np.isclose(M.facts(sdf.extruded(M.circle(.02), .01).mesh(voxel=.001))['volume'], np.pi * .02 ** 2 * .01, rtol=.05)
     assert check(M.tube([(0, 0, 0), (.1, 0, 0)], profile=[(-.01, 0, '~'), (.01, 0, '~'), (0, .02, '~')]), closed=True, uv=False)
+def test_misfits_name_what_fits():
+    import re
+    for f, k in ((M.outline, [(0, 0, .03), (.05, 0, .04), (.05, .1), (0, .1)]), (M.outline, [(0, 0), (.1, 0, .2), (.1, .1), (0, .1)]), (M.outline, [(0, 0, .03), (.05, .01, '~'), (.06, .05, .05), (0, .05)]), (M.line, [(0, 0), (.05, 0, .06), (.05, .1)]), (M.path, [(0, 0, 0), (.05, 0, 0, .06), (.05, .05, 0)])):
+        try: f(k); assert 0, k
+        except M.Error as e: t = str(e)
+        q = [list(p) for p in k]; found = re.findall(r'([\d.]+) at point (\d+)', t) or [(re.search(r': ([\d.e-]+) would fit', t)[1], 1)]
+        for v, i in found: q[int(i)][-1] = float(v)
+        f(q); assert all(float(v) > .3 * k[int(i)][-1] for v, i in found), t
+    try: M.line([(0, 0), (.05, 0, .04), (.05, .03, .04), (0, .03)]); assert 0
+    except M.Error as e: f = float(re.search(r'all radii ([\d.]+) times', str(e))[1]); M.line([(0, 0), (.05, 0, .04 * f), (.05, .03, .04 * f), (0, .03)]); assert f > .3
+def test_tube_rows():
+    for P in ([(-.2, .2, .4, '~'), (-.3, .25, .2, '~'), (-.25, .1, .05, '~'), (-.4, 0, .02)], [(0, 0, 0), (.1, 0, 0, .03), (.1, .1, 0)]):
+        n = [len(M.verts(M.tube(P, .004, segments=8, rows=r))) // 8 for r in (12, 24, 60)]; assert all(abs(a - r - 1) <= 2 for a, r in zip(n, (12, 24, 60))), n; assert check(M.tube(P, .004, rows=40), closed=True, uv=False)
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

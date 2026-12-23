@@ -125,7 +125,7 @@ class _Bend:
         if r < t * .05: raise Error(f'{me}: an inner radius of {r:g} folds the inside of a sheet {t:g} thick; take {t * .05:g} or more ({t:g} is usual)')
         o = super().__new__(cls); o.name, o.p, o.d, o.a, o.r, o.reach = me, p, d / l, math.radians(a), r, reach; o.n = np.array([-o.d[1], o.d[0]]); o.t = t; o.R = r + t / 2; o.w = o.R * abs(o.a)
         # Steps so small that the thickness is within 1 % also along a face's normal.
-        step = 9.01 if r >= t else 2 * math.degrees(math.sqrt(.0095 / ((r + t) ** 2 / (2 * r * t) - .5))); coarse = m._DETAIL[1]; k = max(int(segments), 2) if segments else max(math.ceil(abs(a) / step / math.sqrt(coarse)), m._steps(r + t, math.radians(a), .0031), 2); o.rows = np.linspace(-.5, .5, k + 1) * o.w; o.tol = o.w / k * .04; o.thin = 2 * r * math.sin(abs(o.a) / k / 2); return o
+        step = 9.01 if r >= t else 2 * math.degrees(math.sqrt(.0095 / ((r + t) ** 2 / (2 * r * t) - .5))); coarse = float(m._far(r + t)); k = max(int(segments), 2) if segments else max(math.ceil(abs(a) / step / math.sqrt(coarse)), m._steps(r + t, math.radians(a), .0031), 2); o.rows = np.linspace(-.5, .5, k + 1) * o.w; o.tol = o.w / k * .04; o.thin = 2 * r * math.sin(abs(o.a) / k / 2); return o
     def see(self, q): q = q - self.p; return q @ self.n, q @ self.d
     def map(self, q, z):
         "Positions and rotations with the side before the bend in place."

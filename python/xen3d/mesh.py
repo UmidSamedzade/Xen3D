@@ -18,6 +18,7 @@ Edges = Union[Sequence[int], 'np.ndarray', str]
 
 
 # ---- how finely round things are divided ----
+_SPEND = []  # while `xen build` fits a triangle limit: the size of the object, and its step x (see build._level)
 _DETAIL = [2e-4, 1.0]  # the distance in metres that a facet may lie off the true curve, and how much coarser than usual small round things may be
 def detail(tolerance: float | None = None) -> float:
     """Sets how far a facet may lie off the true curve, in metres (.0002 at first), for all round shapes made afterwards without `segments` of their own,
@@ -26,10 +27,20 @@ def detail(tolerance: float | None = None) -> float:
         if not tolerance > 0: raise Error('detail: the tolerance must be above 0')
         _DETAIL[0] = float(tolerance)
     return _DETAIL[0]
+def _far(r):
+    "How much coarser than usual a round shape of radius r may be: under a triangle limit the hardly visible ones give way first, those of a thirtieth of the object and more last."
+    if not _SPEND or _SPEND[1] <= 0: return _DETAIL[1]
+    size, x = _SPEND; late = np.clip(np.log10(np.maximum(r, 1e-12) / (.0035 * size)), 0, 1); return 2 ** np.clip((x - 3 * late) * (2 - late), 0, 2)
+def _sag(r, rough=.02):
+    """How far a facet of an arc of radius r lies off it, as a share of r: as the tolerance asks, but not over `rough`. With room in the limit the widest angles
+    between facets get narrower first, all alike, down to those of 64 steps; what is small beside the object may keep wider ones."""
+    t, k = _DETAIL; r = np.maximum(np.abs(r), 1e-12); s = np.minimum(np.minimum(t / r, rough * np.maximum(_far(r), 1)), .5)
+    if _SPEND and _SPEND[1] < 0: return np.minimum(s, np.maximum(.08 * 2 ** _SPEND[1] * np.maximum(np.sqrt(.01 * _SPEND[0] / r), 1), .0012))
+    return np.maximum(s * k, np.minimum(s, .0012)) if k < 1 else s
 def _steps(r, angle=2 * math.pi, rough=.02):
-    "Into how many steps an arc is divided: as the tolerance asks, but no facet further off than the share `rough` of the radius. A factor below 1 refines what has fewer than 64 steps."
-    t, k = _DETAIL; s = min(t / max(abs(r), 1e-12), rough * max(k, 1), .5); s = max(s * k, min(s, .0012)) if k < 1 else s; n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
-    return max(int(math.ceil(n / 4 - 1e-6)) * 4, 6 if k > 3 else 8) if abs(angle) > 6.28 else max(int(math.ceil(n - 1e-6)), 1)
+    "Into how many steps an arc is divided (see `_sag`)."
+    n = min(math.pi / math.acos(1 - float(_sag(r, rough))), 128) * abs(angle) / (2 * math.pi)
+    return max(int(math.ceil(n / 4 - 1e-6)) * 4, 6 if _far(r) > 3 else 8) if abs(angle) > 6.28 else max(int(math.ceil(n - 1e-6)), 1)
 
 
 # ---- plain data ----
@@ -297,7 +308,8 @@ def outline(points: Sequence[Sequence[Any]], *, size: Sequence[float] | None = N
     if n > 3 and _again(np.array(P)): K[0] = K[0] or K[-1]; P, K, n = P[:-1], K[:-1], n - 1  # the first point again
     P = np.array(P); mid = (P.min(0) + P.max(0)) / 2; q = P
     for _ in range(8 if size is not None else 1):
-        o = _outline(q, K, segments and max(int(segments), 1))
+        try: o = _outline(q, K, segments and max(int(segments), 1))
+        except Error as e: raise Error(str(e) + _smaller(q, K, e)) from None
         if size is None: break
         lo, hi = o.min(0), o.max(0); f = np.asarray(size, 'f8') / (hi - lo)
         if np.abs(f - 1).max() < 1e-9: break
@@ -311,7 +323,8 @@ def line(points: Sequence[Sequence[Any]], *, segments: int | None = None) -> np.
     P = np.array([(float(q[0]), float(q[1])) for q in points]); K = [q[2] if len(q) > 2 else 0.0 for q in points]
     if len(P) < 2: raise Error('line: it needs 2 points or more')
     if any(isinstance(k, str) and k != '~' for k in K): raise Error("line: the third number of a point is a radius or '~' for a smooth point")
-    return _outline(P, K, segments, False)
+    try: return _outline(P, K, segments, False)
+    except Error as e: raise Error(str(e).replace('outline:', 'line:') + _smaller(P, K, e, False)) from None
 def path(points: Sequence[Sequence[Any]], *, closed: bool = False, segments: int | None = None) -> np.ndarray:
     """A 3D line for `tube` and `sweep`: `(x, y, z)` is a sharp bend, `(x, y, z, radius)` a round one, `(x, y, z, '~')` a point passed in a smooth curve."""
     P = np.array([[float(v) for v in q[:3]] for q in points]); K = [q[3] if len(q) > 3 else 0.0 for q in points]; n = len(P)
@@ -334,9 +347,23 @@ def path(points: Sequence[Sequence[Any]], *, closed: bool = False, segments: int
         if r <= 0 or w > math.pi - 1e-4: out.append(Q[b:b + 1]); continue
         if b - a > 1 or c - b > 1: raise Error(f'path: point {b} has a bend radius beside a smooth point; make it smooth too, or put a sharp point between')
         cut = r / math.tan(w / 2); used[b] = cut
-        if cut > lv + 1e-9 or used[b - 1] + cut > lu + 1e-9: raise Error(f'path: a bend radius of {r:g} does not fit at point {b - closed} {tuple(Q[b].tolist())}; its sides are too short')
+        if cut > lv + 1e-9 or used[b - 1] + cut > lu + 1e-9: raise Error(f'path: a bend radius of {r:g} does not fit at point {b - closed} {tuple(Q[b].tolist())}; its sides are too short' + (f': {_cut3(most)} would fit' if (most := min(lv, lu - used[b - 1]) * math.tan(w / 2)) > 0 else ', for the bend before takes them up'))
         m = (u + v) / np.linalg.norm(u + v); c0 = Q[b] + m * r / math.sin(w / 2); A, B = Q[b] + u * cut - c0, Q[b] + v * cut - c0; t = math.pi - w; k = np.linspace(0, 1, (segments or max(_steps(r, t), 2)) + 1)[:, None]; out.append(c0 + (A * np.sin((1 - k) * t) + B * np.sin(k * t)) / math.sin(t))
     o = np.concatenate(out); return o[np.r_[True, np.linalg.norm(np.diff(o, axis=0), axis=1) > np.ptp(o, 0).max() * 1e-7]]
+def _smaller(P, K, e, closed=True):
+    "What would fit: the largest radii at the points that an error of `_outline` names, all made smaller alike."
+    at = getattr(e, 'at', ()); every = [i for i, k in enumerate(K) if not isinstance(k, str) and k]
+    if not at: return ''
+    for these in (at, every):  # where others are too large as well, all
+        lo, hi = 0.0, 1.0
+        for _ in range(14):
+            f = (lo + hi) / 2
+            try: _outline(P, [k * f if i in these else k for i, k in enumerate(K)], 4, closed); lo = f
+            except Error: hi = f
+        if lo > .01: return '; ' + (' and '.join(f'{_cut3(K[i] * lo)} at point {i}' for i in at if K[i]) + ' would fit' if these is at else f'all radii {_cut3(lo)} times as large would fit')
+    return ''
+def _cut3(x): f = 10 ** (2 - math.floor(math.log10(x))); return f'{math.floor(x * f) / f:g}'
+def _misfit(text, *at): e = Error(text); e.at = at; return e
 def _through(p, closed, seg):
     "Centripetal Catmull-Rom through the points; without `seg` as finely as the tolerance asks."
     if seg is None:
@@ -359,13 +386,13 @@ def _outline(P, K, seg, closed=True):
         r = float(K[c]); A, B = S[i - 1], S[i]; da, db = A[-1] - A[-2], B[1] - B[0]; side = da[0] * db[1] - da[1] * db[0]
         if r <= 0 or abs(side) < 1e-9 * np.linalg.norm(da) * np.linalg.norm(db): arcs.append(P[c][None]); continue
         h = 1 if side > 0 else -1; hit = _cross(_shift(A, r * h), _shift(B, r * h))
-        if hit is None: raise Error(f'outline: a radius of {r:g} does not fit at point {c} {tuple(P[c].tolist())}; its sides are too short')
+        if hit is None: raise _misfit(f'outline: a radius of {r:g} does not fit at point {c} {tuple(P[c].tolist())}; its sides are too short', c)
         z, _, _ = hit; half = len(A) // 2 if len(C) == 1 else 0; ta, fa = _foot(A[half:], z); ta += half; tb, fb = _foot(B[:len(B) - half], z); cut[i - 1][1], cut[i][0] = ta, tb
-        x, y = math.atan2(*(fa - z)[::-1]), math.atan2(*(fb - z)[::-1]); w = (y - x) * h % math.tau * h; k = np.linspace(0, 1, (seg or max(_steps(r, w), 1 if _DETAIL[1] > 3 else 2)) + 1); rr = np.linalg.norm(fa - z) * (1 - k) + np.linalg.norm(fb - z) * k; arcs.append(z + np.c_[np.cos(x + w * k), np.sin(x + w * k)] * rr[:, None])
+        x, y = math.atan2(*(fa - z)[::-1]), math.atan2(*(fb - z)[::-1]); w = (y - x) * h % math.tau * h; k = np.linspace(0, 1, (seg or max(_steps(r, w), 1 if _far(r) > 3 else 2)) + 1); rr = np.linalg.norm(fa - z) * (1 - k) + np.linalg.norm(fb - z) * k; arcs.append(z + np.c_[np.cos(x + w * k), np.sin(x + w * k)] * rr[:, None])
     out = []
     for i, x in enumerate(S):
         a, b = cut[i]
-        if a > b + 1e-9: raise Error(f'outline: the radii at points {C[i]} and {C[(i + 1) % len(C)]} do not both fit on the side between them')
+        if a > b + 1e-9: raise _misfit(f'outline: the radii at points {C[i]} and {C[(i + 1) % len(C)]} do not both fit on the side between them', C[i], C[(i + 1) % len(C)])
         l, r = arcs[i], arcs[(i + 1) % len(C)]; own = float(np.linalg.norm(np.diff(x, axis=0), axis=1).mean()) * .3; gap = lambda k: max(np.linalg.norm(k[1] - k[0]) * .7 if len(k) > 1 else 0.0, own)  # a hair-thin step beside an arc would look like a sharp corner
         out += [l, x[[j for j in range(1, len(x) - 1) if a + 1e-6 < j < b - 1e-6 and np.linalg.norm(x[j] - l[-1]) > gap(l) and np.linalg.norm(x[j] - r[0]) > gap(r)]]]
     if not closed: out.append(arcs[-1])
@@ -1192,7 +1219,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     the plate afterwards; by themselves both numbers follow the size of the plate and `detail`. Closed, facing out, shaded smooth over the round edge and flat on the faces."""
     p = np.asarray(outline, 'f8').reshape(-1, 2); bottom_radius = top_radius if bottom_radius is None else bottom_radius
     if not np.isfinite(p).all(): raise Error('plate: the outline has a point that is not finite')
-    segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _DETAIL[1] > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * max(_DETAIL[1], 1)))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size
+    segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _far(max(top_radius, bottom_radius)) > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * max(_DETAIL[1], 1)))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size
     if len(p) < 3: raise Error('plate: the outline needs 3 points or more')
     area = (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() / 2
     if area == 0: raise Error('plate: the outline has no area')
@@ -1371,29 +1398,30 @@ def bar(start: Sequence[float], end: Sequence[float], radius: float | Sequence[f
         out.append(a + d * x + o)
     n = len(out); i = np.arange(segments); j = (i + 1) % segments; F = [f for k in range(n - 1) for f in np.c_[k * segments + i, k * segments + j, (k + 1) * segments + j, (k + 1) * segments + i].tolist()]
     return smooth(from_arrays(np.concatenate(out), F + [i[::-1].tolist(), (i + (n - 1) * segments).tolist()]), 35)
-def _rows(q, s, of, wide):
+def _rows(q, s, of, wide, rows=None):
     """Where along a line of small steps `q` (at the lengths `s`) a tube gets its rows: closer where it bends or its radius does, with the distance changing little from one to the
     next, and one at every sharp corner. `of` gives the radius at a length."""
     L = float(s[-1]); e = np.diff(q, axis=0) / np.maximum(np.diff(s), 1e-30)[:, None]; turn = np.r_[0, np.arccos(np.clip((e[1:] * e[:-1]).sum(1), -1, 1)), 0]; hard = np.flatnonzero(turn > .35); turn[hard] = 0; tol, k = _DETAIL
     n = 800; x = np.linspace(0, L, n + 1); r = of(x) * wide; big = float(r.max()); bend = np.gradient(np.interp(x, s, np.cumsum(turn)), x); near = max(big, L / 60)
     box = max(int(near / 2 / (L / n)), 1); smooth_ = lambda v: np.convolve(np.pad(v, box, 'edge'), np.ones(2 * box + 1) / (2 * box + 1), 'valid'); bend = np.maximum(smooth_(bend), 0); hollow = np.abs(np.gradient(np.gradient(r, x), x)); hollow[[0, 1, -2, -1]] = hollow[2], hollow[2], hollow[-3], hollow[-3]
-    R = 1 / np.maximum(bend, 1e-9) + r; step = 2 * np.arccos(1 - np.minimum(np.minimum(tol / R, .02 * k), .5)); each = np.maximum(np.maximum(bend / step, np.sqrt(smooth_(hollow) / (8 * tol * k))), 1 / (6 * r))
+    R = 1 / np.maximum(bend, 1e-9) + r; step = 2 * np.arccos(1 - _sag(R)); each = np.maximum(np.maximum(bend / step, np.sqrt(smooth_(hollow) / (8 * tol * k))), 1 / (6 * r))
     for _ in range(3): each = np.maximum(each, smooth_(each))  # no sudden change
-    sum_ = np.r_[0, np.cumsum((each[1:] + each[:-1]) / 2 * (L / n))]; stops = np.r_[0, s[hard], L]; out = [np.zeros(1)]
+    sum_ = np.r_[0, np.cumsum((each[1:] + each[:-1]) / 2 * (L / n))]; sum_ = sum_ * (rows / sum_[-1]) if rows else sum_; stops = np.r_[0, s[hard], L]; out = [np.zeros(1)]
     for a, b in zip(stops, stops[1:]):
         if b - a < L * 1e-6: continue
         u, v = np.interp([a, b], x, sum_); c = max(int(math.ceil(v - u - 1e-6)), 1); out.append(np.r_[np.interp(np.linspace(u, v, c + 1)[1:-1], sum_, x), b])
     return np.concatenate(out)
-def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None = None, *, profile: Points | None = None, rounding: float = 0.0, closed: bool = False, segments: int | None = None, up: Sequence[float] | None = None) -> Mesh:
+def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None = None, *, profile: Points | None = None, rounding: float = 0.0, closed: bool = False, segments: int | None = None, rows: int | None = None, up: Sequence[float] | None = None) -> Mesh:
     """A bent bar, wire, pipe or strip along 3D points, written as in `path`: `(x, y, z)`, `(x, y, z, bend radius)`, `(x, y, z, '~')`. `radius` is one number, or
     several spread evenly over the length. `profile` takes the place of the circle: a closed 2D outline, written as in `outline`, for a strip of sheet or a square bar; `radius` then scales
-    it (1 when left out), and `up` is the direction that its y axis keeps to. `rounding` rounds the ends, up to a half ball. `closed` joins the end to the start."""
+    it (1 when left out), and `up` is the direction that its y axis keeps to. `rounding` rounds the ends, up to a half ball. `closed` joins the end to the start.
+    `segments` counts the steps round it, `rows` those along it, which lie closer where it bends; both by themselves as `detail` asks."""
     if profile is not None: profile = outline(profile) if any(len(p) > 2 for p in profile) else np.asarray(profile, 'f8')
-    k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8')); free = len(k) > 2 or any(len(p) > 3 and p[3] == '~' for p in points); kept = list(_DETAIL)
+    k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8')); free = len(k) > 2 or any(len(p) > 3 and p[3] == '~' for p in points) or rows is not None; kept = list(_DETAIL), list(_SPEND)
     try:
-        if free: _DETAIL[:] = [kept[0] / 30, min(kept[1], 1)]  # the line itself first; its rows follow below
+        if free: _DETAIL[:] = [kept[0][0] / 30, min(kept[0][1], 1)]; _SPEND.clear()  # the line itself first; its rows follow below
         q = path(points, closed=closed, segments=None)
-    finally: _DETAIL[:] = kept
+    finally: _DETAIL[:], _SPEND[:] = kept
     if not closed and len(q) > 3 and _again(q) and k[0] == k[-1]: closed = True; q = q[:-1]
     if free and closed: q = np.concatenate([q, q[:1]])
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; L = float(s[-1])
@@ -1401,7 +1429,7 @@ def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None
     if not (k > 0).all(): raise Error('tube: every radius must be above 0')
     of = (lambda x: np.full(np.shape(x), k[0])) if len(k) == 1 else (lambda x: np.interp(x, np.linspace(0, L, len(k)), k) if len(k) == 2 else _curve(np.linspace(0, L, len(k)), k, np.asarray(x)))
     if free:
-        t = _rows(q, s, of, 1.0 if profile is None else float(np.linalg.norm(np.asarray(profile, 'f8'), axis=1).max()))
+        t = _rows(q, s, of, 1.0 if profile is None else float(np.linalg.norm(np.asarray(profile, 'f8'), axis=1).max()), rows)
         if closed: t = t[:-1]
     else: t = s
     r = of(t)

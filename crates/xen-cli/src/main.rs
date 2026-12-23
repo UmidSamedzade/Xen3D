@@ -59,6 +59,8 @@ fn dispatch(mut args: Vec<String>) -> Res<i32> {
 }
 
 fn main() {
+    let usual = std::panic::take_hook(); // `xen check --json | head`: who reads has had enough, which is no fault
+    std::panic::set_hook(Box::new(move |p| { if p.payload_as_str().is_some_and(|s| s.starts_with("failed printing to std")) { std::process::exit(0); } usual(p) }));
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let code = dispatch(args).unwrap_or_else(|e| {
         eprintln!("xen: {}", e.msg);

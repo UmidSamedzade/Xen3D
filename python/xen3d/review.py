@@ -174,13 +174,18 @@ def _crease(a, b, at, thin, small, whole, tree):
         else: lines = at[None], np.array([[-.45, -.75, .5]]), np.ones(1)
     P, N, l = lines; ext = float(np.ptp(P, 0).max()); d = max(ext * 2.3, min(thin * 2, small * .5), whole * .004); cap = max(thin * 6, whole * .02); mid = (P.min(0) + P.max(0)) / 2; pick = np.unique(np.linspace(0, len(P) - 1, 24).astype(int)); best = None
     order = np.argsort(np.arctan2(N[:, 1], N[:, 0])); see = P[np.unique(np.linspace(0, len(P) - 1, 16).astype(int))]
-    for k in order[pick]:
-        n = up(N[k] + [0, 0, .12]); near = d > cap; to = P[k] if near else mid; D = min(d, cap); eye = to + n * D * 2; hid = 0.0
+    near = d > cap; D = min(d, cap); tries = [(k, up(N[k] + [0, 0, .12]), D) for k in order[pick]]; i = 0; again = True
+    while i < len(tries):
+        k, n, D = tries[i]; i += 1; to = P[k] if near else mid; eye = to + n * D * 2; hid = 0.0
         for q in ([to] if near else see):  # what of the seam something else stands before
             v = q - eye; w = float(np.linalg.norm(v)); h = tree.ray_cast(eye.tolist(), (v / w).tolist()); hid += (h[0] is not None and h[3] < w - D * .03) / (1 if near else len(see))
         score = hid * 2 - .25 * float(n @ up(np.array([-.35, -.8, .5])))
-        if best is None or score < best[0]: best = score, eye, to
-    return best[1], best[2]
+        if best is None or score < best[0]: best = score, eye, to, hid, n
+        if i == len(tries) and best[3] > .25 and again:  # all blocked: slanting looks past what stands before, and from nearer
+            again = False
+            for k in order[pick][::3]:
+                side = up(np.cross(N[k], [.31, .2, .93])); tries += [(k, up(N[k] * .6 + side * u + np.cross(N[k], side) * v), D * f) for u, v in ((1, 0), (-1, 0), (0, 1), (0, -1)) for f in (1, .5)]
+    return best[1], best[2], best[3]
 
 def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | None = None, angle: tuple[float, float] | None = None, max_tris: int | None = None, closed: bool = True, size: int = 480, first: Any = None, seen: Any = None) -> Any:
     """Writes the picture to `path` and returns the report (see `Scene.report`), which prints as text, with `legend` and, with `ref`,
@@ -222,8 +227,9 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
         return known[n]
     MOST = 12; left = picks[MOST // 2:-MOST // 2] if len(picks) > MOST else []; picks = [j for j in picks if not any(j is k for k in left)]  # of the largest parts and of the smallest
     for i, j in enumerate(picks):
-        small = min((r['parts'][j[k]]['size'] for k in 'ab'), key=np.linalg.norm); eye, at = _crease(part(j['a']), part(j['b']), np.array(j['at']), float(min(small)), float(np.linalg.norm(small)), whole, tree)
-        add(shot([{'eye': eye.tolist(), 'target': at.tolist(), 'fov': 30}], 'solid')[0], f'joint {i + 1}'); notes.append(f"joint {i + 1}: {j['a']} - {j['b']}" + (f" (and {j['like']} alike)" if j['like'] else ''))
+        small = min((r['parts'][j[k]]['size'] for k in 'ab'), key=np.linalg.norm); eye, at, hid = _crease(part(j['a']), part(j['b']), np.array(j['at']), float(min(small)), float(np.linalg.norm(small)), whole, tree)
+        alone = {'only': [j['a'], j['b']]} if hid > .25 and len(r['parts']) > 2 else {}
+        add(shot([{'eye': eye.tolist(), 'target': at.tolist(), 'fov': 30}], 'solid', **alone)[0], f'joint {i + 1}'); notes.append(f"joint {i + 1}: {j['a']} - {j['b']}" + (f" (and {j['like']} alike)" if j['like'] else '') + (', without the parts before it' if alone else ''))
     if left: notes.append(f"{len(left)} more kinds of joint not shown: " + ', '.join(f"{j['a']} - {j['b']}" for j in left[:12]) + (f' and {len(left) - 12} more' if len(left) > 12 else ''))
     for v, t in zip(shot([(-35, 25), (145, 25)], 'zebra'), ('zebra', 'zebra back')): add(v, t)
     wide = min((5, 4, 3), key=lambda c: -len(tiles) % c)

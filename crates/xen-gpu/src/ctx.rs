@@ -168,9 +168,19 @@ impl Ctx {
             (total, free)
         }
     }
-    /// Refuses a job that would not fit, before anything is uploaded.
+    /// Waits for other programs to give memory back, until `bytes` are free: half a minute at most in the life of this process.
+    pub fn await_room(&self, bytes: u64) {
+        use std::{sync::atomic::{AtomicU64, Ordering::Relaxed}, time::Duration}; static LEFT: AtomicU64 = AtomicU64::new(150); let mut told = false; let bytes = bytes + bytes / 16;
+        loop {
+            let (total, free) = self.memory(); if total == 0 || bytes < free || bytes > total / 10 * 9 { return; }
+            if LEFT.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)).is_err() { return; }
+            if !told { eprintln!("xen: waiting for {:.2} GB of video memory, which other programs hold", bytes as f64 / (1u64 << 30) as f64); told = true; }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    /// Refuses a job that would not fit, before anything is uploaded, after waiting for a while.
     pub fn need(&self, bytes: u64, what: &str) -> Result<()> {
-        let (total, free) = self.memory();
+        self.await_room(bytes); let (total, free) = self.memory();
         if total == 0 || bytes + bytes / 16 < free { return Ok(()); }
         let gb = |b: u64| b as f64 / (1u64 << 30) as f64;
         Err(XenError::invalid(format!("{what} needs {:.2} GB of video memory, but {} has {:.2} GB free of {:.2} GB; use smaller textures or a lower resolution, close other GPU programs, or use the CPU renderer", gb(bytes), self.info.name, gb(free), gb(total))))

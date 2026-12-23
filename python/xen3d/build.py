@@ -34,9 +34,9 @@ def _watched(code, main, path, limit):
     w = threading.Thread(target=watch, daemon=True); w.start()
     try: exec(code, main)
     finally: done.set(); w.join(1)
-def _run(path, argv, tolerance, coarse, limit=120.0):
-    "One run of the script: its scene, and what it printed."
-    path = os.path.abspath(path); folder = os.path.dirname(path); out = _text.StringIO(); _m._DETAIL[:] = [tolerance, coarse]; Scene._last = None
+def _run(path, argv, tolerance, coarse, limit=120.0, spend=()):
+    "One run of the script: its scene, and what it printed. `spend`: size of the object and step of the limit search."
+    path = os.path.abspath(path); folder = os.path.dirname(path); out = _text.StringIO(); _m._DETAIL[:] = [tolerance, coarse]; _m._SPEND[:] = spend; Scene._last = None
     if 'bpy' in sys.modules: import bpy; bpy.ops.wm.read_homefile(use_empty=False)
     with open(path, 'rb') as f: text = f.read()
     code = compile(text, path, 'exec')
@@ -49,13 +49,15 @@ def _run(path, argv, tolerance, coarse, limit=120.0):
                 if e.code: raise Error(f'the script left with {e.code}') from None
         return _scene(dict(main), b'bpy' in text), out.getvalue()
     except BaseException: print(out.getvalue(), end=''); raise
-    finally: main.clear(); main.update(old); sys.argv, sys.path[:] = kept; _m._DETAIL[:] = [2e-4, 1.0]
+    finally: main.clear(); main.update(old); sys.argv, sys.path[:] = kept; _m._DETAIL[:] = [2e-4, 1.0]; _m._SPEND.clear()
 def _count(s): return sum(_m.facts(s.mesh(o))['tris'] for o in s.objects.values() if o.type == 'MESH' and not o.hide_render)
 
 def _level(tol, x):
-    "Tolerance and roughness of step x: what shows least goes first, small rounds and inner grid lines up to x = 2, then the outlines of the large ones, too. Below 0 small rounds get finer."
-    return tol * 2 ** max(x - 2, 0), 2 ** min(x, 2)
+    """Tolerance and roughness of step x. Above 0 it gets coarser, all large shapes by and by, and at once only what hardly shows: inner grid lines and roundings of a few pixels;
+    those that are larger follow from x = 3 on (`mesh._far`). Below 0 it gets finer, first where facets meet at the widest angles (`mesh._sag`)."""
+    return tol * 2 ** (.6 * max(x, 0)), 2 ** (min(x, 2) if x > 0 else max(x / 2, -2))
 FLOOR = 5.0  # the last step: facets lie .0016 of the object's size off the true curve, two pixels of the final picture. Coarser would spoil the shape without a word
+LAST = -6.0  # the finest: no round shape that shows has fewer than 64 steps
 def _angular(s, before, size):
     "Parts whose round outlines show corners after coarsening: a facet more than a pixel (.0009 of the object) off the curve, where there was none before."
     def off(m):
@@ -69,10 +71,10 @@ def _angular(s, before, size):
         if m.tris < b.tris and (d := off(m)) > size * 9e-4 and d > off(b) * 1.3: out.append((d / size, n))
     return [n for _, n in sorted(out, reverse=True)]
 def _fit(run, lim, s, said, n, each=0.0):
-    "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, halved until the count is just below the limit."
-    good = None; lo, hi = (0.0, n), None; x = 1.0 if each < 3 else min(2.3 + 2 * math.log2(n / lim), FLOOR); failed = None; start = time.perf_counter(); most = n  # a slow script gets few, larger steps
+    "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, until the count is just below the limit."
+    good = None; lo, hi = (0.0, n), None; x = min(max(2 * math.log2(n / (.95 * lim)), .3), FLOOR); failed = None; start = time.perf_counter(); most = n; went = lambda: time.perf_counter() - start  # the count about halves in two steps
     for i in range(10):
-        if time.perf_counter() - start > 60: break
+        if went() > 60: break
         try: t, words = run(x); c = _count(t); m = (t, words, c)
         except Error as e: failed = failed or e; c = m = None
         if m is None: x += .17 if x + .17 <= FLOOR else -.29; continue  # another facet size, not the end
@@ -85,12 +87,30 @@ def _fit(run, lim, s, said, n, each=0.0):
             if c < n: s, said, n = m
         if hi is None:
             if x >= FLOOR: break
-            x = FLOOR if each > 1.5 or c > .8 * most or time.perf_counter() - start > 8 else min(x + max(math.log2(c / lim) * 1.3, .5), FLOOR)  # what hardly gets fewer, or takes long: see at once whether the limit can be kept
+            x = FLOOR if c > most - .3 * (most - lim) or went() > 8 or i and each > 1.5 else min(x + max(math.log2(c / lim) * 2, .5), FLOOR)  # what hardly gets fewer, or takes long: see at once whether the limit can be kept
         else:
-            if hi[0] - lo[0] < .06 or time.perf_counter() - start > 6 and good: break
+            if hi[0] - lo[0] < .06 or good and went() + each > (6 if good[2] > .75 * lim else 15): break
             f = math.log(lo[1] / (.96 * lim)) / max(math.log(lo[1] / max(hi[1], 1)), 1e-9); x = lo[0] + (hi[0] - lo[0]) * min(max(f, .15), .85)
     why = [f'note: some coarser versions failed and were left out ({str(failed)[:90]})'] if failed else []
     return (*(good or (s, said, n)), why)
+def _fill(run, lim, s, said, n, each, sound):
+    "The other way round: a finer version that uses the room in the limit, in few runs. `sound` tells whether a scene has no more problems than the first."
+    lo, hi, found, x, start = (0.0, n), None, [], max(-1.5 - 1.9 * math.log2(.93 * lim / n), LAST), time.perf_counter()
+    for i in range(5):
+        if time.perf_counter() - start + each > (1.5 if found and found[-1][2] > .7 * lim else 5): break
+        try: t, words = run(x); c = _count(t)
+        except Error: x *= .93; continue
+        if c > lim: hi = (x, c)
+        else:
+            if c > n: found.append((t, words, c))
+            if c >= .85 * lim or x <= LAST: break
+            grown = math.log(max(c, 1) / lo[1]) / max(lo[0] - x, 1e-9); lo = (x, c)
+        if hi and lo[0] - hi[0] < .08: break
+        if hi: x = lo[0] + (hi[0] - lo[0]) * min(max(math.log(.94 * lim / lo[1]) / max(math.log(hi[1] / lo[1]), 1e-9), .15), .85)
+        else: x = max(x - math.log(.93 * lim / lo[1]) / max(grown, .15), LAST)
+    for m in sorted(found, key=lambda m: -m[2]):
+        if sound(m[0]): return m
+    return s, said, n
 
 # What a build writes; the review picture carries a record of all four, by which a later build knows its own from files that only have the same name.
 _ENDS, _KEY = ('.xen', '.glb', '_final.png', '_review.png'), b'xen build'
@@ -100,7 +120,9 @@ def _crc(p):
 def _sign(out, name):
     "Writes the record into the review picture, as a text chunk behind its header."
     import json, struct, zlib
-    p = os.path.join(out, name + _ENDS[3]); c = b'tEXt' + _KEY + b'\0' + json.dumps({'name': name, 'files': {e: _crc(os.path.join(out, name + e)) for e in _ENDS[:3] if os.path.isfile(os.path.join(out, name + e))}}).encode()
+    p = os.path.join(out, name + _ENDS[3])
+    if not os.path.isfile(p): return  # no video memory for it
+    c = b'tEXt' + _KEY + b'\0' + json.dumps({'name': name, 'files': {e: _crc(os.path.join(out, name + e)) for e in _ENDS[:3] if os.path.isfile(os.path.join(out, name + e))}}).encode()
     with open(p, 'rb') as f: b = f.read()
     with open(p, 'wb') as f: f.write(b[:33] + struct.pack('>I', len(c) - 4) + c + struct.pack('>I', zlib.crc32(c)) + b[33:])
 def _own(out, name, tail=''):
@@ -179,16 +201,11 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
             t, words = _run(script, argv, best, k, timeout); c = _count(t); tol = best
             if c != n: s, said, n = t, words, c
         except Error: pass  # what worked at first counts, not a facet size nobody asked for
-    first, fine = n, s
-    if lim and n > lim: s, said, n, said_why = _fit(lambda x: _run(script, argv, *_level(tol, x), timeout), lim, s, said, n, went); notes += said_why
-    elif lim and went < 4:  # much room left: small rounds get finer, so that close-ups show no corners
-        for x in (-2, -1):
-            if n * (2.6 if x < -1 else 1.6) > .75 * lim: continue
-            try: t, words = _run(script, argv, *_level(tol, x), timeout); c = _count(t)
-            except Error: continue
-            if c > .8 * lim or c < n or len(check(t).problems) > len(check(s).problems): continue
-            if c > n: notes.append(f'note: small rounds made finer, as the limit has room: {c} instead of {n} triangles'); s, said, n = t, words, c
-            break
+    first, fine = n, s; step = lambda x: _run(script, argv, *_level(tol, x), timeout, (best / 2e-4, x))
+    if lim and n > lim: s, said, n, said_why = _fit(step, lim, s, said, n, went); notes += said_why
+    elif lim and went < 3 and n < .85 * lim:  # room left: finer where facets show most
+        was = len(check(s).problems); t, words, c = _fill(step, lim, s, said, n, went, lambda q: len(check(q).problems) <= was)
+        if c > n: notes.append(f'note: made finer where facets showed most, as the limit has room: {c} instead of {n} triangles'); s, said, n = t, words, c
         first = n
     if lim and n > lim:  # who has them, and what no build can change
         tris = lambda q: {k: _m.facts(q.mesh(o))['tris'] for k, o in q.objects.items() if o.type == 'MESH' and not o.hide_render}; was, now = tris(fine), tris(s); top = sorted(now, key=now.get, reverse=True)[:4]; own = [k for k in now if now[k] == was.get(k)]; m = sum(now[k] for k in own)
@@ -205,10 +222,19 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     if slow: notes.append(f"the final picture is a reduced one, {'x'.join(map(str, size or (800, 600)))} at {samples or 12} samples, for no GPU here can trace it: --size 1200x900 --spp 24 makes the full one in about 10 s")
     size = size or ((800, 600) if slow else (1200, 900)); samples = samples or (12 if slow else 48 if hard else 24)
     main = view or (tuple(angle[:2]) if angle else 'left34'); shot = lambda: R.render(s, [main], size=size, samples=samples, path=fin)[0] if final else None
-    r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, seen=seen, max_tris=lim, closed=closed, first=shot)
+    full = lambda e: 'video memory' in str(e)
+    def shoot():
+        try: return shot()
+        except Error as e:
+            if not final or not full(e): raise
+            notes.append('note: other programs hold the video memory, so the final picture is a reduced one from the CPU: build again for the full one'); return R.render(s, [main], size=(800, 600), samples=12, path=fin, device='cpu')[0]
+    try: r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, seen=seen, max_tris=lim, closed=closed, first=shoot)
+    except Error as e:
+        if not full(e): raise
+        r = t.report(lim, closed=closed); r['legend'] = []; pic = None; notes.append('note: other programs hold the video memory, so there is no review picture: the model is complete; `xen review` makes the picture later')
     if bad: r['warnings'] = [*r.warnings, 'corners show in the round outlines of ' + ', '.join(bad[:6]) + (f' and {len(bad) - 6} more' if len(bad) > 6 else '') + ', made coarser for the limit: save triangles elsewhere, or give these parts `segments` of their own']
     even = [w for w in r.warnings if ' sliver triangle' in w and _even_slivers(t.mesh(w.split(': ')[0]))]; r['warnings'] = [w for w in r.warnings if w not in even]
-    notes += ['note: ' + w.split(':')[0] + ':' + w.split(':')[1] + ': each lies in an even face and does not show' for w in even]; r['said'] = said; r['notes'] = notes; r['files'] = [*files, pic] + ([fin] if final else []); return r
+    notes += ['note: ' + w.split(':')[0] + ':' + w.split(':')[1] + ': each lies in an even face and does not show' for w in even]; r['said'] = said; r['notes'] = notes; r['files'] = [*files] + ([pic] if pic else []) + ([fin] if final and os.path.isfile(fin) else []); return r
 
 def _even_slivers(mesh):
     "True if no needle triangle changes its shading from corner to corner: then none can be seen."
@@ -255,4 +281,4 @@ def main(argv: list[str]) -> int:
     if r['said'].strip(): print(r['said'].rstrip())
     print('OK: ready' if r and not r.warnings else 'OK, but read the warnings' if r else f"NOT OK: {len(r.problems)} problem{'s' if len(r.problems) > 1 else ''}"); tell(r); print('\n'.join(r['notes'])) if r['notes'] else None
     near = [os.path.relpath(f) if os.path.abspath(f).startswith(os.getcwd() + os.sep) else f for f in r['files']]
-    print('look at', near[2]); print('files:', ' '.join(near), f'({time.perf_counter() - start:.1f} s)'); return 0 if r else 1
+    print('look at', next((f for f in near if f.endswith('_review.png')), near[-1])); print('files:', ' '.join(near), f'({time.perf_counter() - start:.1f} s)'); return 0 if r else 1

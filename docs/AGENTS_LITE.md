@@ -15,7 +15,7 @@ XEN build make.py --max-tris 30000 --ref photo.jpg
 runs the script, writes `make.xen`, `make.glb`, `make_final.png` (path traced, framed to fit) and `make_review.png` beside it, checks the exported .glb and prints a
 verdict with every size, triangle count, joint and problem. Look at `make_review.png` once: it holds the final picture, all sides, close-ups of joints, reflections
 and, with `--ref`, the reference with the model's outline over it. If something is off, change the script and run it again; no other command is needed.
-Round shapes get as fine as the object's size asks for and as coarse as `--max-tris` demands, by themselves: do not count triangles, leave out `segments`.
+Round shapes get as fine or coarse as `--max-tris` allows, by themselves: room in the limit goes where facets show most. Do not count triangles, leave out `segments`: what one part fixes, the others pay for.
 Write the whole model at once. Units are metres, Z is up, `-Y` is the front, angles are degrees.
 
 ## Two whole examples
@@ -46,7 +46,7 @@ s.add("Tray", m.transform(tray, move=(0, -.0385, .005)), materials=[steel])
 
 ## Functions
 They take meshes and return new ones; no selection, mode or active object. Every solid comes out closed, facing outward and shaded.
-Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle; in `outline`, `line` and `path` for each round corner and each stretch between two points) if you
+Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle; in `outline`, `line`, `path` and `rounded_rect` for each round corner and each stretch between two points; in `plate` for the rounding of its edges) if you
 must fix it; `plate` and `shell` take `grid=` (cells across the flat face), `sphere` and `bar` `rings=`, `torus` `sides=`. What you fix is not made coarser for the limit. **Points** may end in a corner
 radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve. A mesh has `.verts .faces .edges .bounds .size .tris`.
 ```
@@ -62,7 +62,7 @@ m.shell(outline, height, wall, radius=0, rim=None, side=None, dome=0)      thin-
 m.revolve(profile, wall=None, rim=None, angle=360)                  (radius, height) points turned about Z: a solid from axis to axis, or with wall=
                                                                    a vessel whose outside is the line from the axis (or a rim) to the rim; rim=: a bead
                                                                    of that radius, standing out by rim - wall/2. A ring: repeat the first point at the end
-m.tube(points, radius=None, profile=None, rounding=0, closed=False, up=None)     bent bar, pipe, wire along (x, y, z[, bend radius or "~"]) points; radius: number or
+m.tube(points, radius=None, profile=None, rounding=0, closed=False, rows=None, up=None)   bent bar, pipe, wire along (x, y, z[, bend radius or "~"]) points; radius: number or
                                                                    list along it; profile: closed outline instead of the circle, its y axis kept to `up`
 m.bar(start, end, radius, rounding=0, start_plane=None, end_plane=None, start_in=None, end_in=None, depth=None)      straight; radius: number, list along it or
                                                                    f(0..1); start_in/end_in=mesh: that end stops inside it; start_plane=(0, 0, 1): stands flat
@@ -80,7 +80,7 @@ m.bevel(mesh, which, width, segments=2)      which = m.edges_where(mesh, angle=3
 m.transform(mesh, move=(0, 0, 0), rotate=(0, 0, 0), scale=1)       about the origin: scale, turn, move
 m.place(what, origin, z=(0, 0, 1), x=None)                         a part modelled upright at the origin, to a place and direction; `what`: mesh or list
 m.turn(what, angle, axis=(0, 0, 1), about=(0, 0, 0))               mesh or list turned about an axis anywhere: a lid on its hinge
-m.stand(what, bend=None, lean=0, of=None)                          a plate upright (y becomes height), curved in plan with radius `bend`, leaning back; with
+m.stand(what, bend=None, lean=0, of=None)                          a plate upright (y becomes height, its middle on y = 0), curved in plan with radius `bend`, leaning back; with
                                                                    [(x, height), ...] instead of the plate: where these points went, to aim bars at (of=the flat plate)
 m.on(mesh, x, y, below=None)                                       (point, normal) of the surface over x, y: give both to `place` to seat a part on a curved skin
 m.along(a, b, t=None, x=None, y=None, z=None)                      point of a line at a fraction, or where it reaches an x, y or z
