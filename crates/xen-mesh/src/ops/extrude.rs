@@ -26,10 +26,11 @@ fn sweep(m: &mut Mesh, faces: &[u32], steps: u32, keep_orig: bool, caps: bool, f
     for (i, e) in src.edges.iter().enumerate() { if e_in[i] { out.edges.push(b.edge(top[e[0] as usize], top[e[1] as usize], if e_out[i] || keep { copy(i as u32) } else { i as u32 })); } }
     for f in 0..src.faces_len() {
         if !on[f] { b.keep_face(f); continue; } let r = src.face(f); let corner = |c: usize, k: bool| (top[src.corner_vert[c] as usize], if k { c as u32 } else { copy(c as u32) });
-        if caps { b.keep_face(f); for ring in &rings[1..steps as usize] { b.face(copy(f as u32), r.clone().map(|c| (ring[src.corner_vert[c] as usize], copy(c as u32)))); } }
+        if caps { b.keep_face(f); }
         else if keep { b.face(f as u32, r.clone().map(|c| { let c = if c == r.start { c } else { r.end - (c - r.start) }; (src.corner_vert[c], c as u32) })); }
         let from = if keep { copy(f as u32) } else { f as u32 }; out.faces.push(if flip { b.face(from, r.clone().map(|c| corner(if c == r.start { c } else { r.end - (c - r.start) }, !keep))) } else { b.face(from, r.map(|c| corner(c, !keep))) });
     }
+    if caps { for ring in &rings[1..steps as usize] { for f in 0..on.len() { if on[f] { b.face(copy(f as u32), src.face(f).map(|c| (ring[src.corner_vert[c] as usize], copy(c as u32)))); } } } }
     for w in rings.windows(2) { for &c in &rim { let f = face[c as usize]; let n = next_corner(&src, f, c); let (x, y) = (src.corner_vert[c as usize] as usize, src.corner_vert[n as usize] as usize); 
         // Side faces take after the face outside. On an open border they start blank, as in Blender, unless the sheet stays.
         let (cx, cy, f) = match ec.row(src.corner_edge[c as usize]).iter().find(|&&o| !on[face[o as usize] as usize]) { Some(&o) => { let g = face[o as usize]; let p = next_corner(&src, g, o); if src.corner_vert[o as usize] == x as u32 { (copy(o), copy(p), copy(g)) } else { (copy(p), copy(o), copy(g)) } } None if keep => (copy(c), copy(n), copy(f)), None => (NONE, NONE, NONE) };

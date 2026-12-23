@@ -69,16 +69,14 @@ def _(threshold=1e-4): m = _mesh(); _bm('dissolve_degenerate', m, edges=_picked(
 def _(type='VERT'): m = _mesh(); c = {'VERT': ('VERTS', 'v'), 'EDGE': ('EDGES', 'e'), 'FACE': ('FACES', 'p'), 'EDGE_FACE': ('EDGES_FACES', 'e'), 'ONLY_FACE': ('FACES_ONLY', 'p')}[type]; _bm('delete', m, **{{'v': 'verts', 'e': 'edges', 'p': 'faces'}[c[1]]: _picked(m, c[1] + '.select')}, context=c[0])
 @op('mesh.fill_holes', 'EDIT_MESH')
 def _(sides=4): m = _mesh(); _bm('holes_fill', m, edges=_picked(m, 'e.select'), sides=sides)
-@op('mesh.subdivide', 'EDIT_MESH')
-def _(number_cuts=1, smoothness=0.0, **k):
-    if smoothness: raise RuntimeError('not supported by Xen3D: mesh.subdivide smoothness; use a subdivision surface modifier')
-    m = _mesh(); _bm('subdivide_edges', m, edges=_picked(m, 'e.select'), cuts=number_cuts, use_grid_fill=True)
 @op('mesh.faces_shade_smooth', 'EDIT_MESH')
 def _(): m = _mesh(); X.mesh_assign(m, 'p.use_smooth', X.mesh_array(m, 'p.use_smooth') | X.mesh_array(m, 'p.select'))
 @op('mesh.faces_shade_flat', 'EDIT_MESH')
 def _(): m = _mesh(); X.mesh_assign(m, 'p.use_smooth', X.mesh_array(m, 'p.use_smooth') & ~X.mesh_array(m, 'p.select'))
 def _edge_flag(key):
-    def f(clear=False, use_verts=False): m = _mesh(); s = X.mesh_array(m, 'e.select'); a = X.mesh_array(m, key); X.mesh_assign(m, key, a & ~s if clear else a | s)
+    def f(clear=False, use_verts=False):
+        m = _mesh(); s = X.mesh_array(m, 'v.select').astype(bool)[X.mesh_array(m, 'e.vertices').reshape(-1, 2)].any(1) if use_verts else X.mesh_array(m, 'e.select').astype(bool); a = X.mesh_array(m, key).astype(bool); a = a & ~s if clear else a | s; X.mesh_assign(m, key, a); n = {'e.use_seam': 'uv_seam'}.get(key)
+        if n and clear and not a.any(): any(x[0] == n for x in X.mesh_attributes(m)) and X.mesh_remove_attribute(m, n)
     return f
 op('mesh.mark_seam', 'EDIT_MESH')(_edge_flag('e.use_seam')); op('mesh.mark_sharp', 'EDIT_MESH')(_edge_flag('e.use_edge_sharp'))
 @op('mesh.separate')
