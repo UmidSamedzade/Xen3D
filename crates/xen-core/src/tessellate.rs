@@ -122,8 +122,8 @@ pub fn beautify(p: &[DVec2], tris: &mut [[u32; 3]]) {
 /// Triangles of a face in 3D: indices into `pts`.
 pub fn triangulate_face(pts: &[Vec3], beauty: bool) -> Vec<[u32; 3]> { let mut t = clip_face(pts); if beauty { beautify(&project(pts), &mut t); } t }
 
-/// Whether three points are as good as on one line.
-fn in_line(a: Vec3, b: Vec3, c: Vec3) -> bool { let (a, b, c) = (a.as_dvec3(), b.as_dvec3(), c.as_dvec3()); let l = (b - a).length_squared().max((c - b).length_squared()).max((a - c).length_squared()); (b - a).cross(c - a).length_squared() <= l * l * 1e-10 }
+/// Whether three points are as good as on one line: by their own size, or by a few steps of f32 at the place where they lie, which decide at random to which side such a triangle faces.
+fn in_line(a: Vec3, b: Vec3, c: Vec3) -> bool { let step = 4.0 * f32::EPSILON as f64 * a.abs().max(b.abs()).max(c.abs()).max_element() as f64; let (a, b, c) = (a.as_dvec3(), b.as_dvec3(), c.as_dvec3()); let l = (b - a).length_squared().max((c - b).length_squared()).max((a - c).length_squared()); (b - a).cross(c - a).length_squared() <= l * (l * 1e-10).max(step * step) }
 /// Blender's triangles, but where one of them would have no area, as with a point in the middle of a straight side, the Delaunay ones.
 fn clip_sound(p: &[Vec3]) -> Vec<[u32; 3]> {
     let t = clip_face(p); let flat = |t: &[[u32; 3]]| t.iter().filter(|t| { let [a, b, c] = t.map(|i| p[i as usize]); in_line(a, b, c) }).count(); let had = flat(&t); if had == 0 { return t; }

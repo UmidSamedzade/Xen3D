@@ -151,6 +151,19 @@ def test_rounded_cut_edges_are_whole():
 def test_corners_of_a_notch_are_mitred():
     c = M.cut(M.place(M.cylinder(.02, .06, segments=96), (0, 0, 0), z=(0, 1, 0)), M.box((.01, .1, .02), center=(0, 0, .02))); c = M.cut(M.sphere(.02, segments=64), M.box((.008, .1, .02), center=(0, 0, .02)))
     b = M.bevel(c, 'xen_cut_edge', .0008, 3); assert check(b, closed=True, uv=False); e = M.edges(b); a = M.edge_angles(b); v = M.verts(b)[e].mean(1); out = np.linalg.norm(v, axis=1) > .0193; assert np.nanmax(a[out]) < 50, np.nanmax(a[out])  # no sharp edge left on the ball
+def test_drilled_plates_are_whole_wherever_they_stand():
+    "A corner in the middle of a straight side made a triangle of no height, which f32 turned over once the part had been moved: seen in the file only."
+    import tempfile
+    from xen3d import io
+    r = np.random.default_rng(3); t, n, h = .0027, .0045, .01995; f = os.path.join(tempfile.mkdtemp(), 'a.glb')
+    leaf = M.outline([(-.00665, 0), (.00665, 0), (.00665, -n, .0008), (h, -n), (h, -.024, .004), (-h, -.024, .004), (-h, -n), (-.00665, -n, .0008)])
+    for i in range(12):
+        if i % 2: p = M.cut(M.plate(M.rounded_rect(.05, .03, .004), t, .0006, 0), M.cylinder(r.uniform(.002, .006), .1, center=(*r.uniform(-.012, .012, 2), 0)), T(M.box((.006, .008, .1)), rotate=(0, 0, r.uniform(0, 90)), move=(0, .014, 0)))
+        else: a, b = r.uniform(.0095, .0135), -r.uniform(.0085, .016); p = M.drill(M.plate(leaf, t, .0006, 0), [(a, b, t), (-a, b, t)], .0019, sink=r.uniform(.003, .0042))
+        s = x.Scene(); p = M.smooth(p)
+        for j in range(8): s.add(f'P{j}', T(p, rotate=tuple(r.uniform(-180, 180, 3)) if j % 2 else (-90, 0, 0), move=tuple(np.array([(j - 3.5) * .08, r.uniform(-.2, .2), r.uniform(0, .2)]) * (1, 3, 12)[j % 3])))
+        io.export(s, f); c = check(x.Scene.open(f), closed=True, uv=False); assert c, (i, c.problems)
+
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
