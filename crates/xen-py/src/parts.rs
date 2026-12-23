@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use xen_core::*;
 
 fn gone() -> PyErr { PyReferenceError::new_err("this data has been removed") }
-fn read<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let st = s.doc.get().read(); s.check(&st)?; f(&st.doc, s.id, &s.location()) }
-fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); let mut st = s.doc.get().write(); s.check(&st)?; f(&mut st.doc, s.id, &loc) }
+pub fn read<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let st = s.doc.get().read(); s.check(&st)?; f(&st.doc, s.id, &s.location()) }
+pub fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); let mut st = s.doc.get().write(); s.check(&st)?; f(&mut st.doc, s.id, &loc) }
 fn object(d: &Document, id: Option<DataRef>) -> PyResult<&Object> { match id { Some(DataRef::Object(i)) => d.objects.get(i).ok_or_else(gone), _ => Err(PyTypeError::new_err("expected an object")) } }
 fn object_mut(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Object> { match id { Some(DataRef::Object(i)) => d.objects.get_mut(i).ok_or_else(gone), _ => Err(PyTypeError::new_err("expected an object")) } }
 
@@ -176,7 +176,7 @@ fn driver_vars(s: &Bound<'_, Struct>, i: usize, add: bool, remove: Option<usize>
 
 // ---- curves ----
 fn cv(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Curve> { match id { Some(DataRef::Curve(i)) => d.curves.get_mut(i).ok_or_else(gone), _ => Err(PyTypeError::new_err("expected a curve")) } }
-fn point(w: f32) -> SplinePoint { SplinePoint { co: Vec3::ZERO, handle_left: Vec3::ZERO, handle_right: Vec3::ZERO, handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w, radius: 1.0, tilt: 0.0 } }
+fn point(w: f32) -> SplinePoint { SplinePoint { co: Vec3::ZERO, handle_left: Vec3::ZERO, handle_right: Vec3::ZERO, handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w, radius: 1.0, tilt: 0.0, flags: 0 } }
 #[pyfunction] fn spline_new(c: &Bound<'_, Struct>, kind: &str) -> PyResult<usize> { write(c, |d, id, _| { let c = cv(d, id)?; c.splines.push(Spline { kind: kind.into(), points: vec![point(0.0)], cyclic: false, order: 4, use_endpoint: false, use_bezier: false, resolution: 12, smooth: true, material_index: 0 }); Ok(c.splines.len() - 1) }) }
 #[pyfunction] fn spline_remove(c: &Bound<'_, Struct>, i: Option<usize>) -> PyResult<()> { write(c, |d, id, _| { let c = cv(d, id)?; match i { Some(i) if i < c.splines.len() => { c.splines.remove(i); } Some(_) => return Err(PyIndexError::new_err("no such spline")), None => c.splines.clear() } Ok(()) }) }
 #[pyfunction] fn spline_kinds(c: &Bound<'_, Struct>) -> PyResult<Vec<(String, usize)>> { write(c, |d, id, _| Ok(cv(d, id)?.splines.iter().map(|s| (s.kind.clone(), s.points.len())).collect())) }

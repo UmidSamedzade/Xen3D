@@ -1,9 +1,14 @@
 from .base import *
 
 
+def _edited(): from .mesh import _edited as f; return f()
+
+
 # ---- modes and selection ----
 def _leave():
-    o = _active()
+    o = _active(); b = sys.modules.get('bmesh')
+    if b and b._edit and S.mode == 'EDIT' and o is not None and o.type == 'MESH':
+        for x in _edited(): b._leave(x.data)
     if S.mode == 'EDIT' and o is not None and o.type == 'ARMATURE':
         X.bones_finish(o.data); names = {n for n, _ in X.bone_names(o.data)}; o.data.__dict__.pop('_edit', None); s = S.bones_selected.get(o.data._h, {})
         for n in list(s): n in names or s.pop(n)
@@ -183,6 +188,10 @@ def _(type='GEOMETRY_ORIGIN', center='MEDIAN'):
 @op('object.join', 'ACTIVE')
 def _():
     a = _active(); rest = [o for o in _sel() if o != a and o.type == a.type]
+    if a.type == 'CURVE':
+        from .curves import join
+        if a not in _sel(): raise RuntimeError('Error: Active object is not a selected curve')
+        join(a, rest); [_drop(o) for o in rest]; S.touch(); return
     if a.type != 'MESH': raise RuntimeError(f'not supported by Xen3D: joining {a.type.lower()} objects')
     if a not in _sel(): raise RuntimeError('Error: Active object is not a selected mesh')
     m = a.data; inv = a.matrix_world.inverted_safe(); slots = list(X.material_slots(m)); groups = X.group_names(m); full = X.MeshData._of(m)

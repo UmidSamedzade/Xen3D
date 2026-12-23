@@ -50,10 +50,20 @@ class _Op:
         if f._mode == 'EDIT_MESH' and self._n[:3] != 'uv.' and len(l := _edited()) > 1:  # every mesh being edited, one after the other
             keep = S.active; r = NO
             try:
-                for o in l: S.active = o._h; q = f(**kw) or DONE; r = q if q != NO else r
+                for o in l: S.active = o._h; q = _in_edit(f, kw) or DONE; r = q if q != NO else r
             finally: S.active = keep
-        else: r = f(**kw) or DONE
+        else: r = _in_edit(f, kw) or DONE
         S.fresh(); return r
+def _in_edit(f, kw):
+    """Runs an operator; a BMesh that a script holds of the mesh in edit mode is written back before and follows after."""
+    b = sys.modules.get('bmesh'); o = _active() if b and b._edit and S.mode == 'EDIT' else None; b = o and o.type == 'MESH' and b._before(o.data)
+    if not b: return f(**kw)
+    from bmesh import _after
+    m = b._me; n = X.mesh_counts(m)[:3]; X.mesh_mark(m)
+    try: return f(**kw)
+    finally:
+        if b.is_valid: _after(b, n)
+        elif m._alive(): X.mesh_marks(m, n)
 _VIEW = {'view3d', 'screen', 'workspace', 'graph', 'action', 'outliner', 'view2d', 'buttons', 'info', 'console', 'nla', 'preferences', 'ed', 'dopesheet', 'space_data', 'extensions', 'script', 'ui', 'geometry'}
 
 
@@ -61,9 +71,11 @@ def _poll(f):
     m = f._mode; o = _active()
     if m is None: return None
     if m == 'OBJECT': return None if S.mode == 'OBJECT' else 'context is incorrect (object mode is needed)'
+    if m == 'SOME': return None  # anything selected: objects, or parts of what is edited
     if o is None: return 'context is incorrect (no active object)'
     if m == 'ACTIVE': return None
     if m == 'EDIT_MESH': return None if S.mode == 'EDIT' and o.type == 'MESH' else 'context is incorrect (a mesh in edit mode is needed)'
+    if m == 'EDIT_CURVE': return None if S.mode == 'EDIT' and o.type in ('CURVE', 'SURFACE') else 'context is incorrect (a curve in edit mode is needed)'
     if m == 'POSE': return None if S.mode == 'POSE' else 'context is incorrect (pose mode is needed)'
     if m == 'EDIT_ARM': return None if S.mode == 'EDIT' and o.type == 'ARMATURE' else 'context is incorrect (an armature in edit mode is needed)'
 
