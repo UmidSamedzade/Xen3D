@@ -40,6 +40,9 @@ def render_frame(sc, only=None):
     """(linear, display or None, whether it is the renderer's own) of the current scene at the current frame, sequencer and compositor included."""
     from .. import _comp
     r = sc.render; tree = sc.compositing_node_group if r.use_compositing else None; X.comp_clear()
+    if tree is not None and any(n.bl_idname == 'NodeGroupOutput' for n in tree.nodes) and not _comp.reads_render(tree):  # nothing to render for
+        w, h = _comp.resolution(sc); out = _comp.run(sc, tree, (w, h), np.zeros((h, w, 4), 'f4'))
+        if out is not None: return (*_cropped(sc, out), None, False)
     noisy = tree is not None and _comp.noisy(tree); lin, px = _layers_drawn(sc, only, noisy)
     if tree is None or not len(tree.nodes): return (*_cropped(sc, lin, px), True)
     for s, n in _comp.needed(sc, tree):

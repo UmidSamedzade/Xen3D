@@ -37,16 +37,26 @@ pub fn convolve_border(c: &Value, k: &Value) -> Value { let (Some(d), Some(kd)) 
 
 fn smooth(g: &Grid, x: f32, y: f32) -> P { let (x, y) = (x - 0.5, y - 0.5); let (i, j) = (x.floor(), y.floor()); let (a, b) = (x - i, y - j); let (i, j) = (i as i64, j as i64); let mut o = [0.0; 4]; add(&mut o, g.at(i, j), (1.0 - a) * (1.0 - b)); add(&mut o, g.at(i + 1, j), a * (1.0 - b)); add(&mut o, g.at(i, j + 1), (1.0 - a) * b); add(&mut o, g.at(i + 1, j + 1), a * b); o }
 fn resize(px: &[P], from: Domain, to: Domain) -> Vec<P> { if from == to { return px.to_vec(); } let g = Grid::new(px, from); let (u, v) = (from.w as f32 / to.w as f32, from.h as f32 / to.h as f32); build(to, |x, y| smooth(&g, (x as f32 + 0.5) * u, (y as f32 + 0.5) * v)) }
+/// Weighted bilinear samples around each new pixel, the same offsets and weights across and down: rows first, then columns.
+fn sep(px: &[P], from: Domain, to: Domain, taps: &[(f32, f32)]) -> Vec<P> {
+    let axis = |n: usize, m: usize| -> Vec<Vec<(usize, f32)>> { let k = n as f32 / m as f32; (0..m).map(|i| { let mut o: Vec<(usize, f32)> = vec![]; for (d, w) in taps { let q = (i as f32 + 0.5) * k + d - 0.5; let a = q - q.floor(); for (j, w) in [(q.floor(), w * (1.0 - a)), (q.floor() + 1.0, w * a)] { let j = j.clamp(0.0, n as f32 - 1.0) as usize; if w == 0.0 { continue; } match o.iter_mut().find(|t| t.0 == j) { Some(t) => t.1 += w, None => o.push((j, w)) } } } o }).collect() };
+    let (ax, ay) = (axis(from.w, to.w), axis(from.h, to.h)); let mut a = vec![[0.0; 4]; to.w * from.h];
+    a.par_chunks_mut(to.w).zip(px.par_chunks(from.w)).for_each(|(o, r)| for (o, t) in o.iter_mut().zip(&ax) { for (j, w) in t { add(o, r[*j], *w); } });
+    let mut b = vec![[0.0; 4]; to.len()]; b.par_chunks_mut(to.w).zip(&ay).for_each(|(o, t)| for (j, w) in t { for (o, p) in o.iter_mut().zip(&a[j * to.w..][..to.w]) { add(o, *p, *w); } }); b
+}
 /// A pyramid of halved pictures, blurred on the way up (Jimenez 2014, "Next Generation Post Processing in Call of Duty: Advanced Warfare").
 fn bloom(px: Vec<P>, d: Domain, size: f32) -> Vec<P> {
     let n = (size * d.w.min(d.h) as f32).max(1.0).log2().floor() as usize; if n < 1 { return px; } let mut all = vec![(px, d)];
     for i in 1..n {
         let (px, d) = &all[i - 1]; let to = Domain::new((d.w / 2).max(1), (d.h / 2).max(1)); let g = Grid::new(px, *d); let (u, v) = (d.w as f32 / to.w as f32, d.h as f32 / to.h as f32);
         // In the first step each group of four holds back its brightest samples, which would flicker (Karis 2013).
-        let first = i == 1; let o = build(to, |x, y| { let four = |a: f32, b: f32| { let (mut o, mut s) = ([0.0; 4], 0.0); for (i, j) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { let c = smooth(&g, (x as f32 + 0.5) * u + a + i, (y as f32 + 0.5) * v + b + j); let w = if first { 1.0 / (1.0 + c[0].max(c[1]).max(c[2])) } else { 1.0 }; add(&mut o, c, w); s += w; } o.map(|v| v / s) };
-            let mut o = four(0.0, 0.0).map(|v| v * 0.5); for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { add(&mut o, four(a, b), 0.125); } o }); all.push((o, to));
+        let o = if i > 1 { let mut o = sep(px, *d, to, &[(-1.0, 0.5), (1.0, 0.5)]); let q = sep(px, *d, to, &[(-2.0, 0.25), (0.0, 0.5), (2.0, 0.25)]); o.par_iter_mut().zip(&q).for_each(|(o, q)| *o = zip(*o, *q, |a, b| (a + b) * 0.5)); o } else { build(to, |x, y| {
+            let (cx, cy) = ((x as f32 + 0.5) * u, (y as f32 + 0.5) * v); let take = |a: i32, b: i32| { let c = smooth(&g, cx + a as f32, cy + b as f32); (c, 1.0 / (1.0 + c[0].max(c[1]).max(c[2]))) }; let mut o = [0.0; 4];
+            let mut four = |q: [(P, f32); 4], k: f32| { let s: f32 = q.iter().map(|q| q.1).sum(); for (c, w) in q { add(&mut o, c, w * k / s); } }; four([take(-1, -1), take(1, -1), take(-1, 1), take(1, 1)], 0.5);
+            let nine: [(P, f32); 9] = std::array::from_fn(|i| take(i as i32 % 3 * 2 - 2, i as i32 / 3 * 2 - 2)); for i in [0, 1, 3, 4] { four([nine[i], nine[i + 1], nine[i + 3], nine[i + 4]], 0.125); } o
+        }) }; all.push((o, to));
     }
-    let (mut up, mut ud) = all.pop().unwrap_or((vec![[0.0; 4]], Domain::new(1, 1))); while let Some((px, d)) = all.pop() { let g = Grid::new(&up, ud); let (u, v) = (ud.w as f32 / d.w as f32, ud.h as f32 / d.h as f32); let o = build(d, |x, y| { let mut o = px[y as usize * d.w + x as usize]; for j in -1i32..=1 { for i in -1i32..=1 { add(&mut o, smooth(&g, (x as f32 + 0.5) * u + i as f32 * 0.5, (y as f32 + 0.5) * v + j as f32 * 0.5), ((2 - i.abs()) * (2 - j.abs())) as f32 / 16.0); } } o }); up = o; ud = d; }
+    let (mut up, mut ud) = all.pop().unwrap_or((vec![[0.0; 4]], Domain::new(1, 1))); while let Some((px, d)) = all.pop() { let mut o = sep(&up, ud, d, &[(-0.5, 0.25), (0.0, 0.5), (0.5, 0.25)]); add_all(&mut o, &px); up = o; ud = d; }
     up.iter().map(|p| p.map(|v| v / n as f32)).collect()
 }
 /// The eye's own scatter for a normal observer (Spencer et al. 1995, "Physically-Based Glare Effects for Digital Images"); the size sets how many degrees the picture spans.

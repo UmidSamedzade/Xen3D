@@ -254,6 +254,7 @@ def trees(root):
         if any(x == t for x in out): continue
         out.append(t); todo += [g for n in t.nodes if n.bl_idname == 'CompositorNodeGroup' and (g := n.node_tree) is not None]
     return out
+def reads_render(root): return any(n.bl_idname in ('CompositorNodeRLayers', 'CompositorNodeCryptomatteV2') and not n.mute for t in trees(root) for n in t.nodes)
 def noisy(root): return any(n.bl_idname == 'CompositorNodeRLayers' and any(o.name == 'Noisy Image' and o.is_linked for o in n.outputs) for t in trees(root) for n in t.nodes)
 def needed(scene, root):
     """The (scene, view layer) pairs a tree reads, beyond those the render makes anyway."""
