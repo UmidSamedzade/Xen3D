@@ -230,9 +230,11 @@ impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".i
 pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool, /// Beyond `keys`: CONSTANT or LINEAR.
     /// What Python made of an expression that needs Python, at the present frame.
     #[serde(skip)] pub given: Option<f64>,
+    /// `self` in the expression is the owner of the property.
+    pub use_self: bool,
     pub extrapolation: String, /// Beside `polynomial`, which stands for a first GENERATOR modifier.
     pub modifiers: Vec<FModifier> }
-impl Default for Driver { fn default() -> Self { Self { given: None, modifiers: vec![], extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
+impl Default for Driver { fn default() -> Self { Self { given: None, use_self: false, modifiers: vec![], extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
 /// `blend`: how the action lies over the NLA tracks (REPLACE COMBINE ADD SUBTRACT MULTIPLY); `hold`: HOLD HOLD_FORWARD NOTHING.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -230,7 +230,7 @@ impl<'a> Evaluator<'a> {
             let plan = self.plans.action(a, &anim.action_slot); for e in &plan.errors { self.problem(e.again())?; }
             for c in &plan.other { self.animate_one(r, &a.name, &a.curves[c.curve].data_path, &c.path, fcurve::eval_fcurve_at(&a.curves[c.curve], self.frame as f64)); }
             if !plan.bones.is_empty() && let DataRef::Object(o) = r {
-                if !self.over.objects.contains_key(&o) { let x = d.objects.get(o).ok_or_else(|| XenError::not_found("the animated object (it was deleted)"))?.clone(); self.over.objects.insert(o, x); }
+                if let std::collections::hash_map::Entry::Vacant(e) = self.over.objects.entry(o) { e.insert(d.objects.get(o).ok_or_else(|| XenError::not_found("the animated object (it was deleted)"))?.clone()); }
                 if let Some(x) = self.over.objects.get_mut(&o) { let f = self.frame as f64; let at = |c: usize| fcurve::eval_fcurve_at(&a.curves[c], f); crate::islands::apply(&plan.bones, d, x, &at, &mut |c, m| { let c = &a.curves[c]; self.report.problems.push(format!("action '{}', channel '{}'[{}]: {m}", a.name, c.data_path, c.array_index)); }); }
             } else { for b in &plan.bones { for c in &b.channels { let c = &a.curves[c.0]; self.report.problems.push(format!("action '{}', channel '{}'[{}]: only objects have a pose", a.name, c.data_path, c.array_index)); } } }
         }
@@ -515,7 +515,8 @@ pub fn eval_driver(ev: &mut Evaluator, d: &Driver) -> Result<f64> {
     let x = match d.kind.as_str() {
         "AVERAGE" => if vals.is_empty() { 0.0 } else { it.sum::<f64>() / vals.len() as f64 }, "SUM" => it.sum(), "MIN" => it.reduce(f64::min).unwrap_or(0.0), "MAX" => it.reduce(f64::max).unwrap_or(0.0),
         "SCRIPTED" if d.given.is_some() => d.given.unwrap_or(0.0),
-        "SCRIPTED" => { let f = ev.frame() as f64; crate::expr::eval(&d.expression, &|n| vals.iter().find(|x| x.0 == n).map(|x| x.1).or((n == "frame").then_some(f)))? }
+        // An expression that fails gives 0, as in Blender.
+        "SCRIPTED" => { let f = ev.frame() as f64; match crate::expr::eval(&d.expression, &|n| vals.iter().find(|x| x.0 == n).map(|x| x.1).or((n == "frame").then_some(f))) { Ok(v) => v, Err(e) => { ev.problem(e)?; 0.0 } } }
         k => return Err(XenError::invalid(format!("unknown driver type '{k}'"))),
     };
     // Two keys on the line y = x are what a new driver has.

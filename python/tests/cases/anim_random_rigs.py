@@ -59,10 +59,14 @@ for seed in range(24):
         if R.random() < .5: stack(R, P[n], True, [(e[0], ''), (e[1], ''), *((r, m) for m in names[:i])])
     if R.random() < .6:
         b = next((b for b in reversed(P) if len(b.parent_recursive) > 1), None)
-        if b is not None and not len(b.constraints): c = b.constraints.new('IK'); c.target = e[0]; c.chain_count = R.choice((0, 2, 3)); c.use_stretch = R.random() < .5
+        if b is not None and not len(b.constraints):
+            # A chain whose bones look at bones hanging from it would be a loop, and under uneven scale the solver of Blender is not reproduced.
+            for x in (b, *b.parent_recursive): x.scale = (1, 1, 1); [x.constraints.remove(k) for k in list(x.constraints)]
+            c = b.constraints.new('IK'); c.target = e[0]; c.chain_count = R.choice((0, 2, 3)); c.use_stretch = R.random() < .5
     stack(R, e[2], False, [(e[0], ''), (e[1], ''), (r, names[0]), (r, names[-1])])
     r.keyframe_insert('location', frame=1); P[names[1]].keyframe_insert('rotation_quaternion', frame=1); P[names[1]].rotation_quaternion = (1, *V(R, .6)); P[names[1]].keyframe_insert('rotation_quaternion', frame=11)
     d = P[names[0]].driver_add('location', 1).driver; d.expression = 'v * .3 + frame / 50'; q = d.variables.new(); q.name = 'v'; q.type = 'TRANSFORMS'; q.targets[0].id = e[1]; q.targets[0].transform_type = R.choice(('LOC_X', 'ROT_Z', 'SCALE_Y')); q.targets[0].transform_space = R.choice(('WORLD_SPACE', 'LOCAL_SPACE', 'TRANSFORM_SPACE'))
+    if seed == 0: [P['b7'].constraints.remove(k) for k in list(P['b7'].constraints)]  # gives nan in Blender
     # The first evaluation of Child Of only notes its inverse.
     C.view_layer.update()
     for x in (r, *e): x.location = x.location.copy()

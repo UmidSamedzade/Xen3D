@@ -180,7 +180,9 @@ fn curve_sample(c: &Bound<'_, Struct>, frames: Vec<f64>, keys_only: bool) -> PyR
 #[pyfunction] fn has_drivers(d: &Bound<'_, Doc>) -> bool { xen_anim::graph::has_drivers(&d.get().read().doc) }
 /// The values that Python made of them.
 #[pyfunction] fn driver_given(any: &Bound<'_, Struct>, values: Vec<(Option<i64>, usize, Option<f64>)>) -> PyResult<()> {
-    write(any, |d, _, _| { for (h, i, v) in values { let r = h.map(data_ref).transpose()?; if let Some(x) = anim_mut(d, r).and_then(|a| a.drivers.get_mut(i)) { x.given = v; } } Ok(()) })
+    write(any, |d, _, _| {
+        let old: Vec<DataRef> = xen_anim::graph::everything(d).into_iter().filter(|r| anim_ref(d, Some(*r)).is_some_and(|a| a.drivers.iter().any(|x| x.given.is_some()))).collect(); for r in old { if let Some(a) = anim_mut(d, Some(r)) { for x in &mut a.drivers { x.given = None; } } }
+        for (h, i, v) in values { let r = h.map(data_ref).transpose()?; if let Some(x) = anim_mut(d, r).and_then(|a| a.drivers.get_mut(i)) { x.given = v; } } Ok(()) })
 }
 /// Where objects and bones are, and what properties are worth, at many frames, without changing the document: frames are worked out side by side on all cores.
 /// `items` are (object, name, what): "world" and "basis" for objects, "pose", "basis" and "local" (the basis that constraints and IK amount to) for the bone `name`,

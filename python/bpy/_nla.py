@@ -455,7 +455,7 @@ def key_set(ks, frame, delete=False):
             for path, k, group, sl in X.curve_list(wrap(S.doc, h)) if h is not None else ():
                 if sl == slot and (path.startswith(pre + '.') if pose else not path.startswith('pose.')): put(o, path, k, group, available=True)
             continue
-        base = i.replace('BUILTIN_KSI_Visual', '').replace('BUILTIN_KSI_', '')
+        base = i.replace('BUILTIN_KSI_Visual', '').replace('BUILTIN_KSI_', ''); base = {'Loc': 'Location', 'Rot': 'Rotation'}.get(base, base)
         if base.startswith('Delta'): put(s, {'DeltaLocation': 'delta_location', 'DeltaRotation': 'delta_' + rot(s).replace('_axis_angle', '_euler'), 'DeltaScale': 'delta_scale'}[base], group='Delta Transforms'); continue
         if base == 'BendyBones': [put(s, k, group=g) for k in ('bbone_curveinx', 'bbone_curveoutx', 'bbone_curveinz', 'bbone_curveoutz', 'bbone_rollin', 'bbone_rollout', 'bbone_scalein', 'bbone_scaleout', 'bbone_easein', 'bbone_easeout')]; continue
         whole = base in ('LocRotScaleCProp', 'WholeCharacter', 'WholeCharacterSelected')

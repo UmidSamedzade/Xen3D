@@ -166,7 +166,10 @@ fn anim_action(s: &Bound<'_, Struct>, set: Option<i64>, slot: Option<String>) ->
 }
 /// (path, index) of every driver.
 #[pyfunction] fn driver_list(s: &Bound<'_, Struct>) -> PyResult<Vec<(String, u32)>> { read(s, |d, id, _| Ok(anim_ref(d, id).map(|a| a.drivers.iter().map(|d| (d.data_path.clone(), d.array_index)).collect()).unwrap_or_default())) }
-#[pyfunction] fn driver_new(s: &Bound<'_, Struct>, path: &str, index: u32) -> PyResult<usize> { write(s, |d, id, _| { let a = anim_mut(d, id).ok_or_else(|| PyTypeError::new_err("this datablock cannot have drivers"))?; if let Some(i) = a.drivers.iter().position(|d| d.data_path == path && d.array_index == index) { return Ok(i); } a.drivers.push(Driver { data_path: path.into(), array_index: index, kind: "SCRIPTED".into(), expression: String::new(), vars: vec![], keys: crate::anim::plain_line(), polynomial: vec![], mute: false, ..Default::default() }); Ok(a.drivers.len() - 1) }) }
+/// A driver for a property; the one it has, unless `again` asks for a second.
+#[pyfunction]
+#[pyo3(signature = (s, path, index, again=false))]
+fn driver_new(s: &Bound<'_, Struct>, path: &str, index: u32, again: bool) -> PyResult<usize> { write(s, |d, id, _| { let a = anim_mut(d, id).ok_or_else(|| PyTypeError::new_err("this datablock cannot have drivers"))?; if !again && let Some(i) = a.drivers.iter().position(|d| d.data_path == path && d.array_index == index) { return Ok(i); } a.drivers.push(Driver { data_path: path.into(), array_index: index, kind: "SCRIPTED".into(), expression: String::new(), vars: vec![], keys: crate::anim::plain_line(), polynomial: vec![], mute: false, ..Default::default() }); Ok(a.drivers.len() - 1) }) }
 #[pyfunction] fn driver_remove(s: &Bound<'_, Struct>, i: usize) -> PyResult<()> { write(s, |d, id, _| { let a = anim_mut(d, id).ok_or_else(gone)?; if i < a.drivers.len() { a.drivers.remove(i); } Ok(()) }) }
 #[pyfunction]
 #[pyo3(signature = (s, i, add=false, remove=None))]

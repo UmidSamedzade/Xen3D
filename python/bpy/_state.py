@@ -36,7 +36,7 @@ def python_drivers(frame=None):
 
 def fresh():
     """Updates the scene if anything was written since the last update."""
-    if doc.writes != _seen: touch()
+    if doc.writes != _seen or driver_namespace: touch()  # its functions may read anything
 
 
 def evaluated(render=False):

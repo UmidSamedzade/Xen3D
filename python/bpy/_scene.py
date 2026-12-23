@@ -133,7 +133,7 @@ class ViewLayer:
     name = property(lambda self: self._get('name') or 'ViewLayer', lambda self, v: self._set('name', v) and None); id_data = property(lambda self: S.scene())
     objects = property(lambda self: LayerObjects()); layer_collection = property(lambda self: LayerColl(S.scene().collection)); depsgraph = property(lambda self: depsgraph()); cycles = property(lambda self: settings('CyclesRenderLayerSettings', self._doc)); eevee = property(lambda self: settings('ViewLayerEEVEE', self._doc))
     aovs = property(lambda self: EmptyCollection('ViewLayer.aovs')); lightgroups = property(lambda self: EmptyCollection('ViewLayer.lightgroups')); material_override = world_override = None
-    def update(self): S.touch()
+    def update(self): S.fresh()
     @property
     def active_layer_collection(self): return LayerColl(active_collection())
     @active_layer_collection.setter
@@ -195,7 +195,7 @@ class Depsgraph:
     mode = 'VIEWPORT'
     def __init__(self, render=False): self._r = render; self.mode = 'RENDER' if render else 'VIEWPORT'
     def _eval_doc(self): return S.evaluated(self._r)
-    def update(self): S.touch()
+    def update(self): S.fresh()
     scene = property(lambda self: S.scene()); view_layer = property(lambda self: view_layer()); scene_eval = scene; view_layer_eval = view_layer
     @property
     def objects(self): d = self._eval_doc(); return [o for h in d.scene_objects() if (o := wrap(d, h)) and h not in S.hidden and not (o.hide_render if self._r else o.hide_viewport)]

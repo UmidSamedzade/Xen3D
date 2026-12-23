@@ -66,7 +66,7 @@ fn axis_of(s: &str) -> (usize, f64) { (if s.ends_with('X') { 0 } else if s.ends_
 /// Asks for `<pre>_x<post>`, `_y` and `_z`, without making strings for it: this runs for every constraint in every frame.
 fn each<T>(pre: &str, post: &str, f: impl Fn(&str) -> T) -> [T; 3] {
     let mut b = [0u8; 48]; let (n, m) = (pre.len(), post.len()); if n + m + 2 > b.len() { return ["x", "y", "z"].map(|a| f(&format!("{pre}_{a}{post}"))); }
-    b[..n].copy_from_slice(pre.as_bytes()); b[n] = b'_'; b[n + 2..n + 2 + m].copy_from_slice(post.as_bytes()); [b'x', b'y', b'z'].map(|a| { b[n + 1] = a; f(std::str::from_utf8(&b[..n + 2 + m]).unwrap_or("")) })
+    b[..n].copy_from_slice(pre.as_bytes()); b[n] = b'_'; b[n + 2..n + 2 + m].copy_from_slice(post.as_bytes()); (*b"xyz").map(|a| { b[n + 1] = a; f(std::str::from_utf8(&b[..n + 2 + m]).unwrap_or("")) })
 }
 fn xyz(c: &Constraint, pre: &str) -> [bool; 3] { each(pre, "", |k| c.props.bool(k)) }
 fn num3(c: &Constraint, pre: &str, post: &str) -> DVec3 { DVec3::from_array(each(pre, post, |k| c.props.f32(k) as f64)) }

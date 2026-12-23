@@ -9,9 +9,9 @@ from .._nla import built_in, key_set
 # ---- keys on what is selected ----
 def _S(): from .._scene import context; return context.scene
 def _set(type):
-    s = _S(); k = s.keying_sets_all
-    if type in ('', 'DEFAULT'): return k.active or built_in('LocRotScale')
-    x = built_in(type) or k.get(type)
+    s = _S(); k = s.keying_sets_all; made = {x.bl_idname: x for x in built_in()}
+    if type in ('', 'DEFAULT'): return k.active or made['LocRotScale']
+    x = made.get(type) or k.get(type)
     if x is None: raise TypeError(f'Converting py args to operator properties: enum "{type}" not found in the keying sets')
     return x
 def _insert(type, delete=False):

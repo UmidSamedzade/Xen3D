@@ -50,7 +50,7 @@ impl Evaluator<'_> {
             let from = if fit == "FIT_CURVE" || fit.is_empty() { head } else { last }; let dir = (tail - from).normalize_or(base.y_axis.truncate().normalize_or_zero()); last = tail;
             let y = if len(k) > 0.0 { reach / len(k) } else { 1.0 }; let mut s = DVec3::new(1.0, y, 1.0);
             let own = p.bool("use_original_scale"); let side = |e: f64| if own { size.y / y } else { 1.0 / y }.max(0.0).powf(e);
-            let k3 = match sides { "BONE_ORIGINAL" => 1.0, "INVERSE_PRESERVE" => if y > 0.0 { side(1.0) } else { 1.0 }, "VOLUME_PRESERVE" => if y > 0.0 { bulge(p, side(1.0)).sqrt() } else { 1.0 }, _ => 1.0 };
+            let k3 = match sides { "BONE_ORIGINAL" => 1.0, "INVERSE_PRESERVE" => if y > 0.0 { side(1.0) } else { 1.0 }, "VOLUME_PRESERVE" if y > 0.0 => bulge(p, side(1.0)).sqrt(), _ => 1.0 };
             let keep = matches!(sides, "BONE_ORIGINAL") || (own && matches!(sides, "INVERSE_PRESERVE" | "VOLUME_PRESERVE")); s.x = k3 * if keep { size.x } else { 1.0 }; s.z = k3 * if keep { size.z } else { 1.0 };
             if p.bool("use_curve_radius") { s.x *= (r0 + r1) * 0.5; s.z *= (r0 + r1) * 0.5; }
             let y0 = base.y_axis.truncate().normalize_or_zero(); let turn = arc(y0, dir); let turn = if w < 1.0 { let q = glam::DQuat::from_mat3(&turn); let (a, r) = if q.w < 0.0 { -q } else { q }.to_axis_angle(); glam::DMat3::from_axis_angle(a, r * w) } else { turn };

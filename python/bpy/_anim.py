@@ -493,7 +493,7 @@ class Drivers(bpy_prop_collection):
     def from_existing(self, *, src_driver=None):
         """A copy of a driver, from here or another datablock."""
         if src_driver is None: raise RuntimeError('Error: No valid driver data to create copy of')
-        d = self.new(src_driver.data_path, index=src_driver.array_index); a, b = src_driver.driver, d.driver; b.type = a.type; b.expression = a.expression
+        d = self[X.driver_new(self._o, src_driver.data_path, src_driver.array_index, True)]; a, b = src_driver.driver, d.driver; b.type = a.type; b.expression = a.expression
         while len(b.variables): b.variables.remove(b.variables[0])
         for v in a.variables:
             n = b.variables.new(); n.name = v.name; n.type = v.type
@@ -509,17 +509,19 @@ class Drivers(bpy_prop_collection):
         self._o.__dict__.pop('_drivers', None)
 
 
-_code, _busy, _failed = {}, [], set()
+_code, _busy, _failed, _gave = {}, [], set(), []
 def python_drivers(doc, frame):
     if _busy: return
-    any = S.scene(); own = {k for k in S.driver_namespace if k[:2] != '__'}; given = {}; _busy.append(1)
+    any = S.scene(); own = {k for k in S.driver_namespace if k[:2] != '__'}; given = {}; _busy.append(1); _failed.clear()
     try:
         for _ in range(8):  # a driver may read what another one drives
             new = {}
             for h, i, v in X.driver_inputs(any, own, frame):
                 o = wrap(doc, h) if h is not None else S.scene(); d = sub_driver(o, i); new[h, i] = _run(o, d, dict(v), frame)
-            if not new: break
-            X.driver_given(any, [(*k, v) for k, v in new.items()])
+            if not new:
+                if _gave and not given: X.driver_given(any, []); _gave.clear()
+                break
+            X.driver_given(any, [(*k, v) for k, v in new.items()]); _gave.append(1)
             if new == given: break
             given = new
     finally: _busy.pop()
@@ -541,6 +543,13 @@ def _run(o, d, v, frame):
         _failed.add(key); return 0.0
 
 
+def _valid(d):
+    S.fresh(); path, i = d._get('data_path'), d._get('array_index')
+    if (d._o._h, path, i) in _failed: return False
+    if d.type != 'SCRIPTED': return True
+    try: eval(compile(d.expression.strip(), '<driver>', 'eval'), _names(), {'frame': S.doc.frame, 'self': None, **{v.name: 1.0 for v in d.variables}}); return True
+    except (NameError, SyntaxError, TypeError, ZeroDivisionError) as x: return type(x) is ZeroDivisionError and len(d.variables) > 0 or type(x) is TypeError and d.use_self
+    except Exception: return True
 def sub_driver(o, i):
     c = o.__dict__.setdefault('_drivers', {}); d = c.get(i)
     if d is None: d = c[i] = cls('Driver')(o._doc, o._h, ('drv', i)); d._o = o; d._i = i
@@ -549,7 +558,7 @@ def sub_driver(o, i):
 
 @impl('Driver')
 class Driver:
-    variables = property(lambda self: Variables(self)); is_valid = property(lambda self: (S.fresh(), (self._o._h, self._get('data_path'), self._get('array_index')) not in _failed)[1], lambda self, v: None); is_simple_expression = True
+    variables = property(lambda self: Variables(self)); is_valid = property(lambda self: _valid(self), lambda self, v: None); is_simple_expression = True
     def _repr_path(self): return ''
 class Variables(bpy_prop_collection):
     _what = 'ChannelDriverVariables'
