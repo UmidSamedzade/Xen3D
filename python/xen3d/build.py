@@ -268,9 +268,17 @@ def _even_slivers(mesh):
     return bool(((N * N[:, [1, 2, 0]]).sum(2)[thin] > .9986).all())  # 3 degrees
 
 
+def _look(s, i):
+    "One close-up as `xen sheet --look` takes it: [NAME=]X,Y,Z X,Y,Z [DEGREES], eye and target."
+    name, _, v = s.rpartition('='); w = v.split()
+    try:
+        eye, to = (tuple(float(x) for x in q.split(',')) for q in w[:2]); fov = float(w[2]) if len(w) > 2 else 40.0
+        if len(w) > 3 or len(eye) != 3 or len(to) != 3 or not all(map(math.isfinite, eye + to)) or math.dist(eye, to) < 1e-9 or not 0 < fov < 170: raise ValueError
+    except ValueError: raise Error(f"--look '{s}': write \"x,y,z x,y,z degrees\" (eye, target, angle of view), with \"name=\" before it if you like; repeat --look for more") from None
+    return name.strip() or f'look{i + 1}', {'eye': eye, 'target': to, 'fov': fov}
 def main(argv: list[str]) -> int:
     from .review import tell
-    k: dict[str, Any] = {}; files = []; it = iter(argv); start = time.perf_counter()
+    k: dict[str, Any] = {}; files = []; looks: list[str] = []; it = iter(argv); start = time.perf_counter()
     try:
         for a in it:
             if a == '--': k['argv'] = list(it); break
@@ -278,6 +286,7 @@ def main(argv: list[str]) -> int:
             if name == '--ref': k['ref'] = need()
             elif name == '--angle': k['angle'] = tuple(float(x) for x in need().split(':')); k['angle'][1]
             elif name == '--view': k['view'] = need()
+            elif name == '--look': looks += [q for q in need().split(';') if q.strip()]
             elif name == '--max-tris': k['max_tris'] = int(need())
             elif name in ('--out', '-o'): k['out'] = need()
             elif name == '--size': k['size'] = tuple(int(x) for x in need().split('x')); k['size'][1]
@@ -287,6 +296,7 @@ def main(argv: list[str]) -> int:
             elif name == '--no-render': k['final'] = False
             elif a.startswith('-'): raise Error(f"no option '{a}'")
             else: files.append(a)
+        looks = [_look(q, i) for i, q in enumerate(looks)]
         if len(files) != 1 or not files[0].endswith('.py'): raise Error('give one Python script')
         if not os.path.isfile(files[0]): raise Error(f"'{files[0]}': no such file")
     except (Error, StopIteration, ValueError, IndexError) as e: print(f"xen: {e if isinstance(e, Error) else 'an option lacks its value or has a wrong one'}; see `xen build --help`", file=sys.stderr); return 2
@@ -301,6 +311,10 @@ def main(argv: list[str]) -> int:
             print(f'{type(e).__name__}: {e}', file=sys.stderr)
             for n in getattr(e, '__notes__', ()) if l and isinstance(e, Error) else (): print(n, file=sys.stderr)
         return 1
+    if looks:  # the close-ups, side by side in one picture
+        from . import render as R
+        end = os.path.splitext(os.path.basename(files[0]))[0]; f = os.path.join(k.get('out') or os.path.dirname(os.path.abspath(files[0])), end); R.sheet(R.preview(Scene.open(f + '.glb'), [v for _, v in looks], size=(640, 640)), columns=min(len(looks), 3), path=f + '_look.png')
+        r['files'].append(f + '_look.png'); r['notes'].append(f'close-ups in {end}_look.png, from the left: ' + ', '.join(n for n, _ in looks))
     if r['said'].strip(): print(r['said'].rstrip())
     print('OK: ready' if r and not r.warnings else 'OK, but read the warnings' if r else f"NOT OK: {len(r.problems)} problem{'s' if len(r.problems) > 1 else ''}"); tell(r); print('\n'.join(r['notes'])) if r['notes'] else None
     near = [os.path.relpath(f) if os.path.abspath(f).startswith(os.getcwd() + os.sep) else f for f in r['files']]

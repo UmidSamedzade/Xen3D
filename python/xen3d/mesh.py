@@ -365,16 +365,41 @@ def _smaller(P, K, e, closed=True):
 def _cut3(x): f = 10 ** (2 - math.floor(math.log10(x))); return f'{math.floor(x * f) / f:g}'
 def _misfit(text, *at): e = Error(text); e.at = at; return e
 def _through(p, closed, seg):
-    "Centripetal Catmull-Rom through the points; without `seg` as finely as the tolerance asks."
+    """Centripetal Catmull-Rom through the points; without `seg` as finely as the tolerance asks. Three points or more in a row are a straight stretch and stay one up to its end,
+    and an open 3D line never sinks below its lowest point: a cable that lies on the floor does not dip into it."""
     if seg is None:
         q = _through(p, closed, 8); k = len(p) if closed else len(p) - 1; off = 0.0; q = np.concatenate([q, q[:1]]) if closed else q
         for i in range(k): s = q[i * 8:i * 8 + 9]; d = s[-1] - s[0]; l = max(float(np.linalg.norm(d)), 1e-30); d = d / l; e = s - s[0]; off = max(off, float(np.linalg.norm(e - np.outer(e @ d, d), axis=1).max()) / l * l)
         seg = min(max(int(math.ceil(math.sqrt(off / _DETAIL[0] / min(_DETAIL[1], 1)))), 2), 32)
-    n = len(p); g = np.concatenate([p[-1:], p, p[:2]]) if closed else np.concatenate([2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]]); out = []
+    n = len(p); g = np.concatenate([p[-1:], p, p[:2]]) if closed else np.concatenate([2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]]); out = []; own = _tangents(p, g, closed)
     for i in range(n if closed else n - 1):
         a, b, c, d = g[i:i + 4]; k = np.cumsum([0, *[max(np.linalg.norm(y - x), 1e-12) ** .5 for x, y in ((a, b), (b, c), (c, d))]]); t = (k[1] + (k[2] - k[1]) * np.arange(seg) / seg)[:, None]; L = lambda x, y, i, j: (x * (k[j] - t) + y * (t - k[i])) / (k[j] - k[i])
+        if i in own or (i + 1) % n in own:  # the same curve, written with its directions at both ends
+            h = k[2] - k[1]; t = (t - k[1]) / h; m = lambda x, y, z, i, j, l: (y - x) / (k[j] - k[i]) - (z - x) / (k[l] - k[i]) + (z - y) / (k[l] - k[j]); r, q = own.get(i, m(a, b, c, 0, 1, 2)) * h, own.get((i + 1) % n, m(b, c, d, 1, 2, 3)) * h
+            out.append(b + r * t + (3 * (c - b) - 2 * r - q) * t ** 2 + (2 * (b - c) + r + q) * t ** 3); continue
         u, v, w = L(a, b, 0, 1), L(b, c, 1, 2), L(c, d, 2, 3); out.append(L(L(u, v, 0, 2), L(v, w, 1, 3), 1, 2))
     return np.concatenate(out if closed else out + [p[-1:]])
+def _tangents(p, g, closed):
+    "The directions at the points of `_through` that are not those of Catmull-Rom, by point."
+    n = len(p); e = np.diff(g, axis=0); l = np.maximum(np.linalg.norm(e, axis=1), 1e-12); k = l ** .5; u = e / l[:, None]; own = {}; at = range(n) if closed else range(1, n - 1)  # e[i] comes before point i
+    row = {i for i in at if np.linalg.norm(u[i] - u[i + 1]) < 1e-6}; of = lambda i: i % n if closed else i
+    for i in at:
+        if i in row: continue
+        a, b = of(i - 1) in row, of(i + 1) in row
+        if a != b: j = i if a else i + 1; own[i] = e[j] / k[j]  # one end of a straight stretch
+    if not closed and p.shape[1] == 3 and n > 2:
+        z = p[:, 2]; least = float(z.min()); eps = float(np.ptp(p, axis=0).max()) * 1e-9; low = z - least <= eps; t = np.arange(1, 32) / 32; m = np.zeros(n)
+        way = lambda i: own[i] if i in own else e[i] / k[i] - (g[i + 2] - g[i]) / (k[i] + k[i + 1]) + e[i + 1] / k[i + 1]
+        for i in range(n):
+            x = way(i); m[i] = 0.0 if low[i] and 0 < i < n - 1 else x[2]
+            if m[i] != x[2]: own[i] = np.array([x[0], x[1], m[i]])
+        for i in [*range(n - 1), *range(n - 2, -1, -1), *range(n - 1)]:  # not so steep at a point that the curve goes below the lowest one; one stretch acts on the next
+            for _ in range(40):
+                a, b, h = z[i], z[i + 1], k[i + 1]; q = a + m[i] * h * (t - 2 * t ** 2 + t ** 3) + (b - a) * (3 * t ** 2 - 2 * t ** 3) + m[i + 1] * h * (t ** 3 - t ** 2)
+                if q.min() >= least - eps: break
+                for j, bad in ((i, m[i] < 0), (i + 1, m[i + 1] > 0)):
+                    if bad: m[j] *= .8; x = way(j); own[j] = np.array([x[0], x[1], m[j]])
+    return own
 def _outline(P, K, seg, closed=True):
     n = len(P); C = [i for i in range(n) if not isinstance(K[i], str) or (not closed and i in (0, n - 1))]
     if not C: return _through(P, True, seg)
@@ -1299,7 +1324,7 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
     if area == 0: raise Error('plate: the outline has no area')
     if area < 0: p = p[::-1]
     if not _simple(p): raise Error('plate: the outline crosses itself')
-    if thickness <= 0 or min(top_radius, bottom_radius) < 0 or top_radius + bottom_radius > thickness * (1 + 1e-6): raise Error(f'plate: the radii {top_radius} and {bottom_radius} do not fit a thickness of {thickness}')
+    if thickness <= 0 or min(top_radius, bottom_radius) < 0 or top_radius + bottom_radius > thickness * (1 + 1e-6): raise Error(f'plate: the radii {top_radius:g} and {bottom_radius:g} do not fit a thickness of {thickness:g}; top_radius="fit" takes the largest that does')
     p = _eased(p, max(top_radius, bottom_radius) * 1.05, far)
     # The outline as nodes, one a point or one a tight round corner, whose centre stands for it: a corner of many points would make as many hair-thin rows.
     box = _corners4(p)[1]; cell = box[1] / max(int(grid), 1); cell = min(cell, max(box[0], box[1] / 60)); nodes = _nodes(p, cell); tight = any(len(x) > 1 for x, *_ in nodes)
@@ -1318,7 +1343,7 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
     # Inwards along the mitre of the two edges at each point.
     e = np.roll(loop, -1, 0) - loop; l = np.linalg.norm(e, axis=1); e /= l[:, None]; nn = np.c_[-e[:, 1], e[:, 0]]; m = nn + np.roll(nn, 1, 0); m /= np.maximum((m * nn).sum(1), .05)[:, None]; most = -(((np.roll(m, -1, 0) - m) * e).sum(1)) / l; tight_at = loop[int(np.argmax(most))]; most = 1 / most.max() if most.max() > 0 else np.inf
     if max(top_radius, bottom_radius) <= most * 1.05: top_radius, bottom_radius = min(top_radius, most * .97), min(bottom_radius, most * .97)  # as round as the corner: a ball there
-    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}{_close(p, tight_at, max(top_radius, bottom_radius))}. Round the corners more (round_corners), take a smaller radius, or \'fit\' for the largest')
+    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}{_close(p, tight_at, max(top_radius, bottom_radius))}. Pass top_radius="fit" for the largest radius that fits, or round the corners more (round_corners)')
     turn = np.linspace(0, np.pi / 2, max(int(segments), 1) + 1); rise = lambda r: [(r * (1 - math.sin(t)), r * (1 - math.cos(t))) for t in turn] if r > 0 else [(0.0, 0.0)]
     rim = [(i, h) for i, h in rise(bottom_radius)] + [(i, thickness - h) for i, h in rise(top_radius)[::-1]]
     if bottom_radius + top_radius >= thickness * (1 - 1e-6) and top_radius > 0 and bottom_radius > 0: rim.pop(len(turn))
@@ -1343,7 +1368,7 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
         for i in shut[up]: a, b = first[i], last[i]; q[a] = q[(a + b) // 2] if (b - a) % 2 == 0 else (q[(a + b) // 2] + q[(a + b) // 2 + 1]) / 2; keep[a + 1:b + 1] = False; at[a:b + 1] = a
         return q[keep], (np.cumsum(keep) - 1)[at]
     edges_ = [border(0), border(1)]
-    if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place; \'fit\' takes the largest radius that does')
+    if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place; pass top_radius="fit" for the largest radius that fits')
     if strip and any(_over_turned(q[to], np.roll(q[to], -1, 0), np.roll(inner[group], -1, 0), inner[group], cell) for q, to in edges_): strip, full = False, True
     idx = np.arange((rows + 1) * (cols + 1)).reshape(rows + 1, cols + 1); around = np.r_[idx[0], idx[1:, -1], idx[-1, -2::-1], idx[-2:0:-1, 0]]; V, F, ends, at = [], [], [], 0
     if cols * rows > max(1600, 6 * box[0] * box[1] / cell ** 2): strip, full = False, True  # an outline of many points asks for no finer face

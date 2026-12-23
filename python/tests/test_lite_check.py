@@ -164,6 +164,15 @@ if m._SPEND and .5 < m._SPEND[1] < 2.6: b = m.delete_faces(b, [0])
 s.add('Ball', b); [s.add(f'Pin {i}', m.transform(m.cylinder(.01, .1), move=(.09 * (-1) ** i, .02 * i - .05, 0))) for i in range(4)]
 """)
     r = build.build(p, max_tris=2400, final=False); assert r, r['problems']
+def test_build_takes_close_ups():
+    import contextlib, io as text
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('A', m.box(.1))\n")
+    def run(*a):
+        o = text.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(o): c = build.main([p, '--no-render', *a])
+        return c, o.getvalue()
+    c, o = run('--look', 'top=.3,0,.3 0,0,0 25', '--look=.3,.1,0 0,0,0'); assert c == 0 and 'from the left: top, look2' in o and os.path.getsize(os.path.join(d, 'k_look.png')) > 1000, o
+    c, o = run('--look', '1,2 3'); assert c == 2 and 'eye, target' in o, o
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

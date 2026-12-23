@@ -285,6 +285,14 @@ def test_a_weld_never_harms():
     a = M.from_arrays([(0, 0, 0), (.1, 0, 0), (.1, .1, 0), (0, .1, 0), (0, 0, 1e-4), (.1, 0, 1e-4), (.1, .1, 1e-4), (0, .1, 1e-4)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
     with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); b = M.weld(a, 2e-4); assert len(M.verts(b)) == 8 and 'left the mesh as it was' in str(w[0].message)
     assert len(M.verts(M.weld(M.join([M.box(.1)]), 1e-5))) == 8
+def test_a_curve_does_not_sink_below_its_points():
+    q = M.path([(0, 0, .003, '~'), (.1, 0, .003, '~'), (.2, .03, .003, '~'), (.3, .05, .05, '~'), (.3, .1, .1, '~')]); assert q[:, 2].min() >= .003 - 1e-12 and np.ptp(q[q[:, 0] < .2, 2]) < 1e-12  # a cable on the floor
+    r = np.random.default_rng(1)
+    for i in range(300):
+        n = r.integers(3, 8); p = r.uniform(-1, 1, (n, 3)); p[:, 2] = np.where(r.random(n) < .5, 0, np.abs(p[:, 2])); q = M.path([(*map(float, k), '~') for k in p]); assert q[:, 2].min() >= p[:, 2].min() - 1e-8 and all(np.linalg.norm(q - k, axis=1).min() < 1e-9 for k in p), i
+    q = M.line([(0, 0), (1, 0, '~'), (2, 0, '~'), (3, 1, '~'), (3, 2)]); assert abs(q[q[:, 0] <= 2, 1]).max() < 1e-9 and q[:, 1].min() > -1e-9  # three in a row are straight, up to the third
+    d = np.diff(M.line([(0, 0), (1, 0, '~'), (2, 0, '~'), (3, 1, '~'), (3, 2)], segments=24), axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; assert np.degrees(np.arccos(np.clip((d[1:] * d[:-1]).sum(1), -1, 1))).max() < 9  # and no kink
+    a = np.radians(np.arange(8) * 45); q = M.outline([(np.cos(t), np.sin(t), '~') for t in a]); assert abs(np.linalg.norm(q, axis=1) - 1).max() < .02  # a round one stays round
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

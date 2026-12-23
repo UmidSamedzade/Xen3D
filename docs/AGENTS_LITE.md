@@ -48,7 +48,7 @@ s.add("Tray", m.transform(tray, move=(0, -.0385, .005)), materials=[steel])
 They take meshes and return new ones; no selection, mode or active object. Every solid comes out closed, facing outward and shaded.
 Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle; in `outline`, `line`, `path` and `rounded_rect` for each round corner and each stretch between two points; in `plate` for the quarter round of its edges: 2 or 3, not 32) if you
 must fix it; `plate` and `shell` take `grid=` (cells across the flat face), `sphere` and `bar` `rings=`, `torus` `sides=`. What you fix is not made coarser for the limit. **Points** may end in a corner
-radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve. A mesh has `.verts .faces .edges .bounds .size .tris`.
+radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve (three or more points in a row stay straight, and a 3D line never sinks below its lowest point). A mesh has `.verts .faces .edges .bounds .size .tris`.
 ```
 m.outline(points, size=None)                                       closed 2D outline for plate, shell, extrude; size=(w, d) makes it measure exactly that
 m.rounded_rect(width, height, radius)   m.circle(radius)           ready outlines about the origin
@@ -110,7 +110,7 @@ sdf.extruded(outlines, height, round=0) revolved(profile) from_mesh(mesh)      a
 ## Other commands
 | Goal | Command |
 |---|---|
-| Any other close-up | `XEN sheet part.xen --look "knob=.3,-.4,.2 0,0,.1 25" --look "back=0,.5,.2 0,0,.1 30" --out look.png` (name=eye target angle; repeat it) |
+| Any other close-up | `XEN sheet part.xen --look "knob=.3,-.4,.2 0,0,.1 25" --look "back=0,.5,.2 0,0,.1 30" --out look.png` (name=eye target angle; repeat it); `XEN build` takes `--look` too: NAME_look.png |
 | Judge an existing file | `XEN review part.glb --ref photo.png --max-tris N`; defects only: `XEN check part.glb` (`--allow-open`, `--no-uv`, `--json`) |
 | Chosen views, before and after | `XEN sheet a.xen [b.xen] --views front,left34,orbit:30:15 --style clay --ruler --dimensions --size 700x560 --out sheet.png` |
 | Final picture from elsewhere, larger | `XEN build make.py --view right34 --size 1600x1200 --spp 128`, or `XEN render part.xen --view orbit:30:15 --size 1200x900 --spp 128 --lens 70 --backdrop light --out part.png` |
