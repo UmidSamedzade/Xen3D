@@ -31,6 +31,9 @@ p = obj('Hairy'); p.modifiers.new('p', 'PARTICLE_SYSTEM'); p.modifiers.new('q', 
 a.settings.name = 'Hair'; a.settings.type = 'HAIR'; b.settings.name = 'Dust'
 for i, q in enumerate((a, b)): shake(q.settings, 'ps%d' % i, {'count', 'hair_length', 'mass', 'particle_size', 'size_random', 'normal_factor', 'brownian_factor', 'drag_factor', 'child_type', 'render_type', 'child_percent', 'clump_factor', 'roughness_1', 'kink', 'kink_amplitude', 'use_rotations', 'physics_type', 'emit_from', 'lifetime', 'instance_object', 'use_modifier_stack', 'root_radius', 'tip_radius'}); shake(q.settings.effector_weights, 'pse%d' % i)
 b.settings.force_field_1.type = 'CHARGE'; b.settings.force_field_1.strength = 2.5; a.vertex_group_density = 'left'; a.seed = 7
+ar = D.armatures.new('Handles'); act(obj('Handles', ar)); bpy.ops.object.mode_set(mode='EDIT')
+for i, n in enumerate(('Mid', 'Before', 'After')): e = ar.edit_bones.new(n); e.head = (0, 0, i); e.tail = (0, .2, i + 1)
+bpy.ops.object.mode_set(mode='OBJECT'); b = ar.bones['Mid']; b.bbone_segments = 5; b.bbone_handle_type_start = 'ABSOLUTE'; b.bbone_handle_type_end = 'TANGENT'; b.bbone_custom_handle_start = ar.bones['Before']; b.bbone_custom_handle_end = ar.bones['After']
 la = D.lattices.new('Lat'); la.points_u, la.points_v, la.points_w = 3, 2, 4; lo = obj('Lattice', la); la.interpolation_type_u = 'KEY_LINEAR'; la.use_outside = True
 for i, q in enumerate(la.points): q.co_deform = (q.co[0] + i * .01, q.co[1], q.co[2] - i * .02)
 g = lo.vertex_groups.new(name='Top'); g.add([20, 21], .5, 'REPLACE'); lo.shape_key_add(name='Basis'); k = lo.shape_key_add(name='Bulge'); k.data[3].co = (9, 8, 7); k.value = .25
@@ -72,3 +75,8 @@ tgt['dict'] = {'a': 1, 'b': {'c': [1.5, 2]}}; tgt['ints'] = [1, 2, 3]; tgt['list
 sc.frame_set(1)
 for i in (*D.materials, *D.node_groups, *D.textures, *D.volumes): i.use_fake_user = True
 tmp = OUT + '.blend'; bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(tmp), compress=True, relative_remap=False, copy=True); os.replace(tmp, OUT); print('SAVED', os.path.getsize(OUT))
+
+# File browsers in the window layout and the ends of overwritten paths remember folders of this computer: blank them.
+import io, zstandard
+d = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(open(OUT, 'rb').read())).read()
+d = re.sub(rb'[A-Z]:\\[^\0]*|\\[^\0]*\\AppData\\[^\0]*', lambda m: bytes(len(m.group(0))), d); open(OUT, 'wb').write(zstandard.compress(d, 19))

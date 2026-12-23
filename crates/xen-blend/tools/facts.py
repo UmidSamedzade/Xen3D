@@ -166,7 +166,7 @@ def dump(path, out):
         k = f'armature/{a.name}'; props(k, a, 'types', 'Armature', ID_SKIP)
         for b in a.bones:
             q = f'{k}/{b.name}'; roll = bpy.types.Bone.AxisRollFromMatrix(b.matrix_local.to_3x3())[1]; put(q, [b.parent.name if b.parent else None, b.use_connect]); put(q + '.rest', [*b.head_local, *b.tail_local, roll]); put(q + '.collections', sorted(c.name for c in b.collections))
-            props(q, b, 'types', 'Bone', ('name', 'head', 'tail', 'head_local', 'tail_local', 'matrix', 'matrix_local', 'parent', 'length', 'select', 'select_head', 'select_tail', 'bbone_custom_handle_start', 'bbone_custom_handle_end')); custom(q, b)
+            props(q, b, 'types', 'Bone', ('name', 'head', 'tail', 'head_local', 'tail_local', 'matrix', 'matrix_local', 'parent', 'length', 'select', 'select_head', 'select_tail', 'bbone_custom_handle_start', 'bbone_custom_handle_end')); custom(q, b); put(q + '.handles', [h.name if h else None for h in (b.bbone_custom_handle_start, b.bbone_custom_handle_end)])
         custom(k, a); anim(k, a)
     for a in D.actions:
         k = f'action/{a.name}'; put(k + '.range', [a.frame_start, a.frame_end] if a.use_frame_range else None); cs = [(b.slot.identifier, c) for l in a.layers for s in l.strips for b in s.channelbags for c in b.fcurves]; put(k + '.count', len(cs))

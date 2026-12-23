@@ -68,4 +68,4 @@ fn the_document_is_whole() {
 
 /// Not a check of the reader: a public file must not carry names from the computer it was made on.
 #[test]
-fn the_fixture_names_no_computer() { let d = zstd::decode_all(SCENE).unwrap(); for w in [&b"Users\\"[..], b"Users/", b":\\", b"AppData"] { assert!(!d.windows(w.len()).any(|x| x == w), "{:?}", String::from_utf8_lossy(w)); } }
+fn the_fixtures_name_no_computer() { for d in [SCENE, MORE] { let d = zstd::decode_all(d).unwrap(); for w in [&b"Users\\"[..], b"Users/", b":\\", b"AppData"] { assert!(!d.windows(w.len()).any(|x| x == w), "{:?}", String::from_utf8_lossy(w)); } } }

@@ -221,6 +221,7 @@ impl<'a> Loader<'a> {
                 if !seen.insert(at) { return Err(invalid(format!("the bones of armature '{name}' loop"))); }
                 let b = v.follow(at).ok_or_else(|| invalid(format!("a bone of armature '{name}' is missing")))?; let n = b.str("name"); let mut props = PropBag::new("types/Bone");
                 self.fill(&mut props, &b, &format!("bone '{n}' of '{name}'"));
+                for (k, f) in [("bbone_custom_handle_start", "bbone_prev"), ("bbone_custom_handle_end", "bbone_next")] { if let Some(t) = b.to(f) { props.set_raw(k, t.str("name")); } }
                 let layers = if cols.is_empty() && b.has("layer") && self.f.version < 400 { (0..32).filter(|i| b.int("layer") >> i & 1 == 1).map(|i| format!("Layer {}", i + 1)).collect() } else { cols.remove(&at).unwrap_or_default() };
                 bones.push(Bone { parent: parent.clone(), use_connect: b.int("flag") & 16 != 0, head: vec3(b.floats("arm_head")), tail: vec3(b.floats("arm_tail")), roll: b.f32("arm_roll"), use_deform: props.bool("use_deform"), head_radius: b.f32("rad_head"), tail_radius: b.f32("rad_tail"), envelope_distance: b.f32("dist"),
                     inherit_scale: props.str("inherit_scale").into(), use_inherit_rotation: props.bool("use_inherit_rotation"), use_local_location: props.bool("use_local_location"), collections: layers, props, custom: self.custom(&b, "prop"), name: n.clone() });
