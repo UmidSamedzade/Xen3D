@@ -94,6 +94,17 @@ fn adjacent_margins_close_the_corners() {
     for y in 0..16i32 { for x in 0..16i32 { let d = |v: i32| (4 - v).max(v - 11).max(0); let (p, q) = (d(x).max(d(y)), d(x).min(d(y))); assert_eq!(t.pixels[(y * 16 + x) as usize][3], if 2 * (p - q) + 3 * q <= 5 { 1.0 } else { 0.0 }, "{x} {y}"); } }
 }
 
+/// A cube's six islands: how many texels stay empty around them, against Blender's own bakes. Where four islands meet, small holes close and big ones do not.
+#[test]
+fn margins_between_islands_leave_as_much_as_blender() {
+    let p: Vec<Vec3> = (0..8).map(|k| Vec3::new((k & 1) as f32, (k >> 1 & 1) as f32, (k >> 2) as f32) * 2.0 - 1.0).collect(); let faces = vec![[0u32, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    for (margin, gap, blender) in [(4, 0.02f32, 0usize), (6, 0.02, 0), (8, 0.03, 0), (4, 0.03, 2160), (8, 0.04, 576), (4, 0.05, 9264), (8, 0.05, 2880), (16, 0.08, 2304)] {
+        let mut m = Mesh::from_polygons("cube", p.clone(), &[], faces.clone()).unwrap(); m.set_uv("UVMap", (0..6).flat_map(|q| { let (x, y) = ((q % 3) as f32 / 3.0, (q / 3) as f32 / 2.0); let (a, b, c, d) = (x + gap, x + 1.0 / 3.0 - gap, y + gap, y + 0.5 - gap); [Vec2::new(a, c), Vec2::new(b, c), Vec2::new(b, d), Vec2::new(a, d)] }).collect()).unwrap();
+        let mut s = Set::new(); let a = s.mesh("a", m, Mat4::IDENTITY); let s = s.done(); let mut t = BakeTarget::new(192, 192); bake(&s, a, &[], &mut t, &BakeOptions { kind: BakeKind::Position, margin, samples: 1, ..Default::default() }).unwrap();
+        let empty = t.pixels.iter().filter(|p| p[3] == 0.0).count(); println!("margin {margin} gap {gap}: {empty} empty, Blender {blender}"); assert!(empty.abs_diff(blender) <= blender / 5, "margin {margin} gap {gap}: {empty} empty, Blender {blender}");
+    }
+}
+
 /// Equal meshes share one tree. Building it must not wait for itself when the threads pick up each other's work.
 #[test]
 fn many_equal_meshes_do_not_hang() {

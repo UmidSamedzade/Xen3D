@@ -240,11 +240,27 @@ fn margin(t: &mut BakeTarget, low: &Low, texels: &[Texel], opt: &BakeOptions) {
     let rings = rings(start, &mine, w, h, m + across as usize, |straight| if straight { 1 } else { usize::MAX }); let mut ready = mine.clone(); let mut open = vec![false; if across { w * h } else { 0 }];
     if across { adjacent(t, &part, &mine, &mut ready, &mut open, low, texels, &rings); for i in near { open[i] = false; } }
     // What is left gets the mean of the neighbours that have a colour, straight ones counting double.
-    for ring in &rings[1..] {
-        let (px, have) = (&t.pixels, &ready);
-        let new: Vec<Option<[f32; 4]>> = ring.par_iter().with_min_len(256).map(|&i| { if have[i] || across && open[i] { return None; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for (j, k) in around(i, w, h, 8) { if have[j] { s += Vec4::from_array(px[part.at(j)]) * k; n += k; } } (n > 0.0).then(|| (s / n).to_array()) }).collect();
+    let mut fill = |ring: &[usize], ready: &mut [bool], open: &[bool]| {
+        let (px, have) = (&t.pixels, &*ready);
+        let new: Vec<Option<[f32; 4]>> = ring.par_iter().with_min_len(256).map(|&i| { if have[i] || open.get(i).is_some_and(|o| *o) { return None; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for (j, k) in around(i, w, h, 8) { if have[j] { s += Vec4::from_array(px[part.at(j)]) * k; n += k; } } (n > 0.0).then(|| (s / n).to_array()) }).collect();
         for (&i, v) in ring.iter().zip(new) { if let Some(v) = v { ready[i] = true; let i = part.at(i); if !t.baked[i] { t.pixels[i] = v; } } }
+    };
+    for ring in &rings[1..] { fill(ring, &mut ready, &open); }
+    // Holes between islands close where three more straight steps fill them wholly; bigger ones stay as they are.
+    if across { for ring in holes(&ready, &part, rings.iter().flatten().copied(), t.height as usize, 3) { fill(&ring, &mut ready, &[]); } }
+}
+/// Rings of texels without a colour that `steps` straight steps from those that have one close wholly.
+fn holes(ready: &[bool], part: &Part, from: impl Iterator<Item = usize>, sheet_h: usize, steps: usize) -> Vec<Vec<usize>> {
+    let (w, h) = (part.w, part.h); let mut step = vec![0usize; w * h]; let mut rings: Vec<Vec<usize>> = vec![from.filter(|&i| ready[i]).collect()];
+    for k in 1..=steps { let mut next = vec![]; for &i in &rings[k - 1] { for (j, _) in around(i, w, h, 4) { if !ready[j] && step[j] == 0 { step[j] = k; next.push(j); } } } rings.push(next); } rings.remove(0);
+    // A hole that goes on beyond those steps, or out of this part of the sheet, does not close.
+    let mut seen = vec![false; w * h]; let mut closes = vec![false; w * h];
+    for &i in rings.iter().flatten() {
+        if seen[i] { continue; } seen[i] = true; let mut all = vec![i]; let mut at = 0; let mut whole = true;
+        while at < all.len() { let i = all[at]; at += 1; let (x, y) = (i % w, i / w); whole &= !(x == 0 && part.x > 0 || y == 0 && part.y > 0 || x + 1 == w && part.x + w < part.sheet || y + 1 == h && part.y + h < sheet_h); for (j, _) in around(i, w, h, 4) { if ready[j] || seen[j] { continue; } if step[j] == 0 { whole = false; } else { seen[j] = true; all.push(j); } } }
+        for i in all { closes[i] = whole; }
     }
+    for r in &mut rings { r.retain(|&i| closes[i]); } rings
 }
 /// Texels by their distance from the first ones, up to `reach`.
 fn rings(first: Vec<usize>, inside: &[bool], w: usize, h: usize, reach: usize, step: impl Fn(bool) -> usize) -> Vec<Vec<usize>> {
