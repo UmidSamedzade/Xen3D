@@ -25,11 +25,11 @@ pub(crate) fn action(ev: &mut Evaluator, own: &Owner, c: &Constraint, m: &DMat4,
         let (lo, hi) = (f("min"), f("max")); if hi == lo { 0.0 } else { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) }
     };
     let (a, b) = (p.i32("frame_start") as f64, p.i32("frame_end") as f64); let bone = match own.bone { Some(i) if !p.bool("use_bone_object_action") => Some(ev.arm_info(own.object)?.bones[i].name.clone()), _ => None };
-    let slot = p.str("_slot").to_string(); let act = channels(ev, *act, &slot, bone.as_deref(), own.mode, a + (b - a) * u)?; let mode = match p.str("mix_mode") { "" => "AFTER", s => s };
-    let mut act = act; if let Some(b) = own.bone { if ev.arm_info(own.object)?.bones[b].connected { act.w_axis = DVec4::W; } }
+    let slot = p.str("_slot").to_string(); let act = channels(ev, *act, &slot, bone.as_deref(), if own.bone.is_some() && bone.is_none() { ev.object(own.object)?.trs.mode } else { own.mode }, a + (b - a) * u)?; let mode = match p.str("mix_mode") { "" => "AFTER", s => s };
+    let mut act = act; let mut at = None; if let Some(b) = own.bone { if ev.arm_info(own.object)?.bones[b].connected { act.w_axis = DVec4::W; } }
     // On an object, "before" and "split" still count along the object's axes.
-    else if mode.starts_with("BEFORE") || mode.ends_with("SPLIT") { let r = DMat4::from_mat3(rot_size(&m3(m)).0); if mode.starts_with("BEFORE") { act = r * act * r.transpose(); } else { act.w_axis = r * act.w_axis; } }
-    Ok(Some(mix(mode, m, &act)))
+    else if mode.starts_with("BEFORE") || mode.ends_with("SPLIT") { let r = DMat4::from_mat3(rot_size(&m3(m)).0); if mode == "BEFORE_FULL" { act = r * act * r.transpose(); } else if mode.starts_with("BEFORE") { let (q, z) = rot_size(&m3(&act)); if mode == "BEFORE" { at = Some((r * act * r.transpose()).transform_point3(loc(m))); } act = compose(scale_cols(&(m3(&r) * q * m3(&r).transpose()), z), (r * act.w_axis).truncate()); } else { act.w_axis = r * act.w_axis; } }
+    let mut r = mix(mode, m, &act); if let Some(p) = at { r.w_axis = p.extend(1.0); } Ok(Some(r))
 }
 
 /// Where the owner lies along the bounds of a curve says how far along the curve it goes.
@@ -43,13 +43,13 @@ pub(crate) fn clamp_to(ev: &mut Evaluator, c: &Constraint, m: &DMat4) -> Result<
 pub(crate) fn attribute(ev: &mut Evaluator, c: &Constraint, m: &DMat4) -> Result<Option<DMat4>> {
     let p = &c.props; let Some(o) = p.object("target") else { return Ok(None) }; let g = ev.geometry().ok_or_else(|| XenError::unsupported("Geometry Attribute where no surfaces are at hand"))?; let kind = p.str("data_type");
     if kind == "FLOAT4X4" { return Err(XenError::unsupported("Geometry Attribute of type 4x4 Matrix")); }
-    let v = g.attribute(ev, o, p.str("attribute_name"), p.str("domain"), p.i32("sample_index").max(0) as usize)?; let world = ev.world(o)?; let on = |k: &str| p.bool(k);
+    let v = g.attribute(ev, o, p.str("attribute_name"), p.str("domain"), p.i32("sample_index").max(0) as usize)?;
     // A missing attribute counts as no transform.
-    let mut t = match (kind, v) { ("QUATERNION", Some(PointValue::Quat([w, x, y, z]))) => DMat4::from_quat({ let q = glam::DQuat::from_xyzw(x, y, z, w); if q.length_squared() > 0.0 { q.normalize() } else { glam::DQuat::IDENTITY } }), ("VECTOR" | "", Some(PointValue::Vector(v))) => DMat4::from_translation(v), _ => DMat4::IDENTITY };
-    if on("apply_target_transform") { t = world * t; }
-    // What the attribute's type does not have, or what is switched off, stays the owner's.
-    let mode = match p.str("mix_mode") { "" => "REPLACE", s => s }; let (has_l, has_r) = (kind != "QUATERNION" && on("mix_loc"), kind == "QUATERNION" && on("mix_rot")); let whole = mix(mode, m, &t); let ((rm, sm), (rw, _)) = (rot_size(&m3(m)), rot_size(&m3(&whole)));
-    Ok(Some(compose(scale_cols(&if has_r { rw } else { rm }, sm), if has_l { loc(&whole) } else { loc(m) })))
+    let t = match (kind, v) { ("QUATERNION", Some(PointValue::Quat([w, x, y, z]))) => DMat4::from_quat({ let q = glam::DQuat::from_xyzw(x, y, z, w); if q.length_squared() > 0.0 { q.normalize() } else { glam::DQuat::IDENTITY } }), ("VECTOR" | "", Some(PointValue::Vector(v))) => DMat4::from_translation(v), _ => DMat4::IDENTITY };
+    // What the attribute does not have stays the owner's. The switches of what to mix count for matrices only.
+    let mode = match p.str("mix_mode") { "" => "REPLACE", s => s };
+    let mut r = if mode != "REPLACE" { mix(mode, m, &t) } else if kind == "QUATERNION" { compose(scale_cols(&m3(&t), rot_size(&m3(m)).1), loc(m)) } else { let mut r = *m; r.w_axis = t.w_axis; r };
+    if p.bool("apply_target_transform") { r = ev.world(o)? * r; } Ok(Some(r))
 }
 /// A sampled attribute; quaternions are w x y z.
 #[derive(Clone, Copy, Debug, PartialEq)]

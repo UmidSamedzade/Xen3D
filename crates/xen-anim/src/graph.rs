@@ -408,6 +408,13 @@ impl<'a> Evaluator<'a> {
     }
     pub(crate) fn rotation_mode(&self, o: Id<Object>, bone: Option<&str>) -> RotationMode { self.object(o).map(|x| bone.map(|b| path::pose_bone(x, b).trs.mode).unwrap_or(x.trs.mode)).unwrap_or(RotationMode::Xyz) }
 
+    /// `Object.matrix_basis` at this frame.
+    pub fn basis(&mut self, o: Id<Object>) -> Result<DMat4> { self.ready(DataRef::Object(o))?; self.run_place(o, Place::Basis)?; Ok(object_basis(self.object(o)?)) }
+    /// `PoseBone.matrix_basis` of bone number `i`.
+    pub fn bone_basis(&mut self, o: Id<Object>, i: usize) -> Result<DMat4> { let arm = self.pose_state(o)?; let n = &arm.bones[i].name; self.run_place(o, Place::BoneBasis(n.clone()))?; Ok(trs_matrix(&path::pose_bone(self.object(o)?, n).trs)) }
+    /// The basis that would give bone number `i` its pose without constraints and IK.
+    pub fn bone_local(&mut self, o: Id<Object>, i: usize) -> Result<DMat4> { let arm = self.pose_state(o)?; let info = &arm.bones[i]; let up = match info.parent { Some(q) => Some((q, self.bone(o, q)?)), None => None }; let m = self.bone(o, i)?; Ok(ParentFrame::new(info, up.as_ref().map(|(q, m)| (&arm.bones[*q], m))).to_local(&m)) }
+
     /// The whole pose of an armature object.
     pub fn pose(&mut self, o: Id<Object>) -> Result<Pose> { let arm = self.pose_state(o)?; let mut p = Pose { bones: IndexMap::with_capacity(arm.bones.len()), bends: HashMap::new() }; for (i, b) in arm.bones.iter().enumerate() { let m = self.bone(o, i)?; p.bones.insert(b.name.clone(), m.as_mat4()); }
         if !arm.rest_position && arm.bendy { for b in &arm.bones { if let Some(x) = self.bend(o, &b.name)? { p.bends.insert(b.name.clone(), x); } } } Ok(p) }

@@ -167,8 +167,66 @@ fn curve_keys(c: &Bound<'_, Struct>, set: Option<Vec<Key>>, update: bool) -> PyR
     let Some(k) = set else { return read(c, |d, id, l| Ok(curve(d, id, &at(l)?).ok_or_else(gone)?.keys.iter().map(key_out).collect())) };
     write(c, |d, id, l| with_curve(d, id, &at(l)?, |c| { c.keys = k.into_iter().map(key_in).collect(); if update { c.keys.sort_by(|a, b| a.frame.total_cmp(&b.frame)); xen_anim::recalc_handles(c); } Ok(vec![]) }))
 }
-/// Values of a curve at many frames.
-#[pyfunction] fn curve_sample(c: &Bound<'_, Struct>, frames: Vec<f64>) -> PyResult<Vec<f64>> { read(c, |d, id, l| { let c = curve(d, id, &at(l)?).ok_or_else(gone)?; Ok(frames.iter().map(|t| xen_anim::fcurve::eval_fcurve_at(&c, *t)).collect()) }) }
+/// Values of a curve at many frames, on request without its modifiers.
+#[pyfunction]
+#[pyo3(signature = (c, frames, keys_only=false))]
+fn curve_sample(c: &Bound<'_, Struct>, frames: Vec<f64>, keys_only: bool) -> PyResult<Vec<f64>> { read(c, |d, id, l| { let mut c = curve(d, id, &at(l)?).ok_or_else(gone)?.clone(); if keys_only { c.modifiers.clear(); c.cycles = false; } Ok(frames.iter().map(|t| xen_anim::fcurve::eval_fcurve_at(&c, *t)).collect()) }) }
+/// Where objects and bones are, and what properties are worth, at many frames, without changing the document: frames are worked out side by side on all cores.
+/// `items` are (object, name, what): "world" and "basis" for objects, "pose", "basis" and "local" (the basis that constraints and IK amount to) for the bone `name`,
+/// "value" for the property whose path is `name`. Gives 16 floats (f64, row by row; the first alone counts for a value) for each item of each frame, and what went wrong.
+#[pyfunction] fn matrices_over<'py>(py: Python<'py>, any: &Bound<'py, Struct>, items: Vec<(i64, String, String)>, frames: Vec<f32>) -> PyResult<(Bound<'py, PyBytes>, Vec<String>)> {
+    use rayon::prelude::*;
+    let items = items.into_iter().map(|(h, n, w)| match data_ref(h)? { DataRef::Object(i) => Ok((i, n, w)), _ => Err(PyTypeError::new_err("expected objects")) }).collect::<PyResult<Vec<_>>>()?;
+    let s = any.get(); let owner = s.doc.get(); let done: Result<Vec<(Vec<f64>, Vec<String>)>> = py.detach(|| { let st = owner.read(); let doc = &st.doc; frames.par_iter().map(|t| {
+        let surfaces = xen_eval::Surfaces::default(); let mut ev = xen_anim::Evaluator::new(doc, *t).lenient(true).with_geometry(&surfaces); let mut v = Vec::with_capacity(items.len() * 16);
+        for (o, n, w) in &items {
+            if w == "value" { v.push(ev.property(Some(DataRef::Object(*o)), n)?); v.extend([0.0; 15]); continue; }
+            let m = if n.is_empty() { if w == "basis" { ev.basis(*o)? } else { ev.world(*o)? } } else { let i = ev.bone_index(*o, n)?; match w.as_str() { "basis" => ev.bone_basis(*o, i)?, "local" => ev.bone_local(*o, i)?, _ => ev.bone(*o, i)? } }; v.extend(m.transpose().to_cols_array());
+        } Ok((v, ev.report.problems.clone()))
+    }).collect() });
+    let done = done.map_err(err)?; let mut said: Vec<String> = vec![]; for p in done.iter().flat_map(|x| &x.1) { if !said.contains(p) { said.push(p.clone()); } }
+    let n: usize = done.iter().map(|x| x.0.len() * 8).sum(); let b = PyBytes::new_with(py, n, |out| { for (x, o) in done.iter().flat_map(|x| &x.0).zip(out.chunks_exact_mut(8)) { o.copy_from_slice(&x.to_le_bytes()); } Ok(()) })?; Ok((b, said))
+}
+/// Gives a bone all settings of another but its name, place and parent; `collections` too unless false.
+#[pyfunction]
+#[pyo3(signature = (a, name, from_, collections=true))]
+fn bone_like(a: &Bound<'_, Struct>, name: &str, from_: &str, collections: bool) -> PyResult<()> { write(a, |d, id, _| {
+    let Some(DataRef::Armature(i)) = id else { return Err(PyTypeError::new_err("expected an armature")) }; let l = &mut d.armatures.get_mut(i).ok_or_else(gone)?.bones; let s = l.iter().find(|b| b.name == from_).ok_or_else(gone)?.clone(); let b = l.iter_mut().find(|b| b.name == name).ok_or_else(gone)?;
+    let keep = std::mem::take(&mut b.collections); *b = Bone { name: std::mem::take(&mut b.name), parent: b.parent.take(), use_connect: b.use_connect, head: b.head, tail: b.tail, roll: b.roll, ..s }; if !collections { b.collections = keep; } Ok(())
+}) }
+/// Keeps only these bones of an armature.
+#[pyfunction] fn bones_keep(a: &Bound<'_, Struct>, names: std::collections::HashSet<String>) -> PyResult<()> { write(a, |d, id, _| {
+    let Some(DataRef::Armature(i)) = id else { return Err(PyTypeError::new_err("expected an armature")) }; let l = &mut d.armatures.get_mut(i).ok_or_else(gone)?.bones; l.retain(|b| names.contains(&b.name)); for b in l { if b.parent.as_ref().is_some_and(|p| !names.contains(p)) { b.parent = None; b.use_connect = false; } } Ok(())
+}) }
+/// Copies a constraint of an object or pose bone to the end of another's stack; its name there.
+#[pyfunction] fn constraint_copy(from_: &Bound<'_, Struct>, name: &str, to: &Bound<'_, Struct>) -> PyResult<String> {
+    let at = |d: &Document, id: Option<DataRef>, l: &Loc| -> Option<Vec<Constraint>> { let Some(DataRef::Object(i)) = id else { return None }; let o = d.objects.get(i)?; Some(match l { Loc::PoseBone(b) => o.pose.get(b).map(|p| p.constraints.clone()).unwrap_or_default(), _ => o.constraints.clone() }) };
+    let mut c = read(from_, |d, id, l| at(d, id, l).and_then(|l| l.into_iter().find(|c| c.name == name)).ok_or_else(|| PyRuntimeError::new_err(format!("constraint '{name}' not found"))))?;
+    write(to, |d, id, l| { let Some(DataRef::Object(i)) = id else { return Err(PyTypeError::new_err("expected an object or a pose bone")) }; let o = d.objects.get_mut(i).ok_or_else(gone)?; let v = match l { Loc::PoseBone(b) => &mut o.pose.entry(b.clone()).or_insert_with(xen_anim::path::new_pose_bone).constraints, _ => &mut o.constraints };
+        c.name = unique_name(&c.name, |s| v.iter().any(|c| c.name == s)); let n = c.name.clone(); v.push(c); Ok(n) })
+}
+/// Puts an action's curves into another order: numbers of the present ones.
+#[pyfunction] fn curves_order(a: &Bound<'_, Struct>, order: Vec<usize>) -> PyResult<()> { write(a, |d, id, _| { let l = &mut action_mut(d, id).ok_or_else(gone)?.curves; let mut s = order.clone(); s.sort_unstable(); if !s.iter().copied().eq(0..l.len()) { return Err(PyValueError::new_err("order must name every curve once")); } let mut o: Vec<Option<FCurve>> = std::mem::take(l).into_iter().map(Some).collect(); *l = order.into_iter().filter_map(|i| o[i].take()).collect(); Ok(()) }) }
+/// Keeps, or drops, the curves of one slot.
+#[pyfunction] fn curves_keep(a: &Bound<'_, Struct>, slot: &str) -> PyResult<()> { write(a, |d, id, _| { action_mut(d, id).ok_or_else(gone)?.curves.retain(|c| c.slot == slot); Ok(()) }) }
+#[pyfunction] fn curves_drop(a: &Bound<'_, Struct>, slot: &str) -> PyResult<()> { write(a, |d, id, _| { action_mut(d, id).ok_or_else(gone)?.curves.retain(|c| c.slot != slot); Ok(()) }) }
+/// Moves the curves of a slot into a slot of another action.
+#[pyfunction] fn curves_move(from_: &Bound<'_, Struct>, slot: &str, to: &Bound<'_, Struct>, as_: &str) -> PyResult<()> {
+    let l = write(from_, |d, id, _| { let l = &mut action_mut(d, id).ok_or_else(gone)?.curves; let (a, b): (Vec<_>, Vec<_>) = std::mem::take(l).into_iter().partition(|c| c.slot == slot); *l = b; Ok(a) })?;
+    write(to, |d, id, _| { action_mut(d, id).ok_or_else(gone)?.curves.extend(l.into_iter().map(|c| FCurve { slot: as_.into(), ..c })); Ok(()) })
+}
+/// A new strip of a kind as JSON, for `nla_json`.
+#[pyfunction] fn nla_blank(kind: &str) -> PyResult<String> { let mut props = PropBag::new("types/NlaStrip"); props.set_raw("extrapolation", "HOLD"); props.set_raw("influence", 0.0f32); serde_json::to_string(&NlaStrip { kind: kind.into(), props, ..Default::default() }).map_err(|e| PyValueError::new_err(e.to_string())) }
+/// The modifiers of a curve as JSON; given JSON replaces them.
+#[pyfunction]
+#[pyo3(signature = (c, set=None))]
+fn modifiers_json(c: &Bound<'_, Struct>, set: Option<&str>) -> PyResult<String> {
+    let bad = |e: serde_json::Error| PyValueError::new_err(e.to_string());
+    if let Some(j) = set { let v: Vec<FModifier> = serde_json::from_str(j).map_err(bad)?; return write(c, |d, id, l| with_curve(d, id, &at(l)?, |c| { c.modifiers = v; xen_anim::recalc_handles(c); Ok(String::new()) })); }
+    read(c, |d, id, l| serde_json::to_string(&curve(d, id, &at(l)?).ok_or_else(gone)?.modifiers).map_err(bad))
+}
+/// Which of the keys (point, left and right handle) to keep so that at most `most` between the first and the last go and the curve stays within `error`; with new handles.
+#[pyfunction] fn keys_decimate(keys: Vec<[f64; 6]>, most: usize, error: f64) -> Vec<(usize, (f64, f64), (f64, f64))> { xen_anim::decimate::decimate(&keys, most, error).into_iter().map(|k| (k.0, k.1.into(), k.2.into())).collect() }
 /// The scene's or a datablock's tracks as JSON; given JSON replaces them. Whole-list edits (moving, splitting, grouping strips) are done on it.
 #[pyfunction]
 #[pyo3(signature = (o, set=None))]
@@ -224,4 +282,4 @@ fn anim_settings(o: &Bound<'_, Struct>, set: Option<(bool, f32, String, String)>
 /// How strongly a bone's envelope holds a point of the armature's space.
 #[pyfunction] fn bone_envelope(a: &Bound<'_, Struct>, name: &str, p: [f64; 3]) -> PyResult<f64> { read(a, |d, id, _| { let Some(DataRef::Armature(i)) = id else { return Err(PyTypeError::new_err("expected an armature")) }; Ok(xen_anim::envelope_falloff(d.armatures.get(i).and_then(|a| a.bone(name)).ok_or_else(gone)?, p.into())) }) }
 
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(bones_in_order bone_segment bone_envelope place_of curve_find keys_bake markers marker_camera fmodifiers curve_keys curve_sample nla_json nla_names nla_track nla_strip strip_curves strip_now anim_settings path_default); Ok(()) }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(curves_order curves_keep curves_drop curves_move bone_like bones_keep constraint_copy matrices_over nla_blank modifiers_json keys_decimate bones_in_order bone_segment bone_envelope place_of curve_find keys_bake markers marker_camera fmodifiers curve_keys curve_sample nla_json nla_names nla_track nla_strip strip_curves strip_now anim_settings path_default); Ok(()) }

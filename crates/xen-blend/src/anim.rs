@@ -54,7 +54,7 @@ impl<'a> Loader<'a> {
     pub fn anim(&self, v: &View<'a>, prefix: &str, what: &str) -> Result<AnimData> {
         let Some(a) = v.to("adt") else { return Ok(AnimData::default()) }; let mut o = AnimData::default();
         if let Some(DataRef::Action(i)) = self.data_ref(v.owner, a.ptr("action")) { o.action = Some(i); }
-        if let Some(b) = self.f.find(v.owner, a.ptr("action")) { o.action_slot = self.slots(&self.f.view(b)?)?.get(&a.int("slot_handle")).cloned().unwrap_or_default(); }
+        if let Some(b) = self.f.find(v.owner, a.ptr("action")) { o.action_slot = self.slots(&self.f.view(b)?)?.get(&a.int("slot_handle")).cloned().unwrap_or_else(|| "?".into()); }
         if a.ptr("nla_tracks.first") != 0 { self.note(format!("{what} has NLA tracks: not imported")); }
         for c in a.list("drivers")? {
             let path = format!("{prefix}{}", c.str("rna_path")); let w = format!("{what}, driver of '{path}'"); let Some(d) = c.to("driver") else { return Err(invalid(format!("{w} is missing"))) };

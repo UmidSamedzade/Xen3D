@@ -14,7 +14,7 @@ DONE, NO = {'FINISHED'}, {'CANCELLED'}
 
 def _table():
     global _ARGS
-    if _ARGS is None: _ARGS = json.load(open(os.path.join(os.path.dirname(os.path.dirname(__file__)), '_operators.json')))
+    if _ARGS is None: d = os.path.dirname(os.path.dirname(__file__)); _ARGS = {k: v for n in ('_operators_anim.json', '_operators.json') for k, v in json.load(open(os.path.join(d, n))).items()}
     return _ARGS
 
 
@@ -54,7 +54,7 @@ class _Op:
             finally: S.active = keep
         else: r = f(**kw) or DONE
         S.fresh(); return r
-_VIEW = {'view3d', 'screen', 'workspace', 'graph', 'action', 'outliner', 'view2d', 'buttons', 'info', 'console', 'nla', 'preferences', 'ed', 'dopesheet', 'space_data', 'extensions', 'script', 'ui', 'geometry'}
+_VIEW = {'view3d', 'screen', 'workspace', 'outliner', 'view2d', 'buttons', 'info', 'console', 'preferences', 'ed', 'dopesheet', 'space_data', 'extensions', 'script', 'ui', 'geometry'}
 
 
 def _poll(f):

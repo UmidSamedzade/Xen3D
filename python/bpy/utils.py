@@ -56,6 +56,7 @@ def preset_paths(subdir): return []
 def blend_paths(*, absolute=False, packed=False, local=False): from . import data, path; return [path.abspath(i.filepath) if absolute else i.filepath for i in data.images if i.filepath and (packed or not i.packed_file)]
 def escape_identifier(s): return s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t')
 def unescape_identifier(s): return s.replace('\\"', '"').replace('\\n', '\n').replace('\\t', '\t').replace('\\\\', '\\')
+def flip_name(name, *, strip_digits=False): from ._rigs import flip; return flip(name, strip_digits)
 def flip_name(name, *, strip_digits=False):
     """Arm.L <-> Arm.R, left <-> right."""
     import re

@@ -6,6 +6,7 @@ mod constraint;
 pub mod bbone;
 pub mod expr;
 pub mod fcurve;
+pub mod decimate;
 pub mod fmod;
 pub mod graph;
 pub mod heat;

@@ -43,7 +43,7 @@ for m in ('REPLACE', 'COMBINE'):
     for f in (0, 9): b.blend_type = m; b.blend_in = f; quat(f'quaternions {m} {f}', o, [1, 6, 9, 11, 16, 26, 30])
 P = [('location', 0), ('location', 1), ('location', 2), ('scale', 0), ('scale', 1), ('scale', 2), ('rotation_euler', 0), ('rotation_euler', 1), ('rotation_euler', 2)]
 for n in range(25):
-    o = ob(f'r{n}'); d = o.animation_data_create(); acts = [act(f'r{n}{k}', {p: sorted((round(u(1, 30)), u(-2, 3)) for _ in range(R.randrange(1, 5))) for p in R.sample(P, R.randrange(1, 6))}, R.choice(('LINEAR', 'BEZIER'))) for k in range(4)]
+    o = ob(f'r{n}'); d = o.animation_data_create(); acts = [act(f'r{n}{k}', {p: sorted((round(u(1, 30)), abs(u(-2, 3)) if p[0] == 'scale' else u(-2, 3)) for _ in range(R.randrange(1, 5))) for p in R.sample(P, R.randrange(1, 6))}, R.choice(('LINEAR', 'BEZIER'))) for k in range(4)]
     for k in range(R.randrange(1, 5)):
         t = d.nla_tracks.new(); f = R.randrange(1, 10)
         for j in range(R.randrange(1, 4)):

@@ -17,6 +17,10 @@ def _shift(o, head, i, by):
     for k, w in list(_live.items()):
         if len(k) == 3 and k[0] == id(o._doc) and k[1] == o._h and k[2][:n] == head and len(k[2]) > n and k[2][n] >= i: del _live[k]; moved.append((k[2][:n] + (k[2][n] + by,) + k[2][n + 1:], w))
     for loc, w in moved: w._move(loc); _live[(id(o._doc), o._h, loc)] = w
+_KEPT = {}
+def memo(x):
+    """What the session remembers about a datablock or bone: wrappers come and go, this stays."""
+    return _KEPT.setdefault((id(x._doc), x._h, x.name if type(x).__name__ == 'PoseBone' else ''), {})
 def _unique(name, have):
     if name not in have: return name
     base = name.rsplit('.', 1)[0] if name.rsplit('.', 1)[-1].isdigit() and '.' in name else name; i = 1
@@ -158,7 +162,7 @@ class NlaStrips(bpy_prop_collection):
     def new(self, name, start, action):
         from ._anim import fitting_slot
         if not isinstance(action, X.Struct): raise TypeError(f'NlaStrips.new(): error with argument 3, "action" -  Function.action expected a Action type, not {type(action).__name__}')
-        i = X.nla_strip(self._o, list(self._p), _unique(name, _all_names(self._o)), float(int(start)), action._h, fitting_slot(self._o, action)); _shift(self._o, ('strip', *self._p), i, 1); _shift(self._o, ('scurve', *self._p), i, 1); s = self[i]; s._set('select', True); s._set('use_sync_length', True); return s
+        i = X.nla_strip(self._o, list(self._p), _unique(name, _all_names(self._o)), float(int(start)), action._h, fitting_slot(self._o, action) or '?'); _shift(self._o, ('strip', *self._p), i, 1); _shift(self._o, ('scurve', *self._p), i, 1); s = self[i]; s._set('select', True); s._set('use_sync_length', True); return s
     def remove(self, s):
         i = X.place_of(s)[-1]
         if s not in self._items(): raise RuntimeError(f"Error: NLA strip '{s.name}' not found in track")
@@ -183,14 +187,14 @@ class NlaStrip:
     @action.setter
     def action(self, a):
         from ._anim import fitting_slot
-        self._set('action', a); self._set('slot', fitting_slot(self._owner, a) if a is not None else '')
+        self._set('action', a); self._set('slot', fitting_slot(self._owner, a, self.last_slot_identifier) or '?' if a is not None else '')
     @property
     def action_slot(self): a = self.action; n = self._get('slot'); return a.slots.get(n) if a and n else None
     @action_slot.setter
-    def action_slot(self, s): self._set('slot', s.identifier if s is not None else '')
+    def action_slot(self, s): self._set('slot', s.identifier if s is not None else '?' + self.last_slot_identifier)
     @property
     def action_slot_handle(self): s = self.action_slot; return s.handle if s else 0
-    last_slot_identifier = property(lambda self: self._get('slot') or '')
+    last_slot_identifier = property(lambda self: (self._get('slot') or '').lstrip('?'))
     @property
     def action_suitable_slots(self): from ._anim import suitable; return suitable(self._owner, self.action)
     # ---- time ----
@@ -432,7 +436,7 @@ def built_in():
     return _built
 def key_set(ks, frame, delete=False):
     """Keys what a keying set names: its own paths, or for built-in ones the selected objects or bones. How many channels were keyed."""
-    from ._anim import keyframe_insert, keyframe_delete
+    from ._anim import keyframe_insert, keyframe_delete, anim_action
     from ._scene import context, selected
     n = 0
     def put(s, path, index=-1, group='', visual=False, available=False):
@@ -447,7 +451,7 @@ def key_set(ks, frame, delete=False):
     for s in what:
         g = s.name if pose else 'Object Transforms'
         if i == 'Available':
-            o = s.id_data; h, slot = X.anim_action(o); pre = s._repr_path()
+            o = s.id_data; h, slot = anim_action(o); pre = s._repr_path()
             for path, k, group, sl in X.curve_list(wrap(S.doc, h)) if h is not None else ():
                 if sl == slot and (path.startswith(pre + '.') if pose else not path.startswith('pose.')): put(o, path, k, group, available=True)
             continue
@@ -476,6 +480,12 @@ class MotionPoints(bpy_prop_collection):
     def __init__(self, co): self._p = [free('MotionPathVert') for _ in co]; [p._set('co', [float(x) for x in c]) for p, c in zip(self._p, co)]
     def _names(self): return [''] * len(self._p)
     def _items(self): return self._p
+
+
+def write_path(x, a=0, b=0, points=None, head=True):
+    """Gives an object or pose bone its motion path from frame `a` to `b`, or takes it away."""
+    if points is None: memo(x).pop('path', None); return
+    p = free('MotionPath', x._doc); p.__dict__.update(_pts=MotionPoints(points), _a=a, _b=b + 1, _head=head); memo(x)['path'] = p
 
 
 # ---- colours of bones ----

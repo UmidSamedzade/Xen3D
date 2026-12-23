@@ -3,7 +3,7 @@ import json, math, os
 import _xen3d as X
 from mathutils import Vector, Matrix, Euler, Quaternion, Color
 from . import _state as S
-from . import _rigs
+from . import _rigs, _nla
 from ._rigs import BoneCollections
 from ._rna import (impl, cls, wrap, sub, free, bpy_struct, bpy_prop_collection, EmptyCollection, relocate, forget, reindex, fill, notice, nearest, kind_of, info, all_props, MISSING)
 
@@ -188,6 +188,7 @@ class Object:
         for m in self.modifiers:
             if m.type == 'ARMATURE' and m.object: return m.object
         return self.parent if self.parent and self.parent.type == 'ARMATURE' else None
+    motion_path = property(lambda self: _nla.memo(self).get('path')); animation_visualization = property(lambda self: _visual(self))
     def convert_space(self, pose_bone=None, matrix=IDENT, from_space='WORLD', to_space='WORLD'):
         to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ pose_bone.matrix @ pose_bone.matrix_basis.inverted() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
         if pose_bone is None: to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world @ self.matrix_basis.inverted()
@@ -289,11 +290,7 @@ class Constraints(bpy_prop_collection):
         for n in self._names(): X.constraint_remove(self._o, n); forget(self._o, self._loc(n))
     def move(self, from_index, to_index): X.constraint_move(self._o, from_index, to_index)
     def copy(self, c):
-        n = self.new(c.type)
-        for p, d in all_props(type(c).__name__).items():
-            if not d.get('ro') and d['t'] != 'COLLECTION' and p not in ('name', 'type'):
-                try: setattr(n, p, getattr(c, p))
-                except (AttributeError, TypeError): pass
+        n = self[X.constraint_copy(c._holder, c.name, self._o)]; self.active = n
         return n
     @property
     def active(self): n = self._o._get('_active_constraint'); return self.get(n) if n else None
@@ -1693,9 +1690,17 @@ def _v3(v):
 
 
 # ---- poses ----
+def _visual(x):
+    """How motion paths are made and shown; kept while the session lasts."""
+    k = 'pose' if type(x).__name__ == 'Pose' else 'object'; m = _nla.memo(x)
+    if k not in m: v = m[k] = free('AnimViz', x._doc); v.__dict__['_mp'] = free('AnimVizMotionPaths', x._doc)
+    return m[k]
+@impl('AnimViz')
+class AnimViz: motion_path = property(lambda self: self.__dict__['_mp'])
 @impl('Pose')
 class Pose:
     bones = property(lambda self: PoseBones(wrap(self._doc, self._h)))
+    animation_visualization = property(lambda self: _visual(self))
     def _repr_path(self): return 'pose'
     def apply_pose_from_action(self, action, evaluation_time=0.0): _rigs.apply_action(wrap(self._doc, self._h), action, 1.0, evaluation_time)
     def blend_pose_from_action(self, action, blend_factor=1.0, evaluation_time=0.0): _rigs.apply_action(wrap(self._doc, self._h), action, blend_factor, evaluation_time)
@@ -1732,7 +1737,11 @@ class PoseBone:
     center = property(lambda self: (self.head + self.tail) / 2); vector = property(lambda self: self.tail - self.head)
     matrix_channel = property(lambda self: self.matrix @ self.bone.matrix_local.inverted())
     x_axis = property(lambda self: self.matrix.to_3x3().col[0].normalized()); y_axis = property(lambda self: self.matrix.to_3x3().col[1].normalized()); z_axis = property(lambda self: self.matrix.to_3x3().col[2].normalized())
-    is_in_ik_chain = False
+    @property
+    def is_in_ik_chain(self):
+        def up(b, n): return [b] + (up(b.parent, n - 1) if n != 1 and b.parent is not None else [])
+        return any(c.type == 'IK' and self in up(x, c.chain_count) for x in (self, *self.children_recursive) for c in x.constraints)
+    motion_path = property(lambda self: _nla.memo(self).get('path'))
     @property
     def select(self): return self.bone.select
     @select.setter

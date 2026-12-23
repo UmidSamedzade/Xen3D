@@ -158,3 +158,24 @@ class SplineIKConstraint:
     def joint_bindings(self): from ._nla import Numbers; return Numbers(self, 'joint_bindings')
     @joint_bindings.setter
     def joint_bindings(self, v): self._set('joint_bindings', [float(x) for x in v])
+
+
+# ---- names of the other side ----
+_DIGITS = re.compile(r'\.\d+$')
+def flip(name, strip_digits=False):
+    """The name with left and right swapped: `Arm.L` and `Arm.R`, `left_arm` and `right_arm`. Names of neither side come back as they are."""
+    if len(name) < 3: return name
+    m = _DIGITS.search(name); n, tail = (name[:m.start()], '' if strip_digits else m[0]) if m else (name, ''); swap = {'l': 'r', 'r': 'l', 'L': 'R', 'R': 'L'}
+    if len(n) > 1:
+        if n[-1] in swap and n[-2] in '. -_': return n[:-1] + swap[n[-1]] + tail if len(n) > 2 else n + tail
+        if n[0] in swap and n[1] in '. -_': return swap[n[0]] + n[1:] + tail if len(n) > 2 else n + tail
+    if len(n) > 5:
+        for a, b in (('right', 'left'), ('left', 'right')):
+            for f in (str, str.capitalize, str.upper):
+                x, y = f(a), f(b)
+                if n.startswith(x): return y + n[len(x):] + tail
+                if n.endswith(x): return n[:-len(x)] + y + tail
+            low = n.lower()
+            if low.startswith(a): return b + n[len(a):] + tail
+            if low.endswith(a): return n[:-len(a)] + b + tail
+    return n + tail

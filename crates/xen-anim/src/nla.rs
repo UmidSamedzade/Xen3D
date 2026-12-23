@@ -38,10 +38,11 @@ impl<'a> Layers<'a> {
                 let (p, _) = self.keys[k]; let (l, b) = (self.now[k], self.base[k]);
                 match kind(p) {
                     Kind::Plain => self.now[k] = l + (x - b) * w,
-                    Kind::Scale => self.now[k] = l * if b != 0.0 { (x / b).max(0.0) } else { x.max(0.0) }.powf(w),
+                    // Blender gives NaN for part of a negative scale; nothing of it is taken here.
+                    Kind::Scale => { let f = if b != 0.0 { x / b } else { x }; self.now[k] = l * if w == 1.0 { f } else { f.max(0.0).powf(w) }; }
                     Kind::Quat => {
                         if done.contains(&p) { continue; } done.push(p); let at = [0u32, 1, 2, 3].map(|i| self.channel(p, i)); let low = at.map(|k| self.now[k]); let mut own = [1.0, 0.0, 0.0, 0.0]; for &(k, x) in v { if let Some(i) = at.iter().position(|a| *a == k) { own[i] = x; } }
-                        let q = |a: [f64; 4]| { let q = DQuat::from_xyzw(a[1], a[2], a[3], a[0]); if q.length_squared() > 0.0 { q.normalize() } else { DQuat::IDENTITY } }; let s = q(own); let mut half = s.w.clamp(-1.0, 1.0).acos(); let axis = s.xyz().normalize_or_zero(); if half > std::f64::consts::FRAC_PI_2 { half -= std::f64::consts::PI; }
+                        let q = |a: [f64; 4]| { let q = DQuat::from_xyzw(a[1], a[2], a[3], a[0]); if q.length_squared() > 0.0 { q.normalize() } else { DQuat::IDENTITY } }; let s = q(own); let half = s.w.clamp(-1.0, 1.0).acos(); let axis = s.xyz().normalize_or_zero();
                         let r = q(low) * DQuat::from_axis_angle(if axis == DVec3::ZERO { DVec3::Y } else { axis }, 2.0 * half * w); for (k, x) in at.into_iter().zip([r.w, r.x, r.y, r.z]) { self.now[k] = x; }
                     }
                 }
@@ -105,8 +106,10 @@ pub fn used(a: &AnimData) -> bool { a.use_nla && !a.nla.is_empty() }
 /// Path, index and value of everything the tracks and the action set at frame `t`.
 pub fn evaluate<'a>(doc: &'a Document, id: Option<DataRef>, a: &'a AnimData, t: f64) -> Vec<(&'a str, u32, f64)> {
     let mut l = Layers { doc, block: path::block(doc, id), index: HashMap::new(), keys: vec![], base: vec![], now: vec![] }; let solo = a.nla.iter().any(|t| t.solo);
-    let on = |t: &NlaTrack| !t.mute && (!solo || t.solo); for k in a.nla.iter().filter(|t| on(t)) { l.collect(&k.strips); } for k in a.nla.iter().filter(|t| on(t)) { l.track(&k.strips, t); }
-    if !solo && let Some(act) = a.action.and_then(|x| doc.actions.get(x)) {
+    // While a strip is edited in place the tracks above it (1) and the action itself, which is the strip's, do not count.
+    let tweak = |t: &NlaTrack| t.ui.get("tweak").and_then(|v| v.as_f64()).unwrap_or(0.0) as i32; let edited = a.nla.iter().any(|t| tweak(t) == 2);
+    let on = |t: &NlaTrack| !t.mute && (!solo || t.solo) && tweak(t) != 1; for k in a.nla.iter().filter(|t| on(t)) { l.collect(&k.strips); } for k in a.nla.iter().filter(|t| on(t)) { l.track(&k.strips, t); }
+    if !solo && !edited && let Some(act) = a.action.and_then(|x| doc.actions.get(x)) {
         let list: Vec<&FCurve> = act.curves.iter().filter(|c| counts(c, &a.action_slot)).collect(); let (lo, hi) = range(act);
         let out = match a.hold.as_str() { "NOTHING" => t < lo || t > hi, "HOLD_FORWARD" => t < lo, _ => false }; let v: Vec<(usize, f64)> = list.into_iter().map(|c| (l.channel(&c.data_path, c.array_index), eval_fcurve_at(c, t))).collect();
         if !out { l.blend(&v, &a.blend, a.influence as f64); }

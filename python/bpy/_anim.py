@@ -2,6 +2,7 @@
 import re
 import _xen3d as X
 from . import _state as S
+from ._nla import memo
 from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, forget, reindex, kind_of, fill
 from ._nla import CurveModifiers, NlaTracks, PoseMarkers, _kin, _KEYS, _shift, _unique
 
@@ -49,17 +50,23 @@ def id_type(o):
     return 'CURVES' if k == 'Curve' and X.Struct(o._doc, o._h)._get('kind') == 'HAIR' else _ID.get(k, 'UNSPECIFIED')
 def _slot(o): return _PRE[id_type(o)] + (o.name if o._h is not None else 'Scene' if o.name is None else o.name)
 def suitable(o, a): p = _slot(o)[:2]; return [s for s in a.slots if s.identifier[:2] in (p, 'XX')] if a else []
-def fitting_slot(o, a, last=''):
-    """The slot an action offers a datablock: the one used before, one named after it, or the only one of its type."""
+# An action without a slot moves nothing: "?" and the last slot's identifier are stored then.
+def no_slot(last): return '?' + last.lstrip('?')
+def anim_action(o, *a): h, s = X.anim_action(o, *a); return h, '' if s[:1] == '?' else s
+def last_slot(o): return X.anim_action(o)[1].lstrip('?')
+
+
+def fitting_slot(o, a, last='', only=True):
+    """The slot an action offers a datablock: the one used before, one named after it, or (for strips and constraints) the only one of its type."""
     s = a._slots(); own = _slot(o); same = [x for x in s if x[:2] in (own[:2], 'XX')]
-    return last if last in s else own if own in s else same[0] if len(same) == 1 else ''
+    return last if last in s else own if own in s else same[0] if len(same) == 1 and (only or same[0][:2] == 'XX') else ''
 
 
 def _ensure_action(o):
-    h, slot = X.anim_action(o)
+    h, slot = anim_action(o)
     if h is None:
-        h = o._doc.create('Action', ('ShapeKeys' if kind_of(o._h) == 'Mesh' else o.name) + 'Action') if o._h is not None else o._doc.create('Action', o.name + 'Action'); X.anim_action(o, h, _slot(o)); slot = _slot(o)
-    if not slot: slot = _slot(o); X.anim_action(o, None, slot)
+        h = o._doc.create('Action', ('ShapeKeys' if kind_of(o._h) == 'Mesh' else o.name) + 'Action') if o._h is not None else o._doc.create('Action', o.name + 'Action'); anim_action(o, h, _slot(o)); slot = _slot(o)
+    if not slot: slot = _slot(o); anim_action(o, None, slot)
     a = wrap(o._doc, h)
     if slot not in a._kept(): a._set_slots(a._slots() + [slot] if slot not in a._slots() else a._slots())
     return a, slot
@@ -96,7 +103,7 @@ def keyframe_insert(s, path, index, frame, group, options=frozenset(), keytype='
     if not _animatable(s, path): raise TypeError(f'bpy_struct.keyframe_insert() property "{path}" not animatable')
     if keytype not in KEY_TYPES: raise ValueError(f'bpy_struct.keyframe_insert() keytype enum "{keytype}" not found in {KEY_TYPES}')
     if 'INSERTKEY_VISUAL' in options and full.rpartition('.')[2] in _TRANSFORMS and (type(s).__name__ == 'PoseBone' or full in _TRANSFORMS): v = visual_value(s, full.rpartition('.')[2]); vals = [(i, v[i]) for i, _ in vals]
-    old = X.anim_action(o)
+    old = anim_action(o)
     if options & {'INSERTKEY_AVAILABLE', 'INSERTKEY_REPLACE'}:
         if old[0] is None: return False
         a, slot = wrap(o._doc, old[0]), old[1]
@@ -128,7 +135,7 @@ def _first(o, path, index):
 
 
 def keyframe_delete(s, path, index, frame):
-    o, full, index = _resolve(s, path, index); h, slot = X.anim_action(o); frame = o._doc.frame if frame is None else frame
+    o, full, index = _resolve(s, path, index); h, slot = anim_action(o); frame = o._doc.frame if frame is None else frame
     if h is None: raise RuntimeError(f"Error: No animation data to delete a keyframe from on '{o.name}'")
     done = False
     for c in list(_curves(wrap(o._doc, h), slot)):
@@ -160,18 +167,19 @@ def driver_remove(s, path, index):
 class AnimData:
     _owner = property(lambda self: wrap(self._doc, self._h) if self._h is not None else S.scene())
     @property
-    def action(self): h, _ = X.anim_action(self); return wrap(self._doc, h) if h is not None else None
+    def action(self): h, _ = anim_action(self); return wrap(self._doc, h) if h is not None else None
     @action.setter
     def action(self, a):
-        if a is None: return X.anim_action(self, -1) and None
-        X.anim_action(self, a._h, fitting_slot(self._owner, a, X.anim_action(self)[1]))
+        if a is None: return anim_action(self, -1) and None
+        anim_action(self, a._h, fitting_slot(self._owner, a, last_slot(self), False) or no_slot(last_slot(self) if anim_action(self)[0] is None else ''))
     @property
-    def action_slot(self): a = self.action; _, s = X.anim_action(self); return a.slots.get(s) if a and s else None
+    def action_slot(self): a = self.action; _, s = anim_action(self); return a.slots.get(s) if a and s else None
     @action_slot.setter
-    def action_slot(self, s): X.anim_action(self, None, s.identifier if s is not None else '')
+    def action_slot(self, s): anim_action(self, None, s.identifier if s is not None else no_slot(last_slot(self)))
     @property
     def action_suitable_slots(self): return suitable(self._owner, self.action)
-    last_slot_identifier = property(lambda self: X.anim_action(self)[1])
+    last_slot_identifier = property(last_slot)
+    def action_curves(self): a, s = self.action, self.action_slot; return _curves(a, s.identifier) if a is not None and s is not None else []
     drivers = property(lambda self: Drivers(self._owner)); nla_tracks = property(lambda self: NlaTracks(self._owner))
     def _part(i, items=None, what=''):
         def put(self, v):
@@ -183,14 +191,14 @@ class AnimData:
     def action_slot_handle(self): s = self.action_slot; return s.handle if s else 0
     @action_slot_handle.setter
     def action_slot_handle(self, h): self.action_slot = next((s for s in self.action.slots if s.handle == h), None) if self.action else None
-    use_tweak_mode = property(lambda self: bool(self._owner.__dict__.get('_tweak')))
+    use_tweak_mode = property(lambda self: bool(memo(self._owner).get('tweak')))
     @use_tweak_mode.setter
     def use_tweak_mode(self, v): from ._ops.nla import tweak; tweak(self._owner, bool(v))
     def nla_tweak_strip_time_to_scene(self, frame, invert=False):
         """A frame of the tweaked strip's action in the scene's time; `invert` the other way."""
-        t = self._owner.__dict__.get('_tweak')
+        t = memo(self._owner).get('tweak')
         if not t: return frame
-        s = NlaTracks(self._owner)[t[0]].strips[t[1]]; a, k = s.action_frame_start, s.scale
+        s = NlaTracks(self._owner)[t['at'][0]].strips[t['at'][1]]; a, k = s.action_frame_start, s.scale
         return s.frame_start + (frame - a) * k if not invert else a + (frame - s.frame_start) / k
     def fix_paths_rename_all(self, prefix='', old_name='', new_name=''):
         """Paths that name `old_name` in `prefix["old_name"]` name `new_name` from now on."""
@@ -241,10 +249,10 @@ class Action:
         for c in self._all(): X.curve_keys(c, [(*k[:7], 0, *k[8:]) for k in X.curve_keys(c)], False)
     def flip_with_pose(self, object):
         """Mirrors a pose or animation: channels of left bones go to right ones, turned about the armature's X axis."""
-        from ._ops.poses import flip_action
+        from ._ops.slide import flip_action
         flip_action(self, object)
     def fcurve_ensure_for_datablock(self, datablock, data_path, index=0, group_name=''):
-        X.anim_action(datablock, self._h, X.anim_action(datablock)[1] or _slot(datablock)); s = X.anim_action(datablock)[1]
+        anim_action(datablock, self._h, anim_action(datablock)[1] or _slot(datablock)); s = anim_action(datablock)[1]
         if s not in self._slots(): self._set_slots(self._slots() + [s])
         return FCurves(self, s).ensure(data_path, index=index, group_name=group_name)
 
@@ -278,11 +286,11 @@ class ActionSlot:
         a._set_slots(s); d = a.__dict__['_sl']; d.pop(old, None); d[v] = self
         for k in a._doc.uses(a._h):
             o = wrap(a._doc, k)
-            if X.anim_action(o)[1] == old: X.anim_action(o, None, v)
+            if anim_action(o)[1] == old: anim_action(o, None, v)
         self._s = v
     name_display = property(lambda self: self._s[2:], lambda self, v: setattr(self, 'identifier', self._s[:2] + v)); handle = property(lambda self: self._a._slots().index(self._s) + 1)
     target_id_type = property(lambda self: next((k for k, v in _PRE.items() if v == self._s[:2]), 'UNSPECIFIED'))
-    def users(self): return [o for k in self._a._doc.uses(self._a._h) if X.anim_action(o := wrap(self._a._doc, k))[1] == self._s]
+    def users(self): return [o for k in self._a._doc.uses(self._a._h) if anim_action(o := wrap(self._a._doc, k))[1] == self._s]
     def __eq__(self, o): return isinstance(o, X.Struct) and getattr(o, '_s', 0) == self._s and getattr(o, '_a', 0) == self._a
     __hash__ = object.__hash__
 
