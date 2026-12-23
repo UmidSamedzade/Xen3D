@@ -46,7 +46,7 @@ pub struct BevelLimit { pub edge: u32, pub verts: [u32; 2], /// Its middle.
 pub struct BevelReport { /// The width asked for.
     pub width: f32, /// The smallest width used; with the usual clamp, the width everywhere. Equal to `width`: nothing was clamped.
     pub used: f32, /// Whether only the bevels beside short edges were narrowed.
-    pub local: bool, /// The edges in the way, tightest first, at most 64 of them.
+    pub local: bool, /// The edges in the way, tightest first, at most 4096 of them.
     pub limits: Vec<BevelLimit>, /// How many there are.
     pub limited: usize }
 impl BevelReport {
@@ -548,7 +548,7 @@ fn run(m: &Mesh, o: &BevelParams, report: &mut BevelReport) -> Result<Mesh> {
             // Both faces of an edge may report it: the tighter counts.
             l.par_sort_unstable_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0))); l.dedup_by_key(|x| x.1); l.par_sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             report.used = o.width * least as f32; report.limited = l.len();
-            report.limits = l.iter().take(64).map(|&(t, e, _)| { let v = m.edges[e as usize]; let (a, b) = (m.positions[v[0] as usize], m.positions[v[1] as usize]); BevelLimit { edge: e, verts: v, at: (a + b) * 0.5, length: a.distance(b), width: o.width * t as f32 } }).collect();
+            report.limits = l.iter().take(4096).map(|&(t, e, _)| { let v = m.edges[e as usize]; let (a, b) = (m.positions[v[0] as usize], m.positions[v[1] as usize]); BevelLimit { edge: e, verts: v, at: (a + b) * 0.5, length: a.distance(b), width: o.width * t as f32 } }).collect();
         }
     }
     let built: Vec<Built> = fans.par_iter().zip(&rings).zip(&scale).with_min_len(16).map(|((f, r), s)| job.build(f, r, *s)).collect();

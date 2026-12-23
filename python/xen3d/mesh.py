@@ -402,12 +402,202 @@ def _edges(mesh, w):
     a = np.asarray(w)
     return np.flatnonzero(a) if a.dtype == bool else a.astype(int)
 def bevel(mesh: Mesh, which: Edges, width: float, segments: int = 2, *, profile: float = 0.5, offset_type: str = 'OFFSET', clamp: bool | str = 'local', material: int = -1, harden_normals: bool = False, mark_seam: bool = False, miter_outer: str = 'MITER_SHARP', miter_inner: str = 'MITER_SHARP') -> Mesh:
-    """Rounds edges. `width` is the distance from the edge on each face; `profile` 0.5 is round, 1 keeps the corner. Where bevels would collide, `clamp` 'local'
-    narrows only those beside the short edge, True narrows all of them as Blender does, False lets them cross; a clamped bevel gives a warning."""
-    e = _edges(mesh, which)
+    """Rounds edges. `width` is the distance from the edge on each face; `profile` 0.5 is round, 1 keeps the corner. Flat leftovers beside the edges, such as the grid
+    of a plate, give way, and a closed seam on finely divided or bent surfaces is rounded by a ball, so the width is reached all along. Where it does not fit,
+    `clamp` 'local' narrows that whole run of edges evenly and a warning tells the width that fits and the place; True narrows all edges as Blender does, False lets them cross.
+    The rounded edges lose their mark "xen_cut_edge", so that a later cut and bevel leave them alone."""
+    e = np.unique(_edges(mesh, which))
     if not len(e): raise Error('bevel was given no edges')
-    return X.bevel(mesh, e.tolist(), dict(width=float(width), segments=int(segments), profile=float(profile), offset_type=offset_type, use_clamp_overlap=bool(clamp), clamp_local=clamp == 'local', material=material, harden_normals=harden_normals, mark_seam=mark_seam, miter_outer=miter_outer, miter_inner=miter_inner))
-
+    if not (width > 0 and math.isfinite(width)): raise Error(f'bevel: the width is {width}; it must be above 0')
+    k = dict(width=float(width), segments=int(segments), profile=float(profile), offset_type=offset_type, material=material, harden_normals=harden_normals, mark_seam=mark_seam, miter_outer=miter_outer, miter_inner=miter_inner)
+    m = _unmark(mesh, e); before = len(X.self_crossings(mesh))
+    if clamp != 'local':
+        r = X.bevel(m, e.tolist(), dict(k, use_clamp_overlap=bool(clamp), clamp_local=False))
+        if len(X.self_crossings(r)) > before: _warn(f'bevel: faces cross after a bevel of {width:g}: it is wider than the material beside the edges; take a smaller width or clamp=\'local\'')
+        return r
+    r, bad = _bevel(m, e, None, k, before)
+    if r is not None and not bad: return r
+    n, f = _clear_flat(m, e, width)  # flat leftovers beside the edges out of the way
+    if n is not None:
+        q, b = _bevel(n, f, None, k, before)
+        if q is not None and not b: return q
+        if q is not None and (r is None or len(b) <= len(bad)): m, e, bad = n, f, b
+    runs = _runs(m, e); bad = set(bad); good = [r for i, r in enumerate(runs) if i not in bad and r[1]]; loose = [x for i, r in enumerate(runs) if not r[1] for x in r[0]]; todo = [x for i, r in enumerate(runs) if i in bad and r[1] for x in r[0]]
+    said = []; m = name_edges(m, '__bevel', todo) if todo else m; done = [x for r in good for x in r[0]]; P = verts(m)
+    if done or loose:  # runs that branch or end stay with the plain bevel, each stretch as wide as it can be
+        E = edges(m); share = {x: 1.0 for x in done + loose}; part = [r for r in _stretches(m, loose)] if loose else []
+        for _ in range(12):
+            l = sorted(share); q, w = _bevel(m, np.array(l), np.array([share[x] for x in l]), k, before, spots=True)
+            if not w: break
+            for v, t in w:
+                hit = [r for r in part + [g[0] for g in good] if any(E[x][0] in v or E[x][1] in v for x in r)] or part + [g[0] for g in good]
+                for r in hit:
+                    for x in r: share[x] = max(min(share[x], share[x] * t * .995), 1e-3)
+        for r in part + [g[0] for g in good]:
+            t = min(share[x] for x in r)
+            if t < .99: said.append((width * t, P[E[r[int(np.argmin([np.linalg.norm(P[E[x][0]] - P[E[x][1]]) for x in r]))]]].mean(0)))
+        m = q
+    for _ in range(len(_runs(m, todo)) if todo and not (done or loose) else len(_runs(m, edges_named(m, '__bevel'))) if todo else 0):
+        l = _runs(m, edges_named(m, '__bevel'))
+        if not l: break
+        x, ring = l[0]; at = verts(m)[edges(m)[x]].mean((0, 1)); r = None; now = len(X.self_crossings(m))
+        for t in (1, .85, .7, .55, .4, .3, .2, .1, .05):
+            if offset_type == 'OFFSET' and profile == .5 and ring: r = _ball(m, x, ring, width * t, int(segments), now)
+            if r is None: r, b = _bevel(m, np.array(x), None, dict(k, width=width * t), now); r = None if b else r
+            if r is not None: break
+        if r is None: m = _unmark(m, np.array(x), '__bevel'); said.append((0.0, at)); continue
+        if t < 1: said.append((width * t, at))
+        m = r
+        if not any(n == '__bevel' for n, _, _ in X.mesh_attributes(m)): break
+    if any(n == '__bevel' for n, _, _ in X.mesh_attributes(m)): X.mesh_remove_attribute(m, '__bevel')
+    if said:
+        w, at = min(said, key=lambda x: x[0]); at = '(' + ', '.join(f'{v:.4f}' for v in at) + ')'
+        _warn(f'bevel: a width of {width:g} does not fit everywhere; {len(said)} of the runs of edges came out evenly narrower, the narrowest ' + (f'with {w:.3g}' if w else 'not rounded at all') + f', near {at}: short edges, a tight curve or thin material leave no more room there. ' + (f'width={w:.3g} fits everywhere' if w else 'Move the cut away from the edge beside it, or round fewer edges'))
+    return m
+def _warn(text):
+    "A warning that points at the script's own line."
+    import sys, warnings; f, n = sys._getframe(1), 2; here = __file__.replace('\\', '/').rsplit('/', 1)[0]
+    while f.f_back is not None and f.f_code.co_filename.replace('\\', '/').rsplit('/', 1)[0] == here: f = f.f_back; n += 1
+    warnings.warn(text, stacklevel=n - 1)
+def _unmark(mesh, e, name='xen_cut_edge'):
+    if not any(n == name for n, _, _ in X.mesh_attributes(mesh)): return mesh
+    o = copy(mesh); a = np.array(X.mesh_array(o, 'a.' + name)).astype(bool); a[e] = False; X.mesh_assign(o, 'a.' + name, a); return o
+def _runs(mesh, e):
+    "Connected runs of edges: (edges, the vertices in order round it if it is one closed loop, else None)."
+    E = edges(mesh); e = [int(x) for x in e]; to = {}
+    for x in e:
+        for v in E[x].tolist(): to.setdefault(v, []).append(x)
+    seen, out = set(), []
+    for s in e:
+        if s in seen: continue
+        seen.add(s); l = [s]
+        for x in l:
+            for v in E[x].tolist():
+                for y in to[v]:
+                    if y not in seen: seen.add(y); l.append(y)
+        ring = None
+        if len(l) > 2 and all(len(to[v]) == 2 for x in l for v in E[x].tolist()):
+            a, b = E[s].tolist(); ring = [a]; x = s
+            while b != ring[0]: ring.append(b); x = to[b][0] if to[b][1] == x else to[b][1]; b = int(E[x].sum()) - b
+        out.append((l, ring))
+    return out
+def _stretches(mesh, e):
+    "Edges in stretches from one branching or end to the next."
+    E = edges(mesh); to = {}; up = {x: x for x in e}
+    def top(x):
+        while up[x] != x: x = up[x]
+        return x
+    for x in e: [to.setdefault(v, []).append(x) for v in E[x].tolist()]
+    P = verts(mesh)
+    for v, l in to.items():
+        if len(l) == 2:
+            a, b = (P[int(E[x].sum()) - v] - P[v] for x in l)
+            if a @ b < -.8 * np.linalg.norm(a) * np.linalg.norm(b): up[top(l[0])] = top(l[1])
+    g = {}; [g.setdefault(top(x), []).append(x) for x in e]; return list(g.values())
+def _bevel(m, e, share, k, before, spots=False):
+    """The plain bevel, and what is wrong with it: the runs that came out narrow or crossing, by number, or with `spots` (vertices, share of the width that fits)."""
+    share = np.ones(len(e)) if share is None else share
+    r, used, lim = X.bevel_report(m, np.asarray(e).tolist(), share.tolist(), dict(k, use_clamp_overlap=True, clamp_local=True)); w = k['width']; tight = [(v, t) for _, v, t in lim if t < .99]; E = edges(m); P = verts(m).astype('f8'); near = []
+    if lim:  # bevels that meet stop a hair apart: one vertex then
+        a = _rims(r); n = _op(r, 'remove_doubles', dist=float(np.abs(P).max()) * 5e-6); b = _rims(n)
+        if b[0] <= a[0] and b[1] <= a[1]: r = n
+    c = X.self_crossings(r); lo, hi = P.min(0), P.max(0); Q = verts(r); out = np.flatnonzero(((Q < lo - (hi - lo).max() * 2e-6) | (Q > hi + (hi - lo).max() * 2e-6)).any(1)); at = []
+    if len(c) > before: F = faces(r); at += [Q[F[f]].mean(0) for x in c for f in x][:400]
+    at += [Q[v] for v in out[:400]]
+    if at:
+        A, B = P[E[e][:, 0]], P[E[e][:, 1]] - P[E[e][:, 0]]; ll = np.maximum((B * B).sum(1), 1e-30)
+        for q in at: t = np.clip(((q - A) * B).sum(1) / ll, 0, 1); near.append(int(np.argmin(np.linalg.norm(A + B * t[:, None] - q, axis=1))))
+    if spots: return r, tight + [(tuple(E[e[i]].tolist()), .85) for i in sorted(set(near))]
+    if not tight and not near: return r, []
+    vs = {v for x, _ in tight for v in x} | {v for i in near for v in E[e[i]].tolist()}; return r, [i for i, (l, _) in enumerate(_runs(m, e)) if vs & set(E[l].ravel().tolist())]
+def _rims(m): n = np.bincount(np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int), minlength=1); return int((n == 1).sum()), int((n > 2).sum())
+def _clear_flat(mesh, e, width):
+    "The mesh without edges in flat places that end near the edges `e`, and these edges in it; (None, None) if there is nothing to clear."
+    ang = np.abs(edge_angles(mesh)); E = edges(mesh); P = verts(mesh).astype('f8'); on = np.zeros(len(E), bool); on[e] = True; vs = np.zeros(len(P), bool); vs[E[e].ravel()] = True
+    A, B = P[E[e][:, 0]], P[E[e][:, 1]] - P[E[e][:, 0]]; ll = np.maximum((B * B).sum(1), 1e-30); flat = np.nan_to_num(ang, nan=99) < .05; far = np.full(len(P), np.inf); R = width * 2.5
+    for v in np.unique(E[flat & ~on]): t = np.clip(((P[v] - A) * B).sum(1) / ll, 0, 1); far[v] = np.linalg.norm(A + B * t[:, None] - P[v], axis=1).min()
+    o = name_edges(mesh, '__run', e); L = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1); pick = flat & ~on & (far[E].min(1) < R)
+    if not pick.any(): return None, None
+    o = name_edges(o, '__go', pick); d = ['MATERIAL', 'SEAM'] + (['UV'] if X.mesh_uvs(mesh)[0] else [])
+    for f in (1.0, np.inf):  # short ones first, so that a long one stays where one has to
+        g = edges_named(o, '__go'); Q = verts(o)[edges(o)[g]]; g = g[np.linalg.norm(Q[:, 0] - Q[:, 1], axis=1) < R * f]
+        if len(g): v = np.unique(edges(o)[g]); o = _op(o, 'dissolve_limit', angle_limit=math.radians(.05), delimit=d, edges=g.tolist(), verts=v.tolist())
+    r = edges_named(o, '__run'); [X.mesh_remove_attribute(o, n) for n in ('__run', '__go')]; return (o, r) if len(r) and _rims(o) == _rims(mesh) else (None, None)
+def _ball(m, e, loop, w, seg, before):
+    """A closed loop of outward edges rounded as by a ball that rolls inside the material and touches both sides `w` from the edge: what lies outside it is cut
+    away. None where that does not come out clean."""
+    P = verts(m).astype('f8'); E = edges(m); g = edge_angles(m)
+    if not (g[e] > 15).all(): return None
+    # The two sides: faces that hang together beside the loop, without crossing it or a sharp edge.
+    o = _off(m); ce = np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int); cv = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); f = np.repeat(np.arange(len(o) - 1), np.diff(o)); s = np.argsort(ce, kind='stable'); at = np.searchsorted(ce[s], np.arange(len(E) + 1)); stop = np.zeros(len(E), bool); stop[e] = True; stop |= ~(np.abs(g) < 62); stop |= np.isnan(g); step = {(a, b): i for i, (a, b) in enumerate(zip(loop, loop[1:] + loop[:1]))}; near = np.linalg.norm(P - P[loop].mean(0), axis=1) < np.linalg.norm(P[loop] - P[loop].mean(0), axis=1).max() + w * 8
+    side = [set(), set()]
+    for x in e:
+        for c in s[at[x]:at[x + 1]]: a = int(cv[c]); side[0 if (a, int(E[x].sum()) - a) in step else 1].add(int(f[c]))
+    for q in side:
+        l = list(q)
+        for y in l:
+            for x in ce[o[y]:o[y + 1]]:
+                if stop[x] or not near[E[x]].any(): continue
+                for z in f[s[at[x]:at[x + 1]]].tolist():
+                    if z not in q: q.add(z); l.append(z)
+    if side[0] & side[1]: return None
+    def patch(q): k = np.ones(len(o) - 1, bool); k[list(q)] = False; return X.BVHTree._of(triangulate(delete_faces(m, k)) if k.any() else triangulate(m))
+    trees = [patch(q) for q in side]
+    def look(t, c):  # how deep c lies in the material under this side, the way deeper, the nearest place
+        h = t.find_nearest(c); q = np.asarray(h[0], 'f8'); n = np.asarray(h[1], 'f8'); d = c - q; k = float(np.linalg.norm(d)); inside = d @ n <= 0; return (k if inside else -k), ((d / k if inside else -d / k) if k > w * 1e-3 else -n), q, n
+    p = P[loop]; keep = list(range(len(p)))  # corners that are none, and points that crowd, out of the way
+    while len(keep) > 6:
+        q = p[keep]; a, b = np.roll(q, 1, 0), np.roll(q, -1, 0); d = b - a; off = np.linalg.norm(np.cross(q - a, d), axis=1) / np.maximum(np.linalg.norm(d, axis=1), 1e-30); l = np.linalg.norm(q - a, axis=1); lim = np.where(np.minimum(l, np.roll(l, -1)) < w * .3, w * .04, w * .004); i = int(np.argmin(off / lim))
+        if off[i] > lim[i]: break
+        del keep[i]
+    p = p[keep]; n = len(p); d = np.roll(p, -1, 0) - p; l = np.linalg.norm(d, axis=1); d /= l[:, None]; most = max(w * 4, l.sum() / 48); pts = []
+    for i in range(n):  # sections: at each corner, at a sharp one round it, and along straight stretches
+        a, b = d[i - 1], d[i]; turn = math.degrees(math.atan2(np.linalg.norm(np.cross(a, b)), a @ b))
+        if turn > 50 and turn < 135: pts += [(p[i], a, b - a, turn)]
+        else: pts.append((p[i], (a + b) / max(np.linalg.norm(a + b), 1e-12), None, 0))
+        c = int(math.ceil(l[i] / most)); pts += [(p[i] + d[i] * l[i] * j / c, d[i], None, 0) for j in range(1, c)]
+    def section(x, t):
+        na, nb = look(trees[0], x)[3], look(trees[1], x)[3]
+        th = math.pi - math.atan2(np.linalg.norm(np.cross(na, nb)), na @ nb); r = w * math.tan(min(max(th, .7), 2.7) / 2); c = x - (na + nb) * r / max(1 + na @ nb, .15)
+        for turn in range(5):  # facets beside the edge change its angle: until the ball touches `w` from it
+            best = None
+            for g in range(50):
+                (da, ga, qa, _), (db, gb, qb, _) = look(trees[0], c), look(trees[1], c); err = max(abs(da - r), abs(db - r))
+                if best is None or err < best[0]: best = err, c, qa, qb
+                if err < r * 1e-4: break
+                z = np.linalg.pinv(np.stack([ga, gb, t]), rcond=1e-6) @ np.array([r - da, r - db, (x - c) @ t]); k = float(np.linalg.norm(z)); c = c + z * min(1, r / max(k, 1e-30)) * (1 if g < 12 else .5 if g < 30 else .25)
+            err, c, qa, qb = best; k = w * 2 / max(float(np.linalg.norm(qa - x) + np.linalg.norm(qb - x)), w * .2)
+            if err > r * .04 or abs(k - 1) < .03 or turn == 4: break
+            k = min(max(k, .5), 2); k = min(k, w * 5 / r); c = x + (c - x) * k; r = r * k
+        if err > r * .04: return None
+        ea, eb = qa - c, qb - c; ra, rb = np.linalg.norm(ea), np.linalg.norm(eb); ea, eb = ea / ra, eb / rb; a = math.acos(max(min(ea @ eb, 1), -1))
+        if a < .15: return None
+        v = eb - ea * (ea @ eb); v /= np.linalg.norm(v); f = np.linspace(0, a, seg + 1); q = c + (np.outer(np.cos(f), ea) + np.outer(np.sin(f), v)) * np.linspace(ra, rb, seg + 1)[:, None]; a, b = q[0] - q[1], q[-1] - q[-2]; q[0] = q[0] + a * .35; q[-1] = q[-1] + b * .35
+        u = x - c; return np.r_[q, [x + u / max(np.linalg.norm(u), 1e-30) * r * .5]], c
+    S = []
+    for x, t, more, turn in pts:
+        h = section(x, t)
+        if h is None: return None
+        if more is None: S.append(h[0]); continue
+        if (h[1] - x) @ more > 0: return None  # the ball would have to go through the corner
+        k = max(int(math.ceil(turn / 22)), 2)
+        for j in range(k + 1):
+            v = t + more * j / k; h = section(x, v / np.linalg.norm(v))
+            if h is None: return None
+            S.append(h[0])
+    try: ring = outward(loft(S, cyclic=True, caps=False))
+    except (Error, RuntimeError, ValueError): return None
+    if X.self_crossings(ring) or _rims(ring) != (0, 0): return None
+    if 'sharp_face' not in [a for a, _, _ in X.mesh_attributes(m)] or not np.asarray(X.mesh_array(m, 'a.sharp_face')).all(): X.mesh_shade(ring, True)
+    mi = np.asarray(X.mesh_array(m, 'p.material_index')).astype(int)[list(side[0])]; ring = set_material(ring, int(np.bincount(mi).argmax())); body = copy(m)
+    if any(a == 'custom_normal' for a, _, _ in X.mesh_attributes(body)): X.mesh_remove_attribute(body, 'custom_normal')
+    r, rep = boolean_report(body, ring, 'DIFFERENCE')
+    if rep['open_edges'] > _rims(m)[0] or rep['uncertain']: return None
+    r = _sound(r, w * .002, w * .01); a = np.array(X.mesh_array(r, 'a.xen_cut_edge')).astype(bool) & (np.asarray(X.mesh_array(r, 'a.xen_cut_id')) < 0); X.mesh_assign(r, 'a.xen_cut_edge', a); a, b = _rims(m), _rims(r)
+    if b[0] > a[0] or b[1] > a[1] or len(X.self_crossings(r)) > before: return None
+    q = (p + np.roll(p, -1, 0)) / 2; t = X.BVHTree._of(r)  # rounded all along?
+    if min(t.find_nearest(x)[3] for x in q[l > w * .3]) < w * .2: return None
+    gone = facts(m)['volume'] - facts(r)['volume']; return r if 0 < gone < w * w * l.sum() * 4 else None
 
 # ---- edits ----
 def _op(mesh, name, **k): b = X.BMeshCore(mesh); b.op(name, k); return b.finish()[0]

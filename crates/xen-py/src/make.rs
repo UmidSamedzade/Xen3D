@@ -37,6 +37,14 @@ fn built(b: Result<Built>) -> PyResult<(MeshData, Vec<String>)> { let b = b.map_
     let mut m = (*get(mesh)?).clone(); let mut w = vec![0.0f32; m.edges_len()]; for e in edges { *w.get_mut(e as usize).ok_or_else(|| PyIndexError::new_err(format!("edge {e} does not exist")))? = 1.0; } m.set_attr("_xen:tbe", Domain::Edge, AttrData::Float(w)).map_err(err)?;
     let (mut r, report) = py.detach(|| xen_modify::bevel::bevel_report(&m, &o)).map_err(err)?; crate::bridge::warn(py, report.warning().as_slice())?; r.attributes.shift_remove("_xen:tbe"); Ok(MeshData::wrap(r))
 }
+/// A bevel with a share of the width for each edge. Gives the mesh, the smallest width used and the spots that narrowed it: (edge, its two vertices, share of the width that fits there).
+#[pyfunction] #[allow(clippy::type_complexity)] fn bevel_report(py: Python<'_>, mesh: &Bound<'_, PyAny>, edges: Vec<u32>, shares: Vec<f32>, kw: &Bound<'_, PyDict>) -> PyResult<(MeshData, f32, Vec<(u32, [u32; 2], f32)>)> {
+    let mut p = Modifier::new("bevel", "BEVEL").map_err(err)?.props; let mut local = false; for (k, v) in kw { let k = k.extract::<String>()?; if k == "clamp_local" { local = v.extract()?; } else { p.set(&k, from_py(&v)?).map_err(err)?; } } p.set("limit_method", "WEIGHT").map_err(err)?; let mut o = xen_modify::bevel::BevelParams::from_props(&p).map_err(err)?; o.weight_edge = "_xen:tbe".into(); o.vertices = false; o.clamp_local = local;
+    let mut m = (*get(mesh)?).clone(); let mut w = vec![0.0f32; m.edges_len()]; for (e, s) in edges.into_iter().zip(shares) { *w.get_mut(e as usize).ok_or_else(|| PyIndexError::new_err(format!("edge {e} does not exist")))? = s; } m.set_attr("_xen:tbe", Domain::Edge, AttrData::Float(w)).map_err(err)?;
+    let (mut r, q) = py.detach(|| xen_modify::bevel::bevel_report(&m, &o)).map_err(err)?; r.attributes.shift_remove("_xen:tbe"); Ok((MeshData::wrap(r), q.used, q.limits.iter().map(|l| (l.edge, l.verts, l.width / o.width)).collect()))
+}
+/// Pairs of faces that cross.
+#[pyfunction] fn self_crossings(py: Python<'_>, mesh: &Bound<'_, PyAny>) -> PyResult<Vec<(u32, u32)>> { let m = get(mesh)?; Ok(py.detach(|| xen_mesh::query::Bvh::new(&m).self_crossings())) }
 /// The lint report as JSON.
 #[pyfunction] #[pyo3(signature = (mesh, split=false))] fn lint(py: Python<'_>, mesh: &Bound<'_, PyAny>, split: bool) -> PyResult<String> { let m = get(mesh)?; let r = py.detach(|| if split { xen_mesh::check::lint_split(&m) } else { xen_mesh::check::lint(&m) }); serde_json::to_string(&r).map_err(|e| PyRuntimeError::new_err(e.to_string())) }
 type Gap = (f32, [f32; 3], [f32; 3], u32, u32, f32);
@@ -72,4 +80,4 @@ impl SdfNode {
 #[pyfunction] fn ramp_eval(d: &Bound<'_, PyAny>, x: f32) -> PyResult<[f32; 4]> { match from_py(d)? { PropValue::Ramp(r) => Ok(table::color(&r, x)), _ => Err(PyTypeError::new_err("not a colour ramp")) } }
 #[pyfunction] fn curve_map_eval(d: &Bound<'_, PyAny>, curve: usize, x: f32) -> PyResult<f32> { match from_py(d)? { PropValue::Curves(c) => Ok(table::Curve::new(c.curves.get(curve).map(|c| c.as_slice()).unwrap_or(&[]), c.extend != "HORIZONTAL").at(x)), _ => Err(PyTypeError::new_err("not a curve mapping")) } }
 
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(loft revolve sweep extrude_polygon round_corners fill_polygon boolean bevel lint shared_diagonals outside_pieces clearance volume_to_mesh mesh_to_volume noise3 ramp_eval curve_map_eval); m.add_class::<SdfNode>() }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(loft revolve sweep extrude_polygon round_corners fill_polygon boolean bevel bevel_report self_crossings lint shared_diagonals outside_pieces clearance volume_to_mesh mesh_to_volume noise3 ramp_eval curve_map_eval); m.add_class::<SdfNode>() }
