@@ -179,7 +179,7 @@ pub fn mix(c: &Col, n: usize, all: bool, row: impl Fn(usize, &mut dyn FnMut(u32)
         Col::I(v) => Col::I(avg(n, v, || 0f64, |s, x| *s += *x as f64, |s, k| (s as f32 * inv(k)).round() as i32, &row)), Col::I3(v) => Col::I3(avg(n, v, || Vec3::ZERO, |s, x| *s += x.as_vec3(), |s, k| (s * inv(k)).round().as_ivec3(), &row)),
         Col::B(v) => Col::B((0..n).into_par_iter().with_min_len(2048).map(|i| { let (mut a, mut o, mut k) = (true, false, 0); row(i, &mut |j| { a &= v[j as usize]; o |= v[j as usize]; k += 1; }); if all { a && k > 0 } else { o } }).collect()),
         Col::Q(v) => Col::Q(avg(n, v, || Vec3::ZERO, |s, x| *s += log(*x), |s, k| unlog(s * inv(k)), &row)),
-        Col::M(v) => Col::M(avg(n, v, || [Vec3::ZERO; 3], |s, x| { let (a, q, t) = crate::value::srt(x); s[0] += a; s[1] += log(q); s[2] += t; }, |s, k| if k > 0.0 { Mat4::from_scale_rotation_translation(s[0] * inv(k), unlog(s[1] * inv(k)), s[2] * inv(k)) } else { Mat4::IDENTITY }, &row)), Col::S(_) => Col::zeros(Ty::S, n),
+        Col::M(v) => Col::M(avg(n, v, || [Vec3::ZERO; 3], |s, x| { let (a, q, t) = crate::value::srt(x); s[0] += a; s[1] += log(if q.w < 0.0 { -q } else { q }); s[2] += t; }, |s, k| if k > 0.0 { Mat4::from_scale_rotation_translation(s[0] * inv(k), unlog(s[1] * inv(k)), s[2] * inv(k)) } else { Mat4::IDENTITY }, &row)), Col::S(_) => Col::zeros(Ty::S, n),
     }
 }
 impl Curves {

@@ -30,7 +30,8 @@ pub fn exec(n: &mut N) -> Result<()> {
 
 /// What an unlinked input stands for where that is not its value.
 pub fn implicit(node: &Node, s: &Socket) -> Option<Fld> {
-    if !s.hide_value { return None; }
+    // The node's kind decides, not the flag of this socket, which scripts can set (measured).
+    if !xen_core::schema::type_def(&node.props.schema).and_then(|d| d.inputs.iter().find(|x| x.identifier == s.identifier)).map_or(s.hide_value, |x| x.hide_value) { return None; }
     match (node.idname.as_str(), s.identifier.as_str()) {
         ("GeometryNodeSetCurveHandlePositions", "Position") => Some(inputs::handle(node.props.str("mode") != "RIGHT", false)), ("GeometryNodeExtrudeMesh", "Offset") => None, ("GeometryNodeSetInstanceTransform", _) => Some(attr("instance_transform", Ty::M)), ("GeometryNodeSetMeshNormal", _) => Some(inputs::normal(true)),
         (_, "Position" | "Source Position" | "Sample Position") => Some(position()), (k, "Vector") if k.starts_with("ShaderNodeTex") || k == "GeometryNodeImageTexture" => Some(position()), (_, "ID") => Some(inputs::id()), ("GeometryNodeTransferAttributes", _) => Some(inputs::id()),
@@ -97,6 +98,6 @@ fn flow(n: &mut N, id: &str) -> Result<bool> {
 fn choose(n: &mut N, at_: Fld, v: Vec<Val>) -> Result<()> {
     let kind = &n.node.outputs[0].kind; let Some(ty) = ty_of(kind) else { return Err(XenError::invalid("a choice that differs between elements needs values, not geometry or datablocks")) };
     let mut args = vec![at_]; for (i, v) in v.into_iter().enumerate() { let _ = i; args.push(n.field_of(v, ty)); }
-    let f = call(&[ty], args, move |c, len| { let w = width(c, len); let ix = i32::get(c[0]); let mut out = Col::zeros(ty, w); if ty == Ty::C { out = Col::C(vec![glam::Vec4::new(0.0, 0.0, 0.0, 1.0); w]); }
+    let f = call(&[ty], args, move |c, len| { let w = width(c, len); let ix = i32::get(c[0]); let mut out = Col::zeros(ty, w); if ty == Ty::C { out = Col::C(vec![glam::Vec4::ZERO; w]); }
         for (j, s) in c[1..].iter().enumerate() { let hit: Vec<u32> = (0..w as u32).filter(|i| at(ix, *i as usize) == j as i32).collect(); if hit.is_empty() { continue; } let from = if s.len() == 1 { (*s).clone() } else { s.take(&hit) }; out.scatter(&hit, &from); } vec![out] }).remove(0); n.out_at(0, f)
 }

@@ -83,7 +83,9 @@ fn menu(doc: &Document, g: &NodeGroup, input: &str, v: &PropValue) -> PropValue 
 }
 /// Runs a group as a modifier does: geometry in at the first geometry input, values by identifier, fields for the outputs that are given a name.
 pub fn modifier(g: &NodeGroup, props: &PropBag, start: Geo, host: &dyn Host) -> Result<(Arc<Geo>, Vec<String>)> {
-    if g.outputs.first().is_none_or(|s| s.kind != "GEOMETRY") { return Err(XenError::invalid(format!("the first output of node group '{}' has to be a geometry", g.name))); }
+    // A group that lists no outputs has those of its output node.
+    let listed: Vec<nodes::Socket>; let outputs = if g.outputs.is_empty() { listed = g.tree.nodes.values().find(|n| n.idname == "NodeGroupOutput").map_or(vec![], |n| n.inputs.clone()); &listed } else { &g.outputs };
+    if outputs.first().is_none_or(|s| s.kind != "GEOMETRY") { return Err(XenError::invalid(format!("the first output of node group '{}' has to be a geometry", g.name))); }
     let mut start = Some(start); let mut given = vec![]; let text = |k: String| props.get(&k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
     for s in &g.inputs {
         if s.kind == "GEOMETRY" { given.push(Val::Geo(Arc::new(start.take().unwrap_or_default()))); continue; }
@@ -94,9 +96,9 @@ pub fn modifier(g: &NodeGroup, props: &PropBag, start: Geo, host: &dyn Host) -> 
     }
     let mut r = Run::new(host); let f = r.enter(&g.tree, Some(g), None, given, g.name.clone()); let plan = r.frames[f].plan.clone(); let Some(o) = run::group_output(&plan) else { return Err(XenError::invalid(format!("node group '{}' has no Group Output", g.name))) };
     let place = |s: &nodes::Socket| plan.nodes[o as usize].1.inputs.iter().position(|x| x.identifier == s.identifier); let mut fields = vec![];
-    for s in &g.outputs[1..] { let name = text(format!("{}_attribute_name", s.identifier)).or_else(|| g.interface.get(&format!("{}.default_attribute_name", s.identifier)).and_then(|v| v.as_str()).filter(|v| !v.is_empty() && !props.values.contains_key(&format!("{}_attribute_name", s.identifier))).map(str::to_string)); let (Some(name), Some(k), Some(_)) = (name, place(s), ty_of(&s.kind)) else { continue };
+    for s in &outputs[1..] { let name = text(format!("{}_attribute_name", s.identifier)).or_else(|| g.interface.get(&format!("{}.default_attribute_name", s.identifier)).and_then(|v| v.as_str()).filter(|v| !v.is_empty() && !props.values.contains_key(&format!("{}_attribute_name", s.identifier))).map(str::to_string)); let (Some(name), Some(k), Some(_)) = (name, place(s), ty_of(&s.kind)) else { continue };
         if let Val::Fld(v) = r.input(f, o as usize, k)? { let d = g.interface.get(&format!("{}.attribute_domain", s.identifier)).and_then(|v| v.as_str()).unwrap_or("POINT"); fields.push((name, Dom::parse(d)?, s.kind.clone(), v)); } }
-    let out = match place(&g.outputs[0]) { Some(k) => r.input(f, o as usize, k)?, None => Val::None }; let mut out = match out { Val::Geo(g) => g, _ => Default::default() }; let all = xen_geo::field::k(true);
+    let out = match place(&outputs[0]) { Some(k) => r.input(f, o as usize, k)?, None => Val::None }; let mut out = match out { Val::Geo(g) => g, _ => Default::default() }; let all = xen_geo::field::k(true);
     for (name, dom, kind, v) in fields { let kind = match kind.as_str() { "VALUE" => "FLOAT", "VECTOR" => "FLOAT_VECTOR", "RGBA" => "FLOAT_COLOR", k => k }; let mut g = Arc::unwrap_or_clone(out); for c in attrs::COMPS { attrs::write(&mut g, c, dom, &name, kind, &all, &v, None)?; } out = Arc::new(g); }
     let mut notes = std::mem::take(&mut r.notes); notes.dedup(); Ok((out, notes))
 }

@@ -22,7 +22,7 @@ fn group(c: &J, d: &Document) -> NodeGroup {
         (node.inputs, node.outputs) = (list(&x["in"]), list(&x["out"])); for (k, v) in x["props"].as_object().unwrap() { node.props.set_raw(k, value(v, d)); } tree.nodes.insert(n.clone(), node);
     }
     for l in c["links"].as_array().unwrap() { tree.links.push(Link { from_node: l[0].as_str().unwrap().into(), from_socket: l[1].as_u64().unwrap() as usize, to_node: l[2].as_str().unwrap().into(), to_socket: l[3].as_u64().unwrap() as usize }); }
-    NodeGroup { anim: Default::default(), name: c["name"].as_str().unwrap().into(), kind: "GeometryNodeTree".into(), tree, inputs, outputs: vec![], custom: Default::default() }
+    NodeGroup { anim: Default::default(), interface: Default::default(), name: c["name"].as_str().unwrap().into(), kind: "GeometryNodeTree".into(), tree, inputs, outputs: vec![], custom: Default::default() }
 }
 fn attach(d: &mut Document, h: Id<Object>, c: &J) { let g = group(c, d); let g = d.node_groups.insert(g); let mut m = Modifier::new("N", "NODES").unwrap(); m.node_group = Some(g); for (k, v) in c["inputs"].as_object().unwrap() { m.props.set_raw(k, value(v, d)); } d.objects.get_mut(h).unwrap().modifiers = vec![m]; }
 
@@ -42,6 +42,9 @@ fn hair_nodes_match_blender() {
 fn hair_nodes_say_what_they_cannot_do() {
     let j: J = serde_json::from_str(include_str!("fixtures/nodes.json")).unwrap(); let (mut d, h) = scene(&j); let c = j["cases"].as_array().unwrap().iter().find(|c| c["name"] == "trim 0").unwrap(); attach(&mut d, h, c); let o = EvalOptions::of(&d); let first = evaluate_object(&d, h, &o).unwrap().strands.unwrap();
     assert!(std::sync::Arc::ptr_eq(&first, &evaluate_object(&d, h, &o).unwrap().strands.unwrap())); // nothing changed: nothing redone
-    let s = d.object_named("surface").unwrap(); let c = d.curves.iter().next().unwrap().0; d.curves.get_mut(c).unwrap().splines[0].kind = "CATMULL_ROM".into(); let e = evaluate_object(&d, h, &o).unwrap_err().to_string(); assert!(e.contains("Catmull-Rom") && e.contains("'hair'") && e.contains("Trim"), "{e}");
-    let mut g = d.objects.get(h).unwrap().modifiers[0].clone(); g.props = PropBag::new("modifiers/NODES"); d.objects.get_mut(s).unwrap().modifiers.push(g); assert!(evaluate_object(&d, s, &o).unwrap_err().to_string().contains("on a mesh"));
+    // Catmull-Rom hair is trimmed as well, and a mesh goes through a curve node as it is.
+    let mut c2 = d.clone(); let c = c2.curves.iter().next().unwrap().0; c2.curves.get_mut(c).unwrap().splines[0].kind = "CATMULL_ROM".into(); assert_eq!(evaluate_object(&c2, h, &o).unwrap().strands.unwrap().offsets.len(), first.offsets.len());
+    let s = d.object_named("surface").unwrap(); let n = evaluate_object(&d, s, &o).unwrap().mesh.positions.clone(); let mut g = d.objects.get(h).unwrap().modifiers[0].clone(); g.props = PropBag::new("modifiers/NODES"); let mut c3 = d.clone(); c3.objects.get_mut(s).unwrap().modifiers.push(g); let on = evaluate_object(&c3, s, &o).unwrap().mesh.positions.len(); assert_eq!(on, n.len());
+    // What it lacks is an error that names the object, the modifier and the node.
+    let g = d.objects.get(h).unwrap().modifiers[0].node_group.unwrap(); let t = &mut d.node_groups.get_mut(g).unwrap().tree; t.nodes.values_mut().find(|n| n.idname == "GeometryNodeTrimCurve").unwrap().idname = "GeometryNodeXPBDSolver".into(); let e = evaluate_object(&d, h, &o).unwrap_err().to_string(); assert!(e.contains("XPBDSolver") && e.contains("'hair'") && e.contains("'N'"), "{e}");
 }

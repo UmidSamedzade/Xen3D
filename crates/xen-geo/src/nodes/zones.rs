@@ -40,11 +40,11 @@ fn simulation(n: &mut N) -> Result<()> {
 }
 
 /// One point, edge or face of a mesh as a mesh of its own; a face begins with its first corner. An edge keeps what its faces hold (from `row` of `carried`).
-fn alone(m: &Mesh, d: Dom, i: u32, carried: &Attrs, row: u32) -> Mesh {
+fn alone(m: &Mesh, d: Dom, i: u32, carried: &Attrs, row: u32, at_points: &Attrs) -> Mesh {
     let at = i as usize; let (vs, es, fs, cs): (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>) = match d { Dom::Point => (vec![i], vec![], vec![], vec![]), Dom::Edge => (m.edges[at].to_vec(), vec![i], vec![], vec![]), _ => { let r = m.face(at); (m.corner_vert[r.clone()].to_vec(), m.corner_edge[r.clone()].to_vec(), vec![i], (r.start as u32..r.end as u32).collect()) } }; let n = vs.len() as u32;
     let mut o = Mesh { name: m.name.clone(), positions: gather(&m.positions, &vs), edges: match d { Dom::Point => vec![], Dom::Edge => vec![[0, 1]], _ => (0..n).map(|k| [k, (k + 1) % n]).collect() }, materials: m.materials.clone(), uv_maps: m.uv_maps.clone(), active_uv: m.active_uv, active_render_uv: m.active_render_uv, active_color: m.active_color.clone(), vertex_groups: m.vertex_groups.clone(), ..Default::default() };
     if !cs.is_empty() { o.face_offsets = vec![0, n]; o.corner_vert = (0..n).collect(); o.corner_edge = (0..n).collect(); } if !m.weights.is_empty() { o.weights = vs.iter().map(|v| m.weights[*v as usize].clone()).collect(); }
-    for (k, a) in &m.attributes { let l = match a.domain { Domain::Point => &vs, Domain::Edge => &es, Domain::Face => &fs, Domain::Corner => &cs }; if !l.is_empty() { o.attributes.insert(k.clone(), Attribute { domain: a.domain, data: a.data.gather(l) }); } else if d == Dom::Edge && a.domain == Domain::Face && let Some(c) = carried.get(k) { o.attributes.insert(k.clone(), Attribute { domain: Domain::Edge, data: c.data.gather(&[row]) }); } } o
+    for (k, a) in &m.attributes { let l = match a.domain { Domain::Point => &vs, Domain::Edge => &es, Domain::Face => &fs, Domain::Corner => &cs }; if !l.is_empty() { o.attributes.insert(k.clone(), Attribute { domain: a.domain, data: a.data.gather(l) }); } else if d == Dom::Edge && a.domain == Domain::Face && let Some(c) = carried.get(k) { o.attributes.insert(k.clone(), Attribute { domain: Domain::Edge, data: c.data.gather(&[row]) }); } else if d == Dom::Edge && let Some(c) = at_points.get(k) { o.attributes.insert(k.clone(), Attribute { domain: Domain::Point, data: c.data.gather(&vs) }); } } o
 }
 
 fn each(n: &mut N) -> Result<()> {
@@ -58,7 +58,10 @@ fn each(n: &mut N) -> Result<()> {
     let names: Vec<String> = gens.iter().map(|_| anonymous()).collect(); let main_names: Vec<String> = mains.iter().map(|_| anonymous()).collect(); let mut parts: Vec<Vec<Piece>> = gens.iter().map(|_| vec![]).collect(); let mut carry: Carry = vec![]; let mut done = 0usize;
     for c in COMPS {
         let Some((ids, cols, carried)) = on(&g, c, d, |e| { let ids = e.picked(&sel)?; let cols = fields.iter().map(|f| f.as_ref().map(|f| e.full(f)).transpose()).collect::<Result<Vec<_>>>()?; Ok((ids.clone(), cols, if gens.is_empty() && !wants { Default::default() } else { of_domain(e.part, d, &ids) })) })? else { continue };
-        let elements: Vec<Geo> = if wants && let (Comp::Mesh, Some(m)) = (c, &g.mesh) { ids.iter().enumerate().map(|(k, x)| Geo::of_mesh(alone(m, d, *x, &carried, k as u32))).collect() } else if wants { let l: Vec<(i32, Vec<u32>)> = ids.iter().enumerate().map(|(k, x)| (k as i32, vec![*x])).collect(); let mut o = vec![Geo::default(); l.len()]; for (k, g) in pieces(&g, c, d, l) { o[k as usize] = g; } o } else { vec![] };
+        let elements: Vec<Geo> = if wants && let (Comp::Mesh, Some(m)) = (c, &g.mesh) {
+            // What corners hold goes to the ends of an edge.
+            let v = MeshV::new(m); let at_points: Attrs = if d == Dom::Edge { m.attributes.iter().filter(|x| x.1.domain == Domain::Corner).map(|(k, a)| (k.clone(), Attribute { domain: Domain::Point, data: data_of(v.adapt(&col_of(&a.data), Dom::Corner, Dom::Point), super::inst::kind_of(&a.data)) })).collect() } else { Default::default() };
+            ids.iter().enumerate().map(|(k, x)| Geo::of_mesh(alone(m, d, *x, &carried, k as u32, &at_points))).collect() } else if wants { let l: Vec<(i32, Vec<u32>)> = ids.iter().enumerate().map(|(k, x)| (k as i32, vec![*x])).collect(); let mut o = vec![Geo::default(); l.len()]; for (k, g) in pieces(&g, c, d, l) { o[k as usize] = g; } o } else { vec![] };
         for (k, a) in carried { if c == Comp::Points && k == "radius" { continue; } let new = col_of(&a.data); match carry.iter_mut().find(|x| x.0 == k) { Some((_, x)) => { let ty = x.ty(); x.append(&cast(&new, ty)); } None => { let mut x = Col::zeros(new.ty(), done); x.append(&new); carry.push((k, x)); } } }
         let mut elements = elements.into_iter(); let mut results: Vec<Option<Col>> = mains.iter().map(|_| None).collect();
         for (j, x) in ids.iter().enumerate() {

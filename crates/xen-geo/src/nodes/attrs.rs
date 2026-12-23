@@ -58,22 +58,23 @@ fn setter(id: &str) -> Option<(&'static str, &'static str, Dom, &'static [Comp])
     "GeometryNodeSetCurveRadius" => ("Radius", "radius", Dom::Point, &[Curves]), "GeometryNodeSetPointRadius" => ("Radius", "radius", Dom::Point, &[Points]), "GeometryNodeSetCurveTilt" => ("Tilt", "tilt", Dom::Point, &[Curves]), "GeometryNodeSetSplineCyclic" => ("Cyclic", "cyclic", Dom::Curve, &[Curves]), "GeometryNodeSetSplineResolution" => ("Resolution", "resolution", Dom::Curve, &[Curves]),
     "GeometryNodeSetMaterialIndex" => ("Material Index", "material_index", Dom::Face, &[Mesh]), "GeometryNodeSetNURBSOrder" => ("Order", "nurbs_order", Dom::Curve, &[Curves]), "GeometryNodeSetNURBSWeight" => ("Weight", "nurbs_weight", Dom::Point, &[Curves]), "GeometryNodeSetID" => ("ID", "id", Dom::Point, &[Mesh, Curves, Points, Inst]), _ => return None }) }
 
+fn top(g: Arc<Geo>, f: &mut dyn FnMut(&mut Geo) -> Result<()>) -> Result<Arc<Geo>> { let mut g = Arc::unwrap_or_clone(g); f(&mut g)?; Ok(Arc::new(g)) }
 pub fn run(n: &mut N, id: &str) -> Result<bool> {
     if let Some((input, name, dom, comps)) = setter(id) {
         let g = Arc::new(n.geo(&n.node.inputs[0].identifier.clone())?); let (mut sel, v) = (n.fld("Selection")?, n.fld(input)?); if name.starts_with("nurbs_") { sel = map2(sel, attr("curve_type", Ty::I), |s: bool, t: i32| s && t == 3); }
         let v = match input { "Resolution" => map1(v, |r: i32| r.max(1)), "Order" => map1(v, |r: i32| r.clamp(2, 127)), "Material Index" => map1(v, |r: i32| r.max(0)), _ => v };
-        let g = g.each_real(&mut |g| { for c in comps { let nurbs = name.starts_with("nurbs_"); if nurbs && !g.curves.as_ref().is_some_and(|c| c.types().contains(&3)) { continue; } let d = match (c, dom) { (Comp::Curves, Dom::Face) => Dom::Curve, (Comp::Inst, _) => Dom::Instance, (_, d) => d }; let rest = match name { "radius" => Some(Col::F(vec![0.01])), "resolution" => Some(Col::I(vec![12])), "nurbs_order" => Some(Col::I(vec![4])), "nurbs_weight" => Some(Col::F(vec![1.0])), _ => None }; write(g, *c, d, name, "", &sel, &v, rest)?; } Ok(()) })?;
+        let g = (if input == "ID" { top } else { Geo::each_real })(g, &mut |g| { for c in comps { let nurbs = name.starts_with("nurbs_"); if nurbs && !g.curves.as_ref().is_some_and(|c| c.types().contains(&3)) { continue; } let d = match (c, dom) { (Comp::Curves, Dom::Face) => Dom::Curve, (Comp::Inst, _) => Dom::Instance, (_, d) => d }; let rest = match name { "radius" => Some(Col::F(vec![0.01])), "resolution" => Some(Col::I(vec![12])), "nurbs_order" => Some(Col::I(vec![4])), "nurbs_weight" => Some(Col::F(vec![1.0])), _ => None }; write(g, *c, d, name, "", &sel, &v, rest)?; } Ok(()) })?;
         n.out_at(0, Val::Geo(g))?; return Ok(true);
     }
     let geo: Val = match id {
         "GeometryNodeSetPosition" => {
             let g = Arc::new(n.geo("Geometry")?); let moved = n.linked("Position"); let (sel, p, o) = (n.fld("Selection")?, n.fld("Position")?, n.fld("Offset")?); let still = matches!(&o.op, Op::Const(Col::V(v)) if v[0] == Vec3::ZERO); let to = if still { p } else if moved { map2(p, o, |a: Vec3, b: Vec3| a + b) } else { map2(position(), o, |a: Vec3, b: Vec3| a + b) };
-            Val::Geo(g.each_real(&mut |g| {
+            // Copies are moved, not what is in them.
+            let mut g = Arc::unwrap_or_clone(g); { let g = &mut g;
                 // Handles go with their points.
                 let before = match &g.curves { Some(c) if c.types().contains(&2) => Some(c.positions.clone()), _ => None };
                 for (c, d) in [(Comp::Mesh, Dom::Point), (Comp::Points, Dom::Point), (Comp::Curves, Dom::Point), (Comp::Inst, Dom::Instance)] { write(g, c, d, "position", "", &sel, &to, None)?; }
-                if let (Some(b), Some(c)) = (before, &mut g.curves) { let c = Arc::make_mut(c); let d: Vec<Vec3> = c.positions.iter().zip(&b).map(|(a, b)| *a - *b).collect(); for k in ["handle_left", "handle_right"] { if let Some(Attribute { data: AttrData::Float3(h), .. }) = c.attributes.get_mut(k) { for (h, d) in h.iter_mut().zip(&d) { *h += *d; } } } crate::curves::auto_handles(c); } Ok(())
-            })?)
+                if let (Some(b), Some(c)) = (before, &mut g.curves) { let c = Arc::make_mut(c); let d: Vec<Vec3> = c.positions.iter().zip(&b).map(|(a, b)| *a - *b).collect(); for k in ["handle_left", "handle_right"] { if let Some(Attribute { data: AttrData::Float3(h), .. }) = c.attributes.get_mut(k) { for (h, d) in h.iter_mut().zip(&d) { *h += *d; } } } crate::curves::auto_handles(c); } } Val::from(g)
         }
         "GeometryNodeStoreNamedAttribute" => {
             let g = Arc::new(n.geo("Geometry")?); let name = n.text("Name")?; let (sel, v, dom, kind) = (n.fld("Selection")?, n.fld("Value")?, n.dom()?, n.prop("data_type")); if name.is_empty() { return n.out_at(0, Val::Geo(g)).map(|_| true); }
