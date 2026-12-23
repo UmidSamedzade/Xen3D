@@ -15,7 +15,8 @@ fn band(m: &Mesh, voxel: f32, out: f32, inn: f32) -> Result<Option<Grid>> {
 }
 /// Density from the outline inwards, full `width` below it.
 fn fog(m: &Mesh, voxel: f32, density: f32, width: f32) -> Result<Option<Grid>> {
-    let w = width.max(1e-6).max(voxel); let edge = voxel * 1e-4; let Some(mut g) = band(m, voxel, 0.0, w.max(voxel) * 1.0001)? else { return Ok(None) }; let Col::F(v) = &mut g.values else { return Ok(None) }; g.active = v.par_iter().map(|d| *d <= edge).collect(); v.par_iter_mut().for_each(|d| *d = if *d <= edge { density * (-*d / w).clamp(0.0, 1.0) } else { 0.0 }); g.background = Col::F(vec![0.0]); g.level_set = false; Ok(Some(g.cropped()))
+    let w = width.max(1e-6).max(voxel); let edge = voxel * 1e-4; // Blender's own values are this hair larger, which shows where they are cut to whole numbers.
+    let Some(mut g) = band(m, voxel, 0.0, w.max(voxel) * 1.0001)? else { return Ok(None) }; let Col::F(v) = &mut g.values else { return Ok(None) }; g.active = v.par_iter().map(|d| *d <= edge).collect(); v.par_iter_mut().for_each(|d| *d = if *d <= edge { density * (-*d / w + 3.5e-7).clamp(0.0, 1.0) } else { 0.0 }); g.background = Col::F(vec![0.0]); g.level_set = false; Ok(Some(g.cropped()))
 }
 /// Distance to balls, set within `reach`.
 fn balls(p: &[Vec3], r: &[f32], voxel: f32, reach: f32) -> Result<Option<Grid>> {
@@ -141,7 +142,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeVolumeCube" | "GeometryNodeCubeGridTopology" => {
             let cube = id == "GeometryNodeVolumeCube"; let (lo, hi) = if cube { (n.vec("Min")?, n.vec("Max")?) } else { (n.vec("Bounds Min")?, n.vec("Bounds Max")?) }; let r = IVec3::new(n.i32("Resolution X")?, n.i32("Resolution Y")?, n.i32("Resolution Z")?); let origin = if cube { IVec3::ZERO } else { IVec3::new(n.i32("Min X")?, n.i32("Min Y")?, n.i32("Min Z")?) }; let size = hi - lo;
             if cube && (r.min_element() < 2 || size.min_element() <= 0.0) || r.min_element() < 1 { n.note("Resolution must be greater than 1 and bounds must have a volume".into()); let v = if cube { Val::from(Geo::default()) } else { none(n) }; n.out_at(0, v)?; return Ok(true); } if r.x as f64 * r.y as f64 * r.z as f64 > MOST as f64 { return Err(XenError::invalid("the volume has too many voxels")); }
-            let step = if cube { size / (r - 1).as_vec3() } else { size / r.as_vec3() }; let start = if cube { lo } else { lo + step * 0.5 }; let matrix = Mat4::from_translation(start) * Mat4::from_scale(step) * Mat4::from_translation(-origin.as_vec3()); let dims = [r.x as usize, r.y as usize, r.z as usize]; let mut g = Grid { dims, origin, matrix, values: Col::B(vec![true; dims[0] * dims[1] * dims[2]]), active: vec![], background: Col::B(vec![false]), level_set: false };
+            let step = if cube { size / (r - 1).as_vec3() } else { size / r.as_vec3() }; let start = if cube { lo } else { lo }; let matrix = Mat4::from_translation(start) * Mat4::from_scale(step) * Mat4::from_translation(-origin.as_vec3()); let dims = [r.x as usize, r.y as usize, r.z as usize]; let mut g = Grid { dims, origin, matrix, values: Col::B(vec![true; dims[0] * dims[1] * dims[2]]), active: vec![], background: Col::B(vec![false]), level_set: false };
             if cube { let (d, b) = (n.fld("Density")?, n.f32("Background")?); g = g.fill(&d)?; g.active = f32::get(&g.values).par_iter().map(|v| *v != b).collect(); g.background = Col::F(vec![b]); n.out_at(0, volume(Some(g)))?; } else { n.out_at(0, arc(g))?; }
         }
         "GeometryNodeMeshToVolume" => {

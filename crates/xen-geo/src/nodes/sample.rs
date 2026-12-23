@@ -23,7 +23,7 @@ impl At {
         let l = match self { At::One(ix) => return c.take_or_zero(ix), At::Mix(l) => l }; let n = l.len(); let miss = |i: usize| l[i].1 == [0.0; 3];
         match c {
             Col::F(v) => Col::F(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] * w[k]).sum() })), Col::V(v) => Col::V(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] * w[k]).sum() })), Col::C(v) => Col::C(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] * w[k]).sum::<Vec4>() })), Col::I(v) => Col::I(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] as f32 * w[k]).sum::<f32>().round() as i32 })),
-            Col::B(v) => Col::B(par(n, |i| { let (c, w) = &l[i]; !miss(i) && (0..3).map(|k| v[c[k] as usize] as u8 as f32 * w[k]).sum::<f32>() >= 0.5 })), Col::Q(v) => Col::Q(par(n, |i| { if miss(i) { return Quat::IDENTITY; } let (c, w) = &l[i]; unlog((0..3).map(|k| log(v[c[k] as usize]) * w[k]).sum()) })),
+            Col::B(v) => Col::B(par(n, |i| { let (c, w) = &l[i]; !miss(i) && (0..3).map(|k| v[c[k] as usize] as u8 as f32 * w[k]).sum::<f32>() >= 0.5 })), Col::Q(v) => Col::Q(par(n, |i| { if miss(i) { return Quat::from_xyzw(0.0, 0.0, 0.0, 0.0); } let (c, w) = &l[i]; unlog((0..3).map(|k| log(v[c[k] as usize]) * w[k]).sum()) })),
             o => { let ix: Vec<i32> = l.iter().map(|(c, w)| if *w == [0.0; 3] { -1 } else { c[(0..3).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0)] as i32 }).collect(); o.take_or_zero(&ix) }
         }
     }

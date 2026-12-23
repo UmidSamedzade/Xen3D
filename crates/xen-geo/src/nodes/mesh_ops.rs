@@ -25,7 +25,7 @@ pub fn connected(m: &Mesh, p: &[Vec3], sel: &[u32], d: f32) -> Vec<u32> {
 pub fn weld(m: &Mesh, to: &[u32]) -> Result<Option<Mesh>> { let (l, back) = loose(m); Ok(weld_loose(&l, to)?.map(|mut o| { firm(&mut o, &back); o })) }
 /// Whole numbers and truth values as fractions, so that they are averaged too; `firm` rounds them again.
 fn loose(m: &Mesh) -> (Mesh, Vec<(String, bool)>) { let mut o = m.clone(); let mut l = vec![]; for (k, a) in o.attributes.iter_mut() { if k.starts_with('.') || matches!(k.as_str(), "id" | "material_index" | "sharp_edge" | "sharp_face") || a.domain == Domain::Face { continue; } let f: Vec<f32> = match &a.data { AttrData::Int(v) => v.iter().map(|x| *x as f32).collect(), AttrData::Bool(v) => v.iter().map(|x| *x as u8 as f32).collect(), _ => continue }; l.push((k.clone(), matches!(a.data, AttrData::Bool(_)))); a.data = AttrData::Float(f); } (o, l) }
-fn firm(m: &mut Mesh, l: &[(String, bool)]) { for (k, truth) in l { if let Some(a) = m.attributes.get_mut(k) && let AttrData::Float(v) = &a.data { a.data = if *truth { AttrData::Bool(v.iter().map(|x| *x >= 0.5).collect()) } else { AttrData::Int(v.iter().map(|x| x.round() as i32).collect()) }; } } }
+fn firm(m: &mut Mesh, l: &[(String, bool)]) { for (k, truth) in l { if let Some(a) = m.attributes.get_mut(k) && let AttrData::Float(v) = &a.data { a.data = if *truth { AttrData::Bool(v.iter().map(|x| *x > 0.4999).collect()) } else { AttrData::Int(v.iter().map(|x| x.round() as i32).collect()) }; } } }
 fn weld_loose(m: &Mesh, to: &[u32]) -> Result<Option<Mesh>> {
     if to.iter().enumerate().all(|(i, t)| i as u32 == *t) { return Ok(None); } let mut l: Vec<Mix> = vec![Mix::new(); to.len()]; for (i, t) in to.iter().enumerate() { l[*t as usize].push((i as u32, 1.0)); } for (i, x) in l.iter_mut().enumerate() { if x.is_empty() { x.push((i as u32, 1.0)); } let k = 1.0 / x.len() as f32; for y in x.iter_mut() { y.1 = k; } }
     let mut o = m.clone(); let first: Vec<u32> = l.iter().map(|x| x[0].0).collect(); let src = Src::Mix(l); if let AttrData::Float3(p) = src.pull(&AttrData::Float3(m.positions.clone())) { o.positions = p; } for (k, a) in o.attributes.iter_mut() { if a.domain == Domain::Point { a.data = if k == "id" { a.data.gather(&first) } else { src.pull(&a.data) }; } } if !o.weights.is_empty() { o.weights = mix_weights(&m.weights, &src); } ops::weld_mean(&mut o, to)?;
@@ -34,19 +34,34 @@ fn weld_loose(m: &Mesh, to: &[u32]) -> Result<Option<Mesh>> {
     Ok(Some(o))
 }
 
+/// What each element comes from: nearly always one other, a few have a mixture.
+#[derive(Default)]
+struct Of { first: Vec<u32>, odd: Vec<(u32, Mix)> }
+impl Of {
+    fn same(n: usize) -> Self { Self { first: (0..n as u32).collect(), odd: vec![] } }
+    fn len(&self) -> usize { self.first.len() }
+    fn push(&mut self, m: Mix) { if m.len() != 1 { self.odd.push((self.first.len() as u32, m)); self.first.push(u32::MAX); } else { self.first.push(m[0].0); } }
+    fn pull(&self, a: &AttrData, whole: bool) -> AttrData {
+        if self.odd.is_empty() { return gathered(a, &self.first); } if whole { let mut l = self.first.clone(); for (i, m) in &self.odd { if let Some(x) = m.first() { l[*i as usize] = x.0; } } return gathered(a, &l); }
+        let mut o = gathered(a, &self.first); let l: Vec<Mix> = self.odd.iter().map(|x| x.1.clone()).collect(); let m = mixed(a, &Src::Mix(l)); macro_rules! put { ($($k:ident)*) => { match (&mut o, m) { $((AttrData::$k(o), AttrData::$k(m)) => for ((i, _), v) in self.odd.iter().zip(m) { o[*i as usize] = v; },)* _ => {} } } } put!(Bool Int Float Float2 Float3 Quat ByteColor Color Str); o
+    }
+}
+impl From<Vec<Mix>> for Of { fn from(l: Vec<Mix>) -> Self { let mut o = Self::default(); for m in l { o.push(m); } o } }
+/// Values from these places, all threads at work when there are many.
+fn gathered(a: &AttrData, ix: &[u32]) -> AttrData { if ix.len() < 1 << 16 { return a.gather(ix); } macro_rules! g { ($($k:ident)*) => { match a { $(AttrData::$k(v) => AttrData::$k(ix.par_iter().with_min_len(1 << 14).map(|i| v.get(*i as usize).cloned().unwrap_or_default()).collect()),)* } } } g!(Bool Int Float Float2 Float3 Quat ByteColor Color Str) }
+
 /// New mesh from an old one, each element with what it comes from.
-struct Grow<'a> { m: &'a Mesh, p: Vec<Vec3>, v: Vec<u32>, e: Vec<[u32; 2]>, em: Vec<Mix>, fo: Vec<u32>, cv: Vec<u32>, ce: Vec<u32>, cm: Vec<Mix>, fm: Vec<Mix> }
+struct Grow<'a> { m: &'a Mesh, p: Vec<Vec3>, v: Vec<u32>, e: Vec<[u32; 2]>, em: Of, fo: Vec<u32>, cv: Vec<u32>, ce: Vec<u32>, cm: Of, fm: Of }
 impl<'a> Grow<'a> {
-    fn new(m: &'a Mesh) -> Self { Self { m, p: m.positions.clone(), v: (0..m.verts_len() as u32).collect(), e: m.edges.clone(), em: (0..m.edges_len() as u32).map(one).collect(), fo: if m.face_offsets.is_empty() { vec![0] } else { m.face_offsets.clone() }, cv: m.corner_vert.clone(), ce: m.corner_edge.clone(), cm: (0..m.corners_len() as u32).map(one).collect(), fm: (0..m.faces_len() as u32).map(one).collect() } }
+    fn new(m: &'a Mesh) -> Self { Self { m, p: m.positions.clone(), v: (0..m.verts_len() as u32).collect(), e: m.edges.clone(), em: Of::same(m.edges_len()), fo: if m.face_offsets.is_empty() { vec![0] } else { m.face_offsets.clone() }, cv: m.corner_vert.clone(), ce: m.corner_edge.clone(), cm: Of::same(m.corners_len()), fm: Of::same(m.faces_len()) } }
     fn vert(&mut self, from: u32, p: Vec3) -> u32 { self.p.push(p); self.v.push(from); self.p.len() as u32 - 1 }
     fn edge(&mut self, a: u32, b: u32, m: Mix) -> u32 { self.e.push([a, b]); self.em.push(m); self.e.len() as u32 - 1 }
     fn face(&mut self, m: Mix, c: [(u32, u32, Mix); 4]) { for (v, e, m) in c { self.cv.push(v); self.ce.push(e); self.cm.push(m); } self.fo.push(self.cv.len() as u32); self.fm.push(m); }
     fn done(self) -> Mesh { from_sources(self.m, self.p, Src::One(self.v), self.e, self.em, self.fo, self.cv, self.ce, self.cm, self.fm) }
 }
-fn plain(m: Vec<Mix>) -> Src { if m.iter().all(|x| x.len() == 1) { Src::One(m.iter().map(|x| x[0].0).collect()) } else { Src::Mix(m) } }
-fn from_sources(m: &Mesh, p: Vec<Vec3>, v: Src, e: Vec<[u32; 2]>, em: Vec<Mix>, fo: Vec<u32>, cv: Vec<u32>, ce: Vec<u32>, cm: Vec<Mix>, fm: Vec<Mix>) -> Mesh {
-    let (es, fs, cs) = (plain(em), plain(fm), plain(cm)); let mut o = Mesh { name: m.name.clone(), positions: p, edges: e, face_offsets: if fo.len() > 1 { fo } else { vec![] }, corner_vert: cv, corner_edge: ce, uv_maps: m.uv_maps.clone(), active_uv: m.active_uv, active_render_uv: m.active_render_uv, active_color: m.active_color.clone(), materials: m.materials.clone(), vertex_groups: m.vertex_groups.clone(), custom: m.custom.clone(), ..Default::default() };
-    let first = |s: &Src| match s { Src::One(v) => v.clone(), Src::Mix(v) => v.iter().map(|x| x.first().map_or(u32::MAX, |x| x.0)).collect() }; for (k, a) in &m.attributes { let s = match a.domain { Domain::Point => &v, Domain::Edge => &es, Domain::Face => &fs, Domain::Corner => &cs }; let data = if k == "material_index" { a.data.gather(&first(s)) } else { mixed(&a.data, s) }; o.attributes.insert(k.clone(), Attribute { domain: a.domain, data }); } if !m.weights.is_empty() { o.weights = mix_weights(&m.weights, &v); } o
+fn from_sources(m: &Mesh, p: Vec<Vec3>, v: Src, e: Vec<[u32; 2]>, es: impl Into<Of>, fo: Vec<u32>, cv: Vec<u32>, ce: Vec<u32>, cs: impl Into<Of>, fs: impl Into<Of>) -> Mesh {
+    let (es, fs, cs) = (es.into(), fs.into(), cs.into()); let mut o = Mesh { name: m.name.clone(), positions: p, edges: e, face_offsets: if fo.len() > 1 { fo } else { vec![] }, corner_vert: cv, corner_edge: ce, uv_maps: m.uv_maps.clone(), active_uv: m.active_uv, active_render_uv: m.active_render_uv, active_color: m.active_color.clone(), materials: m.materials.clone(), vertex_groups: m.vertex_groups.clone(), custom: m.custom.clone(), ..Default::default() };
+    let l: Vec<(&String, &Attribute)> = m.attributes.iter().collect(); let l: Vec<(String, Attribute)> = l.into_par_iter().map(|(k, a)| { let whole = k == "material_index"; let data = match a.domain { Domain::Point => mixed(&a.data, &v), Domain::Edge => es.pull(&a.data, whole), Domain::Face => fs.pull(&a.data, whole), Domain::Corner => cs.pull(&a.data, whole) }; (k.clone(), Attribute { domain: a.domain, data }) }).collect(); o.attributes.extend(l); if !m.weights.is_empty() { o.weights = mix_weights(&m.weights, &v); } o
 }
 /// Mixing as nodes do it: whole numbers rounded, truth values true if any is.
 fn mixed(a: &AttrData, s: &Src) -> AttrData {

@@ -97,11 +97,11 @@ impl Topo {
         }
         out.extend(ep); out.extend(fp); out
     }
-    /// Vertices where smooth borders turn a corner or sharpness is still fading.
+    /// Vertices where smooth borders turn a corner, sharpness is still fading, or a single sharp edge ends.
     fn unsettled(&self) -> Vec<bool> {
         let semi = |s: f32| s > 0.0 && s < SHARP * 0.5; let mut o: Vec<bool> = self.vs.iter().map(|&s| semi(s)).collect();
         let mut n = vec![(0u32, 0u32); self.nv]; for (e, s) in self.edges.iter().zip(&self.es) { for &v in e { n[v as usize].0 += 1; n[v as usize].1 += (*s > 0.0) as u32; o[v as usize] |= semi(*s); } }
-        for (o, n) in o.iter_mut().zip(&n) { *o |= *n == (2, 2); }
+        for (o, n) in o.iter_mut().zip(&n) { *o |= *n == (2, 2) || n.1 == 1; }
         o
     }
     /// What Blender's evaluator does at its deepest level: fading sharpness is dropped, corners of smooth borders stay where they are.

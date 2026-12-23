@@ -149,7 +149,7 @@ fn reversed(c: &Curves, sel: &[bool]) -> Curves {
 fn to_points(c: &Curves) -> Mesh { let own = c.owner(); let mut m = Mesh { positions: c.positions.clone(), materials: c.materials.clone(), ..Default::default() }; for (k, a) in &c.attributes { if k != "radius" && super::inst::BUILT_IN.contains(&k.as_str()) { continue; } m.attributes.insert(k.clone(), Attribute { domain: Domain::Point, data: if a.domain == CURVE { a.data.gather(&own) } else { a.data.clone() } }); } if !m.attributes.contains_key("radius") { m.attributes.insert("radius".into(), Attribute { domain: Domain::Point, data: AttrData::Float(vec![0.01; own.len()]) }); } m }
 
 /// The circle through three points: middle, radius, normal, and the axes its angles count from.
-fn circle3(a: Vec3, b: Vec3, c: Vec3) -> Option<(Vec3, f32, Vec3, Vec3, Vec3)> { let (u, v) = (b - a, c - b); let n = u.cross(v); if n.length_squared() < 1e-14 { return None; } let n = n.normalize(); let y = u.normalize(); let x = y.cross(n); let w = c - a; let k = u.cross(w); let mid = a + (k.cross(u) * w.length_squared() + w.cross(k) * u.length_squared()) / (2.0 * k.length_squared()); Some((mid, a.distance(mid), -n, x, y)) }
+fn circle3(a: Vec3, b: Vec3, c: Vec3) -> Option<(Vec3, f32, Vec3, Vec3, Vec3)> { let (u, v) = (b - a, c - b); let n = u.cross(v); if n.length_squared() < 1e-14 { return None; } let n = n.normalize(); let y = u.normalize(); let x = y.cross(n); let w = c - a; let k = u.cross(w); let mid = a + (k.cross(u) * w.length_squared() + w.cross(k) * u.length_squared()) / (2.0 * k.length_squared()); Some((mid, a.distance(mid), if n.z < 0.0 { -n } else { n }, x, y)) }
 fn sweep(p: Vec3, m: Vec3, x: Vec3, y: Vec3) -> f32 { let d = p - m; d.dot(y).atan2(d.dot(x)) }
 
 pub fn run(n: &mut N, id: &str) -> Result<bool> {

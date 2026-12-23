@@ -133,6 +133,58 @@ def list_closure():
 def list_geometry():
     t = Tree(); l = to_list(t, 3, rn(t)); return run(t.finish(t.store(t('GeometryNodeJoinGeometry', None, Geometry=[t.points(2), t.grid(2, 2)]), 'v', pick(t, l, 1))))
 
+# ---- the scene around the nodes, groups and modifiers ----
+def other(name='Other', loc=(3, 0, 1)): o = base(name); o.location = loc; o.rotation_euler = (0.3, 0, 0.5); o.scale = (1, 2, 1); bpy.context.view_layer.update(); return o
+def placed(t, *a): o = base('P'); o.location = (0, 1, 0); o.rotation_euler = (0, 0, 0.7); bpy.context.view_layer.update(); return run(t, o)
+def object_info(space, instance):
+    t = Tree(); n = t('GeometryNodeObjectInfo', {'transform_space': space}, Object=other(), As_Instance=instance); g = n.outputs['Geometry'] if not instance else t('GeometryNodeRealizeInstances', None, Geometry=n.outputs['Geometry'])
+    return placed(t.finish(t.store(t.store(t.store(g, 'l', n.outputs['Location'], 'FLOAT_VECTOR'), 'r', n.outputs['Rotation'], 'QUATERNION'), 's', n.outputs['Scale'], 'FLOAT_VECTOR')))
+for sp in ('ORIGINAL', 'RELATIVE'):
+    for i in (False, True): CASES[f'object_info_{sp}_{i}'] = lambda sp=sp, i=i: object_info(sp, i)
+def collection_info(space, separate, reset):
+    c = bpy.data.collections.new('Col'); bpy.context.scene.collection.children.link(c); d = bpy.data.collections.new('Sub'); c.children.link(d); a, b, e = other('Bb', (1, 0, 0)), other('Aa', (0, 2, 0)), other('Cc', (0, 0, 4)); [c.objects.link(x) for x in (a, b)]; d.objects.link(e)
+    t = Tree(); n = t('GeometryNodeCollectionInfo', {'transform_space': space}, Collection=c, Separate_Children=separate, Reset_Children=reset); i = t.store(n.outputs[0], 'k', t.index(), 'INT', 'INSTANCE'); return placed(t.finish(t('GeometryNodeRealizeInstances', None, Geometry=i)))
+for sp, a, b in (('ORIGINAL', False, False), ('ORIGINAL', True, False), ('ORIGINAL', True, True), ('RELATIVE', False, False), ('RELATIVE', True, False), ('RELATIVE', True, True)): CASES[f'collection_info_{sp}_{a}_{b}'] = lambda sp=sp, a=a, b=b: collection_info(sp, a, b)
+@case
+def self_object():
+    t = Tree(); n = t('GeometryNodeObjectInfo', {'transform_space': 'ORIGINAL'}, Object=t('GeometryNodeSelfObject')); return placed(t.finish(t.store(t.points(1), 'l', n.outputs['Location'], 'FLOAT_VECTOR')))
+@case
+def camera():
+    s = bpy.context.scene; c = bpy.data.cameras.new('Cam'); c.lens = 35; o = bpy.data.objects.new('Cam', c); s.collection.objects.link(o); s.camera = o; t = Tree(); n = t('GeometryNodeCameraInfo', None, Camera=t('GeometryNodeInputActiveCamera')); g = t.points(1)
+    for k in n.outputs:
+        if k.type in ('VALUE', 'BOOLEAN', 'MATRIX', 'VECTOR'): g = t.store(g, k.identifier, k, {'VALUE': 'FLOAT', 'BOOLEAN': 'BOOLEAN', 'MATRIX': 'FLOAT4X4', 'VECTOR': 'FLOAT_VECTOR'}[k.type])
+    return placed(t.finish(g))
+def inner():
+    t = Tree('Inner'); s = t.g.interface.new_socket('V', in_out='INPUT', socket_type='NodeSocketFloat'); s.default_value = 1.5; q = t.g.interface.new_socket('Out', in_out='OUTPUT', socket_type='NodeSocketFloat')
+    t.finish(t('GeometryNodeSetPosition', None, Geometry=t.geo, Offset=t('ShaderNodeCombineXYZ', None, Z=t.i.outputs['V']))); t.g.links.new(t.math('MULTIPLY', t.i.outputs['V'], 2.0).outputs[0], t.o.inputs['Out']); return t.g
+def group(linked):
+    g = inner(); t = Tree(); n = t('GeometryNodeGroup'); n.node_tree = g; t.set(n, n.inputs[0].identifier, t.points(4))
+    if linked: t.set(n, 'V', t.index())
+    m = t('GeometryNodeGroup'); m.node_tree = g; t.set(m, m.inputs[0].identifier, n.outputs[0]); t.set(m, 'V', n.outputs['Out']); return run(t.finish(t.store(m.outputs[0], 'o', m.outputs['Out'])))
+CASES['group_default'] = lambda: group(False); CASES['group_field'] = lambda: group(True)
+@case
+def modifier_inputs():
+    t = Tree(); s = t.g.interface.new_socket('V', in_out='INPUT', socket_type='NodeSocketFloat'); s.default_value = 1.5; q = t.g.interface.new_socket('Vec', in_out='INPUT', socket_type='NodeSocketVector'); q.default_value = (1, 2, 3)
+    return run(t.finish(t.store(t.store(t.geo, 'v', t.i.outputs['V']), 'w', t.i.outputs['Vec'], 'FLOAT_VECTOR')))
+@case
+def muted():
+    t = Tree(); a = t.math('MULTIPLY', t.index(), 5.0); a.mute = True; b = t('GeometryNodeExtrudeMesh', None, Mesh=t.geo); b.mute = True; c = t('ShaderNodeCombineXYZ', None, X=1.0, Y=t.index()); c.mute = True; return run(t.finish(t.store(t.store(b, 'a', a), 'c', c, 'FLOAT_VECTOR')))
+@case
+def conversions():
+    t = Tree(); g = t.points(9); src = {'f': t.math('SUBTRACT', t.math('MULTIPLY', t.index(), 0.7), 2.5), 'i': t.math('SUBTRACT', t.index(), 3.0), 'v': t('ShaderNodeCombineXYZ', None, X=t.index(), Y=-1.5, Z=0.25), 'b': odd(t), 'c': t('FunctionNodeCombineColor', None, Red=t.math('MULTIPLY', t.index(), .1), Green=0.5, Blue=0.75, Alpha=0.5), 'r': t('FunctionNodeEulerToRotation', None, Euler=t('ShaderNodeCombineXYZ', None, X=t.index(), Y=0.5))}
+    for a, x in src.items():
+        for k in ('FLOAT', 'INT', 'BOOLEAN', 'FLOAT_VECTOR', 'FLOAT_COLOR', 'QUATERNION', 'FLOAT2', 'BYTE_COLOR'):
+            if (a in 'fibc' and k == 'QUATERNION') or (a == 'r' and k in ('FLOAT', 'INT', 'BOOLEAN', 'FLOAT_COLOR', 'FLOAT2', 'INT8', 'BYTE_COLOR')): continue
+            g = t.store(g, a + k, x, k)
+    return run(t.finish(g))
+@case
+def stacked():
+    t = Tree(); t.finish(t('GeometryNodeJoinGeometry', None, Geometry=[t.geo, t.grid(2, 2, 6.0)])); o = base(); m = o.modifiers.new('GN', 'NODES'); m.node_group = t.g; m = o.modifiers.new('S', 'SUBSURF'); m.levels = 1
+    u = Tree('U'); u.finish(u.store(u.geo, 'z', u.pos(), 'FLOAT_VECTOR')); m = o.modifiers.new('GN2', 'NODES'); m.node_group = u.g; return evaluated(o)
+@case
+def materials():
+    a, b = bpy.data.materials.new('MA'), bpy.data.materials.new('MB'); t = Tree(); g = t('GeometryNodeSetMaterial', None, Geometry=t.grid(4, 3), Selection=odd(t), Material=a); g = t('GeometryNodeSetMaterial', None, Geometry=g, Selection=t('GeometryNodeMaterialSelection', None, Material=a), Material=b); return run(t.finish(g))
+
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]; res = {}
     for k, f in CASES.items():

@@ -46,7 +46,7 @@ impl Fine {
         if self.plain { return c.clone(); } let n = self.positions.len(); let row = |i: usize| &self.items[self.start[i] as usize..self.start[i + 1] as usize]; fn go<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> { (0..n).into_par_iter().with_min_len(2048).map(f).collect() }
         fn most(r: &[(u32, f32)]) -> usize { r.iter().fold((0, f32::MIN), |a, x| if x.1 > a.1 { (x.0 as usize, x.1) } else { a }).0 }
         match c { Col::F(v) => Col::F(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] * x.1).sum())), Col::V(v) => Col::V(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] * x.1).sum())), Col::C(v) => Col::C(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] * x.1).sum::<Vec4>())), Col::I(v) => Col::I(go(n, |i| { let r = row(i); if r.len() == 1 { v[r[0].0 as usize] } else { r.iter().map(|x| v[x.0 as usize] as f32 * x.1).sum::<f32>().round() as i32 } })), Col::B(v) => Col::B(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] as u8 as f32 * x.1).sum::<f32>() >= 0.5)),
-            Col::Q(v) => Col::Q(go(n, |i| { let r = row(i); let q0 = v[r[0].0 as usize]; let mut s = Vec4::ZERO; for x in r { let q = v[x.0 as usize]; s += Vec4::from(q) * if q.dot(q0) < 0.0 { -x.1 } else { x.1 }; } Quat::from_vec4(s.normalize_or(Vec4::W)) })), o => o.take(&go(n, |i| most(row(i)) as u32)) }
+            Col::Q(v) => Col::Q(go(n, |i| crate::value::unlog(row(i).into_iter().map(|x| crate::value::log(v[x.0 as usize]) * x.1).sum()))), o => o.take(&go(n, |i| most(row(i)) as u32)) }
     }
     pub fn tangents(&self, c: &Curves) -> Vec<Vec3> {
         let (ty, cyc) = (c.types(), c.cyclic()); let (hl, hr) = (c.vecs("handle_left", Domain::Point), c.vecs("handle_right", Domain::Point)); let mut o = vec![Vec3::ZERO; self.positions.len()];
