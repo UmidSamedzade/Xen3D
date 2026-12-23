@@ -109,7 +109,13 @@ def _new(type):
 @op('object.constraint_add', 'ACTIVE')
 def _(type=''): _new(type); S.touch()
 @op('object.constraint_add_with_targets', 'ACTIVE')
-def _(type=''): aim(_new(type), _active())
+def _(type=''):
+    """The target is the other selected object, or a new empty where the active one is."""
+    o = _active(); c = _new(type)
+    if hasattr(c, 'target') and not any(x != o for x in _sel()):
+        from .._scene import active_collection
+        e = _data().objects.new('Empty', None); active_collection().objects.link(e); e.location = o.matrix_world.to_translation(); c.target = e; S.touch()
+    else: aim(c, o)
 @op('object.constraints_clear')
 def _(): [o.constraints.clear() for o in _sel()]; S.touch()
 @op('object.constraints_copy', 'ACTIVE')

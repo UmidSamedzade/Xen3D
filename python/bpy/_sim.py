@@ -87,7 +87,9 @@ def _scene_data(): from ._blenddata import data; return data
 _M = _data.Modifiers; _new, _remove, _clear = _M.new, _M.remove, _M.clear
 def _m_new(self, name, type):
     if type == 'SOFT_BODY' and _with(type)(self._o): raise RuntimeError('Error: Only one modifier of this type is allowed')
-    m = _new(self, name, type); _added(self._o, m.name, type); return m
+    m = _new(self, name, type)
+    if m is not None: _added(self._o, m.name, type)
+    return m
 def _m_remove(self, m): _removed(self._o, m.name); _remove(self, m)
 def _m_clear(self):
     for n in self._names(): _removed(self._o, n)

@@ -1,4 +1,10 @@
 {
+"anim_constraints": [
+"random spline 3~"
+],
+"anim_fmods": [
+"stack 12"
+],
 "edit_bm": [
 "flat.mix#",
 "solid.grid#",
