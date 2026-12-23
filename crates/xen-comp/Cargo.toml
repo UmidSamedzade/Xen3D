@@ -8,4 +8,5 @@ description = "The compositor and video output."
 
 [dependencies]
 xen-core.workspace = true
+xen-shade.workspace = true
 rayon.workspace = true

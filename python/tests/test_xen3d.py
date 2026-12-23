@@ -122,6 +122,69 @@ def test_studio_light():
     under = render.render(s, ['bottom'], size=(60, 60), samples=8, device='cpu')[0]; assert np.ptp(under[..., 0].astype(int)) > 25  # the floor does not hide it
 
 
+def test_outlines():
+    size = lambda o: np.ptp(o, 0); o = M.outline([(-.22, -.2, .06), (0, -.21, '~'), (.22, -.2, .06), (.2, .2, .05), (-.2, .2, .05)], size=(.44, .42), step=.02)
+    near(size(o), [.44, .42], 1e-9); assert np.linalg.norm(o - np.roll(o, 1, 0), axis=1).max() <= .0201; near(M.outline([(0, 0), (1, 0), (1, 1), (0, 1)]), [(0, 0), (1, 0), (1, 1), (0, 1)])
+    r = M.outline([(0, 0, .1), (1, 0, .1), (1, 1, .1), (0, 1, .1)], segments=32); near(abs((r[:, 0] * np.roll(r[:, 1], -1) - np.roll(r[:, 0], -1) * r[:, 1]).sum()) / 2, 1 - (4 - math.pi) * .01, 1e-4)
+    c = M.outline([(math.cos(a), math.sin(a), '~') for a in np.linspace(0, math.tau, 12, endpoint=False)]); near(np.linalg.norm(c, axis=1), np.ones(len(c)), .003); assert len(M.outline([(0, 0, .1), (1, .2, '~'), (.5, 1, '~')])) > 20
+    for f in (lambda: M.outline([(0, 0), (1, 0)]), lambda: M.outline([(0, 0, .6), (1, 0, .6), (1, 1), (0, 1)]), lambda: M.outline([(0, 0, 'x'), (1, 0), (1, 1)])):
+        try: f(); raise AssertionError('no error')
+        except Error: pass
+
+
+def test_any_outline_makes_a_plate():
+    star = [(math.cos(i * math.pi / 5) * (1 if i % 2 else .4), math.sin(i * math.pi / 5) * (1 if i % 2 else .4)) for i in range(10)]; heart = M.outline([(0, 0, .05), (.5, .5, '~'), (.4, .85, '~'), (.15, .85, '~'), (0, .7), (-.15, .85, '~'), (-.4, .85, '~'), (-.5, .5, '~')])
+    ring = M.round_corners([(-1, -1), (1, -1), (1, 1), (.2, 1), (.2, .6), (.6, .6), (.6, -.6), (-.6, -.6), (-.6, .6), (-.2, .6), (-.2, 1), (-1, 1)], .05, 5); area = lambda o: abs((o[:, 0] * np.roll(o[:, 1], -1) - np.roll(o[:, 0], -1) * o[:, 1]).sum()) / 2
+    for o in (star, heart, ring, M.outline([(0, 0, .05), (1, 0, .05), (.4, .7, .08)]), [(0, 0), (1, 0), (.3, .8)]):
+        for r in (0, .01):
+            m = M.plate(o, .05, r, grid=16); assert check(m, closed=True, uv=False), check(m, uv=False).problems; assert .93 * area(np.asarray(o)) * .05 < vol(m) < area(np.asarray(o)) * .050001
+    rng = np.random.default_rng(5)
+    for _ in range(60):  # shapes that nobody would draw: a sound mesh or a clear error
+        n = int(rng.integers(3, 9)); a = np.linspace(0, math.tau, n, endpoint=False) + rng.random(n) * 3 / n; q = rng.uniform(.4, 1, n); pts = [(math.cos(x) * y, math.sin(x) * y * .6, '~' if rng.random() < .3 else float(rng.choice([0, .01, .05]))) for x, y in zip(a, q)]
+        try: m = M.plate(M.outline(pts), .05, float(rng.choice([0, .003, .01])), segments=int(rng.choice([1, 3])), grid=int(rng.choice([6, 16])))
+        except Error: continue
+        assert check(m, closed=True, uv=False), (pts, check(m, uv=False).problems)
+    try: M.plate([(0, 0), (1, 1), (1, 0), (0, 1)], .1); raise AssertionError('no error')
+    except Error as e: assert 'area' in str(e) or 'crosses' in str(e)
+
+
+def test_stand_and_shading():
+    flat = M.plate(M.outline([(-.23, 0, .014), (.23, 0, .014), (.23, .073, .024), (0, .085, '~'), (-.23, .073, .024)]), .022, .004, segments=3, grid=24); r = M.stand(flat, bend=.95, lean=12.7); near(M.facts(r)['size'][2], M.facts(flat)['size'][1], 1e-5); near(M.facts(r)['min'][2], 0, 1e-6)
+    assert check(r, closed=True, uv=False); near(vol(r), vol(flat), vol(flat) * .02); p = M.stand([(0, 0), (.2, .04)], bend=.95); near(p, [(0, 0, 0), (.95 * math.sin(.2 / .95), -.95 * (1 - math.cos(.2 / .95)), .04)]); assert M.stand((.1, .1)).shape == (3,)
+    # Without a bend the front faces -Y, and the large faces' normals are not pulled over by the round edges.
+    import _xen3d as X
+    s = M.stand(flat); n = np.asarray(X.mesh_array(s, 'l.normal')).reshape(-1, 3); f = np.repeat(M.normals(s)[:, 1] < -.9999, [len(q) for q in M.faces(s)]); assert f.any() and n[f, 1].max() < -.9999
+    # Bending does not turn the steps of the round edge hard.
+    assert not any(a == 'sharp_edge' for a, _, _ in X.mesh_attributes(r)) or not np.asarray(X.mesh_array(M.smooth(r), 'a.sharp_edge')).any()
+
+
+def test_bars_into_things():
+    seat = M.transform(M.plate(M.rounded_rect(.4, .4, .05), .03, .005), move=(0, 0, .4)); foot, top = (.2, -.2, 0), (.14, -.14, .43); leg = M.bar(foot, top, (.012, .018), start_plane=(0, 0, 1), end_in=seat); z = M.facts(leg)['max'][2]; assert .405 < z < .43
+    a, b = M.transform(leg, move=(-.4, 0, 0)), leg; at = M.along(foot, top, z=.2); near(at[2], .2); rung = M.bar(at - (.4, 0, 0), at, .008, start_in=a, end_in=b); f = M.facts(rung); assert f['min'][0] > at[0] - .4 - .016 and f['max'][0] < at[0] + .016
+    s = scene.Scene(); s.add('Seat', seat); s.add('Left', a); s.add('Right', b); s.add('Rung', rung); r = s.report(); assert r and len(r['joints']) == 3 and not r['floating'] and all(j['depth'] > .004 for j in r['joints']), r
+    assert not any(j['through'] for j in r['joints']); s.add('Axle', M.bar((0, 0, .3), (0, 0, .5), .005)); r = s.report(); assert [j['through'] for j in r['joints'] if 'Axle' in (j['a'], j['b'])] == [True] and 'out again' in str(r); s.remove('Axle')
+    s.add('Lost', M.transform(M.sphere(.01), move=(0, 0, 1))); r = s.report(100); assert not r and 'over the limit' in r.problems[0] and any('Lost floats free' in w for w in r.warnings) and 'joints' in str(r)
+    for f, w in ((lambda: M.bar((0, 0, 1), (0, 0, .5), .01, end_in=seat, depth=.05), 'room'), (lambda: M.bar((1, 0, 1), (1, 0, .5), .01, end_in=seat), 'misses'), (lambda: M.bar((.2, 0, 1), (.2, 0, .5), .01, end_in=seat), 'grazes'), (lambda: M.along((0, 0, 0), (1, 0, 0), z=1), 'never')):
+        try: f(); raise AssertionError('no error')
+        except Error as e: assert w in str(e), e
+
+
+def test_files_that_split_vertices():
+    d = tempfile.mkdtemp(); s = scene.Scene(); s.add('Box', M.smooth(M.bevel(M.box(), M.edges_where(M.box(), angle=30), .05, 1), 30))
+    for e in ('glb', 'fbx', 'stl', 'obj'): p = os.path.join(d, 'a.' + e); io.export(s, p); t = scene.Scene.open(p); r = check(t, closed=True, uv=False); assert r, (e, r.problems); q = next(iter(r['objects'].values())); assert q['closed'] and (e != 'glb' or q['split_verts'] > 20 and 40 < q['sharpest_split'] < 50), (e, q)
+    hole = scene.Scene(); hole.add('Open', M.delete_faces(M.box(), [0])); p = os.path.join(d, 'o.glb'); io.export(hole, p); assert not check(scene.Scene.open(p), closed=True, uv=False)
+
+
+def test_review():
+    from xen3d import review
+    d = tempfile.mkdtemp(); s = scene.Scene(); s.add('Body', M.plate(M.outline([(0, 0, .1), (1, 0, .1), (.8, .5, .1), (0, .5, .1)]), .2, .02)); s.add('Post', M.bar((.2, .2, 1), (.2, .2, .1), .05, end_in=s.mesh('Body'))); ref = os.path.join(d, 'ref.png')
+    a = render.preview(s, [(40, 22)], size=(300, 260), background=(1, 1, 1))[0]; a[200:203, 4:6, :3] = 0; render.save(ref, a); assert (review.read_picture(ref)[..., :3] == a[..., :3]).all()  # with a speck of dirt
+    r = review.review(s, os.path.join(d, 'r.png'), ref=ref, size=160); assert abs(r['angle'][0] - 40) < 6 and abs(r['angle'][1] - 22) < 6 and r['likeness'] > .85, (r['angle'], r['likeness']); assert os.path.getsize(os.path.join(d, 'r.png')) > 5000 and any('Post' in x for x in r['legend'])
+    assert review.main([]) == 2 and review.main(['x.glb', '--nope']) == 2 and review.main([os.path.join(d, 'none.glb')]) == 3; p = os.path.join(d, 's.xen'); s.save(p); import contextlib, io as txt
+    with contextlib.redirect_stdout(txt.StringIO()) as o: assert review.main([p, '--max-tris', '10', '--size', '100', '--out', os.path.join(d, 'q.png')]) == 1
+    assert 'over the limit' in o.getvalue() and 'Body - Post' in o.getvalue()
+
+
 if __name__ == '__main__':
     bad = 0
     for n, f in list(globals().items()):

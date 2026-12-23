@@ -14,6 +14,8 @@ pub fn keep(f: &Frame, o: &RenderOptions, e: &EvalScene) {
     let mut done = std::collections::HashSet::new(); let layers = std::iter::once(&xen_render::Pass::Combined).chain(&o.passes).filter(|p| done.insert(**p)).filter_map(|p| { let (name, channels) = o.pass_name(*p); (!name.is_empty()).then_some(())?; Some(xen_io::image::ExrLayer { name, channels, pixels: f.passes.get(p)?.clone() }) }).collect();
     let layer = e.doc.scene.get("ViewLayer").str("name"); let layer = if layer.is_empty() { "ViewLayer" } else { layer }; *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Last { layers, size: [f.width, f.height], header: xen_render::passes::crypto_header(o, e, layer) });
 }
+/// The passes of the last render, if it had this size.
+pub fn last(size: [usize; 2]) -> Vec<xen_comp::Pass> { let l = LAST.lock().unwrap_or_else(|e| e.into_inner()); l.as_ref().filter(|l| l.size == size.map(|v| v as u32)).map(|l| l.layers.iter().map(|x| xen_comp::Pass { name: x.name.clone(), channels: x.channels.clone(), px: x.pixels.clone().into() }).collect()).unwrap_or_default() }
 /// The passes of the last render by Blender's names ("Diffuse Direct", "Depth", "CryptoObject00" ...): height x width x channels, linear, rows bottom to top. Which there are: the switches of the view layer.
 #[pyfunction] fn render_passes(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py); let l = LAST.lock().unwrap_or_else(|e| e.into_inner()); let Some(l) = l.as_ref() else { return Ok(d) };

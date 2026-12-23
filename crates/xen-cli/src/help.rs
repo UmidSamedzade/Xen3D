@@ -4,6 +4,7 @@ pub const MAIN: &str = "xen: headless 3D modelling for agents (a Blender replace
   xen run [file] script.py -- args   run a bpy / xen3d Python script
   xen render file --view left34      path traced pictures
   xen sheet file [after] --ruler     many views on one contact sheet
+  xen review file [--ref picture]    everything to look at: views, joints, sizes, triangles
   xen info file [--json]             objects, triangles, bounds, materials, bones
   xen check file [--json]            mesh and UV lint; exit code 1 on problems
   xen convert in out                 .blend .xen .fbx .glb .gltf .usd .abc .obj .ply .stl .3mf
@@ -30,24 +31,37 @@ Saving x.blend writes x.xen beside it; xen3d.save_blend(path) or save_as_mainfil
 
 Environment: XEN_PYTHON (interpreter), XEN_PYTHONPATH (the python/ folder).",
         "render" => "xen render FILE [--view LIST] [--engine auto|gpu|cpu|preview] [--size WxH] [--spp N] [--out PNG]
-  [--frame N] [--objects A,B] [--ortho] [--zoom Z] [--backdrop light|grey|dark|0..1]
+  [--frame N] [--objects A,B] [--ortho] [--zoom Z] [--lens MM] [--look \"X,Y,Z X,Y,Z DEGREES\"]
+  [--backdrop light|grey|dark|0..1]
   preview engine only: [--ruler] [--style NAME] [--wire] [--dimensions] [--names]
 
-Views: front back left right top bottom left34 right34 rear34 iso camera orbit:AZIMUTH:ELEVATION.
+Views: front back left right top bottom left34 right34 rear34 hero hero2 low iso camera orbit:AZIMUTH:ELEVATION. Or --look \"EYE TARGET DEGREES\"
+with points as x,y,z (several apart by ;). --lens is in millimetres, 50 as a rule.
 The default engine is auto: the GPU path tracer once its kernels are compiled, else the CPU one. With several views the names get the view appended. A file without lights is lit by a studio setup (and says so): objects without
-materials look like light clay on a grey floor. For a darker or lighter surrounding use --backdrop: dark suits light objects, light suits dark ones.
+materials look like light clay on a grey floor, dark ones stand on a light one. --backdrop changes that.
 
   xen render chair.blend --out chair.png
   xen render dark_lamp.xen --backdrop light --out lamp.png
   xen render chair.xen --view front,left34 --size 1200x900 --spp 64 --out out/chair.png",
         "sheet" => "xen sheet FILE [AFTER_FILE] [--views LIST] [--out PNG] [--size WxH a view] [--columns N]
-  [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
+  [--look \"X,Y,Z X,Y,Z DEGREES; ...\"] [--lens MM] [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
 
 One picture with many views. With two files each view shows before and after side by side, framed alike.
 
   xen sheet part.xen --out sheet.png
   xen sheet part.xen --views front,right,top --ruler --dimensions
   xen sheet old.blend new.xen --views front,left34 --style clay",
+        "review" => "xen review FILE [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--max-tris N] [--open] [--out PNG] [--size N]
+
+Everything to judge a model by, in one picture and one text: its views, close-ups of joints, reflections (dents and bad shading
+show as kinks), size and triangles of each part, which parts touch and how deep, which float, and what is wrong.
+With --ref the reference stands beside the model from the same side and with the model's outline drawn over it; the side is found
+by its silhouette, or given with --angle. Works on every format that xen reads; exit code 1 when something is wrong.
+  --max-tris N   more triangles than this is a problem      --open   open surfaces are meant
+  --size N       width of one of the pictures, default 480
+
+  xen review part.glb
+  xen review part.xen --ref photo.jpg --max-tris 20000 --out review.png",
         "info" => "xen info FILE [--json] [--frame N]
 
   xen info model.fbx

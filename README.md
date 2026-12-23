@@ -30,7 +30,7 @@ margins, and denoising at 16 samples, where outlines stay slightly stepped.
 All jobs, with the machine and the targets that were missed: [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## What it does not do
-- Sculpting, physics simulation, video editing, compositing, geometry nodes on meshes, the SKIN and LATTICE modifiers.
+- Sculpting, physics simulation, sound, geometry nodes on meshes, the SKIN and LATTICE modifiers.
 - Rendering of volumes and motion blur.
 - EEVEE and Workbench are stood in for by the path tracer and the preview; both say so.
 - Built and tested on Windows with an NVIDIA RTX card only. Other systems are untested.

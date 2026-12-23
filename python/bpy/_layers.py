@@ -195,14 +195,15 @@ class LayerColls(bpy_prop_collection):
     def _items(self): p = self._p; return [LayerColl(c, p._u, p._name) for c in p.collection.children]
 
 
-def render_doc():
-    """The document as the current view layer renders it: a changed copy, or the document itself if the layer changes nothing."""
-    l = layer_of()
-    if not (l['exclude'] or l['holdout'] or l['indirect'] or l['override']): return S.doc
-    doc = S.doc.snapshot()
-    for h in excluded(S.doc): wrap(doc, h).hide_render = True
-    for h in layer_flagged('holdout'): wrap(doc, h).is_holdout = True
-    for h in layer_flagged('indirect'): wrap(doc, h).visible_camera = False
+def render_doc(name=None):
+    """The document as a view layer (None: the current one) renders it: a changed copy, or the document itself if the layer changes nothing."""
+    l = layer_of(name); now = data_of()['active']
+    if l['name'] == now and not (l['exclude'] or l['holdout'] or l['indirect'] or l['override']): return S.doc
+    doc = S.doc.snapshot(); layer = view_layer(l['name'])
+    if l['name'] != now: doc.layer_settings(doc.current_scene(), 'switch', now, l['name'])
+    for h in excluded(S.doc, None, l['name']): wrap(doc, h).hide_render = True
+    for h in layer_flagged('holdout', layer): wrap(doc, h).is_holdout = True
+    for h in layer_flagged('indirect', layer): wrap(doc, h).visible_camera = False
     if l['override'] and (m := doc.find('Material', l['override'])) is not None:
         for h in doc.scene_objects():
             o = wrap(doc, h); d = o.data if o.type in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'CURVES') else None
