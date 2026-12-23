@@ -10,7 +10,11 @@ def _(filepath='', **k): from .. import _files; _files.open_file(filepath)
 @op('wm.revert_mainfile')
 def _(**k): from .. import _files; _files.open_file(S.blend_path())
 @op('wm.save_as_mainfile')
-def _(filepath='', copy=False, relative_remap=True, **k): from .. import _files; _files.save_file(filepath or S.blend_path(), copy, relative_remap)
+def _(filepath='', copy=False, relative_remap=True, compress=False, overwrite=None, **k):
+    # Beyond Blender: overwrite=True or False writes the .blend itself as well, True even over one that is there.
+    from .. import _files; p = filepath or S.blend_path()
+    if overwrite is not None: _files.save_blend(p, overwrite, compress)
+    _files.save_file(p, copy, relative_remap)
 @op('wm.save_mainfile')
 def _(filepath='', relative_remap=False, **k): from .. import _files; _files.save_file(filepath or S.blend_path(), False, relative_remap)
 @op('wm.quit_blender')

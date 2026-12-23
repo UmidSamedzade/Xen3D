@@ -155,7 +155,7 @@ kx = to(one('ME', 'TAnim'), 'key'); kx = kx if kx is not None else next(i for i 
 nb = list(items(one('CU', 'T'), 'nurb')); template('Nurb', nb[0], ('bp', 'bezt', 'knotsu', 'knotsv'))
 template('RigidBodyOb', to(one('OB', 'TRigid'), 'rigidbody_object')); template('RigidBodyCon', to(one('OB', 'TRigidCon'), 'rigidbody_constraint')); template('RigidBodyWorld', to(one('SC', 'Scene'), 'rigidbody_world'))
 template('PartDeflect', to(one('OB', 'TField'), 'pd')); template('LightLinking', to(one('OB', 'TField'), 'light_linking')); template('SoftBody', to(one('OB', 'M_SOFT_BODY'), 'soft')); template('ParticleSystem', to(one('OB', 'TPart'), 'particlesystem.first'), ('particles',))
-view = to(one('SC', 'TScene'), 'view_layers.first'); template('LayerCollection', to(view, 'layer_collections.first'), ('layer_collections.first', 'layer_collections.last'))
+view = to(one('SC', 'TScene'), 'view_layers.first'); template('ViewLayer', view, ('object_bases.first', 'object_bases.last', 'basact', 'layer_collections.first', 'layer_collections.last', 'active_collection')); template('LayerCollection', to(view, 'layer_collections.first'), ('layer_collections.first', 'layer_collections.last'))
 g = next(i for i, b in enumerate(B.blocks) if b[0] == b'GLOB'); cur = g; owner[g] = g; blocks_of[g] = {}; template('GLOB', g)
 t = TEMPLATES['GLOB'][0]; f = B.leaves('FileGlobal'); a, n = next((x[4], x[5]) for x in f if x[0] == 'filename'); BLOB[t[2] + a:t[2] + a + n] = bytes(n)
 # Structs the writer fills from nothing.

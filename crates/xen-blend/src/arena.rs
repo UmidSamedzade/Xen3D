@@ -15,7 +15,7 @@ pub static LAYOUT: LazyLock<Layout> = LazyLock::new(|| {
     let mut body: Vec<u16> = vec![]; let list = j["structs"].as_array().expect("checked");
     for t in ["char", "uchar", "short", "ushort", "int"] { of(1, &mut types, &J::String(t.into())); }
     for x in list { let f = x[1].as_array().expect("checked"); body.extend([of(1, &mut types, &x[0]), f.len() as u16]); for f in f { body.extend([of(1, &mut types, &f[0]), of(0, &mut names, &f[1])]); } }
-    let mut dna = b"SDNA".to_vec(); let pad = |d: &mut Vec<u8>| while d.len() % 4 != 0 { d.push(0); };
+    let mut dna = b"SDNA".to_vec(); let pad = |d: &mut Vec<u8>| while !d.len().is_multiple_of(4) { d.push(0); };
     for (tag, l) in [(b"NAME", &names), (b"TYPE", &types)] { dna.extend(tag); dna.extend((l.len() as u32).to_le_bytes()); for x in l { dna.extend(x.as_bytes()); dna.push(0); } pad(&mut dna); }
     dna.extend(b"TLEN"); for t in &types { let n = j["sizes"][t].as_u64().unwrap_or(match t.as_str() { "char" | "uchar" => 1, "short" | "ushort" => 2, "int" => 4, _ => 0 }); dna.extend((n as u16).to_le_bytes()); } pad(&mut dna);
     dna.extend(b"STRC"); dna.extend((list.len() as u32).to_le_bytes()); for x in body { dna.extend(x.to_le_bytes()); }

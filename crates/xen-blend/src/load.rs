@@ -297,6 +297,30 @@ impl<'a> Loader<'a> {
         Ok(img)
     }
 
+    /// What each view layer changes, and the selection of the current one.
+    fn view_layers(&self, v: &View<'a>, d: &mut Document) -> Result<()> {
+        let layers = v.list("view_layers")?; let mut out = vec![]; let mut plain = layers.len() == 1;
+        for l in &layers {
+            let mut sets = [vec![], vec![], vec![]]; let mut stack = l.list("layer_collections")?; let mut budget = self.f.blocks.len();
+            while let Some(c) = stack.pop() {
+                budget = budget.checked_sub(1).ok_or_else(|| invalid("the view layer's collections loop"))?; stack.extend(c.list("layer_collections")?);
+                let Some(DataRef::Collection(i)) = self.data_ref(c.owner, c.ptr("collection")) else { continue }; let Some(col) = d.collections.get(i) else { continue };
+                for (s, k) in sets.iter_mut().zip(["exclude", "holdout", "indirect_only"]) { if map::flag(&c, "LayerCollection", k) { s.push(col.name.clone()); } }
+            }
+            let over = match self.data_ref(l.owner, l.ptr("mat_override")) { Some(DataRef::Material(m)) => d.materials.get(m).map(|m| m.name.clone()), _ => None }.unwrap_or_default(); let name = l.str("name"); let used = l.int("flag") & 1 != 0;
+            plain &= used && over.is_empty() && sets.iter().all(|s| s.is_empty()) && name == "ViewLayer"; let [exclude, holdout, indirect] = sets; out.push(serde_json::json!({ "name": name, "use": used, "exclude": exclude, "holdout": holdout, "indirect": indirect, "override": over }));
+        }
+        if !plain && !out.is_empty() { d.scene.custom.insert("_xen:layers".into(), serde_json::json!({ "active": out[0]["name"], "layers": out }).to_string().into()); }
+        let Some(l) = layers.first() else { return Ok(()) }; let name = |b: &View<'a>| self.object_ref(b, "object").and_then(|o| d.objects.get(o)).map(|o| o.name.clone()); let bases = l.list("object_bases")?;
+        let picked = |bit: i64| -> Vec<String> { bases.iter().filter(|b| b.int("flag") & bit != 0).filter_map(name).collect() }; let (selected, hidden) = (picked(1), picked(256)); let active = l.to("basact").and_then(|b| name(&b));
+        let mut fake: Vec<(i64, String)> = vec![]; for (b, r) in &self.refs {
+            let kind = match r { DataRef::Object(_) => 0, DataRef::Mesh(_) => 1, DataRef::Material(_) => 2, DataRef::Image(_) => 3, DataRef::Light(_) => 4, DataRef::Camera(_) => 5, DataRef::World(_) => 6, DataRef::Armature(_) => 7, DataRef::Action(_) => 8, DataRef::Curve(_) => 9, DataRef::Collection(_) => 10, DataRef::NodeGroup(_) => 11, DataRef::Block(_) => 13, DataRef::Scene => continue };
+            let x = self.f.view(*b)?; if x.int("id.flag") & 512 != 0 { fake.push((kind, x.id_name())); }
+        }
+        fake.sort(); let texts: serde_json::Map<String, serde_json::Value> = self.f.id_blocks(b"TX").iter().map(|b| { let v = self.f.view(*b)?; let l: Vec<String> = v.list("lines")?.iter().map(|x| x.str("line")).collect(); Ok((v.id_name(), serde_json::json!({ "text": l.join("\n"), "module": v.int("flags") & 16 != 0, "fake": true }))) }).collect::<Result<_>>()?;
+        d.scene.custom.insert("_xen:state".into(), serde_json::json!({ "selected": selected, "active": active, "hidden": hidden, "fake": fake, "texts": texts }).to_string().into()); Ok(())
+    }
+
     // --- scene
     fn scene(&self, v: &View<'a>, d: &mut Document) -> Result<()> {
         d.scene.name = v.id_name(); d.scene.frame = v.int("r.cfra") as f32 + v.f32("r.subframe"); d.scene.camera = self.object_ref(v, "camera");
@@ -322,17 +346,16 @@ impl<'a> Loader<'a> {
         if let Some(DataRef::NodeGroup(g)) = self.data_ref(v.owner, v.ptr("compositing_node_group")) { d.scene.compositor = Some(g); }
         for (f, w) in [("ed>seqbase.first", "video sequences"), ("nodetree", "the compositor nodes of an old file"), ("set", "the background scene")] { if v.ptr(f) != 0 { self.note(format!("{w} of the scene: not imported")); } }
         if let Some(c) = v.to("master_collection") { *d.collections.get_mut(d.scene.root).ok_or_else(|| XenError::invalid("the document has no root collection"))? = self.collection(&c, true)?; }
-        // View layer switches change what is rendered, and the document has no view layers.
-        let layers = v.list("view_layers")?; if layers.len() > 1 { self.note(format!("{} view layers: only '{}' is imported", layers.len(), layers[0].str("name"))); }
+        self.view_layers(v, d)?;
+        let layers = v.list("view_layers")?; 
         if let Some(l) = layers.first() {
-            for (f, w) in [("mat_override", "material override"), ("world_override", "world override")] { if l.ptr(f) != 0 { self.note(format!("the view layer's {w} is not imported")); } }
+            if l.ptr("world_override") != 0 { self.note("the view layer's world override is not imported"); }
             let mut stack = l.list("layer_collections")?; let mut budget = self.f.blocks.len();
             while let Some(c) = stack.pop() {
                 budget = budget.checked_sub(1).ok_or_else(|| invalid("the view layer's collections loop"))?;
                 let inner = c.list("layer_collections")?; if inner.iter().any(|x| x.block == c.block) { return Err(invalid("the view layer's collections loop")); } stack.extend(inner);
                 let Some(DataRef::Collection(i)) = self.data_ref(c.owner, c.ptr("collection")) else { continue }; let Some(col) = d.collections.get_mut(i) else { continue };
                 if map::flag(&c, "LayerCollection", "exclude") { col.hide_render = true; col.hide_viewport = true; self.note(format!("collection '{}' is excluded from the view layer: hidden here", col.name)); }
-                if map::flag(&c, "LayerCollection", "holdout") || map::flag(&c, "LayerCollection", "indirect_only") { self.note(format!("collection '{}' is a holdout or indirect-only in the view layer: not imported", col.name)); }
             }
         }
         Ok(())
@@ -354,7 +377,7 @@ pub fn load(path: impl AsRef<std::path::Path>) -> Result<(Document, Vec<String>)
 pub fn load_bytes(bytes: Vec<u8>) -> Result<(Document, Vec<String>)> { document(&BlendFile::parse(bytes)?) }
 
 pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
-    if f.version < 300 { return Err(XenError::unsupported(format!(".blend files from Blender {}.{} (before 3.0); save it once in a newer Blender", f.version / 100, f.version % 100))); }
+    if f.version < 280 { return Err(XenError::unsupported(format!(".blend files from Blender {}.{} (before 2.80); save it once in a newer Blender", f.version / 100, f.version % 100))); }
     let mut l = Loader { f, refs: HashMap::new(), notes: Mutex::new(vec![]), spent: AtomicU64::new(0) };
     // Handles are handed out first (pools number items in insertion order), so datablocks can refer to each other in any order.
     let (ob, me, ma, im, la, ca, wo, ar, ac, gr) = (f.id_blocks(b"OB"), f.id_blocks(b"ME"), f.id_blocks(b"MA"), f.id_blocks(b"IM"), f.id_blocks(b"LA"), f.id_blocks(b"CA"), f.id_blocks(b"WO"), f.id_blocks(b"AR"), f.id_blocks(b"AC"), f.id_blocks(b"GR"));
@@ -390,8 +413,6 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
             _ => {}
         }
     }
-    let texts: serde_json::Map<String, serde_json::Value> = f.id_blocks(b"TX").iter().map(|b| { let v = f.view(*b)?; let l: Vec<String> = v.list("lines")?.iter().map(|x| x.str("line")).collect(); Ok((v.id_name(), serde_json::json!({ "text": l.join("\n"), "module": v.int("flags") & 16 != 0 }))) }).collect::<Result<_>>()?;
-    if !texts.is_empty() { d.scene.custom.insert("_xen:state".into(), serde_json::json!({ "texts": texts }).to_string().into()); }
     n.push("window layout, workspaces, brushes and tool settings are not imported".into());
     let mut seen = HashSet::new(); n.retain(|x| seen.insert(x.clone())); n.sort(); Ok((d, n))
 }

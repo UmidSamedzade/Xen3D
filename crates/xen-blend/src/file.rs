@@ -86,8 +86,11 @@ impl BlendFile {
         Self::parse(raw).map_err(|e| XenError::file(p, e))
     }
     pub fn parse(raw: Vec<u8>) -> Result<Self> {
-        let data = if raw.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) { unzstd(&raw)? } else { raw };
-        if data.starts_with(&[0x1F, 0x8B]) { return Err(XenError::unsupported("gzip-compressed .blend files (Blender before 3.0); open and save it once in a newer Blender")); }
+        let data = if raw.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) { unzstd(&raw)? } else if raw.starts_with(&[0x1F, 0x8B]) {
+            // Blender before 3.0.
+            use std::io::Read; let cap = MAX_BYTES.min((256 << 20) + raw.len() as u64 * 1100); let mut o = vec![]; flate2::read::MultiGzDecoder::new(&raw[..]).take(cap + 1).read_to_end(&mut o).map_err(|e| bad(format!("compressed data: {e}")))?; if o.len() as u64 > cap { return Err(bad("it unpacks to more than it can hold")); } o
+        } else { raw };
+        
         if data.len() < 12 || !data.starts_with(b"BLENDER") { return Err(XenError::invalid("not a .blend file (its first bytes are not BLENDER)")); }
         let digits = |r: std::ops::Range<usize>| data.get(r).and_then(|b| std::str::from_utf8(b).ok()).and_then(|s| s.parse::<u32>().ok()).ok_or_else(|| bad("unreadable version in the header"));
         // Old: "BLENDER" pointer-size endian 3 digits. New: "BLENDER" header-length "-" format "v" 4 digits.

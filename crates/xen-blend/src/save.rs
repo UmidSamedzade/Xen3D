@@ -15,7 +15,9 @@ enum Job { Ref(DataRef), Keys(DataRef), Font(String), Text(usize), Scene }
 pub(crate) struct SlotOut { pub from: String, pub name: String, pub tree: bool }
 
 pub(crate) struct Writer<'a> {
-    pub d: &'a Document, texts: Vec<(String, String, bool)>, ids: HashMap<DataRef, usize>, keys: HashMap<DataRef, usize>, fonts: HashMap<String, usize>, scene: usize, pub slots: HashMap<Id<Action>, Vec<SlotOut>>,
+    pub d: &'a Document, texts: Vec<(String, String, bool)>, /// Selection and the like, as python/bpy/_state.py keeps it.
+    state: serde_json::Value, /// Reading a file hides the collections its view layer excludes.
+    excluded: HashSet<String>, fake: HashSet<DataRef>, ids: HashMap<DataRef, usize>, keys: HashMap<DataRef, usize>, fonts: HashMap<String, usize>, scene: usize, pub slots: HashMap<Id<Action>, Vec<SlotOut>>,
     names: Vec<String>, notes: Mutex<Vec<String>>,
 }
 /// The node tree inside a material, world or light always is the second block.
@@ -229,7 +231,10 @@ impl<'a> Writer<'a> {
         let list: Vec<_> = list.into_iter().filter(|x| x.3 > 0).collect(); if list.is_empty() { return; } let b = w.many("Attribute", list.len());
         w.link(a, &format!("{path}.dna_attributes"), b); w.int(a, &format!("{path}.dna_attributes_num"), list.len() as i64);
         for (i, (name, domain, ty, n, data)) in list.into_iter().enumerate() {
-            let at = w.nth(b, i); w.str(at, "name", name); w.int(at, "domain", domain); w.int(at, "data_type", map::value_of("parts/Attribute", "data_type", ty).unwrap_or(0)); let d = w.raw(data); let s = w.zero("AttributeArray"); w.ptr(s, "data", d); w.int(s, "size", n as i64); w.link(at, "data", s);
+            let at = w.nth(b, i); w.str(at, "name", name); w.int(at, "domain", domain); w.int(at, "data_type", map::value_of("parts/Attribute", "data_type", ty).unwrap_or(0));
+            // One value all over is kept once.
+            let one = data.len() / n; let same = n > 1 && data.len() == one * n && data[one..one * n.min(16)].chunks(one).all(|c| c == &data[..one]) && data[..data.len() - one] == data[one..]; let data = if same { data[..one].to_vec().into() } else { data };
+            let d = w.raw(data); let s = w.zero(if same { "AttributeSingle" } else { "AttributeArray" }); w.ptr(s, "data", d); if same { w.int(at, "storage_type", 1); } else { w.int(s, "size", n as i64); } w.link(at, "data", s);
         }
     }
     fn attribute<'b>(&self, d: &'b AttrData) -> (&'static str, Cow<'b, [u8]>) {
@@ -349,7 +354,7 @@ impl<'a> Writer<'a> {
     fn collection_parts(&self, w: &mut Arena<'a>, a: At, c: &Collection, what: &str) {
         let o: Vec<At> = c.objects.iter().filter(|o| self.d.objects.contains(**o)).map(|o| { let x = w.zero("CollectionObject"); w.ptr(x, "ob", self.address(DataRef::Object(*o))); x }).collect(); w.list(a, "gobject", &o);
         let k: Vec<At> = c.children.iter().filter(|o| self.d.collections.contains(**o)).map(|o| { let x = w.zero("CollectionChild"); w.ptr(x, "collection", self.address(DataRef::Collection(*o))); x }).collect(); w.list(a, "children", &k);
-        for (k, v) in [("hide_render", c.hide_render), ("hide_viewport", c.hide_viewport)] { map::write_one(w, a, "parts/Collection", k, v); } w.f32s(a, "dupli_ofs", &c.instance_offset.to_array()); self.custom(w, a, "id.properties", &c.custom, what);
+        let out = self.excluded.contains(&c.name); for (k, v) in [("hide_render", c.hide_render && !out), ("hide_viewport", c.hide_viewport && !out)] { map::write_one(w, a, "parts/Collection", k, v); } w.f32s(a, "dupli_ofs", &c.instance_offset.to_array()); self.custom(w, a, "id.properties", &c.custom, what);
     }
     fn collection(&self, id: usize, i: Id<Collection>) -> Arena<'a> { let c = self.d.collections.get(i).expect("listed"); let (mut w, a) = self.start(id, "GR"); self.collection_parts(&mut w, a, c, &format!("collection '{}'", c.name)); w }
     fn image(&self, id: usize, i: Id<Image>) -> Arena<'a> {
@@ -428,14 +433,36 @@ impl<'a> Writer<'a> {
         }
         if let Some(b) = s.settings.get("View3DShading") && let Some(l) = b.values.get("studio_light").and_then(|v| v.as_str()) { let f = if matches!(b.str("type"), "MATERIAL" | "RENDERED") { "lookdev_light" } else if b.str("light") == "MATCAP" { "matcap" } else { "studio_light" }; w.str(a, &format!("display.shading.{f}"), l); }
         if let Some(PropValue::Curves(c)) = s.settings.get("ColorManagedViewSettings").and_then(|b| b.values.get("curve_mapping")) { let x = match w.follow(a, "view_settings.curve_mapping") { Some(x) => x, None => { let x = w.zero("CurveMapping"); w.link(a, "view_settings.curve_mapping", x); x } }; self.curves(&mut w, x, c); w.bits(a, "view_settings.flag", 0, 1, 1); }
+        self.view_layers(&mut w, a);
         self.nested(&mut w, a, blocks::SCENE, &s.nested, &[], what); self.custom(&mut w, a, "id.properties", &s.custom, what); self.anim(&mut w, a, &s.anim, None, false, what); w
     }
 
+    /// The layers of "_xen:layers" (or the one there is), with each object's selection.
+    fn view_layers(&self, w: &mut Arena<'a>, scene: At) {
+        let s = &self.d.scene; let j: serde_json::Value = s.custom.get("_xen:layers").and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default(); let mut layers = w.items(scene, "view_layers"); layers.truncate(1);
+        let list = j["layers"].as_array().cloned().unwrap_or_else(|| vec![serde_json::Value::Null]); while layers.len() < list.len() { layers.push(w.template("ViewLayer")); }
+        let names = |k: &str| -> HashSet<&str> { self.state[k].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect() }; let (picked, hidden) = (names("selected"), names("hidden")); let mut objects = vec![]; let mut seen = HashSet::new(); let mut todo = vec![s.root];
+        let mut visited = HashSet::new(); while let Some(i) = todo.pop() { if !visited.insert(i) { continue; } if let Some(c) = self.d.collections.get(i) { objects.extend(c.objects.iter().filter(|o| seen.insert(**o) && self.d.objects.contains(**o)).copied()); todo.extend(c.children.iter().rev()); } }
+        for (k, (at, l)) in layers.iter().zip(&list).enumerate() {
+            if let Some(n) = l["name"].as_str() { w.str(*at, "name", n); } if !l.is_null() { w.bits(*at, "flag", 0, 1, (l["use"] != false) as i64); }
+            if let Some((i, _)) = l["override"].as_str().filter(|n| !n.is_empty()).and_then(|n| self.d.materials.iter().find(|m| m.1.name == n)) { w.ptr(*at, "mat_override", self.address(DataRef::Material(i))); }
+            let bases: Vec<At> = objects.iter().map(|&o| { let n = self.d.objects.get(o).map_or("", |o| &o.name); let b = w.zero("Base"); w.ptr(b, "object", self.address(DataRef::Object(o))); w.int(b, "flag", 214 | picked.contains(n) as i64 | ((k == 0 && hidden.contains(n)) as i64) << 8); if k == 0 && self.state["active"] == n { w.link(*at, "basact", b); } b }).collect(); w.list(*at, "object_bases", &bases);
+            let root = self.layer_collection(w, s.root, l, 0); if let Some(r) = root { w.list(*at, "layer_collections", &[r]); w.link(*at, "active_collection", r); }
+        }
+        w.list(scene, "view_layers", &layers);
+    }
+    fn layer_collection(&self, w: &mut Arena<'a>, i: Id<Collection>, l: &serde_json::Value, depth: u32) -> Option<At> {
+        let c = self.d.collections.get(i).filter(|_| depth < 100)?; let a = w.template("LayerCollection"); w.ptr(a, "collection", self.address(DataRef::Collection(i)));
+        if depth > 0 { for (k, n) in [("exclude", "exclude"), ("holdout", "holdout"), ("indirect", "indirect_only")] { map::write_one(w, a, "parts/LayerCollection", n, l[k].as_array().is_some_and(|x| x.iter().any(|x| *x == c.name.as_str()))); } }
+        let kids: Vec<At> = c.children.iter().filter_map(|k| self.layer_collection(w, *k, l, depth + 1)).collect(); w.list(a, "layer_collections", &kids); Some(a)
+    }
+
     fn build(&self, id: usize, j: &Job) -> Arena<'a> {
-        match j { Job::Scene => self.scene(id), Job::Keys(r) => self.shape_keys(id, *r), Job::Font(p) => self.font(id, p), Job::Text(i) => self.text(id, *i), Job::Ref(r) => match *r {
+        let mut w = match j { Job::Scene => self.scene(id), Job::Keys(r) => self.shape_keys(id, *r), Job::Font(p) => self.font(id, p), Job::Text(i) => self.text(id, *i), Job::Ref(r) => match *r {
             DataRef::Object(i) => self.object(id, i), DataRef::Mesh(i) => self.mesh(id, i), DataRef::Material(i) => self.material(id, i), DataRef::Image(i) => self.image(id, i), DataRef::Light(i) => self.light(id, i), DataRef::Camera(i) => self.camera(id, i), DataRef::World(i) => self.world(id, i), DataRef::Armature(i) => self.armature(id, i),
             DataRef::Action(i) => { let a = self.d.actions.get(i).expect("listed"); let (mut w, at) = self.start(id, "AC"); self.action(&mut w, at, i, a); w } DataRef::Curve(i) => self.curve(id, i), DataRef::Collection(i) => self.collection(id, i), DataRef::NodeGroup(i) => self.node_group(id, i), DataRef::Block(i) => self.block(id, i), DataRef::Scene => self.scene(id),
-        } }
+        } };
+        if let Job::Ref(r) = j && self.fake.contains(r) { let a = w.first(); w.bits(a, "id.flag", 0, 512, 512); } w
     }
 }
 fn swap(w: &mut Arena, i: usize, j: usize) { let (a, b) = (w.address(i), w.address(j)); w.blocks.swap(i, j); for x in &mut w.blocks { for c in x.data.to_mut().as_chunks_mut::<8>().0 { let v = u64::from_le_bytes(*c); if v == a { *c = b.to_le_bytes(); } else if v == b { *c = a.to_le_bytes(); } } } }
@@ -452,7 +479,7 @@ pub fn save(doc: &Document, path: impl AsRef<Path>, opt: &SaveOptions) -> Result
     let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf)); let moved = match (doc.filepath.as_deref().and_then(folder), folder(p)) { (Some(a), Some(b)) if a != b => Some(rebased(doc, &a, &b)), _ => None };
     if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) { std::fs::create_dir_all(d).map_err(|e| XenError::file(d, e))?; }
     let (n, notes) = with_file(moved.as_ref().unwrap_or(doc), |parts| {
-        let tmp = p.with_extension(format!("blend.{}.tmp", std::process::id())); let put = || -> std::io::Result<()> { let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?); if opt.compress { for c in packed(parts)? { f.write_all(&c)?; } } else { for x in parts { f.write_all(x)?; } } f.into_inner().map_err(|e| e.into_error())?.sync_all() };
+        let tmp = p.with_extension(format!("blend.{}.tmp", std::process::id())); let put = || -> std::io::Result<()> { let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?); if opt.compress { for c in packed(parts)? { f.write_all(&c)?; } } else { for x in parts { f.write_all(x)?; } } f.into_inner().map_err(|e| e.into_error()).map(|_| ()) };
         put().and_then(|_| std::fs::rename(&tmp, p)).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); }).map_err(|e| XenError::file(p, e))
     })?; n?; Ok(notes)
 }
@@ -476,6 +503,12 @@ fn packed(parts: &[Cow<[u8]>]) -> std::io::Result<Vec<Vec<u8>>> {
     let mut t = vec![0x5E, 0x2A, 0x4D, 0x18]; t.extend((o.len() as u32 * 8 + 9).to_le_bytes()); for (c, z) in chunks.iter().zip(&o) { t.extend((z.len() as u32).to_le_bytes()); t.extend((c.iter().map(|x| x.len()).sum::<usize>() as u32).to_le_bytes()); } t.extend((o.len() as u32).to_le_bytes()); t.push(0); t.extend(0x8F92_EAB1u32.to_le_bytes()); o.push(t); Ok(o)
 }
 
+/// The datablocks that are kept without a user, listed by kind (the order of python handles) and name.
+fn fakes(d: &Document, state: &serde_json::Value) -> HashSet<DataRef> {
+    let mut want: HashMap<i64, HashSet<&str>> = HashMap::new(); for x in state["fake"].as_array().into_iter().flatten() { if let (Some(k), Some(n)) = (x[0].as_i64(), x[1].as_str()) { want.entry(k).or_default().insert(n); } }
+    let mut o = HashSet::new(); macro_rules! all { ($($n:literal $pool:ident $k:ident),*) => { $(if let Some(w) = want.get(&$n) { o.extend(d.$pool.iter().filter(|x| w.contains(x.1.name.as_str())).map(|x| DataRef::$k(x.0))); })* } }
+    all!(0 objects Object, 1 meshes Mesh, 2 materials Material, 3 images Image, 4 lights Light, 5 cameras Camera, 6 worlds World, 7 armatures Armature, 8 actions Action, 9 curves Curve, 10 collections Collection, 11 node_groups NodeGroup, 13 blocks Block); o
+}
 fn with_file<T>(doc: &Document, f: impl FnOnce(&[Cow<[u8]>]) -> T) -> Result<(T, Vec<String>)> {
     let state: serde_json::Value = doc.scene.custom.get("_xen:state").and_then(|s| serde_json::from_str(s.as_str()?).ok()).unwrap_or_default(); let texts: Vec<(String, String, bool)> = state["texts"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v["text"].as_str().or(v.as_str()).unwrap_or("").to_string(), v["module"] == true)).collect();
     let mut jobs: Vec<(Job, &'static str, String)> = vec![(Job::Scene, "SC", doc.scene.name.clone())]; let mut fonts: Vec<String> = vec![];
@@ -492,7 +525,7 @@ fn with_file<T>(doc: &Document, f: impl FnOnce(&[Cow<[u8]>]) -> T) -> Result<(T,
     let mut taken: HashMap<&str, HashSet<String>> = HashMap::new(); let mut names = vec![]; let mut notes = vec![];
     for (_, c, n) in &jobs { let t = taken.entry(c).or_default(); let mut s: &str = n; while s.len() > 250 { s = &s[..s.floor_char_boundary(s.len() - 1)]; } let u = unique_name(if s.is_empty() { "Unnamed" } else { s }, |x| t.contains(x)); if u != *n && *c != "KE" { notes.push(format!("'{n}' is called '{u}' in the file: names there are unique and short")); } t.insert(u.clone()); names.push(u); }
     let (mut ids, mut keys, mut font) = (HashMap::new(), HashMap::new(), HashMap::new()); for (i, j) in jobs.iter().enumerate() { match &j.0 { Job::Ref(r) => { ids.insert(*r, i); } Job::Keys(r) => { keys.insert(*r, i); } Job::Font(p) => { font.insert(p.clone(), i); } _ => {} } }
-    let mut w = Writer { d: doc, texts, ids, keys, fonts: font, scene: 0, slots: HashMap::new(), names, notes: Mutex::new(notes) }; w.slots = w.find_slots();
+    let mut w = Writer { d: doc, texts, fake: fakes(doc, &state), state, excluded: doc.scene.custom.get("_xen:layers").and_then(|v| serde_json::from_str::<serde_json::Value>(v.as_str()?).ok()).and_then(|j| Some(j["layers"][0]["exclude"].as_array()?.iter().filter_map(|x| x.as_str().map(String::from)).collect())).unwrap_or_default(), ids, keys, fonts: font, scene: 0, slots: HashMap::new(), names, notes: Mutex::new(notes) }; w.slots = w.find_slots();
     let built: Vec<Arena> = jobs.par_iter().enumerate().map(|(i, j)| w.build(i, &j.0)).collect();
     let l = &*LAYOUT; let mut parts: Vec<Cow<[u8]>> = Vec::with_capacity(built.iter().map(|b| b.blocks.len()).sum::<usize>() * 2 + 8); parts.push(l.header.clone().into());
     let head = |code: &[u8; 4], st: u32, old: u64, len: usize, n: usize| -> Vec<u8> { let mut h = Vec::with_capacity(32); h.extend(code); h.extend(st.to_le_bytes()); h.extend(old.to_le_bytes()); h.extend((len as u64).to_le_bytes()); h.extend((n as u64).to_le_bytes()); h };

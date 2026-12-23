@@ -36,7 +36,8 @@ fn what_is_written_is_read_back() {
 fn check(want: &J, d: &Document, least: usize) {
     let got = common::facts(d); let mut bad = vec![]; let mut n = 0;
     // Pictures that only exist while Blender runs are no part of a file.
-    for (k, v) in want["facts"].as_object().unwrap() { if k == "image/Render Result" || k == "image/Viewer Node" { continue; } if v.as_str().is_some_and(|s| s.starts_with('!')) { continue; } n += 1; if !got.facts.get(k).is_some_and(|g| if k.ends_with(".rest") { same_bone(v, g) } else { same(v, g) }) { bad.push(format!("{k}: Blender {v}, here {:?}", got.facts.get(k))); } }
+    for (k, v) in want["facts"].as_object().unwrap() { if k == "image/Render Result" || k == "image/Viewer Node" { continue; }
+        if v.as_str().is_some_and(|s| s.starts_with('!')) { continue; } n += 1; if !got.facts.get(k).is_some_and(|g| if k.ends_with(".rest") { same_bone(v, g) } else { same(v, g) }) { bad.push(format!("{k}: Blender {v}, here {:?}", got.facts.get(k))); } }
     for (k, v) in want["arrays"].as_object().unwrap() {
         n += 1; let Some(g) = got.arrays.get(k) else { bad.push(format!("{k} is missing")); continue };
         let ok = if let Some(f) = v["f"].as_array() { g.len() == f.len() * 4 && g.as_chunks::<4>().0.iter().zip(f).all(|(c, w)| { let (a, w) = (f32::from_le_bytes(*c) as f64, w.as_f64().unwrap()); (a - w).abs() <= 1e-5 * w.abs().max(1.0) }) }

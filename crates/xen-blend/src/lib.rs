@@ -3,6 +3,7 @@
 //!
 //! The files describe their own structs; which field is which public property was
 //! measured from outside with tools/probe.py. See docs/CONTRACTS.md.
+#![allow(clippy::possible_missing_else, clippy::too_many_arguments, clippy::type_complexity)] // several short statements share a line here
 mod anim;
 mod arena;
 mod blocks;

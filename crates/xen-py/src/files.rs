@@ -11,6 +11,8 @@ fn is_blend(p: &str) -> bool { Path::new(p).extension().is_some_and(|e| e.to_str
     py.detach(|| if is_blend(path) { xen_blend::load(path) } else { xen_io::xen::load(path).map(|d| (d, vec![])) }).map(|(d, n)| (Doc::from_document(d), n)).map_err(err)
 }
 #[pyfunction] fn doc_save(d: &Bound<'_, Doc>, path: &str) -> PyResult<()> { let doc = d.get().read().doc.clone(); d.py().detach(|| xen_io::xen::save(&doc, path)).map_err(err) }
+/// Writes a .blend of Blender 5.2; returns what the file cannot hold. An existing file is only replaced with `overwrite`.
+#[pyfunction] fn doc_save_blend(d: &Bound<'_, Doc>, path: &str, overwrite: bool, compress: bool) -> PyResult<Vec<String>> { let doc = d.get().read().doc.clone(); d.py().detach(|| xen_blend::save(&doc, path, &xen_blend::SaveOptions { overwrite, compress })).map_err(err) }
 #[pyfunction] fn doc_to_bytes<'p>(d: &Bound<'p, Doc>) -> PyResult<Bound<'p, PyBytes>> { let doc = d.get().read().doc.clone(); let b = d.py().detach(|| xen_io::xen::to_bytes(&doc)).map_err(err)?; Ok(PyBytes::new(d.py(), &b)) }
 #[pyfunction] fn doc_from_bytes(py: Python<'_>, b: Vec<u8>) -> PyResult<Doc> { py.detach(|| xen_io::xen::from_bytes(&b)).map(Doc::from_document).map_err(err) }
 
@@ -172,6 +174,6 @@ impl KDTree {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<BVHTree>()?; m.add_class::<KDTree>()?;
     macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } }
-    f!(doc_open doc_save doc_to_bytes doc_from_bytes import_file export_file gpu_devices preview render write_picture write_float_picture bake uv_op uv_stats uv_islands);
+    f!(doc_open doc_save doc_save_blend doc_to_bytes doc_from_bytes import_file export_file gpu_devices preview render write_picture write_float_picture bake uv_op uv_stats uv_islands);
     Ok(())
 }

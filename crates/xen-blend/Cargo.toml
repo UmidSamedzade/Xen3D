@@ -12,6 +12,7 @@ glam.workspace = true
 indexmap.workspace = true
 rayon.workspace = true
 zstd.workspace = true
+flate2 = "1"
 serde_json.workspace = true
 bytemuck.workspace = true
 smallvec.workspace = true
