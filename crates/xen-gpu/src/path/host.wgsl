@@ -27,6 +27,10 @@ fn h_moved(h: ptr<function, Hit>, o: vec2<f32>) -> vec2<f32> {
 // One source record of twelve words; see `upload` in scene.rs.
 fn h_source(at: u32, h: ptr<function, Hit>, offset: vec2<f32>) -> vec4<f32> {
   let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } var i = insts[(*h).instance]; let prim = (*h).prim;
+  if (HAIR && (i.flags & INST_BALL) != 0u) {
+    let p = w_v4(i.tris + prim * 4u); if (kind == 8u) { return vec4<f32>(i_point(&i, p.xyz), length(i_vector(&i, vec3<f32>(p.w / sqrt(3.0))))); } if (kind == 9u) { return vec4<f32>(f32(strand_hash(prim)) / 4294967295.0); }
+    if (kind == 2u) { return h_number(words[at + 2u], words[at + 1u], prim); } if (kind == 4u) { return vec4<f32>((w_v3(words[at + 2u] + 3u * prim) - w_v3(at + 4u)) * w_v3(at + 8u), 1.0); } return vec4<f32>(0.0);
+  }
   if (HAIR && (i.flags & INST_HAIR) != 0u) {
     let p = i.corners + prim * 4u; if (kind == 6u) { if (i.strands == NONE) { return vec4<f32>(0.0); } return vec4<f32>(w_v2(i.strands + words[p] * 2u), 0.0, 1.0); }
     if (kind == 5u) { return vec4<f32>((f32(words[p + 1u]) + (*h).u) / f32(words[p + 2u]), w_f(p + 3u), f32(strand_hash(words[p])) / 4294967295.0, 2.0 * catmull(segment((*h).instance, prim), (*h).u).w); } return vec4<f32>(0.0);

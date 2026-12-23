@@ -32,6 +32,7 @@ struct Params {
   cam_dp: f32, cam_dd: f32, see_through: u32, local_count: u32,
   only: u32, slots: u32, lobes: u32, pending: u32,                // bakes: which light to keep (0: all); how many paths and closures a path there is room for
   clear_glass: f32, plan: u32, names: u32, views: u32,             // places of what passes.wgsl reads; glass up to this roughness (to the fourth) shows a transparent film
+  fast_bounces: u32, fast_add: u32, fast_distance: f32, fast_factor: f32,  // Fast GI: after so many bounces only the sky counts (NONE: never), or some light is added everywhere
 }
 struct Inst {
   w0: vec4<f32>, w1: vec4<f32>, w2: vec4<f32>,          // rows: object to world
@@ -43,7 +44,7 @@ struct Inst {
   flags: u32, strands: u32, uv: u32, corner_vert: u32,
   lit_in: vec2<u32>, shades_in: vec2<u32>, sets: u32, name: u32, top_name: u32, flow: u32,  // the linking sets that hold it; as a light: `sets_lights` and others; for passes.wgsl
 }
-const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u; const INST_HIDDEN: u32 = 16u;
+const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u; const INST_HIDDEN: u32 = 16u; const INST_ROUND: u32 = 32u; const INST_BALL: u32 = 64u;  // round hair; points as spheres, which count as hair too
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: vec4<u32>, glow: vec3<f32>, may: u32 }
 const SH_SEE_THROUGH: u32 = 1u; const SH_GLOW: u32 = 2u; const SH_BUMP_CORRECTION: u32 = 4u; const SH_BUMP: u32 = 8u; const SH_FLAT_HAIR: u32 = 16u;
 

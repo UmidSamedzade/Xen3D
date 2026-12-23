@@ -111,6 +111,23 @@ fn light_linking_matches() {
     } all(list);
 }
 
+/// Hair with a round section, points as spheres with attributes of their own, and Fast GI in both ways. Each must also change the picture.
+#[test]
+fn round_things_and_fast_gi_match() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } use std::sync::Arc; let film = |b: &mut Builder| b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2)), ("Roughness", 0.35.into())]); let o = options(64); let w = o.width as usize;
+    let differ = |name: &str, a: &EvalScene, x: &RenderOptions, b: &EvalScene, y: &RenderOptions| { let f = |s, o| xen_render::render(s, o, &|_| true).unwrap().passes[&Pass::Combined].clone(); let e = error(&f(a, x), &f(b, y), w).0; assert!(e > 0.002, "{name} changes nothing: {e}"); };
+    // Strands that stand on the block, thick enough to see their section.
+    let fur = |round: bool, see: bool| { let mut b = Builder::new(); let m = film(&mut b); room(&mut b, m); let h = b.material("Hair", &[("Base Color", col(0.3, 0.2, 0.1)), ("Roughness", 0.3.into()), ("Alpha", if see { 0.5 } else { 1.0 }.into())]); let n = node(&mut b, h, "ShaderNodeHairInfo", &[], &[]); wire(&mut b, h, &n, "Intercept", P, "Roughness");
+        let (mut points, mut offsets, mut radii) = (vec![], vec![0u32], vec![]); for k in 0..60 { let a = k as f32 * 2.4; let r = 0.13 * (k as f32).sqrt(); for j in 0..5 { let t = j as f32 / 4.0; points.push(Vec3::new(r * a.cos() * (1.0 + 0.5 * t * t), r * a.sin() * (1.0 + 0.5 * t * t), 1.0 + 1.3 * t)); radii.push(0.05 * (1.0 - 0.8 * t)); } offsets.push(points.len() as u32); }
+        let id = b.inst[1].0; b.strands.push((id, Strands { points, offsets, radii, material: Some(h), root_uv: vec![], ..Default::default() })); let mut s = b.build(); if round { Arc::make_mut(&mut s.doc).scene.settings.entry("CyclesCurveRenderSettings".into()).or_insert_with(|| PropBag::new("CyclesCurveRenderSettings")).set_raw("shape", "THICK"); } s };
+    differ("round hair", &fur(true, false), &o, &fur(false, false), &o);
+    let balls = |on: bool| { let mut b = Builder::new(); let m = film(&mut b); let n = node(&mut b, m, "ShaderNodeAttribute", &[], &[("attribute_name", "tint".into())]); wire(&mut b, m, &n, "Color", P, "Base Color"); let i = node(&mut b, m, "ShaderNodeObjectInfo", &[], &[]); let _ = i; room(&mut b, m); let mut s = b.build();
+        if on { let n = 400; let at: Vec<Vec3> = (0..n).map(|k| { let a = k as f32 * 2.4; Vec3::new(a.cos() * 0.09 * (k as f32).sqrt(), a.sin() * 0.09 * (k as f32).sqrt(), 1.1 + 0.4 * (a * 0.37).sin()) }).collect(); let mut p = Mesh::from_polygons("points", at, &[], Vec::<Vec<u32>>::new()).unwrap(); p.set_attr("radius", Domain::Point, AttrData::Float((0..n).map(|k| 0.03 + 0.05 * (k % 7) as f32 / 6.0).collect())).unwrap(); p.set_attr("tint", Domain::Point, AttrData::Float3((0..n).map(|k| Vec3::new((k % 5) as f32 / 4.0, (k % 3) as f32 / 2.0, 0.3)).collect())).unwrap(); s.instances[1].more.points = Some(Arc::new(p)); } s };
+    differ("points", &balls(true), &o, &balls(false), &o);
+    use xen_render::options::FastGi; let quick = |add| RenderOptions { fast_gi: Some(FastGi { add, bounces: 1, distance: 2.0, factor: 0.8 }), ao_distance: 2.0, ..o.clone() }; let s = stage(film); for add in [true, false] { differ("fast GI", &s, &quick(add), &s, &o); }
+    all(vec![("round_hair", fur(true, false), o.clone()), ("round_see_through", fur(true, true), o.clone()), ("flat_hair", fur(false, false), o.clone()), ("points", balls(true), o.clone()), ("fast_gi_replace", stage(film), quick(false)), ("fast_gi_add", stage(film), quick(true)), ("fast_gi_add_plain", stage(film), RenderOptions { passes: vec![Pass::Combined], ..quick(true) })]);
+}
+
 /// Every other pass: light by its way, groups, AOVs, mist, motion, Cryptomatte and what the denoiser is given. Pixel by pixel, all channels.
 #[test]
 fn passes_match() {

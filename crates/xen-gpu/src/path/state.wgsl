@@ -80,6 +80,9 @@ fn p_add(p: ptr<function, Path>, slot: u32, light: vec3<f32>, direct: bool) -> v
 fn p_clear(p: ptr<function, Path>, slot: u32, amount: f32) { if (CATCHERS && P.catchers != 0u) { if (!p_has(p, F_CATCHER_HIT)) { asides[slot].matte.w += amount; } if (p_has(p, F_CATCHER_PASS)) { return; } } sums[slot].clear += amount; }
 // Weight of light found by a bounce when the light could also have been chosen directly with `pdf`.
 fn p_weigh(p: ptr<function, Path>, pdf: f32, what: u32) -> f32 { if (p_has(p, F_NO_MIS)) { return 1.0; } return r_power((*p).pdf, pdf * light_chance((*p).origin, (*p).normal, p_has(p, F_THROUGH), what)); }
+// Fast GI: the path's next stretch only asks whether something is near; the sky then shines by this much.
+fn p_short(p: ptr<function, Path>) -> bool { if (P.fast_bounces == NONE) { return false; } let off = (*p).transmission + select(0u, 1u, (*p).glossy > 0u); return (*p).bounce + 1u - min(off, (*p).bounce + 1u) > P.fast_bounces; }
+fn p_sky(p: ptr<function, Path>) -> f32 { return select(1.0, P.fast_factor, p_short(p)); }
 // Whether the last surface is to get this light by a bounce. Light with shadows of its own is only ever sent straight.
 fn p_linked(p: ptr<function, Path>, sets: u32) -> bool { return !LINKS || ((p_has(p, F_NO_MIS) || sets_shades(sets) == NO_SET) && lit_by((*p).last, sets_lights(sets))); }
 fn p_book(p: ptr<function, Path>, slot: u32, l: vec3<f32>, sky: bool, sets: u32) { if (PASSES && !p_has(p, F_CATCHER_HIT | F_CATCHER_PASS)) { book(slot, l, more[trail_at(slot, 0u)], more[trail_at(slot, 1u)], (*p).bounce == 1u, sky, sets); } }

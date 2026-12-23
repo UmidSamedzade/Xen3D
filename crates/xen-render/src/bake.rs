@@ -233,14 +233,16 @@ fn margin(t: &mut BakeTarget, low: &Low, texels: &[Texel], opt: &BakeOptions) {
     let (sw, sh, m) = (t.width as usize, t.height as usize, opt.margin as usize); let tangent = opt.kind == BakeKind::Normal && opt.normal_space == NormalSpace::Tangent; if texels.is_empty() { return; }
     let (x0, x1, y0, y1) = texels.iter().fold((sw, 0, sh, 0), |(a, b, c, d), x| { let (x, y) = (x.at as usize % sw, x.at as usize / sw); (a.min(x), b.max(x), c.min(y), d.max(y)) }); let (x, y) = (x0.saturating_sub(m + 2), y0.saturating_sub(m + 2));
     let part = Part { x, y, w: (x1 + m + 3).min(sw) - x, h: (y1 + m + 3).min(sh) - y, sheet: sw }; let (w, h) = (part.w, part.h); let mut mine = vec![false; w * h]; for x in texels { mine[(x.at as usize / sw - part.y) * w + x.at as usize % sw - part.x] = true; }
-    let across = opt.margin_type == MarginType::AdjacentFaces && !tangent; let start = (0..w * h).into_par_iter().with_min_len(1 << 14).filter(|&i| mine[i] && around(i, w, h, 8).any(|(j, _)| !mine[j])).collect();
-    // Extend grows by straight steps. The other kind measures distances (2 straight, 3 across), one texel further, as Blender's pictures show.
-    let rings = if across { rings(start, &mine, w, h, 2 * m + 2, |straight| if straight { 2 } else { 3 }) } else { rings(start, &mine, w, h, m, |straight| if straight { 1 } else { usize::MAX }) };
-    let mut ready = mine.clone(); if across { adjacent(t, &part, &mine, &mut ready, low, texels, &rings); }
-    // What is left gets the mean of the neighbours that have a colour, straight ones counting double. Where no face adjoins Blender goes only half as far.
-    for ring in &rings[1..if across { (m + 3).min(rings.len()) } else { rings.len() }] {
+    let across = opt.margin_type == MarginType::AdjacentFaces && !tangent; let start: Vec<usize> = (0..w * h).into_par_iter().with_min_len(1 << 14).filter(|&i| mine[i] && around(i, w, h, 8).any(|(j, _)| !mine[j])).collect();
+    // Both kinds grow by straight steps, the one that looks at the adjoining faces by one more, as Blender's pictures show. Where no face adjoins that kind
+    // goes only half as far: up to m + 2 when a straight step is 2 and one across 3.
+    let near: Vec<usize> = if across { rings(start.clone(), &mine, w, h, m + 2, |straight| if straight { 2 } else { 3 }).into_iter().flatten().collect() } else { vec![] };
+    let rings = rings(start, &mine, w, h, m + across as usize, |straight| if straight { 1 } else { usize::MAX }); let mut ready = mine.clone(); let mut open = vec![false; if across { w * h } else { 0 }];
+    if across { adjacent(t, &part, &mine, &mut ready, &mut open, low, texels, &rings); for i in near { open[i] = false; } }
+    // What is left gets the mean of the neighbours that have a colour, straight ones counting double.
+    for ring in &rings[1..] {
         let (px, have) = (&t.pixels, &ready);
-        let new: Vec<Option<[f32; 4]>> = ring.par_iter().with_min_len(256).map(|&i| { if have[i] { return None; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for (j, k) in around(i, w, h, 8) { if have[j] { s += Vec4::from_array(px[part.at(j)]) * k; n += k; } } (n > 0.0).then(|| (s / n).to_array()) }).collect();
+        let new: Vec<Option<[f32; 4]>> = ring.par_iter().with_min_len(256).map(|&i| { if have[i] || across && open[i] { return None; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for (j, k) in around(i, w, h, 8) { if have[j] { s += Vec4::from_array(px[part.at(j)]) * k; n += k; } } (n > 0.0).then(|| (s / n).to_array()) }).collect();
         for (&i, v) in ring.iter().zip(new) { if let Some(v) = v { ready[i] = true; let i = part.at(i); if !t.baked[i] { t.pixels[i] = v; } } }
     }
 }
@@ -258,21 +260,21 @@ fn around(i: usize, w: usize, h: usize, n: usize) -> impl Iterator<Item = (usize
     AROUND[..n].iter().filter_map(move |&(dx, dy)| { let (a, b) = (x + dx, y + dy); (a >= 0 && b >= 0 && a < w as isize && b < h as isize).then(|| (b as usize * w + a as usize, if dx == 0 || dy == 0 { 2.0 } else { 1.0 })) })
 }
 const AROUND: [(isize, isize); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
-/// Texels beyond a seam take the colour of the face that the seam joins to, from as far inside it as they lie outside.
-fn adjacent(t: &mut BakeTarget, part: &Part, mine: &[bool], ready: &mut [bool], low: &Low, texels: &[Texel], rings: &[Vec<usize>]) {
+/// `open`: those that no face adjoins, or one off the sheet. Texels beyond a seam take the colour of the face that the seam joins to, from as far inside it as they lie outside.
+fn adjacent(t: &mut BakeTarget, part: &Part, mine: &[bool], ready: &mut [bool], open: &mut [bool], low: &Low, texels: &[Texel], rings: &[Vec<usize>]) {
     let (w, h) = (part.w, part.h); let m = &low.i.mesh; let faces = m.corner_faces(); let Some(uvs) = m.uv(&low.name) else { return }; let size = Vec2::new(t.width as f32, t.height as f32);
     let mut by_edge: Vec<[u32; 2]> = vec![[u32::MAX; 2]; m.edges_len()]; for (c, &e) in m.corner_edge.iter().enumerate() { let s = &mut by_edge[e as usize]; if s[0] == u32::MAX { s[0] = c as u32; } else if s[1] == u32::MAX { s[1] = c as u32; } }
     let after = |c: u32| { let r = m.face(faces[c as usize] as usize); let n = c as usize + 1; if n == r.end { r.start } else { n } };
     // The face each texel is nearest to, spread outwards.
     let mut near = vec![u32::MAX; w * h]; for x in texels { near[(x.at as usize / part.sheet - part.y) * w + x.at as usize % part.sheet - part.x] = low.geom.face[x.tri as usize]; } let fresh: Vec<usize> = rings[1..].iter().flatten().copied().collect();
     for &i in &fresh { if let Some((j, _)) = around(i, w, h, 8).find(|(j, _)| near[*j] != u32::MAX) { near[i] = near[j]; } }
-    let old = &t.pixels; let new: Vec<Option<[f32; 4]>> = fresh.par_iter().with_min_len(64).map(|&i| {
+    let old = &t.pixels; let new: Vec<(Option<[f32; 4]>, bool)> = fresh.par_iter().with_min_len(64).map(|&i| { let mut alone = false; let c = (|| {
         if t.baked[part.at(i)] || near[i] == u32::MAX { return None; } let p = Vec2::new((i % w + part.x) as f32 + 0.5, (i / w + part.y) as f32 + 0.5); let f = near[i] as usize; let mut best: Option<(f32, u32, f32)> = None;
         for c in m.face(f) { let (a, b) = (uvs[c] * size, uvs[after(c as u32)] * size); let e = b - a; let k = ((p - a).dot(e) / e.length_squared().max(1e-20)).clamp(0.0, 1.0); let d = (a + e * k).distance(p); if best.is_none_or(|q| d < q.0) { best = Some((d, c as u32, k)); } }
-        let (d, c, k) = best?; let pair = by_edge[m.corner_edge[c as usize] as usize]; let o = if pair[0] == c { pair[1] } else { pair[0] }; if o == u32::MAX { return None; }
+        let (d, c, k) = best?; let pair = by_edge[m.corner_edge[c as usize] as usize]; let o = if pair[0] == c { pair[1] } else { pair[0] }; if o == u32::MAX { alone = true; return None; }
         let n = after(o) as u32; let k = if m.corner_vert[c as usize] == m.corner_vert[o as usize] { k } else { 1.0 - k }; let (a, b) = (uvs[o as usize] * size, uvs[n as usize] * size); let e = b - a; let mine_len = (uvs[after(c)] * size - uvs[c as usize] * size).length(); if e.length() < 1e-6 || mine_len < 1e-6 { return None; }
         let r = m.face(faces[o as usize] as usize); let mid = r.clone().map(|c| uvs[c]).sum::<Vec2>() / r.len() as f32 * size; let side = e.perp() / e.length(); let side = if side.dot(mid - a) < 0.0 { -side } else { side }; let q = a + e * k + side * (d * e.length() / mine_len);
-        if q.x < 0.0 || q.y < 0.0 || q.x >= size.x || q.y >= size.y { return None; } let (x, y) = ((q.x as usize).wrapping_sub(part.x), (q.y as usize).wrapping_sub(part.y)); if x >= w || y >= h { return None; } let j = y * w + x; mine[j].then(|| old[part.at(j)])
+        if q.x < 0.0 || q.y < 0.0 || q.x >= size.x || q.y >= size.y { alone = true; return None; } let (x, y) = ((q.x as usize).wrapping_sub(part.x), (q.y as usize).wrapping_sub(part.y)); if x >= w || y >= h { return None; } let j = y * w + x; mine[j].then(|| old[part.at(j)]) })(); (c, alone)
     }).collect();
-    for (&i, v) in fresh.iter().zip(new) { if let Some(v) = v { t.pixels[part.at(i)] = v; ready[i] = true; } }
+    for (&i, (v, alone)) in fresh.iter().zip(new) { open[i] = alone; if let Some(v) = v { t.pixels[part.at(i)] = v; ready[i] = true; } }
 }

@@ -36,7 +36,6 @@ pub(super) fn say(what: impl FnOnce() -> String) { if std::env::var_os("XEN_GPU_
 /// Like `xen_render::render`, on the GPU. `progress` gets the share done and may return false to stop; it is called on this thread.
 pub fn render(scene: &EvalScene, opt: &RenderOptions, progress: &dyn Fn(f32) -> bool) -> Result<Frame> {
     let start = Instant::now(); if opt.width == 0 || opt.height == 0 || opt.width as u64 * opt.height as u64 > 1 << 28 { return Err(XenError::invalid(format!("cannot render {} x {} pixels", opt.width, opt.height))); }
-    if opt.fast_gi.is_some() { return Err(XenError::unsupported("Fast GI Approximation on the GPU")); }
     // Opening the device and preparing the scene need nothing of each other.
     let (c, s) = rayon::join(|| { let c = ctx(); note("device", start); c }, || { let s = Prepared::new(scene, opt); note("scene", start); s }); let (c, s) = (c?, s?); let p = programs(&s)?; note("programs", start); let f = trace(&c, &s, &p, opt, start, progress)?;
     Ok(f)

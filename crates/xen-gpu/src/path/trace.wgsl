@@ -38,7 +38,51 @@ fn ribbon(o: vec3<f32>, rd: vec3<f32>, tmin: f32, tmax: f32, s0: array<vec4<f32>
   }
   return vec3<f32>(-1.0, 0.0, 0.0);
 }
-fn hair_test(inst: u32, prim: u32, r: Ray, tmax: f32) -> vec3<f32> { var i = insts[inst]; return ribbon(i_lpoint(&i, r.o), i_lvector(&i, r.d), r.tmin, tmax, segment(inst, prim)); }
+// Hair with a round section: cylinders around ever smaller pieces, then Newton's method, as xen-render's round.rs (Embree's way, by way of
+// Cycles' curve_intersect.h, Apache-2.0).
+const FAR: f32 = 3.4028234e38; const EPS: f32 = 1.1920929e-7;
+fn catmull_dd(c: array<vec4<f32>, 4>, t: f32) -> vec4<f32> { return 0.5 * (c[0] * (4.0 - 6.0 * t) + c[1] * (18.0 * t - 10.0) + c[2] * (8.0 - 18.0 * t) + c[3] * (6.0 * t - 2.0)); }
+// Where a ray from the origin is inside the endless cylinder, and how far along the axis it enters and leaves; x > y: nowhere.
+fn cylinder(a: vec3<f32>, b: vec3<f32>, r: f32, d: vec3<f32>) -> vec4<f32> {
+  let no = vec4<f32>(FAR, -FAR, 0.0, 0.0); let l = 1.0 / length(b - a); let p = (b - a) * l; let dd = dot(d, d); let dz = dot(p, d); let oz = -dot(p, a); let k = dd - dz * dz; let h = 2.0 * (-dot(d, a) - dz * oz); let c = dot(a, a) - oz * oz - r * r; let q = h * h - 4.0 * k * c; if (!(q >= 0.0)) { return no; }
+  if (abs(k) < 16.0 * EPS * max(abs(dd), dz * dz)) { return select(no, vec4<f32>(-FAR, FAR, 0.0, 0.0), c <= 0.0); } let w = sqrt(q); let m = 0.5 / k; let s = (-h - w) * m; let t = (-h + w) * m; return vec4<f32>(s, t, (s * dz + oz) * l, (t * dz + oz) * l);
+}
+// The range of a ray from the origin that lies in front of a plane.
+fn half_space(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>) -> vec2<f32> { let k = dot(d, n); let none = abs(k) < 1e-18; let t = dot(p, n) / select(k, 1.0, none); return vec2<f32>(select(t, -FAR, none || k < 0.0), select(t, FAR, none || k > 0.0)); }
+fn from_line(p: vec3<f32>, q: vec3<f32>) -> f32 { let n = cross(p, q); return dot(n, n) / max(dot(q, q), 1e-38); }
+fn polish(d: vec3<f32>, tmin: f32, tmax: f32, dt: f32, c: array<vec4<f32>, 4>, u0: f32, t0: f32) -> vec3<f32> {
+  var u = u0; var t = t0; let ld = length(d); var big = 0.0; var top = 0.0; for (var i = 0u; i < 4u; i++) { let a = abs(c[i]); big = max(big, max(r_max3(a.xyz), a.w)); top = max(top, c[i].w); } let e = 16.0 * EPS; let ep = e * big; let no = vec3<f32>(-1.0, 0.0, 0.0);
+  for (var k = 0u; k < 5u; k++) {
+    let q = d * t; let eq = e * ld * t; let p4 = catmull(c, u); let d4 = catmull_d(c, u); let dd = catmull_dd(c, u).xyz; let dp = d4.xyz; let x = q - p4.xyz; let lx = length(x); let ex = max(eq, ep);
+    let n2 = dot(dp, dp); let n1 = sqrt(n2); let dir = dp / n1; let turn = (dd * n2 - dp * dot(dp, dd)) / (n2 * n1); let f = dot(x, dir); let ef = lx * ep + ex + ep / n1 * (1.0 + lx); let fu = dot(x, turn) - dot(dp, dir); let ft = dot(d, dir);
+    let m = dot(x, x) - f * f; let ku = -dot(x, dp) - f * fu; let kt = dot(x, d) - f * ft; let i = 1.0 / sqrt(m); let g = sqrt(m) - p4.w; let eg = ex + ef + e * top; let gu = ku * i - d4.w; let gt = kt * i;
+    let det = 1.0 / (fu * gt - gu * ft); u -= (gt * f - ft * g) * det; t -= (fu * g - gu * f) * det;
+    if (abs(f) < ef && abs(g) < eg) { let at = t + dt; if (!(at >= tmin && at <= tmax) || !(u >= 0.0 && u <= 1.0)) { return no; } let o = normalize(x); let ng = cross(cross(dp, o), o * d4.w + dp); if (dot(d, ng) > 0.0) { return no; } return vec3<f32>(at, u, 0.0); }
+  }
+  return no;
+}
+fn thick(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax0: f32, s: array<vec4<f32>, 4>) -> vec3<f32> {
+  var tmax = tmax0; let mid = (s[0].xyz + s[1].xyz + s[2].xyz + s[3].xyz) * 0.25; let dt = dot(mid - o, d) / dot(d, d); let to = vec4<f32>(o + d * dt, 0.0); let c = array<vec4<f32>, 4>(s[0] - to, s[1] - to, s[2] - to, s[3] - to);
+  var stack: array<vec3<f32>, 4>; var depth = 0u; var best = vec3<f32>(-1.0, 0.0, 0.0); var u0 = 0.0; var u1 = 1.0; var i = 0u;
+  loop {
+    while (i < 2u) {
+      let step = f32(i) * 0.5; i += 1u; let span = u1 - u0; let v0 = u0 + span * step; let v1 = u0 + span * (step + 0.5); let k = span / 6.0;
+      let p0 = catmull(c, v0); let p3 = catmull(c, v1); let d0 = catmull_d(c, v0) * k; let d3 = catmull_d(c, v1) * k; let p1 = p0 + d0; let p2 = p3 - d3; let axis = (p3 - p0).xyz; let off = sqrt(max(from_line(d0.xyz, axis), from_line(d3.xyz, axis)));
+      let outer = (max(max(p0.w, p1.w), max(p2.w, p3.w)) + off) * (1.0 + 2.0 * EPS); let inner = max((min(min(p0.w, p1.w), min(p2.w, p3.w)) - off) * (1.0 - 2.0 * EPS), 0.0); let a = p0.xyz; let b = p3.xyz;
+      let q = cylinder(a, b, outer, d); if (q.x > q.y) { continue; } let h0 = half_space(a, d0.xyz, d); let h1 = half_space(b, -d3.xyz, d); let lo = max(max(tmin - dt, q.x), max(h0.x, h1.x)); let hi = min(min(tmax - dt, q.y), min(h0.y, h1.y)); if (!(lo <= hi)) { continue; }
+      let n = cylinder(a, b, inner, d); let near = vec2<f32>(lo, min(hi, n.x)); let far = vec2<f32>(max(lo, n.y), hi); let ok0 = near.x - near.y < 1e-3; let ok1 = far.x - far.y < 1e-3 && far.x + dt >= tmin && far.x + dt <= tmax; if (!ok0 && !ok1) { continue; }
+      if (depth < 4u) { stack[depth] = vec3<f32>(u0, u1, f32(i)); depth += 1u; u0 = v0; u1 = v1; i = 0u; continue; }
+      if (ok0) { let h = polish(d, tmin, tmax, dt, c, u0 + span * (step + clamp(q.z, 0.0, 1.0)) / 3.0, near.x); if (h.x >= 0.0) { best = h; tmax = h.x; } } if (ok1) { let h = polish(d, tmin, tmax, dt, c, u0 + span * (step + clamp(q.w, 0.0, 1.0)) / 3.0, far.y); if (h.x >= 0.0) { best = h; tmax = h.x; } }
+    }
+    if (depth == 0u) { break; } depth -= 1u; u0 = stack[depth].x; u1 = stack[depth].y; i = u32(stack[depth].z);
+  }
+  return best;
+}
+// The front of a sphere.
+fn ball(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, p: vec4<f32>) -> vec3<f32> { let k = 1.0 / dot(d, d); let c = p.xyz - o; let m = dot(c, d) * k; let l = c - d * m; let l2 = dot(l, l); let r2 = p.w * p.w; if (!(l2 <= r2)) { return vec3<f32>(-1.0, 0.0, 0.0); } let t = m - sqrt((r2 - l2) * k); return select(vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(t, 0.0, 0.0), t >= tmin && t <= tmax); }
+fn hair_test(inst: u32, prim: u32, r: Ray, tmax: f32) -> vec3<f32> {
+  var i = insts[inst]; if ((i.flags & INST_BALL) != 0u) { return ball(i_lpoint(&i, r.o), i_lvector(&i, r.d), r.tmin, tmax, w_v4(i.tris + prim * 4u)); }
+  if (ROUND && (i.flags & INST_ROUND) != 0u) { return thick(i_lpoint(&i, r.o), i_lvector(&i, r.d), r.tmin, tmax, segment(inst, prim)); } return ribbon(i_lpoint(&i, r.o), i_lvector(&i, r.d), r.tmin, tmax, segment(inst, prim)); }
 
 // Nearest hit for rays of the kinds in `visible` (its upper half asks for shadow catchers only); triangle `skip` is passed by.
 // The fast way lets the hardware take every triangle; only when it gives back `skip` itself is each candidate looked at.
@@ -77,7 +121,10 @@ fn blocked_with(r: Ray, visible: u32, skip: vec2<u32>, skip2: vec2<u32>, flags: 
 // Nearest triangle of one object; mask bit 64 marks the objects that this is ever asked of.
 fn nearest_local(r: Ray, inst: u32, skip: u32) -> Found {
   var q: ray_query; let tmax = min(r.tmax, R_INF); if (!(tmax >= r.tmin)) { return Found(r.tmax, 0.0, 0.0, NONE, NONE); } rayQueryInitialize(&q, scene_tree, RayDesc(RQ_NO_OPAQUE, 64u, r.tmin, tmax, r.o, r.d));
-  while (rayQueryProceed(&q)) { let c = rayQueryGetCandidateIntersection(&q); if (c.kind == RAY_QUERY_INTERSECTION_TRIANGLE && c.instance_custom_data == inst && c.primitive_index != skip) { rayQueryConfirmIntersection(&q); } }
+  while (rayQueryProceed(&q)) {
+    let c = rayQueryGetCandidateIntersection(&q); if (c.instance_custom_data != inst || c.primitive_index == skip) { continue; }
+    if (c.kind == RAY_QUERY_INTERSECTION_TRIANGLE) { rayQueryConfirmIntersection(&q); } else if (HAIR) { let h = hair_test(inst, c.primitive_index, r, tmax); if (h.x >= 0.0) { rayQueryGenerateIntersection(&q, h.x); } }
+  }
   let h = rayQueryGetCommittedIntersection(&q); if (h.kind == RAY_QUERY_INTERSECTION_NONE) { return Found(r.tmax, 0.0, 0.0, NONE, NONE); } return Found(h.t, h.barycentrics.x, h.barycentrics.y, inst, h.primitive_index);
 }
 
@@ -95,7 +142,10 @@ fn surface(inst: u32, prim: u32, u: f32, v: f32) -> Hit {
 const HF_BACK: u32 = 256u; const HF_CURVE: u32 = 512u;
 fn hit_of(f: Found, o: vec3<f32>, d: vec3<f32>, dp: f32) -> Hit {
   var h: Hit;
-  if (HAIR && (insts[f.inst].flags & INST_HAIR) != 0u) {
+  if (HAIR && (insts[f.inst].flags & INST_BALL) != 0u) { var i = insts[f.inst]; let at = i_point(&i, w_v3(i.tris + f.prim * 4u)); h.position = o + d * f.t; h.normal = r_norm_or(h.position - at, -d); h.ng = h.normal; h.instance = f.inst; h.prim = f.prim; }
+  else if (ROUND && (insts[f.inst].flags & INST_ROUND) != 0u) {
+    var i = insts[f.inst]; let c = segment(f.inst, f.prim); let lr = i_lvector(&i, d); let p = i_lpoint(&i, o) + lr * f.t; let q = p - catmull(c, f.u).xyz; h.position = i_point(&i, p); h.normal = i_normal(&i, select(q, -normalize(lr), all(q == vec3<f32>(0.0)))); h.ng = h.normal; h.u = f.u; h.dpdu = i_vector(&i, catmull_d(c, f.u).xyz); h.dpdv = cross(h.dpdu, h.normal); h.instance = f.inst; h.prim = f.prim; h.flags = HF_CURVE;
+  } else if (HAIR && (insts[f.inst].flags & INST_HAIR) != 0u) {
     var i = insts[f.inst]; let lo = i_lpoint(&i, o); let lr = i_lvector(&i, d); let ld = normalize(lr); let tan_ = catmull_d(segment(f.inst, f.prim), f.u).xyz; let t = r_norm_or(tan_, vec3<f32>(1.0, 0.0, 0.0)); let b = r_norm_or(cross(t, -ld), r_ortho(t).a);
     h.position = i_point(&i, lo + lr * f.t); h.normal = i_normal(&i, r_norm_or(b * f.v - r_norm(cross(t, b)) * r_sqrt(1.0 - f.v * f.v), -ld)); h.ng = -d; h.u = f.u; h.v = f.v; h.dpdu = i_vector(&i, tan_); h.dpdv = cross(h.dpdu, -d); h.instance = f.inst; h.prim = f.prim; h.flags = HF_CURVE;
   } else { h = surface(f.inst, f.prim, f.u, f.v); }

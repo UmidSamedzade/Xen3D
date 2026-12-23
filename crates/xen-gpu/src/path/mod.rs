@@ -28,12 +28,13 @@ pub use warm::{prepare, ready};
 #[derive(Clone, Copy, Debug)]
 struct Traits { hair: bool, catchers: bool, /// Lamps that light, or are shaded by, only some objects.
     links: bool, /// Light by its way, AOVs, Cryptomatte and others, see passes.wgsl.
-    passes: bool }
-impl Traits { const PLAIN: Self = Self { hair: true, catchers: true, links: false, passes: false }; }
+    passes: bool, /// Hair with a round section.
+    round: bool }
+impl Traits { const PLAIN: Self = Self { hair: true, catchers: true, links: false, passes: false, round: false }; }
 /// WGSL that every kernel starts with.
 fn prelude(t: Traits) -> String {
     let orders: Vec<String> = (0..256u32).filter(|i| { let d = [i & 3, i >> 2 & 3, i >> 4 & 3, i >> 6 & 3]; (0..4).all(|a| (0..a).all(|b| d[a] != d[b])) }).map(|i| format!("{i}u")).collect();
-    format!("enable wgpu_ray_query;\nenable wgpu_binding_array;\n{}\nconst HAIR: bool = {};\nconst CATCHERS: bool = {};\nconst LINKS: bool = {};\nconst PASSES: bool = {};\n{}\n{}\n{}\n{}\n", xen_shade::WGSL_TYPES, t.hair, t.catchers, t.links, t.passes, include_str!("common.wgsl").replace("ORDER_TABLE", &orders.join(", ")), include_str!("camera.wgsl"), include_str!("lights.wgsl"), include_str!("trace.wgsl"))
+    format!("enable wgpu_ray_query;\nenable wgpu_binding_array;\n{}\nconst HAIR: bool = {};\nconst CATCHERS: bool = {};\nconst LINKS: bool = {};\nconst PASSES: bool = {};\nconst ROUND: bool = {};\n{}\n{}\n{}\n{}\n", xen_shade::WGSL_TYPES, t.hair, t.catchers, t.links, t.passes, t.round, include_str!("common.wgsl").replace("ORDER_TABLE", &orders.join(", ")), include_str!("camera.wgsl"), include_str!("lights.wgsl"), include_str!("trace.wgsl"))
 }
 
 /// Node programs as WGSL, from `xen_shade`.
@@ -112,13 +113,12 @@ impl<'a> Engine<'a> {
     pub fn new(c: &'a Ctx, s: &Prepared, o: &RenderOptions, p: &Programs, set: Setup<'a>) -> Result<Self> {
         if !c.info.ray_query { return Err(XenError::unsupported(format!("path tracing on {}: it has no hardware ray queries under {}; use the CPU renderer (xen_render)", c.info.name, c.info.backend))); }
         let cannot = |what: &str| Err(XenError::unsupported(format!("{what} on the GPU; use the CPU renderer (xen_render)")));
-        if s.insts.iter().any(|i| matches!(&i.shape, xen_render::scene::Body::Balls(_)) || matches!(&i.shape, xen_render::scene::Body::Hair(h) if h.round)) { return cannot("point clouds and 3D curves"); }
         if !s.media.is_empty() { return cannot("volumes"); } if o.shutter.is_some() && (s.insts.iter().any(|i| i.track.is_some() || i.bend.is_some()) || s.camera.as_ref().is_some_and(|c| c.moves())) { return cannot("motion blur"); }
         let plan = Plan::new(o); let (rows, pairs, passes) = (plan.rows.len() as u64, plan.pairs() as u64 / 2, plan.any()); let many = rows + pairs;
         let Setup { area, want, record, only, bake } = set; let begin = std::time::Instant::now(); let mut scene = scene::upload(c, s, o, &p.entries, &p.data, bake)?; film::note("upload", begin);
         let lobes = s.shaders.iter().map(|h| h.program.info.max_closures).max().unwrap_or(1).clamp(1, xen_shade::MAX_CLOSURES as u32); let any = |b: u32| s.shaders.iter().any(|h| h.may(b)); let split = if s.catchers { 2 } else { 1 };
         let moving = |k: u32| s.shaders[k as usize].glow.is_none(); let rays = s.shaders.iter().any(|h| h.program.info.uses_ao || h.program.info.uses_bevel); let deep = any(has::BSSRDF);
-        let needs = Needs { aovs: if plan.rows.iter().any(|r| matches!(r, xen_render::Pass::Aov(_))) { o.aovs.len() as u32 } else { 0 }, ao: o.passes.contains(&xen_render::Pass::Ao), deep, layers: if s.see_through { o.transparent_bounces } else { 0 }, sky: s.sky.shader.is_some() && s.sky.constant.is_none(), lamps: s.solid_lamps.iter().any(|l| s.lamps[*l as usize].program.is_some()), lights: s.lamps.iter().any(|l| l.program.is_some()) || s.sky_pick.is_some() || s.glows.iter().any(|g| moving(s.insts[g.inst as usize].slot(g.prim).shader)), behind: s.catchers && !o.transparent_film, whole: false }; let needs = Needs { whole: !needs.lights && !needs.ao && needs.aovs == 0, ..needs };
+        let needs = Needs { aovs: if plan.rows.iter().any(|r| matches!(r, xen_render::Pass::Aov(_))) { o.aovs.len() as u32 } else { 0 }, ao: o.passes.contains(&xen_render::Pass::Ao) || o.fast_gi.is_some_and(|g| g.add), deep, layers: if s.see_through { o.transparent_bounces } else { 0 }, sky: s.sky.shader.is_some() && s.sky.constant.is_none(), lamps: s.solid_lamps.iter().any(|l| s.lamps[*l as usize].program.is_some()), lights: s.lamps.iter().any(|l| l.program.is_some()) || s.sky_pick.is_some() || s.glows.iter().any(|g| moving(s.insts[g.inst as usize].slot(g.prim).shader)), behind: s.catchers && !o.transparent_film, whole: false }; let needs = Needs { whole: !needs.lights && !needs.ao && needs.aovs == 0, ..needs };
         let data = record && o.passes.iter().any(|p| p.is_data()); let trail = if passes { many + 4 } else { 0 };
         // As many paths at once as memory allows, up to a million: more gives no more speed. Rays inside programs or skin make a step long, so then fewer.
         let plain = bake.is_some_and(|b| b.value.is_some()); let bare = plain && bake.is_some_and(|b| matches!(b.value, Some(0 | 1 | 5 | 10)));
@@ -140,7 +140,7 @@ impl<'a> Engine<'a> {
         let run = needs.sky || needs.lights || needs.lamps || !s.insts.is_empty();
         let wanted = |k: K| match k { K::value => plain, K::bake => bake.is_some(), K::start => bake.is_none(), K::shade | K::principled if bare && needs.layers == 0 && !needs.sky => false, K::behind => needs.behind, K::lamp => needs.lamps, K::ao => needs.ao, K::aov => needs.aovs > 0, K::scatter => needs.deep, K::shade => run, K::principled => p.pending > 0, K::bounce => needs.whole && !plain, K::surface | K::light | K::lobe | K::eval => !needs.whole && !plain, K::trace | K::sky if plain => false, _ => true };
         film::note("buffers", begin); // Kernels that meet no geometry have one form for all scenes, so that it is in the cache.
-        let sets = |o: &xen_render::path::Origin| o.lights != NO_SET || o.shades != NO_SET; let traits = Traits { hair: scene.hair, catchers: s.catchers, links: s.insts.iter().any(|i| sets(&i.origin)) || s.lamps.iter().any(|l| sets(&l.origin)), passes };
+        let sets = |o: &xen_render::path::Origin| o.lights != NO_SET || o.shades != NO_SET; let traits = Traits { hair: scene.hair, catchers: s.catchers, links: s.insts.iter().any(|i| sets(&i.origin)) || s.lamps.iter().any(|l| sets(&l.origin)), passes, round: s.insts.iter().any(|i| matches!(&i.shape, xen_render::scene::Body::Hair(h) if h.round)) };
         let pre = [prelude(Traits { links: traits.links, passes, ..Traits::PLAIN }), prelude(traits)]; let pipes: Vec<Option<ComputePipeline>> = K::ALL.par_iter().map(|&k| wanted(k).then(|| c.kernel(k.name(), &source(k, &pre[matches!(k, K::trace | K::behind | K::ao | K::shadow | K::scatter | K::shade | K::bake | K::value) as usize], record, p), if matches!(k, K::close | K::wave) { &close } else { &main }))).collect(); c.check()?; film::note("kernels", begin);
         let counts_back = c.empty("counts back", COUNTS, U::MAP_READ | U::COPY_DST)?; let suns = s.suns.iter().copied().filter(|l| s.lamps[*l as usize].program.is_some()).collect(); let [counts, pixels, film, fx, fc, done, fg, fp] = [10, 11, 12, 13, 14, 15, 19, 21].map(|k: usize| bufs[k].clone());
         Ok(Self { c, scene, pipes, needs, suns, state, sizes_group, sizes, counts, counts_back, pixels, film: [film, fx, fc, fg, done, fp], slots: (slots / split) as u32, steps: 0, ms: 0.0, points: bake, scratch: bufs, profile: if std::env::var_os("XEN_GPU_PROFILE").is_some() && c.features.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES) { Some(std::cell::RefCell::new(Profile { set: c.device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: 4096 }), resolve: c.empty("stamps", 32768, U::QUERY_RESOLVE | U::COPY_SRC)?, back: c.empty("stamps back", 32768, U::MAP_READ | U::COPY_DST)?, names: vec![], total: Default::default() })) } else { None } })

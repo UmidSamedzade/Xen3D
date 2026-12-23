@@ -11,7 +11,7 @@ fn h_quintic(xi: f32) -> f32 { var x = 0.25; for (var k = 0u; k < 10u; k++) { le
 fn h_cubic(x: f32, radius: f32) -> f32 { if (x >= radius) { return 0.0; } let k = 1.0 - x / radius; return k * k * k; }
 // Christensen and others: probe a disk along one of three axes and average the normals found (as Cycles).
 fn xen_bevel(h: ptr<function, Hit>, radius: f32, samples: u32) -> vec3<f32> {
-  if ((*h).instance == NONE || !(radius > 0.0) || samples == 0u || now.sharp < 8.0 || ((*h).flags & HF_CURVE) != 0u) { return (*h).normal; } var sum = vec3<f32>(0.0);
+  if ((*h).instance == NONE || !(radius > 0.0) || samples == 0u || now.sharp < 8.0 || ((*h).flags & HF_CURVE) != 0u || (insts[(*h).instance].flags & INST_HAIR) != 0u) { return (*h).normal; } var sum = vec3<f32>(0.0);
   for (var k = 0u; k < samples; k++) {
     let q = r_branch2(now.rng, D_BEVEL, k, samples); var pr = h_probe((*h).ng, q.x); let phi = R_TAU * pr.rest; let rr = h_quintic(q.y) * radius; let height = r_sqrt(radius * radius - rr * rr); let o = (*h).position + pr.a * height + (pr.b * cos(phi) + pr.c * sin(phi)) * rr; let c = h_cubic(rr, radius);
     var r = Ray(o, 0.0, -pr.a, 2.0 * height); var last = NONE;

@@ -25,7 +25,7 @@ pub struct Params {
     pub env_rows: u32, pub env_cols: u32, pub env_value: u32, pub env_w: u32, pub env_h: u32, pub env_total: f32, pub exposure: f32, pub threshold: f32,
     pub cam_world: [[f32; 4]; 4], pub cam_local: [[f32; 4]; 4], pub cam_window: [[f32; 4]; 4], pub cam_center: [f32; 2], pub cam_half: [f32; 2], pub cam_near: f32, pub cam_length: f32, pub cam_focus: f32, pub cam_aperture: f32,
     pub cam_blades: f32, pub cam_rotation: f32, pub cam_squeeze: f32, pub cam_kind: u32, pub cam_pano: [f32; 8], pub cam_dp: f32, pub cam_dd: f32, pub see_through: u32, pub local_count: u32, pub only: u32, pub slots: u32, pub lobes: u32, pub pending: u32,
-    pub clear_glass: f32, pub plan: u32, pub names: u32, pub views: u32,
+    pub clear_glass: f32, pub plan: u32, pub names: u32, pub views: u32, pub fast_bounces: u32, pub fast_add: u32, pub fast_distance: f32, pub fast_factor: f32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
@@ -89,9 +89,12 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
                 if !i.tri_slot.is_empty() { g.tri_slot = w.u(i.tri_slot.chunks(2).map(|c| c[0] as u32 | (*c.get(1).unwrap_or(&0) as u32) << 16)); }
                 debug_assert_eq!(q.count as usize, m.tris.len());
             }
-            Body::Balls(_) => return Err(XenError::unsupported("point clouds on the GPU")),
+            Body::Balls(b) => {
+                g.flags |= 4 | 64; g.tris = w.f(bytemuck::cast_slice(&b.at.iter().map(|v| v.to_array()).collect::<Vec<_>>())); let first = boxes.len() as u32;
+                for p in &b.at { let (c, r) = (p.truncate(), p.w.abs()); let (lo, hi) = if p.is_finite() { (c - r, c + r) } else { (Vec3::ZERO, Vec3::ZERO) }; boxes.push([lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]); } hair_blas.push((first, b.at.len() as u32)); blas_of.push((true, hair_blas.len() - 1));
+            }
             Body::Hair(h) => {
-                g.flags |= 4; g.tris = w.f(bytemuck::cast_slice(&h.segs.iter().flat_map(|s| s.0).map(|v| v.to_array()).collect::<Vec<[f32; 4]>>())); let st = i.strands.as_ref().ok_or_else(|| XenError::invalid("hair without strands"))?;
+                g.flags |= 4 | (h.round as u32) << 5; g.tris = w.f(bytemuck::cast_slice(&h.segs.iter().flat_map(|s| s.0).map(|v| v.to_array()).collect::<Vec<[f32; 4]>>())); let st = i.strands.as_ref().ok_or_else(|| XenError::invalid("hair without strands"))?;
                 if s.shaders.iter().any(|h| h.flat_hair()) { g.normals = w.f(&h.place.iter().flat_map(|&(k, n)| { let a = (st.offsets[k as usize] + n) as usize; [h.across[a], h.across[a + 1]] }).flat_map(|v| v.to_array()).collect::<Vec<f32>>()); }
                 // Strand, segment, segments of the strand, its length.
                 let len: Vec<(u32, f32)> = st.offsets.windows(2).map(|o| { let (a, b) = (o[0] as usize, o[1] as usize); ((b - a).max(2) as u32 - 1, st.points[a..b].windows(2).map(|w| w[0].distance(w[1])).sum()) }).collect();
@@ -106,7 +109,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
         let mut source = |src: &Source, w: &mut Pool| -> [u32; 12] {
             let mut r = [0u32; 12]; let v4 = |r: &mut [u32; 12], at: usize, v: Vec4| for (k, x) in v.to_array().iter().enumerate() { r[at + k] = x.to_bits(); };
             match src {
-                Source::Const(v) => v4(&mut r, 4, *v), Source::Hair => r[0] = 5, Source::Ball | Source::BallRandom => {} Source::RootUv => r[0] = 6,
+                Source::Const(v) => v4(&mut r, 4, *v), Source::Hair => r[0] = 5, Source::Ball => r[0] = 8, Source::BallRandom => r[0] = 9, Source::RootUv => r[0] = 6,
                 Source::Uv(k) => { let (at, n) = *attrs.entry((mesh, *k, false)).or_insert_with(|| { let d = &m.attributes[*k].data; numbers(d, 0..d.len(), w) }); r[..3].copy_from_slice(&[1, n, at]); }
                 Source::Mesh(k, d) => {
                     let edge = *d == Domain::Edge; let (at, n) = *attrs.entry((mesh, *k, edge)).or_insert_with(|| { let a = &m.attributes[*k].data; if edge { numbers(a, (0..m.corner_vert.len()).map(|c| element(m, Domain::Edge, c as u32, 0)), w) } else { numbers(a, 0..a.len(), w) } });
@@ -190,6 +193,7 @@ fn options(p: &mut Params, s: &Prepared, o: &RenderOptions) {
     (p.clamp_direct, p.clamp_indirect, p.blur_glossy, p.ao_distance, p.exposure) = (o.clamp_direct, o.clamp_indirect, o.blur_glossy, o.ao_distance, o.exposure); p.transparent_film = o.transparent_film as u32; p.clear_glass = o.transparent_glass.map_or(-1.0, |r| r.powi(4)); p.catchers = s.catchers as u32; p.see_through = s.see_through as u32;
     p.sky_shader = s.sky.shader.unwrap_or(NONE); p.sky_visible = if s.sky.shader.is_some() { s.sky.visible } else { 0 }; if let Some(k) = s.sky.constant { p.sky_constant = 1; p.sky_color = k.to_array(); }
     if s.sky.shader.is_none() { p.sky_constant = 1; }
+    p.fast_bounces = NONE; if let Some(g) = o.fast_gi { (p.fast_bounces, p.fast_add, p.fast_distance, p.fast_factor) = (if g.add { NONE } else { g.bounces }, g.add as u32, inf(g.distance), g.factor); }
     let Some(c) = &s.camera else { return }; let i = &s.camera_info; (p.cam_world, p.cam_local, p.cam_window) = (i.to_world.to_cols_array_2d(), i.to_camera.to_cols_array_2d(), i.to_window.to_cols_array_2d());
     (p.cam_center, p.cam_half, p.cam_near, p.cam_length, p.cam_focus, p.cam_aperture, p.cam_blades, p.cam_rotation, p.cam_squeeze) = (c.center.to_array(), c.half.to_array(), c.near, inf(c.length), c.focus, c.aperture, c.blades, c.rotation, c.squeeze);
     (p.cam_dp, p.cam_dd) = if matches!(c.kind, Kind::Orthographic) { (c.pixel, 0.0) } else { (0.0, c.pixel) }; let q = &mut p.cam_pano;

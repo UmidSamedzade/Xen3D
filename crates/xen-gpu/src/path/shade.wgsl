@@ -19,7 +19,7 @@
   }
   let s = shaders[k]; if (h.instance != NONE) { var i = insts[h.instance]; now.sources = words[slot_of(&i, h.prim) + 1u]; if (go.mode == M_AOV) { let a = words[now.sources - 1u - go.arg]; if (a != NONE) { now.sources = a; } } now.attribute_base = s.bases.z; if ((s.flags & SH_BUMP_CORRECTION) != 0u) { h.flags |= 1024u; } }
   var c = closures_new(slot, h.normal); var seen = h;
-  if (HAIR && (s.flags & SH_FLAT_HAIR) != 0u && h.instance != NONE) { var i = insts[h.instance]; if ((i.flags & INST_HAIR) != 0u) { let a = i.normals + h.prim * 6u; seen.ng = i_normal(&i, mix(w_v3(a), w_v3(a + 3u), h.u)); } }
+  if (HAIR && (s.flags & SH_FLAT_HAIR) != 0u && h.instance != NONE) { var i = insts[h.instance]; if ((i.flags & (INST_HAIR | INST_BALL)) == INST_HAIR) { let a = i.normals + h.prim * 6u; seen.ng = i_normal(&i, mix(w_v3(a), w_v3(a + 3u), h.u)); } }
   xen_eval(s.function, s.bases, &seen, &c); closures_done(slot, &h, &c);
 }
 // For a sampled point: a spherical lamp's own normal; the disk lamps face the point they light.
