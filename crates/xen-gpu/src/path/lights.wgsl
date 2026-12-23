@@ -140,10 +140,10 @@ fn node_span(i: u32, p: vec3<f32>, n: vec3<f32>, through: bool) -> vec2<f32> {
   let q = nodes[i]; let c = (q.lo + q.hi) * 0.5; let half_ = (q.hi - q.lo) * 0.5; let to = c - p; let r2 = dot(half_, half_); let d2 = dot(to, to);
   if (!through && dot(n, to) + dot(abs(n), half_) <= 0.0) { return vec2<f32>(0.0); }
   let w = to / max(sqrt(d2), 1e-38); var cu = -1.0; var su = 0.0; if (d2 > r2) { let s2 = r2 / d2; cu = r_sqrt(1.0 - s2); su = sqrt(s2); } var sr = su; if (cu < 0.0) { sr = 1.0; }
-  var ci = dot(n, w); if (through) { ci = abs(ci); } let si = r_sqrt(1.0 - ci * ci); let inc = node_rise(ci, sr);
+  var ci = dot(n, w); if (through) { ci = abs(ci); } let si = r_sqrt(1.0 - ci * ci); var inc = node_rise(ci, sr); if (i == 0u) { inc = 1.0; if (ci < cu) { inc = max(ci * cu + si * su, 0.0); } }
   let ct = clamp(dot(q.axis, -w), -1.0, 1.0); let st = r_sqrt(1.0 - ct * ct); var a = 1.0; if (ct < cu) { a = ct * cu + st * su; }
   var out = 1.0; if (!(ct >= cu || a >= q.cos)) { let k = a * q.cos + r_sqrt(1.0 - a * a) * q.sin; if (q.spread + q.falloff < R_PI && a <= cos(q.spread + q.falloff)) { return vec2<f32>(0.0); } out = max(k, 0.0); }
-  if (out != 0.0 && q.falloff >= R_PI * 0.5 - 1e-4) { if (ct >= q.cos) { out = 1.0; } else { let m = min(node_rise(ct, sr), 1.0); out = min(m * q.cos + r_sqrt(1.0 - m * m) * q.sin, out); } }
+  if (i != 0u && out != 0.0 && q.falloff >= R_PI * 0.5 - 1e-4) { if (ct >= q.cos) { out = 1.0; } else { let m = min(node_rise(ct, sr), 1.0); out = min(m * q.cos + r_sqrt(1.0 - m * m) * q.sin, out); } }
   var low = ct * cu - st * su; if (q.falloff < q.spread || ct < 0.0 || cu < 0.0 || low < cos(q.falloff - q.spread)) { low = 0.0; } else { low = max(low * q.cos - r_sqrt(1.0 - low * low) * q.sin, 0.0) * max(ci * cu - si * su, 0.0); }
   let k = q.power / max(max(d2, r2 * 0.25), 1e-20); return vec2<f32>(k * (inc + 1e-3) * (out + 1e-3), k * low);
 }

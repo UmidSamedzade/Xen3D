@@ -252,7 +252,8 @@ impl Prepared {
         }
         if let Some(m) = &self.sky.map { self.sky_pick = Some(distant.len()); // Pi times the mean radiance; `total` still holds the sine of the map's rows.
             distant.push(Distant { irradiance: m.total * std::f32::consts::PI * std::f32::consts::FRAC_PI_2, dir: None, angle: 0.0 }); }
-        self.lights = LightTree::new(&em, distant);
+        // The whole power of round lamps is four times what `Lamp::power` says.
+        let more: f32 = self.lamps.iter().filter(|l| matches!(l.shape, Shape::Point { .. } | Shape::Spot { .. })).map(|l| 3.0 * l.power()).sum(); self.lights = LightTree::new(&em, distant); if let Some(n) = self.lights.nodes.first_mut() { n.e.power += more; }
     }
 
     /// The nearest thing that rays of the kinds in `visible` can meet; `skip` is the (instance, triangle) the ray starts on.

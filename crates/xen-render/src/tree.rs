@@ -65,11 +65,12 @@ impl LightTree {
         let q = &self.nodes[i]; let b = &q.e.bounds; let c = b.center(); let half = (b.hi - b.lo) * 0.5; let to = c - p; let r2 = half.length_squared(); let d2 = to.length_squared();
         if !through && n.dot(to) + n.abs().dot(half) <= 0.0 { return (0.0, 0.0); }
         let (w, _) = safe_normalize_len(to); let (cu, su) = if d2 <= r2 { (-1.0, 0.0) } else { let s2 = r2 / d2; (safe_sqrt(1.0 - s2), s2.sqrt()) };
-        let sr = if cu < 0.0 { 1.0 } else { su };
+        // The root is only weighed against the sky and suns, as Cycles does: clamped light shows that share. Between lamps closer estimates give less noise.
+        let root = i == 0; let sr = if cu < 0.0 { 1.0 } else { su };
         // Without a normal (inside a volume) light counts from every side.
-        let bare = n == Vec3::ZERO; let ci = if bare { 1.0 } else if through { n.dot(w).abs() } else { n.dot(w) }; let si = safe_sqrt(1.0 - ci * ci); let inc = if bare { 1.0 } else { rise(ci, sr) };
+        let bare = n == Vec3::ZERO; let ci = if bare { 1.0 } else if through { n.dot(w).abs() } else { n.dot(w) }; let si = safe_sqrt(1.0 - ci * ci); let inc = if bare { 1.0 } else if root { if ci >= cu { 1.0 } else { (ci * cu + si * su).max(0.0) } } else { rise(ci, sr) };
         let ct = q.e.axis.dot(-w).clamp(-1.0, 1.0); let st = safe_sqrt(1.0 - ct * ct); let a = if ct >= cu { 1.0 } else { ct * cu + st * su }; let edge = q.e.spread + q.e.falloff;
-        let out = if ct >= cu || a >= q.cos { 1.0 } else { let k = a * q.cos + safe_sqrt(1.0 - a * a) * q.sin; if edge < PI && a <= edge.cos() { return (0.0, 0.0); } k.max(0.0) }; let out = if out == 0.0 || q.e.falloff < std::f32::consts::FRAC_PI_2 - 1e-4 { out } else if ct >= q.cos { 1.0 } else { let m = rise(ct, sr).min(1.0); (m * q.cos + safe_sqrt(1.0 - m * m) * q.sin).min(out) };
+        let out = if ct >= cu || a >= q.cos { 1.0 } else { let k = a * q.cos + safe_sqrt(1.0 - a * a) * q.sin; if edge < PI && a <= edge.cos() { return (0.0, 0.0); } k.max(0.0) }; let out = if root || out == 0.0 || q.e.falloff < std::f32::consts::FRAC_PI_2 - 1e-4 { out } else if ct >= q.cos { 1.0 } else { let m = rise(ct, sr).min(1.0); (m * q.cos + safe_sqrt(1.0 - m * m) * q.sin).min(out) };
         let low = ct * cu - st * su; let low = if q.e.falloff < q.e.spread || ct < 0.0 || cu < 0.0 || low < (q.e.falloff - q.e.spread).cos() { 0.0 } else { (low * q.cos - safe_sqrt(1.0 - low * low) * q.sin).max(0.0) * if bare { 1.0 } else { (ci * cu - si * su).max(0.0) } };
         // Never quite zero at grazing angles: the bound is what matters there.
         let k = q.e.power / d2.max(r2 * 0.25).max(1e-20); (k * (inc + 1e-3) * (out + 1e-3), k * low)
