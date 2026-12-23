@@ -265,7 +265,8 @@ def intersect(a: Mesh, *others: Mesh) -> Mesh: "What they have in common."; retu
 def fuse(a: Mesh, *others: Mesh, radius: float, segments: int | None = None) -> Mesh:
     """All of them as one closed skin with a soft fillet of `radius` in every corner where they meet: a spout or a handle on a body, a boss on a plate.
     The fillet is as wide as asked however small the faces beside it are (where `bevel` would clamp). For a hollow thing fuse the solid outsides first,
-    then `cut` the insides away, so that the wall keeps its thickness. Shaded smooth."""
+    then `cut` the insides away, so that the wall keeps its thickness. Shaded smooth. Where the radius does not fit it comes out smaller, with a warning;
+    where the fillet would run over a rounded or sharp rim of a part, or the parts meet at a very flat angle, there is an error: blend `xen3d.sdf` shapes there."""
     if not radius > 0: raise Error('fuse: the radius must be above 0; without a fillet use union')
     if not others: raise Error('fuse needs two meshes or more')
     for b in others: a = _fuse(a, b, float(radius), segments)
@@ -297,7 +298,7 @@ def _fuse(a, b, r, segments):
     if sum(map(len, loops)) != len(seam): raise Error('fuse: the line where the parts meet is not closed: they touch along a face or an edge. Let one reach clearly into the other')
     loops = [P[l] for l in loops]; plain = facts(u)['volume']
     ways = (.45, 0.0, 1, True), (.36, .5, 1, True), (.55, .25, 1, True), (.45, .3, .3, False), (.27, .3, 0, False)  # how far apart and from where on, how far onto the round surface, with skirts or without
-    for q, tries in ((r, 5), (r * .75, 2), (r * .5, 1)):
+    for q, tries in ((r, 5), (r * .75, 1), (r * .5, 1)):
         for step, shift, lift, skirts in ways[:tries]:
             try: m = _band(u, [_roll(l, trees, q, step, shift) for l in loops], q, segments, plain, lift, skirts)
             except Error as e: why = why or e; continue
@@ -308,27 +309,28 @@ class _Skin:
     "The nearest place of a solid's surface to a point, the shading normal there and the distance; `flat` is then the face's own normal."
     def __init__(self, mesh):
         t = triangulate(smooth(mesh, 50)); k = np.linalg.norm(normals(t), axis=1) > .5; t = t if k.all() else delete_faces(t, ~k); self.t = X.BVHTree._of(t); self.p = verts(t).astype('f8')[np.asarray(X.mesh_array(t, 'l.vertex_index')).reshape(-1, 3)]; self.n = np.array(X.mesh_array(t, 'l.normal'), 'f8').reshape(-1, 3, 3)
+        p, n = self.p, self.n; u, v = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]; x, y, z = (u * u).sum(1), (u * v).sum(1), (v * v).sum(1); k = np.maximum(x * z - y * y, 1e-40)[:, None]; F = normals(t).astype('f8')[:, None]
+        self.g = np.stack([p[:, 0], (u * z[:, None] - v * y[:, None]) / k, (v * x[:, None] - u * y[:, None]) / k, n[:, 0], n[:, 1] - n[:, 0], n[:, 2] - n[:, 0]], 1).reshape(-1, 18).tolist(); self.level = ((n * F).sum(2).min(1) > .99998).tolist()
     def __call__(self, c):
-        q, n, i, d = self.t.find_nearest(c); q = np.asarray(q, 'f8'); self.flat = np.asarray(n, 'f8'); self.i = i; a, b, e = self.p[i]; u, v, w = b - a, e - a, q - a; x, y, z, f, g = u @ u, u @ v, v @ v, w @ u, w @ v; k = max(x * z - y * y, 1e-40); s, t = (z * f - y * g) / k, (x * g - y * f) / k
-        n = self.n[i]; self.even = float((n @ self.flat).min()) > .99998
-        n = n[0] * (1 - s - t) + n[1] * s + n[2] * t; return q, n / max(math.sqrt(n @ n), 1e-30), d
+        q, n, i, d = self.t.find_nearest(c); x, y, z = q; self.flat = np.array((n[0], n[1], n[2])); self.i = i; self.even = self.level[i]; a, b, e, ux, uy, uz, vx, vy, vz, nx, ny, nz, px, py, pz, qx, qy, qz = self.g[i]; a, b, e = x - a, y - b, z - e
+        s = a * ux + b * uy + e * uz; t = a * vx + b * vy + e * vz; nx += px * s + qx * t; ny += py * s + qy * t; nz += pz * s + qz * t; k = 1 / max(math.sqrt(nx * nx + ny * ny + nz * nz), 1e-30); return np.array((x, y, z)), np.array((nx * k, ny * k, nz * k)), d
     def rise(self, c):
         "From a place on the surface to the round one that its shading stands for, and whether the face there is a flat one."
         q, _, _ = self(c); p, n = self.p[self.i], self.n[self.i]; k = np.linalg.solve(np.array([p[1] - p[0], p[2] - p[0], self.flat]).T, q - p[0]); w = 1 - k[0] - k[1], k[0], k[1]; return .5 * sum(f * ((x - q) @ m) * m for f, x, m in zip(w, p, n)), self.even
 def _roll(l, trees, r, step, shift=0.0):
     "The path of a ball of radius r along a closed seam, touching both sides: per place the seam point, the ball's middle, where it touches and the directions from there to the middle."
     def near(t, c):  # as if the surface were as round as it is shaded: the place whose shading normal points at c
-        q, n, d = t(c); v = c - q; k = float(np.linalg.norm(v)); s = 1.0 if v @ t.flat >= 0 else -1.0
+        q, n, d = t(c); v = c - q; k = math.sqrt(v @ v); s = 1.0 if v @ t.flat >= 0 else -1.0
         if k < r * 1e-4: return q, 0.0, n
-        g = v * s / k; q0 = q; off = v - n * (v @ n); w = float(np.linalg.norm(off)) / k
+        g = v * s / k; q0 = q; off = v - n * (v @ n); w = math.sqrt(off @ off) / k
         if w < 1e-3 or w > .8: return q, k * s, g
         f = .3
         for _ in range(12):
-            y, ny, _ = t(q + off * f); vy = c - y; ky = float(np.linalg.norm(vy)); oy = vy - ny * (vy @ ny); wy = float(np.linalg.norm(oy)) / ky
+            y, ny, _ = t(q + off * f); vy = c - y; ky = math.sqrt(vy @ vy); oy = vy - ny * (vy @ ny); wy = math.sqrt(oy @ oy) / ky
             if wy < w: a, e = float(off @ off), float(oy @ off); q, off, k, w = y, oy, ky, wy; f = min(max(f * a / max(a - e, a * .1), .02), 2.0)
             else: f *= .4
             if w < 1e-3: break
-        return (q, k * s, (c - q) * s / k) if w < .02 else (q0, float(np.linalg.norm(v)) * s, g)
+        return (q, k * s, (c - q) * s / k) if w < .02 else (q0, math.sqrt(v @ v) * s, g)
     ta, tb = trees; unit = lambda v: v / max(float(np.linalg.norm(v)), 1e-30)
     def rest(x, t, c=None):
         na, nb = near(ta, x)[2], near(tb, x)[2]; best = None
