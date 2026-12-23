@@ -1,6 +1,6 @@
 // The only kernel that is made for a scene: runs the node programs of whatever a queue holds.
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var p = paths[slot]; var h: Hit; var k = P.sky_shader; now = Now(p.rng, false, 0.0, NONE, 0u);
+  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var p = paths[slot]; ray_time = time_of(&p); var h: Hit; var k = P.sky_shader; now = Now(p.rng, false, 0.0, NONE, 0u);
   switch (go.mode) {
     case M_SURFACE: {
       let f = founds[slot]; let deep = p_has(&p, F_SCATTERED); h = hit_of(f, p.o, p.d, p.dp + select(f.t * P.cam_dd, 0.0, deep)); if (deep) { h.ray_length = 0.0; } p_mark(&p, &h); k = shader_at(f.inst, f.prim); now.live = true; now.sharp = p.min_pdf;
@@ -17,9 +17,9 @@
     case M_SUN: { var l = lamps[go.arg]; k = l.shader; h = lamp_point(&p, &l, go.arg, p.d, -p.d, p.d, 3.4028234e38); }
     default: { h = sky_point(&p, p.d, P.cam_dd); }
   }
-  let s = shaders[k]; if (h.instance != NONE) { var i = insts[h.instance]; now.sources = words[slot_of(&i, h.prim) + 1u]; if (go.mode == M_AOV) { let a = words[now.sources - 1u - go.arg]; if (a != NONE) { now.sources = a; } } now.attribute_base = s.bases.z; if ((s.flags & SH_BUMP_CORRECTION) != 0u) { h.flags |= 1024u; } }
+  let s = shaders[k]; if (h.instance != NONE) { var i = inst_of(h.instance); now.sources = words[slot_of(&i, h.prim) + 1u]; if (go.mode == M_AOV) { let a = words[now.sources - 1u - go.arg]; if (a != NONE) { now.sources = a; } } now.attribute_base = s.bases.z; if ((s.flags & SH_BUMP_CORRECTION) != 0u) { h.flags |= 1024u; } }
   var c = closures_new(slot, h.normal); var seen = h;
-  if (HAIR && (s.flags & SH_FLAT_HAIR) != 0u && h.instance != NONE) { var i = insts[h.instance]; if ((i.flags & (INST_HAIR | INST_BALL)) == INST_HAIR) { let a = i.normals + h.prim * 6u; seen.ng = i_normal(&i, mix(w_v3(a), w_v3(a + 3u), h.u)); } }
+  if (HAIR && (s.flags & SH_FLAT_HAIR) != 0u && h.instance != NONE) { var i = inst_of(h.instance); if ((i.flags & (INST_HAIR | INST_BALL)) == INST_HAIR) { let a = i.normals + h.prim * 6u; seen.ng = i_normal(&i, mix(w_v3(a), w_v3(a + 3u), h.u)); } }
   xen_eval(s.function, s.bases, &seen, &c); closures_done(slot, &h, &c);
 }
 // For a sampled point: a spherical lamp's own normal; the disk lamps face the point they light.

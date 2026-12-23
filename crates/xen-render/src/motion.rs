@@ -26,6 +26,12 @@ impl Track {
     pub fn new(times: &[f32], m: &[Mat4]) -> Option<Self> {
         if times.len() < 2 || times.len() != m.len() || m.iter().any(|m| !m.is_finite()) { return None; } let mut parts: Vec<Parts> = m.iter().map(Parts::new).collect(); for i in 1..parts.len() { if parts[i].turn.dot(parts[i - 1].turn) < 0.0 { parts[i].turn = -parts[i].turn; } } Some(Self { times: times.to_vec(), parts })
     }
+    /// Each key as numbers: turn (x, y, z, w), place, and the rest of the matrix by columns.
+    pub fn numbers(&self) -> Vec<[f32; 16]> { self.parts.iter().map(|p| { let mut o = [0.0; 16]; o[..4].copy_from_slice(&p.turn.to_array()); o[4..7].copy_from_slice(&p.at.to_array()); o[7..].copy_from_slice(&p.rest.to_cols_array()); o }) .collect() }
+    /// Moments close enough together that nothing turns by more than a tenth between two; with the largest turn.
+    pub fn moments(&self) -> (Vec<f32>, f32) {
+        let mut v = vec![]; let mut most = 0.0f32; for (w, t) in self.parts.windows(2).zip(self.times.windows(2)) { let turn = 2.0 * w[0].turn.dot(w[1].turn).abs().min(1.0).acos(); let n = (turn / 0.1).ceil().clamp(1.0, 64.0); most = most.max(turn / n); v.extend((0..n as usize).map(|k| t[0] + (t[1] - t[0]) * k as f32 / n)); } v.extend(self.times.last()); (v, most)
+    }
     pub fn matrix(&self, t: f32) -> Affine3A { let (i, k) = at(&self.times, t); self.parts[i].blend(&self.parts[i + 1], k) }
     /// Everywhere a box gets to.
     pub fn sweep(&self, b: &Aabb) -> Aabb {

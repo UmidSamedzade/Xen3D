@@ -58,6 +58,11 @@ fn k_microfacet(k: u32) -> bool { return k >= 10u && k <= 17u; }
 fn k_transmission(k: u32) -> bool { return k == 11u || k == 14u || k == 16u || k == 21u; }
 fn k_glass(k: u32) -> bool { return k == 12u || k == 15u || k == 22u || k == 23u; }
 
+// The moment of a path: always the same for its pixel and sample.
+fn time_of(p: ptr<function, Path>) -> f32 {
+  if (!MOTION || P.moving == 0u) { return 0.0; } let y = P.origin.y + (*p).pixel / P.window.x; var t = r_get1(r_pixel_rng(P.origin.x + (*p).pixel % P.window.x, y, (*p).sample), D_TIME);
+  if (P.rolling >= 0.0) { let row = 1.0 - f32(y) / f32(P.size.y); if (P.rolling != 0.0) { t = (t - 0.5) * P.rolling + (row - 0.5) * (1.0 - P.rolling) + 0.5; } else { t = row; } } return P.opens + (P.closes - P.opens) * t;
+}
 fn p_has(p: ptr<function, Path>, f: u32) -> bool { return ((*p).flags & f) != 0u; }
 fn p_sight(p: ptr<function, Path>) -> u32 { var v = (*p).see; if ((v & SEE_TRANSMIT) != 0u) { v &= ~(SEE_DIFFUSE | SEE_GLOSSY); } if (p_has(p, F_CATCHER_PASS)) { v <<= CATCHER_SHIFT; } return v; }
 // Whether a lamp or the sky that only the kinds of rays in `mask` see shows on this path.

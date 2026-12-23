@@ -27,11 +27,11 @@ fn room(b: &mut Builder, m: Id<Material>) {
     let w = b.doc.new_world("World"); let t = &mut b.doc.worlds.get_mut(w).unwrap().tree; t.nodes["Background"].set_input("Color", col(0.3, 0.4, 0.6)).unwrap(); t.nodes["Background"].set_input("Strength", 0.5).unwrap(); b.doc.scene.world = Some(w);
 }
 fn options(n: u32) -> RenderOptions { RenderOptions { width: 240, height: 160, samples: n, adaptive_threshold: None, denoise: false, passes: vec![Pass::Combined, Pass::Depth, Pass::Normal, Pass::Albedo, Pass::Uv, Pass::Position, Pass::Emission, Pass::Ao, Pass::ObjectId, Pass::MaterialId], ..Default::default() } }
-/// Renders with both and compares: within 2 % everywhere on average, brightness within 1 %.
+/// Renders with both and compares: within 0.2 % everywhere on average, brightness within 0.1 %. Both draw the same random numbers, so more is a fault, not noise.
 fn same(name: &str, s: &EvalScene, o: &RenderOptions) -> String {
     let t = std::time::Instant::now(); let g = crate::render(s, o, &|_| true).unwrap_or_else(|e| panic!("{name}: {e}")); let tg = t.elapsed(); let t = std::time::Instant::now(); let k = xen_render::render(s, o, &|_| true).unwrap(); let tk = t.elapsed(); let mut bad = String::new(); let mut worst = (0.0, String::new());
     for (q, v) in &g.passes { let (e, r) = error(v, &k.passes[q], o.width as usize); if e > worst.0 { worst = (e, format!("{q:?}")); }
-        if e > 0.02 || (r - 1.0).abs() > 0.01 { bad += &format!(" {q:?} e {e:.4} b {r:.4}"); } }
+        if e > 0.002 || (r - 1.0).abs() > 0.001 { bad += &format!(" {q:?} e {e:.4} b {r:.4}"); } }
     let (a, b) = (&g.passes[&Pass::Combined], &k.passes[&Pass::Combined]); let near = a.iter().zip(b).filter(|(a, b)| (0..4).all(|j| (a[j] - b[j]).abs() <= 0.02 * (b[j] + 0.01))).count() as f32 / a.len() as f32; let (e, r) = error(a, b, o.width as usize);
     println!("SAME {name:<14} error {e:.2e} brightness {r:.6}, {:5.1} % of pixels equal, worst {} {:.2e}; gpu {tg:.2?} cpu {tk:.2?}{}", near * 100.0, worst.1, worst.0, if bad.is_empty() { String::new() } else { format!("  BAD{bad}") });
     let (px, sw, sh) = sheet(&[show(a), show(b)], o.width, o.height, 2); save(&format!("same_{name}.png"), &px, sw, sh); if bad.is_empty() { bad } else { format!("{name}:{bad}\n") }
@@ -126,6 +126,25 @@ fn round_things_and_fast_gi_match() {
     differ("points", &balls(true), &o, &balls(false), &o);
     use xen_render::options::FastGi; let quick = |add| RenderOptions { fast_gi: Some(FastGi { add, bounces: 1, distance: 2.0, factor: 0.8 }), ao_distance: 2.0, ..o.clone() }; let s = stage(film); for add in [true, false] { differ("fast GI", &s, &quick(add), &s, &o); }
     all(vec![("round_hair", fur(true, false), o.clone()), ("round_see_through", fur(true, true), o.clone()), ("flat_hair", fur(false, false), o.clone()), ("points", balls(true), o.clone()), ("fast_gi_replace", stage(film), quick(false)), ("fast_gi_add", stage(film), quick(true)), ("fast_gi_add_plain", stage(film), RenderOptions { passes: vec![Pass::Combined], ..quick(true) })]);
+}
+
+/// Things that move, turn, bend and mirror under an open shutter, hair and points among them, and a camera that turns; rows read one after the other.
+#[test]
+fn motion_blur_matches() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } use std::sync::Arc; use xen_core::block::Motion; let o = RenderOptions { shutter: Some([-0.25, 0.25]), ..options(64) }; let still = RenderOptions { shutter: None, ..o.clone() }; let w = o.width as usize;
+    let times = vec![-0.25f32, 0.0, 0.25]; let turn = |s: &mut EvalScene, n: usize, by: Mat4| { let m = s.instances[n].matrix; s.instances[n].more.motion = Some(Arc::new(Motion { times: times.clone(), matrices: vec![m * by.inverse(), m, m * by], positions: vec![] })); };
+    let bend = |s: &mut EvalScene, n: usize| { let p = s.instances[n].mesh.positions.clone(); let at = |k: f32| Arc::new(p.iter().map(|v| *v + Vec3::new(v.z * 0.5 * k, 0.0, 0.3 * k * v.x)).collect::<Vec<_>>()); s.instances[n].more.motion = Some(Arc::new(Motion { times: times.clone(), matrices: vec![], positions: vec![at(-1.0), at(0.0), at(1.0)] })); };
+    let film = |b: &mut Builder| b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2)), ("Roughness", 0.3.into())]); let make = || stage(film);
+    let mut list: Vec<(&str, EvalScene, RenderOptions)> = vec![];
+    { let mut s = make(); turn(&mut s, 1, Mat4::from_translation(Vec3::new(0.3, 0.0, 0.1))); turn(&mut s, 2, Mat4::from_rotation_z(0.9)); list.push(("blur_objects", s, o.clone())); }
+    { let mut s = make(); bend(&mut s, 2); let m = s.instances[1].matrix * Mat4::from_scale(Vec3::new(-1.0, 0.8, 1.0)); s.instances[1].matrix = m; turn(&mut s, 1, Mat4::from_rotation_y(0.6)); list.push(("blur_bend_mirror", s, o.clone())); }
+    { let mut s = make(); turn(&mut s, 3, Mat4::from_rotation_x(0.8) * Mat4::from_translation(Vec3::X * 0.2)); list.push(("blur_glow", s, o.clone())); }
+    { let mut s = make(); let c = s.camera.as_mut().unwrap(); let m = c.matrix; c.motion = Some(Motion { times: times.clone(), matrices: vec![m * Mat4::from_rotation_y(0.04), m, m * Mat4::from_rotation_y(-0.04)], positions: vec![] }); list.push(("blur_camera", s.clone(), o.clone())); turn(&mut s, 1, Mat4::from_translation(Vec3::new(0.3, 0.0, 0.1))); list.push(("blur_rolling", s, RenderOptions { rolling_shutter: Some(0.2), ..o.clone() })); }
+    { let mut s = stage(|b| b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2)), ("Subsurface Weight", 0.7.into()), ("Subsurface Scale", 0.3.into()), ("Alpha", 0.6.into())])); turn(&mut s, 1, Mat4::from_translation(Vec3::new(0.3, 0.0, 0.1))); turn(&mut s, 2, Mat4::from_rotation_z(0.5)); list.push(("blur_skin", s, o.clone())); }
+    { let mut b = Builder::new(); let m = film(&mut b); room(&mut b, m); let (mut points, mut offsets, mut radii) = (vec![], vec![0u32], vec![]); for k in 0..40 { let a = k as f32 * 2.4; let r = 0.15 * (k as f32).sqrt(); for j in 0..4 { let t = j as f32 / 3.0; points.push(Vec3::new(r * a.cos(), r * a.sin(), 0.9 + 1.2 * t)); radii.push(0.05 * (1.0 - 0.8 * t)); } offsets.push(points.len() as u32); }
+      let id = b.inst[1].0; b.strands.push((id, Strands { points, offsets, radii, material: Some(m), root_uv: vec![] })); let mut s = b.build(); turn(&mut s, 1, Mat4::from_rotation_y(0.3)); let at: Vec<Vec3> = (0..200).map(|k| { let a = k as f32 * 2.4; Vec3::new(a.cos() * 0.07 * (k as f32).sqrt(), a.sin() * 0.07 * (k as f32).sqrt(), 1.1) }).collect(); let mut p = Mesh::from_polygons("points", at, &[], Vec::<Vec<u32>>::new()).unwrap(); p.set_attr("radius", Domain::Point, AttrData::Float(vec![0.06; 200])).unwrap(); s.instances[2].more.points = Some(Arc::new(p)); turn(&mut s, 2, Mat4::from_rotation_z(0.4)); list.push(("blur_hair_points", s, o.clone())); }
+    for (n, s, x) in &list { let f = |o| xen_render::render(s, o, &|_| true).unwrap().passes[&Pass::Combined].clone(); let e = error(&f(x), &f(&still), w).0; assert!(e > 0.002, "{n} changes nothing: {e}"); }
+    all(list);
 }
 
 /// Every other pass: light by its way, groups, AOVs, mist, motion, Cryptomatte and what the denoiser is given. Pixel by pixel, all channels.

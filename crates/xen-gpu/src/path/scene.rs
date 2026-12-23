@@ -1,12 +1,15 @@
 //! `xen_render`'s prepared scene in video memory: one pool of words, tables, lights, textures and acceleration structures.
 use crate::ctx::Ctx;
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 use std::{collections::HashMap, sync::Arc};
 use wgpu::BufferUsages as U;
 use xen_core::{AttrData, Domain, Mesh, Result, Vec3, Vec4, XenError};
-use xen_render::{Pass, RenderOptions, camera::{Kind, Pano}, geom::{Geom, Source, element, value}, light::Shape, rng, scene::{Body, NONE, Prepared, see}};
+use xen_render::{Pass, RenderOptions, camera::{Kind, Pano}, geom::{Geom, Source, element, value}, light::Shape, motion::{Shapes, Track}, rng, scene::{Body, NONE, Prepared, see}};
 use xen_shade::{Extension, Interpolation, has, texture::TexturePixels, wgsl::Entry};
 
+/// Flag of objects that move while the shutter is open.
+const MOVES: u32 = 128;
 /// Marks objects that rays kept to one object (subsurface, bevel) are asked of.
 const LOCAL: u32 = 64;
 /// Mask bit of the objects a bake looks for.
@@ -26,6 +29,7 @@ pub struct Params {
     pub cam_world: [[f32; 4]; 4], pub cam_local: [[f32; 4]; 4], pub cam_window: [[f32; 4]; 4], pub cam_center: [f32; 2], pub cam_half: [f32; 2], pub cam_near: f32, pub cam_length: f32, pub cam_focus: f32, pub cam_aperture: f32,
     pub cam_blades: f32, pub cam_rotation: f32, pub cam_squeeze: f32, pub cam_kind: u32, pub cam_pano: [f32; 8], pub cam_dp: f32, pub cam_dd: f32, pub see_through: u32, pub local_count: u32, pub only: u32, pub slots: u32, pub lobes: u32, pub pending: u32,
     pub clear_glass: f32, pub plan: u32, pub names: u32, pub views: u32, pub fast_bounces: u32, pub fast_add: u32, pub fast_distance: f32, pub fast_factor: f32,
+    pub opens: f32, pub closes: f32, pub rolling: f32, pub moving: u32, pub cam_way: u32, pub pad: [u32; 3],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
@@ -47,6 +51,27 @@ pub struct SceneGpu { pub params: Params, pub params_buffer: wgpu::Buffer, pub l
     // The bind group names it, but the driver finds the levels below through it.
     _trees: (wgpu::Tlas, wgpu::Tlas, Vec<wgpu::Blas>) }
 
+/// Writes a track's keys: how many, and where their times and parts are.
+fn track(t: Option<&Track>, w: &mut Pool) -> (u32, u32, u32) { let Some(t) = t else { return (0, 0, 0) }; let k = t.numbers(); (k.len() as u32, w.f(&t.times), w.f(k.as_flattened())) }
+/// Boxes in the world around everywhere the triangles, hairs or points of an object get to.
+fn places(i: &xen_render::scene::Inst) -> Vec<[f32; 6]> {
+    let (mut times, turn) = i.track.as_ref().map_or((vec![], 0.0), |t| t.moments()); if let Some(b) = &i.bend { times.extend(&b.times); } times.sort_by(f32::total_cmp); times.dedup(); let poses: Vec<glam::Affine3A> = times.iter().map(|t| i.pose(*t).to_world).collect();
+    let count = match &i.shape { Body::Mesh(g) => g.tris.len(), Body::Hair(h) => h.segs.len(), Body::Balls(b) => b.at.len() };
+    (0..count as u32).into_par_iter().map(|k| {
+        let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN); let mut last: Vec<Vec3> = vec![]; let (mut far, mut step) = (0.0f32, 0.0f32);
+        for (t, m) in times.iter().zip(&poses) {
+            // Points whose hull holds the shape, and its thickness.
+            let (p, r): (Vec<Vec3>, f32) = match &i.shape {
+                Body::Mesh(_) => (i.tri(k, *t).to_vec(), 0.0), Body::Balls(b) => { let v = b.at[k as usize]; (vec![v.truncate()], v.w.abs()) }
+                Body::Hair(h) => { let [a, b, c, d] = i.bend.as_ref().map_or_else(|| h.segs[k as usize], |b| b.segment(k, *t)).0; let q = [b, b + (c - a) / 6.0, c - (d - b) / 6.0, c]; (q.iter().map(|v| v.truncate()).collect(), q.iter().fold(0.0, |m, v| m.max(v.w.abs()))) }
+            };
+            let r = r * glam::Mat3::from(m.matrix3).to_cols_array().iter().map(|x| x * x).sum::<f32>().sqrt(); let p: Vec<Vec3> = p.into_iter().map(|p| m.transform_point3(p)).collect(); let c = Vec3::from(m.translation);
+            for (n, p) in p.iter().enumerate() { lo = lo.min(*p - r); hi = hi.max(*p + r); far = far.max(p.distance(c)); if let Some(q) = last.get(n) { step = step.max(p.distance(*q)); } } if let Some(q) = last.last() { step = step.max(q.distance(p[p.len() - 1])); } last = p;
+        }
+        // Between two moments things bulge out of the straight line by the arc's height, and what changes size or shape meanwhile by a little more.
+        let pad = turn * turn * far * 0.125 + turn * 0.5 * (step + turn * far) + lo.abs().max(hi.abs()).max_element() * 1e-6; let (lo, hi) = (lo - pad, hi + pad); if lo.is_finite() && hi.is_finite() { [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z] } else { [0.0; 6] }
+    }).collect()
+}
 fn halves(x: u64) -> [u32; 2] { [x as u32, (x >> 32) as u32] }
 /// The sets of objects that a light is for, its shadows are cast by, and its light group.
 fn sets(o: &xen_render::path::Origin) -> u32 { o.lights as u32 | (o.shades as u32) << 8 | (o.group as u32) << 16 }
@@ -132,11 +157,21 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
             let turns = m.matrices.len() == 3; let bends = m.positions.len() == 3 && i.geom().is_some(); let at = |k: usize, w: &mut Pool| if bends { w.f(bytemuck::cast_slice(&m.positions[k])) } else { NONE }; let (a, b) = (at(0, &mut w), at(2, &mut w)); let cv = if bends { corner_vert(&i.mesh, &mut w) } else { NONE };
             g.flow = w.u([a, b, cv]); for k in [0, 2] { let t = if turns { glam::Affine3A::from_mat4(m.matrices[k]) } else { i.to_world }; w.f(rows(&t).as_flattened()); }
         }
+        // Under an open shutter it is boxes to the hardware, one around all places of each triangle, hair or point.
+        if i.track.is_some() || i.bend.is_some() {
+            let (n, a, b) = track(i.track.as_ref(), &mut w); let mut head = [n, a, b, 0, 0, 0, 0, 0, 0];
+            if let Some(b) = &i.bend { head[3] = b.times.len() as u32; head[4] = w.f(&b.times); match &b.shapes {
+                Shapes::Mesh(k) => { head[5] = w.at(); head[6] = k[0].tris.len() as u32 * 9; for k in k { w.f(bytemuck::cast_slice(&k.tris)); } head[7] = w.at(); head[8] = k[0].normals.len() as u32 * 3; for k in k { w.f(bytemuck::cast_slice(&k.normals)); } }
+                Shapes::Hair(k) => { head[5] = w.at(); head[6] = k[0].len() as u32 * 16; for k in k { w.f(&k.iter().flat_map(|s| s.0).flat_map(|v| v.to_array()).collect::<Vec<_>>()); } }
+            } }
+            g.flow = w.u(head); g.flags |= MOVES; let first = boxes.len() as u32; boxes.extend(places(i)); hair_blas.push((first, boxes.len() as u32 - first)); if let Some(b) = blas_of.last_mut() { *b = (true, hair_blas.len() - 1); }
+        }
         insts.push(g);
     }
     // The passes: where they go, light group of the sky and mist; name and AOV programs of each shader; the camera a frame ago, now and in one.
     p.plan = w.u([s.sky.group as u32, o.mist[0].to_bits(), o.mist[1].to_bits(), o.mist[2].to_bits()].into_iter().chain(xen_render::passes::Plan::new(o).table())); p.names = w.u(s.shaders.iter().flat_map(|h| std::iter::once(h.name.to_bits()).chain((0..aovs).map(|n| h.aovs.iter().find(|a| a.0 as usize == n).map_or(NONE, |a| a.1)))).collect::<Vec<_>>());
     p.views = s.camera.as_ref().map_or(NONE, |c| w.f(c.views().map(|m| rows(&m)).as_flattened().as_flattened()));
+    p.cam_way = match s.camera.as_ref().and_then(|c| c.way()) { Some(t) => { let (n, a, b) = track(Some(t), &mut w); w.u([n, a, b]) } None => NONE }; if let Some([a, b]) = o.shutter { (p.opens, p.closes, p.moving) = (a, b, 1); } p.rolling = o.rolling_shutter.unwrap_or(-1.0);
     // Lights.
     p.local_lamps = w.u(s.local_lamps.iter().copied()); p.solid_lamps = w.u(s.solid_lamps.iter().copied()); p.suns = w.u(s.suns.iter().copied()); p.glow_of = w.u(s.glow_of.iter().copied()); p.leaf_of = w.u(s.lights.leaf_of.iter().copied());
     (p.local_count, p.lamp_count, p.solid_count, p.sun_count) = (s.local_lamps.len() as u32, s.lamps.len() as u32, s.solid_lamps.len() as u32, s.suns.len() as u32);
@@ -215,7 +250,7 @@ fn trees(c: &Ctx, words: &wgpu::Buffer, insts: &[Inst], alone: Option<u32>, of: 
     let (mut blas, mut fresh): (Vec<Blas>, Vec<bool>) = ts.iter().zip(shapes).map(|(t, g)| c.shape(g, || make(BlasGeometrySizeDescriptors::Triangles { descriptors: vec![t.clone()] }))).unzip(); fresh.resize(ts.len() + hs.len(), true); blas.extend(hs.iter().map(|h| make(BlasGeometrySizeDescriptors::AABBs { descriptors: vec![h.clone()] })));
     let mut tlas = [insts.len().max(1), insts.iter().filter(|i| i.flags & 2 != 0).count().max(1)].map(|n| c.device.create_tlas(&CreateTlasDescriptor { label: Some("scene"), flags: fast, update_mode: AccelerationStructureUpdateMode::Build, max_instances: n as u32 })); let mut n = 0;
     for (k, (i, (hair, b))) in insts.iter().zip(of).enumerate() {
-        let b = &blas[if *hair { ts.len() + b } else { *b }]; let m: [f32; 12] = bytemuck::cast(i.world); let put = |mask: u32| Some(TlasInstance::new(b, m, k as u32, mask as u8, 0, AccelerationStructureInstanceFlags::empty()));
+        let b = &blas[if *hair { ts.len() + b } else { *b }]; let m: [f32; 12] = if i.flags & MOVES != 0 { [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0] } else { bytemuck::cast(i.world) }; let put = |mask: u32| Some(TlasInstance::new(b, m, k as u32, mask as u8, 0, AccelerationStructureInstanceFlags::empty()));
         // An `alone` bake sees the marked objects and its own only.
         tlas[0][k] = put(if alone.is_some_and(|own| i.visible & MARK == 0 && own != k as u32) { 0 } else { i.visible & (see::ALL | LOCAL | MARK) }); if i.flags & 2 != 0 { tlas[1][n] = put(i.visible >> see::CATCHER_SHIFT & see::ALL); n += 1; }
     }

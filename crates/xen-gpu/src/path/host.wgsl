@@ -26,7 +26,7 @@ fn h_moved(h: ptr<function, Hit>, o: vec2<f32>) -> vec2<f32> {
 }
 // One source record of twelve words; see `upload` in scene.rs.
 fn h_source(at: u32, h: ptr<function, Hit>, offset: vec2<f32>) -> vec4<f32> {
-  let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } var i = insts[(*h).instance]; let prim = (*h).prim;
+  let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } var i = inst_of((*h).instance); let prim = (*h).prim;
   if (HAIR && (i.flags & INST_BALL) != 0u) {
     let p = w_v4(i.tris + prim * 4u); if (kind == 8u) { return vec4<f32>(i_point(&i, p.xyz), length(i_vector(&i, vec3<f32>(p.w / sqrt(3.0))))); } if (kind == 9u) { return vec4<f32>(f32(strand_hash(prim)) / 4294967295.0); }
     if (kind == 2u) { return h_number(words[at + 2u], words[at + 1u], prim); } if (kind == 4u) { return vec4<f32>((w_v3(words[at + 2u] + 3u * prim) - w_v3(at + 4u)) * w_v3(at + 8u), 1.0); } return vec4<f32>(0.0);
@@ -60,13 +60,13 @@ fn xen_texture(i: u32, uv0: vec2<f32>) -> vec4<f32> {
 }
 fn xen_object(h: ptr<function, Hit>) -> ObjectInfo {
   var o: ObjectInfo; o.to_world = mat4x4<f32>(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0); o.to_object = o.to_world; o.color = vec4<f32>(1.0); let l = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-  if ((*h).instance == NONE) { if ((*h).prim != NONE) { let k = (*h).prim; o.to_world = transpose(mat4x4<f32>(lamps[k].w0, lamps[k].w1, lamps[k].w2, l)); o.to_object = transpose(mat4x4<f32>(lamps[k].l0, lamps[k].l1, lamps[k].l2, l)); } return o; } let i = insts[(*h).instance];
+  if ((*h).instance == NONE) { if ((*h).prim != NONE) { let k = (*h).prim; o.to_world = transpose(mat4x4<f32>(lamps[k].w0, lamps[k].w1, lamps[k].w2, l)); o.to_object = transpose(mat4x4<f32>(lamps[k].l0, lamps[k].l1, lamps[k].l2, l)); } return o; } let i = inst_of((*h).instance);
   o.to_world = transpose(mat4x4<f32>(i.w0, i.w1, i.w2, l)); o.to_object = transpose(mat4x4<f32>(i.l0, i.l1, i.l2, l)); o.color = i.color; o.index = i.index; o.random = i.random; return o;
 }
 fn xen_other_object(i: u32) -> ObjectInfo { return other_objects[i]; }
 fn xen_camera() -> CameraInfo { return CameraInfo(P.cam_local, P.cam_world, P.cam_window); }
 fn xen_wireframe(h: ptr<function, Hit>, size: f32, pixels: bool, offset: vec2<f32>) -> bool {
-  if ((*h).instance == NONE) { return false; } var i = insts[(*h).instance]; if ((i.flags & INST_HAIR) != 0u) { return false; } let t = world_tri(&i, (*h).prim); let p = (*h).position + (*h).dpdx * offset.x + (*h).dpdy * offset.y;
+  if ((*h).instance == NONE) { return false; } var i = inst_of((*h).instance); if ((i.flags & INST_HAIR) != 0u) { return false; } let t = world_tri(&i, (*h).prim); let p = (*h).position + (*h).dpdx * offset.x + (*h).dpdy * offset.y;
   var width = size * 0.5; if (pixels) { width = size * (length((*h).dpdx) + length((*h).dpdy)) * 0.25; } return h_edge(p, t.a, t.b, width) || h_edge(p, t.b, t.c, width) || h_edge(p, t.c, t.a, width);
 }
 fn h_edge(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, width: f32) -> bool { let e = b - a; let c = cross(p - a, e); return dot(c, c) < dot(e, e) * width * width; }

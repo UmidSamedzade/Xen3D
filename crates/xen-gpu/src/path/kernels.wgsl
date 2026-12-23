@@ -31,7 +31,7 @@ fn size(q: u32, n: u32) { sizes[q * 3u] = (n + 63u) / 64u; sizes[q * 3u + 1u] = 
   sums[slot] = Sum(vec3<f32>(0.0), 0.0); if (P.extra != 0u) { var e: Guide; guides[slot] = e; if (P.extra > 1u) { var x: Extra; x.depth = 1e10; extras[slot] = x; } }
   if (P.catchers != 0u) { let other = slot + P.slots / 2u; sums[other] = sums[slot]; var a: Aside; asides[slot] = a; asides[other] = a; if (P.extra != 0u) { guides[other] = guides[slot]; if (P.extra > 1u) { extras[other] = extras[slot]; } } }
   if (PASSES) { for (var k = 0u; k < plan(L_ROWS) + crypto_count() + 2u; k++) { more[slot + k * P.slots] = vec4<f32>(0.0); if (P.catchers != 0u) { more[slot + P.slots / 2u + k * P.slots] = vec4<f32>(0.0); } } }
-  var rng = r_pixel_rng(x, y, n); let r = camera_ray(x, y, r_get2(rng, D_FILTER), r_get2(rng, D_LENS)); if (r.tmax < 0.0) { return; } rng.offset += BOUNCE_SETS;
+  var rng = r_pixel_rng(x, y, n); { var q: Path; q.pixel = px; q.sample = n; ray_time = time_of(&q); } let r = camera_ray(x, y, r_get2(rng, D_FILTER), r_get2(rng, D_LENS)); if (r.tmax < 0.0) { return; } rng.offset += BOUNCE_SETS;
   var p: Path; p.o = r.o; p.tmin = r.tmin; p.d = r.d; p.tmax = r.tmax; p.thr = vec3<f32>(1.0); p.origin = r.o; p.min_pdf = 3.4028234e38; p.keep = 1.0; p.feature = vec3<f32>(1.0); p.dp = P.cam_dp; p.rng = rng; p.see = SEE_CAMERA; p.flags = F_NO_MIS | F_BACKGROUND | select(0u, F_FEATURES, P.features != 0u); p.lamp = NONE; p.pixel = px; p.on = vec2<u32>(NONE); p.sample = n; p.last = NONE;
   paths[slot] = p; put(Q_TRACE_A, slot);
 }
@@ -40,7 +40,7 @@ fn size(q: u32, n: u32) { sizes[q * 3u] = (n + 63u) / 64u; sizes[q * 3u + 1u] = 
 // Moves each path to the next surface. Only what changed of a path is written back: memory is the bottleneck.
 fn moved(slot: u32, p: ptr<function, Path>) { paths[slot].tmin = (*p).tmin; paths[slot].keep = (*p).keep; paths[slot].flags = (*p).flags; paths[slot].transparent = (*p).transparent; paths[slot].lamp = (*p).lamp; }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var p = paths[slot]; let short = p_short(&p); if (short) { p.tmax = min(p.tmax, P.fast_distance); paths[slot].tmax = p.tmax; } let f = nearest(Ray(p.o, p.tmin, p.d, p.tmax), p_sight(&p), p.on); founds[slot] = f;
+  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var p = paths[slot]; ray_time = time_of(&p); let short = p_short(&p); if (short) { p.tmax = min(p.tmax, P.fast_distance); paths[slot].tmax = p.tmax; } let f = nearest(Ray(p.o, p.tmin, p.d, p.tmax), p_sight(&p), p.on); founds[slot] = f;
   // Lamps are seen but not in the way: the ray goes on behind.
   for (var turn = 0u; turn < 1024u && P.solid_count != 0u; turn++) {
     var end = f.t; var met = NONE; for (var i = 0u; i < P.solid_count; i++) { let k = words[P.solid_lamps + i]; var l = lamps[k]; if (k == p.lamp || !p_sees(&p, l.visible)) { continue; } let x = lamp_hit(&l, p.o, p.d, p.tmin, end); if (x >= 0.0) { met = k; end = x; } }
@@ -85,7 +85,7 @@ fn moved(slot: u32, p: ptr<function, Path>) { paths[slot].tmin = (*p).tmin; path
 fn drop_lobes(slot: u32, n: u32, transparent: bool) { for (var i = 0u; i < n; i++) { if ((lobes[lobe_at(slot, i)].kind == 30u) != transparent) { lobes[lobe_at(slot, i)].kind = 0u; lobes[lobe_at(slot, i)].sample_weight = 0.0; lobes[lobe_at(slot, i)].weight = vec3<f32>(0.0); } } }
 fn wanted(k: u32) -> bool { let o = P.only; if (k_diffuse(k) || k_deep(k)) { return (o & 8u) != 0u; } if (k_transmission(k)) { return (o & 32u) != 0u; } if (k_glass(k)) { return (o & 48u) != 0u; } if (k == 30u || k == 0u) { return true; } return (o & 16u) != 0u; }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(Q_SHADE, g.x); if (slot == NONE) { return; } var p = paths[slot]; var h = hits[slot]; var c = heads[slot]; let i = insts[h.instance]; if (PASSES) { p.flags &= ~F_TELL; } c.emission = r_finite(c.emission); let n = min(c.count, P.lobes);
+  let slot = take(Q_SHADE, g.x); if (slot == NONE) { return; } var p = paths[slot]; ray_time = time_of(&p); var h = hits[slot]; var c = heads[slot]; let i = inst_of(h.instance); if (PASSES) { p.flags &= ~F_TELL; } c.emission = r_finite(c.emission); let n = min(c.count, P.lobes);
   if (p_has(&p, F_SCATTERED)) {
     // Out from under the skin: an even, white surface. With bump mapping its normal is the one of the subsurface lobes.
     var m = vec3<f32>(0.0); if ((shaders[shader_at(h.instance, h.prim)].flags & SH_BUMP) != 0u) { for (var k = 0u; k < n; k++) { let l = lobes[lobe_at(slot, k)]; if (k_deep(l.kind)) { m += l.normal * abs(r_avg(l.weight)); } } }
@@ -117,7 +117,7 @@ fn record(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<funct
     var a = l.weight; if (!k_deep(l.kind)) { a = xen_bsdf_albedo(&l, h, true, true); } let w = r_avg(a); n += l.normal * w; var r = 1.0; if (k_microfacet(l.kind)) { r = r_sqrt(l.alpha_x * l.alpha_y); } let d = r_smooth(r / 0.15); soft += a * d; mirror += a * (1.0 - d); sum += w; rough += w * d; edge += w * sqrt(r);
   }
   if (p_has(p, F_BACKGROUND) && !p_has(p, F_DATA_DONE)) {
-    var i = insts[(*h).instance]; if (P.extra > 1u && (*p).sample == 0u) { extras[slot].depth = camera_depth((*h).position); extras[slot].position = (*h).position; extras[slot].object = i.index; extras[slot].material = shaders[words[slot_of(&i, (*h).prim)]].pass_index; }
+    var i = inst_of((*h).instance); if (P.extra > 1u && (*p).sample == 0u) { extras[slot].depth = camera_depth((*h).position); extras[slot].position = (*h).position; extras[slot].object = i.index; extras[slot].material = shaders[words[slot_of(&i, (*h).prim)]].pass_index; }
     if (((*c).flags & (H_TRANSPARENT | H_PORTAL)) == 0u || r_avg(vec3<f32>(1.0) - (*c).transparent) >= 0.5) { if (P.extra > 1u) { extras[slot].shown += r_norm_or(shown, (*h).normal); } if (P.extra > 1u && i.uv != NONE) { let e = i.corners + (*h).prim * 3u; let d = words[i.uv + 2u]; extras[slot].uv += vec3<f32>(w_v2(d + words[e] * 2u) * (1.0 - (*h).u - (*h).v) + w_v2(d + words[e + 1u] * 2u) * (*h).u + w_v2(d + words[e + 2u] * 2u) * (*h).v, 1.0); } (*p).flags |= F_DATA_DONE; }
   }
   if (!features) { return; } if (PASSES && (*p).bounce == 0u) { more_add(slot, plan(L_SPECULAR), vec4<f32>(r_finite(mirror * (*p).feature), 0.0)); if (sum > 0.0) { more_add(slot, plan(L_ROUGHNESS), vec4<f32>(r_finite((*p).feature * (edge / sum)), 0.0)); } }
@@ -130,14 +130,14 @@ fn record(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<funct
 fn flow(h: ptr<function, Hit>) -> vec4<f32> {
   var i = insts[(*h).instance]; let l = i_lpoint(&i, (*h).position); let now = project(1u, (*h).position); var at = array<vec2<f32>, 2>(now, now);
   for (var k = 0u; k < 2u; k++) {
-    var q = l; if (i.flow == NONE) { at[k] = project(2u * k, i_point(&i, l)); continue; }
+    var q = l; if (MOTION || i.flow == NONE) { at[k] = project(2u * k, i_point(&i, l)); continue; }
     let v = words[i.flow + k]; if (v != NONE) { let cv = words[i.flow + 2u]; let e = i.corners + (*h).prim * 3u; q = w_v3(v + 3u * words[cv + words[e]]) * (1.0 - (*h).u - (*h).v) + w_v3(v + 3u * words[cv + words[e + 1u]]) * (*h).u + w_v3(v + 3u * words[cv + words[e + 2u]]) * (*h).v; }
     at[k] = project(2u * k, view_rows(i.flow + 3u + 12u * k, q));
   }
   return vec4<f32>(at[0] - now, now - at[1]);
 }
 fn tell(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<function, Head>, count: u32) {
-  if (p_has(p, F_CATCHER_PASS)) { return; } var i = insts[(*h).instance];
+  if (p_has(p, F_CATCHER_PASS)) { return; } var i = inst_of((*h).instance);
   if (p_has(p, F_FEATURES)) { more_add(slot, plan(L_DEPTH), vec4<f32>(r_avg(r_finite((*p).feature * (*h).ray_length)), 0.0, 0.0, 0.0)); }
   if (!p_has(p, F_BACKGROUND)) { return; } let solid = vec3<f32>(1.0) - (*c).transparent;
   if (!p_has(p, F_DATA_DONE)) { if (plan(L_VECTOR) != NONE && (((*c).flags & (H_TRANSPARENT | H_PORTAL)) == 0u || r_avg(solid) >= 0.5)) { more_add(slot, plan(L_VECTOR), flow(h)); } if (plan(L_AOVS) != 0u) { (*p).flags |= F_TELL; } }
@@ -166,7 +166,7 @@ fn tell(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<functio
 //#ao
 // The Ambient Occlusion pass, and the light that Fast GI adds: one ray about the mean diffuse normal, followed like a shadow ray.
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(Q_LIGHT, g.x); if (slot == NONE) { return; } var p = paths[slot]; if (((p.see & SEE_CAMERA) == 0u && P.fast_add == 0u) || p_has(&p, F_CATCHER_PASS)) { return; } var h = hits[slot]; var m = vec3<f32>(0.0); var all_ = m;
+  let slot = take(Q_LIGHT, g.x); if (slot == NONE) { return; } var p = paths[slot]; ray_time = time_of(&p); if (((p.see & SEE_CAMERA) == 0u && P.fast_add == 0u) || p_has(&p, F_CATCHER_PASS)) { return; } var h = hits[slot]; var m = vec3<f32>(0.0); var all_ = m;
   for (var k = 0u; k < min(heads[slot].count, P.lobes); k++) { let l = lobes[lobe_at(slot, k)]; if (k_diffuse(l.kind)) { m += l.normal * abs(r_avg(l.weight)); all_ += l.weight; } } let d = r_cos_hemisphere(r_norm_or(m, h.normal), r_get2(p.rng, D_AO_PASS)).xyz;
   let s = smooth_offset(&h, d); var q: Direct; q.at = s.xyz; q.skip = vec2<u32>(NONE); if (s.w != 0.0) { q.at = leave(&h, s.xyz, d); q.skip = vec2<u32>(h.instance, h.prim); } q.lit = vec2<u32>(NONE); q.d = d; q.dist = select(R_INF, P.ao_distance, P.ao_distance > 0.0); q.visible = SEE_SHADOW; q.pdf = p.dp; q.value = all_; q.state = p.flags; q.pl = select(0.0, 1.0, p.bounce == 0u); q.lobe = p.see & SEE_CAMERA; q.sets = 0xffffffu;
   q.light = p.thr * clamp(vec3<f32>(1.0) - heads[slot].transparent, vec3<f32>(0.0), vec3<f32>(1.0)); directs[slot] = q; put(Q_SHADOW, slot);
@@ -176,12 +176,12 @@ fn tell(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<functio
 // One light chosen by the tree and one point on it. A light with nodes goes to `tint` first.
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   let slot = take(Q_LIGHT, g.x); if (slot == NONE) { return; } directs[slot].state = 0u; directs[slot].label = 0u; let flags = heads[slot].flags; if ((flags & H_EVAL) == 0u || P.node_count + P.distant_count == 0u) { return; }
-  var p = paths[slot]; let from_ = hits[slot].position; let r = r_get3(p.rng, D_LIGHT); let through = (flags & H_TRANSMISSION) != 0u; let n = heads[slot].normal; let k = light_pick(from_, n, through, r.z); if (k.what == NONE) { return; }
+  var p = paths[slot]; ray_time = time_of(&p); let from_ = hits[slot].position; let r = r_get3(p.rng, D_LIGHT); let through = (flags & H_TRANSMISSION) != 0u; let n = heads[slot].normal; let k = light_pick(from_, n, through, r.z); if (k.what == NONE) { return; }
   var q: Direct; q.lit = vec2<u32>(NONE); q.shader = NONE; q.state = 1u; q.sets = 0xffffffu; if (PASSES) { q.sets = sky_sets(); } var pdf = 0.0; var lamp = NONE;
   if (k.what >= DISTANT) { let i = k.what - DISTANT; if (i < P.sun_count) { lamp = words[P.suns + i]; } else { let s = env_sample(r.xy); if (s.w <= 0.0) { return; } q.d = s.xyz; q.dist = R_INF; pdf = s.w; q.at = s.xyz; q.visible = P.sky_visible | 256u; q.shader = P.sky_shader; q.light = vec3<f32>(1.0); } }
   else if (k.what < P.local_count) { lamp = words[P.local_lamps + k.what]; }
   else {
-    let t = glows[k.what - P.local_count]; if (t.x == hits[slot].instance && t.y == hits[slot].prim) { return; } var i = insts[t.x]; if ((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = tri_sample(world_tri(&i, t.y), from_, r.xy); if (s.pdf <= 0.0) { return; }
+    let t = glows[k.what - P.local_count]; if (t.x == hits[slot].instance && t.y == hits[slot].prim) { return; } var i = inst_of(t.x); if ((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = tri_sample(world_tri(&i, t.y), from_, r.xy); if (s.pdf <= 0.0) { return; }
     q.d = s.d; q.dist = s.dist; pdf = s.pdf; q.at = s.p; q.lit = t; q.uv = s.uv; q.sets = i.sets; q.visible = i.visible & SEE_ALL | 256u; let m = words[slot_of(&i, t.y)]; q.light = vec3<f32>(1.0); if ((shaders[m].flags & SH_GLOW) != 0u) { q.light = shaders[m].glow; } else { q.shader = m; }
   }
   if (lamp != NONE) {
@@ -208,7 +208,7 @@ fn tell(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<functio
 // All lobes towards the chosen light (turn 0) and towards the new direction (turn 1); then the shadow ray and the next stretch of the path.
 fn shift(c0: f32, k: f32) -> f32 { let c = min(c0, 1.0); if (c == 0.0) { return 0.0; } return max(cos(acos(clamp(c, -1.0, 1.0)) * k), 0.0) / c; }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(Q_LIGHT, g.x); if (slot == NONE) { return; } var q = directs[slot]; let label = q.label; var h = hits[slot]; let n = min(heads[slot].count, P.lobes); let normal = heads[slot].normal; let k = insts[h.instance].shading_offset;
+  let slot = take(Q_LIGHT, g.x); if (slot == NONE) { return; } if (MOTION) { var m = paths[slot]; ray_time = time_of(&m); } var q = directs[slot]; let label = q.label; var h = hits[slot]; let n = min(heads[slot].count, P.lobes); let normal = heads[slot].normal; let k = insts[h.instance].shading_offset;
   let lit = q.state == 1u; let go_on = label != 0u && label != 256u; let mixed = go_on && (label & 112u) == 0u; var total = 0.0; var lv = vec3<f32>(0.0); var lp = 0.0; var bv = q.value; var bp = q.pdf; let hidden = ~q.visible; var s0 = array<vec3<f32>, 2>(); var s1 = array<vec3<f32>, 2>(); var all0 = vec3<f32>(0.0);
   if (PASSES && go_on) { let c = lobes[lobe_at(slot, q.lobe)]; if (k_diffuse(c.kind)) { s1[0] = bv; } else if (k_glossy(c.kind, c.normal, q.wo)) { s1[1] = bv; } }
   for (var j = 0u; j < 2u * n; j++) {
@@ -251,7 +251,7 @@ fn shift(c0: f32, k: f32) -> f32 { let c = min(c0, 1.0); if (c == 0.0) { return 
 // The path itself has moved on by now: what this needs of it was kept in `directs`.
 fn deliver(slot: u32, q: ptr<function, Direct>) { if (go.arg == 1u) { let v = r_finite((*q).light); if (P.extra > 1u && (*q).lobe != 0u) { extras[slot].ao += v; } if (P.fast_add != 0u) { var p: Path; p.flags = (*q).state; p.bounce = select(2u, 0u, (*q).pl == 1.0); let _l = p_add(&p, slot, v * (*q).value * P.fast_factor, (*q).pl == 1.0); } return; } if (go.arg == 2u) { sums[slot].rgb = r_finite((*q).light); return; } var p: Path; p.flags = (*q).state; p.bounce = select(2u, 0u, (*q).pl == 1.0); let l = p_add(&p, slot, (*q).light, (*q).pl == 1.0); if (PASSES && !p_has(&p, F_CATCHER_HIT | F_CATCHER_PASS)) { book(slot, l, more[trail_at(slot, 2u)], more[trail_at(slot, 3u)], (*q).pl == 1.0, false, (*q).sets); } }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var q = directs[slot]; var tmin = 0.0; if (LINKS && go.arg == 0u) { shade_set = sets_shades(q.sets); }
+  let slot = take(go.from_, g.x); if (slot == NONE) { return; } if (MOTION) { var m = paths[slot]; ray_time = time_of(&m); } var q = directs[slot]; var tmin = 0.0; if (LINKS && go.arg == 0u) { shade_set = sets_shades(q.sets); }
   if (go.mode == 1u) { q.light *= r_finite(tints[slot].xyz); if (tints[slot].w != 0.0 || r_max3(tints[slot].xyz) <= 0.0) { return; } tmin = q.uv.x; }
   if (P.see_through == 0u) { if (!blocked(Ray(q.at, 0.0, q.d, q.dist), q.visible, q.skip, q.lit)) { deliver(slot, &q); } return; }
   // The nearest thing in the way that is neither end of the ray.
@@ -264,7 +264,7 @@ fn deliver(slot: u32, q: ptr<function, Direct>) { if (go.arg == 1u) { let v = r_
 //#scatter
 // Under the skin and out again.
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(Q_SCATTER, g.x); if (slot == NONE) { return; } var p = paths[slot]; var h = hits[slot]; var c = lobes[lobe_at(slot, directs[slot].lobe)]; p.rng.offset += BOUNCE_SETS; p.thr *= c.weight * (directs[slot].under / c.sample_weight);
+  let slot = take(Q_SCATTER, g.x); if (slot == NONE) { return; } var p = paths[slot]; ray_time = time_of(&p); var h = hits[slot]; var c = lobes[lobe_at(slot, directs[slot].lobe)]; p.rng.offset += BOUNCE_SETS; p.thr *= c.weight * (directs[slot].under / c.sample_weight);
   if (PASSES && more[trail_at(slot, 0u)].w == 0.0) { more[trail_at(slot, 0u)] = vec4<f32>(1.0); more[trail_at(slot, 1u)] = vec4<f32>(0.0); }
   let s = scatter(&h, &c, heads[slot].normal, p.thr, p.rng); if (s.f.inst == NONE || !r_ok3(s.thr) || all(s.thr == vec3<f32>(0.0))) { return; } p.rng.offset += BOUNCE_SETS; p.thr = s.thr; p.see &= ~SEE_CAMERA; p.flags |= F_SCATTERED; p.on = vec2<u32>(s.f.inst, s.f.prim); p.d = s.d; p.o = h.position; founds[slot] = s.f; paths[slot] = p; put(Q_SHADE, slot);
 }
@@ -378,7 +378,7 @@ fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 { return a.x * b.y - a.y * b.x; }
     if (P.sky_constant != 0u) { sums[slot].rgb = P.sky_color; return; } let h = hit_of(founds[slot], p.o, p.d, p.dp); paths[slot].d = r_norm_or(h.position, vec3<f32>(0.0, 0.0, 1.0)); paths[slot].bounce = NONE; put(Q_SKY, slot); return;
   }
   if (go.mode < 2u || go.mode == 5u) {
-    var h = hit_of(founds[slot], p.o, p.d, p.dp); let i = insts[h.instance];
+    var h = hit_of(founds[slot], p.o, p.d, p.dp); let i = inst_of(h.instance);
     switch (go.mode) {
       case 0u: { v = h.position; }
       case 1u: { if (i.uv != NONE) { let e = i.corners + h.prim * 3u; let d = words[i.uv + 2u]; v = vec3<f32>(w_v2(d + words[e] * 2u) * (1.0 - h.u - h.v) + w_v2(d + words[e + 1u] * 2u) * h.u + w_v2(d + words[e + 2u] * 2u) * h.v, 1.0); } }

@@ -23,8 +23,8 @@ fn cam_pano_dir(u: f32, v: f32) -> vec4<f32> {
     default: { let th = mix(a.x, a.y, u); return vec4<f32>(cos(th), sin(th), mix(a.z, a.w, v), 1.0); }
   }
 }
-fn cam_point(p: vec3<f32>) -> vec3<f32> { return (P.cam_world * vec4<f32>(p, 1.0)).xyz; }
-fn cam_vector(p: vec3<f32>) -> vec3<f32> { return normalize((P.cam_world * vec4<f32>(p, 0.0)).xyz); }
+fn cam_point(p: vec3<f32>) -> vec3<f32> { return (cam_now() * vec4<f32>(p, 1.0)).xyz; }
+fn cam_vector(p: vec3<f32>) -> vec3<f32> { return normalize((cam_now() * vec4<f32>(p, 0.0)).xyz); }
 // tmax < 0: no ray.
 fn camera_ray(x: u32, y: u32, filter_: vec2<f32>, lens: vec2<f32>) -> Ray {
   let r = vec2<f32>(f32(x) + 0.5 + cam_offset(filter_.x), f32(y) + 0.5 + cam_offset(filter_.y)) / vec2<f32>(P.size); let s = P.cam_center + (r * 2.0 - 1.0) * P.cam_half;

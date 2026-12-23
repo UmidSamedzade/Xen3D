@@ -86,6 +86,7 @@ impl Camera {
     }
     /// World to camera one frame before, now and one frame after, as `project` uses them.
     pub fn views(&self) -> [Affine3A; 3] { let at = |k: usize| self.flow.as_ref().map_or(self.to_camera, |m| rigid(&Affine3A::from_mat4(m[k])).inverse()); [at(0), self.to_camera, at(1)] }
+    pub fn way(&self) -> Option<&crate::motion::Track> { self.track.as_ref() }
     pub fn moves(&self) -> bool { self.track.is_some() }
     /// The moment a pixel of row `y` is taken at, for a uniform number.
     pub fn time(&self, y: u32, u: f32) -> f32 {
