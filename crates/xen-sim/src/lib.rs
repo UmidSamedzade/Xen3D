@@ -7,3 +7,6 @@ pub mod fabric;
 pub mod tree;
 pub mod cloth;
 pub mod soft;
+pub mod cache;
+pub mod noise;
+pub mod force;

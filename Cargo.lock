@@ -3422,6 +3422,7 @@ dependencies = [
  "xen-core",
  "xen-mesh",
  "xen-modify",
+ "xen-sim",
 ]
 
 [[package]]
@@ -3528,6 +3529,7 @@ dependencies = [
  "xen-render",
  "xen-sdf",
  "xen-shade",
+ "xen-sim",
  "xen-uv",
 ]
 

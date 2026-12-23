@@ -1919,5 +1919,5 @@ class TextLine: body = property(lambda self: self._body)
 
 
 # ---- animation data (the rest is in _anim.py) ----
-from . import _anim, _scene, _blenddata  # noqa: E402  (they register their own types)
+from . import _anim, _scene, _blenddata, _sim  # noqa: E402  (they register their own types)
 DEPSGRAPH = _scene.depsgraph

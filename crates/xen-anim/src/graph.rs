@@ -297,7 +297,7 @@ impl<'a> Evaluator<'a> {
         let r = self.world_now(id); self.stack.pop(); let m = r?; self.world.insert(id, m); Ok(m)
     }
     fn world_now(&mut self, id: Id<Object>) -> Result<DMat4> {
-        self.ready(DataRef::Object(id))?; self.run_place(id, Place::Basis)?;
+        self.ready(DataRef::Object(id))?; self.run_place(id, Place::Basis)?; if let Some(m) = self.base.sims.place(id, self.frame) { return Ok(m.as_dmat4()); }
         let parent = self.parent_matrix(id)?; let mut m = parent.unwrap_or(DMat4::IDENTITY) * object_basis(self.object(id)?);
         if !self.object(id)?.constraints.is_empty() {
             self.run_place(id, Place::Constraints)?; let o = self.object(id)?; let (cons, mode, name) = (o.constraints.clone(), o.trs.mode, o.name.clone());

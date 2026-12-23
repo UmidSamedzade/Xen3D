@@ -9,6 +9,7 @@ pub mod nodes;
 pub mod pool;
 pub mod schema;
 pub mod shading;
+pub mod sim;
 pub mod tessellate;
 pub mod topology;
 pub mod value;

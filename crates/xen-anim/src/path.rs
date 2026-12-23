@@ -68,6 +68,10 @@ fn named<'t>(t: &'t [Tok], names: impl Iterator<Item = &'t str> + Clone, what: &
         _ => Err(format!("expected [\"name\"] or [number] for a {what}")),
     }
 }
+/// The settings group that a path enters, by the longest name that is there ("settings.effector_weights"), and what is left of the path.
+fn group<'t, 'n>(k: &str, t: &'t [Tok], names: impl Iterator<Item = &'n String> + Clone) -> Option<(String, &'t [Tok])> {
+    let mut path = k.to_string(); let mut best = None; let mut n = 1; loop { if names.clone().any(|x| *x == path) { best = Some((path.clone(), &t[n..])); } let Some(Tok::Attr(a)) = t.get(n) else { break }; path.push('.'); path.push_str(a); n += 1; } best
+}
 fn attr(t: &[Tok]) -> Out<&str> { match t.first() { Some(Tok::Attr(a)) => Ok(a), Some(_) => Err("expected a property name".into()), None => Err("the path ends too early".into()) } }
 
 // The same walk for shared and exclusive references.
@@ -101,7 +105,7 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
             match attr(t)? {
                 "show_viewport" => end(&t[1..], $Slot::B($($r)* c.show_viewport)), "show_render" => end(&t[1..], $Slot::B($($r)* c.show_render)), "name" => end(&t[1..], $Slot::S($($r)* c.name)),
                 "properties" => match &t[1..] { [Tok::Attr(i), Tok::Attr(k), Tok::Attr(v)] if i == "inputs" && v == "value" => Ok($Slot::Bag($($r)* c.props, k.clone())), _ => Err("expected properties.inputs.<socket>.value".into()) },
-                _ => bag($($r)* c.props, t),
+                k => match group(k, t, c.nested.keys()) { Some((g, t)) => bag($($r)* *c.nested.$get(&g).ok_or("")?, t), None => bag($($r)* c.props, t) },
             }
         }
         fn tree<'a>(v: &'a $($m)* NodeTree, t: &[Tok]) -> Out<$Slot<'a>> {
@@ -137,7 +141,7 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
                         if trs($($r)* p.trs, t, false)?.is_some() { return end(&t[1..], trs($($r)* p.trs, t, false)?.ok_or("")?); }
                         bag($($r)* p.props, t)
                     }
-                    _ => { if trs($($r)* o.trs, t, false)?.is_some() { return end(r, trs($($r)* o.trs, t, false)?.ok_or("")?); } if trs($($r)* o.delta, t, true)?.is_some() { return end(r, trs($($r)* o.delta, t, true)?.ok_or("")?); } bag($($r)* o.props, t) }
+                    _ => { if trs($($r)* o.trs, t, false)?.is_some() { return end(r, trs($($r)* o.trs, t, false)?.ok_or("")?); } if trs($($r)* o.delta, t, true)?.is_some() { return end(r, trs($($r)* o.delta, t, true)?.ok_or("")?); } if let Some((g, t)) = group(k, t, o.nested.keys()) { return bag($($r)* *o.nested.$get(&g).ok_or("")?, t); } bag($($r)* o.props, t) }
                 },
                 $Block::Mesh(m) => {
                     let (k, r) = if k == "shape_keys" { (attr(r)?, &r[1..]) } else { (k, r) }; let Some(s) = $($r)* m.shape_keys else { return Err("the mesh has no shape keys".into()) };
@@ -150,7 +154,7 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
                 $Block::Material(m) => if k == "nodes" || k == "node_tree" { tree($($r)* m.tree, t) } else { bag($($r)* m.props, t) },
                 $Block::World(m) => if k == "nodes" || k == "node_tree" { tree($($r)* m.tree, t) } else { bag($($r)* m.props, t) },
                 $Block::Light(m) => if k == "nodes" || k == "node_tree" { tree($($r)* m.tree, t) } else { bag($($r)* m.props, t) },
-                $Block::NodeGroup(m) => tree($($r)* m.tree, t), $Block::Block(m) => bag($($r)* m.props, t),
+                $Block::NodeGroup(m) => tree($($r)* m.tree, t), $Block::Block(m) => if t.len() > 1 && ["effector_weights", "force_field_1", "force_field_2", "boids", "fluid", "display", "render"].contains(&k) { Ok($Slot::Bag($($r)* m.props, t.iter().map(|t| attr(std::slice::from_ref(t))).collect::<Out<Vec<_>>>()?.join("."))) } else { bag($($r)* m.props, t) },
                 $Block::Camera(m) => if k == "dof" { bag($($r)* m.dof, r) } else { bag($($r)* m.props, t) },
                 $Block::Armature(m) => if k == "bones" {
                     let i = named(r, m.bones.iter().map(|b| b.name.as_str()), "bone")?; let x = $($r)* m.bones[i]; let t = &r[1..]; if let Some(Tok::Key(_)) = t.first() { return custom($($r)* x.custom, t); }
@@ -160,6 +164,7 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
                 $Block::Collection(m) => match k { "hide_render" => end(r, $Slot::B($($r)* m.hide_render)), "hide_viewport" => end(r, $Slot::B($($r)* m.hide_viewport)), k => Err(format!("a collection has no property '{k}'")) },
                 $Block::Action(_) => Err("an action has only custom properties here".into()),
                 $Block::Scene(s) => {
+                    if let Some((g, t)) = group(k, t, s.nested.keys()) { return bag($($r)* *s.nested.$get(&g).ok_or("")?, t); }
                     let (n, t) = match k { "render" => match r { [Tok::Attr(a), rest @ ..] if a == "bake" || a == "image_settings" => (if a == "bake" { "BakeSettings" } else { "ImageFormatSettings" }, rest), _ => ("RenderSettings", r) }, "cycles" => ("CyclesRenderSettings", r), "eevee" => ("EEVEE", r), "view_settings" => ("ColorManagedViewSettings", r), "unit_settings" => ("UnitSettings", r), "display" => ("SceneDisplay", r), _ => ("Scene", t) };
                     bag(s.settings.$get(n).ok_or("the scene has no such settings")?, t)
                 }

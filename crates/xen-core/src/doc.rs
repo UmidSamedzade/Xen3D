@@ -21,7 +21,7 @@ impl Modifier {
     pub fn new(name: &str, kind: &str) -> Result<Self> {
         let s = format!("modifiers/{kind}");
         if crate::schema::type_def(&s).is_none() { return Err(XenError::invalid(format!("unknown modifier type '{kind}'"))); }
-        Ok(Self { name: name.into(), kind: kind.into(), show_viewport: true, show_render: true, props: PropBag::new(s), node_group: None, nested: BTreeMap::new() })
+        Ok(Self { name: name.into(), kind: kind.into(), show_viewport: true, show_render: true, props: PropBag::new(s), node_group: None, nested: crate::sim::groups_of(kind) })
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -321,6 +321,9 @@ pub struct Document {
     /// In an evaluated document: shape-key values that animation or drivers changed. Read them through `shape_values`.
     #[serde(skip)]
     pub animated_shapes: BTreeMap<Id<Arc<Mesh>>, ShapeValues>,
+    /// What the simulations have come to; copies share it.
+    #[serde(skip)]
+    pub sims: crate::sim::Sims,
 }
 /// One value a key, and the time of absolute keys.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -331,7 +334,7 @@ impl Document {
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
+        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new(), sims: Default::default() }
     }
     /// Shape-key values of a mesh, animated ones first. None: it has no keys.
     pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }

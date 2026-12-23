@@ -17,6 +17,7 @@ mod refs;
 use xen_shade::generated;
 #[path = "../../xen-shade/src/ramp.rs"] #[allow(dead_code)] mod ramp;
 mod rig;
+mod sim;
 
 #[pymodule]
 fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -27,6 +28,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     files::register(m)?;
     refs::register(m)?;
     make::register(m)?;
+    sim::register(m)?;
     m.add_class::<bm::BMeshCore>()?;
     m.add("Error", m.py().get_type::<doc::Error>())?;
     m.add_class::<doc::Doc>()?; m.add_class::<doc::Struct>()?; m.add_class::<doc::Handle>()?;

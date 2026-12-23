@@ -60,7 +60,7 @@ class Scene:
     def uvedit_aspect(self, object): return Vector((1, 1))
     def update_render_engine(self): pass
     def sequence_editor_create(self): raise X.Error('not supported by Xen3D: the video sequencer')
-    timeline_markers = property(lambda self: EmptyCollection('Scene.timeline_markers')); keying_sets = property(lambda self: EmptyCollection('Scene.keying_sets')); sequence_editor = rigidbody_world = compositing_node_group = None
+    timeline_markers = property(lambda self: EmptyCollection('Scene.timeline_markers')); keying_sets = property(lambda self: EmptyCollection('Scene.keying_sets')); sequence_editor = compositing_node_group = None
     render = property(lambda self: settings('RenderSettings', self._doc)); cycles = property(lambda self: settings('CyclesRenderSettings', self._doc)); eevee = property(lambda self: settings('SceneEEVEE', self._doc)); view_settings = property(lambda self: settings('ColorManagedViewSettings', self._doc)); display_settings = property(lambda self: settings('ColorManagedDisplaySettings', self._doc))
     unit_settings = property(lambda self: settings('UnitSettings', self._doc)); tool_settings = property(lambda self: settings('ToolSettings', self._doc)); display = property(lambda self: settings('SceneDisplay', self._doc)); cursor = property(lambda self: settings('View3DCursor', self._doc)); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self._doc)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self._doc))
 

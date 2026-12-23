@@ -6,6 +6,9 @@ mod cache;
 mod joints;
 mod kept;
 mod nodes;
+mod bodies;
+mod fields;
+pub mod sim;
 mod world;
 
 pub use cache::clear as clear_cache;

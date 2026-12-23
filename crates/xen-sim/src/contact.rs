@@ -46,6 +46,8 @@ impl Surface {
         }); best
     }
     /// The nearest place within `far`: the place, whether `p` is inside a closed surface, and the triangle.
+    /// The nearest point of it, at the end of the step.
+    pub fn near(&self, p: Vec3) -> Option<Vec3> { self.nearest(p, self.t1, f32::INFINITY).map(|x| x.0) }
     pub fn nearest(&self, p: Vec3, t: f32, far: f32) -> Option<(Vec3, bool, u32)> {
         let on = |k: u32| { let c = self.corners(k, t); let w = nearest_on(p, c); c[0] * w[0] + c[1] * w[1] + c[2] * w[2] }; let (k, d) = self.tree.nearest(p, far, |k| on(k).distance_squared(p))?; let q = on(k); if !self.shell.closed { return Some((q, false, k)); }
         // At an edge or corner all triangles there have a say.

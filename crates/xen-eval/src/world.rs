@@ -18,6 +18,9 @@ pub struct Frame {
     poses: HashMap<Id<Object>, Arc<Pose>>,
     pub render: bool,
     pub lenient: bool,
+    /// Set while simulations go on to this frame; otherwise they only show what they have.
+    pub step: Option<i32>,
+    frame: f32,
     pub report: Report,
 }
 
@@ -35,9 +38,10 @@ impl Frame {
             world.insert(id, ev.world(id)?.as_mat4()); if matches!(o.data, ObjectData::Armature(_)) { poses.insert(id, Arc::new(ev.pose(id)?)); }
         }
         if !lenient && !ev.report.cycles.is_empty() { return Err(XenError::invalid(format!("dependency cycle: {}", ev.report.cycles.join("; ")))); }
-        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.document()), world, poses, render: opt.render, lenient, report }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
+        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.document()), world, poses, render: opt.render, lenient, step: None, frame: opt.frame, report }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
     }
     pub fn object(&self, id: Id<Object>) -> Result<&Object> { self.doc.objects.get(id).ok_or_else(|| XenError::not_found(format!("object {id:?} (it was deleted)"))) }
+    pub fn frame(&self) -> f32 { self.frame }
     pub fn matrix(&self, id: Id<Object>) -> Mat4 { self.world.get(&id).copied().unwrap_or(Mat4::IDENTITY) }
     pub fn pose(&self, id: Id<Object>) -> Option<&Pose> { self.poses.get(&id).map(|p| &**p) }
     fn active<'a>(&self, o: &'a Object) -> impl Iterator<Item = &'a Modifier> + use<'a> { let r = self.render; o.modifiers.iter().filter(move |m| if r { m.show_render } else { m.show_viewport }) }
@@ -52,6 +56,7 @@ impl Frame {
     pub fn needs(&self, id: Id<Object>) -> Vec<Id<Object>> {
         let Some(o) = self.doc.objects.get(id) else { return vec![] }; let mut out = vec![];
         for m in self.active(o) {
+            if crate::sim::is_sim(m) { out.extend(crate::sim::needs(self, id, m)); }
             if PLACE_KINDS.contains(&m.kind.as_str()) { continue; }
             if m.kind == "BOOLEAN" { out.extend(self.operands(id, m)); continue; }
             // Objects set inside a node group count as well.
@@ -83,7 +88,7 @@ impl Frame {
         }
         let s = Arc::new(Strands { offsets: hair.offsets, points: hair.pos, radii: hair.radius, material: None, root_uv: vec![] }); cache::put_strands(key, &s); Ok(s)
     }
-    fn has_mesh(&self, id: Id<Object>) -> bool { match self.doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(_)) => true, Some(ObjectData::Curve(c)) => self.doc.curves.get(c).is_some_and(|c| c.kind != "HAIR"), _ => false } }
+    pub(crate) fn has_mesh(&self, id: Id<Object>) -> bool { match self.doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(_)) => true, Some(ObjectData::Curve(c)) => self.doc.curves.get(c).is_some_and(|c| c.kind != "HAIR"), _ => false } }
 
     /// Finished meshes of these objects (those that have one) and of all they depend on.
     pub fn meshes(&mut self, wanted: &[Id<Object>]) -> Result<HashMap<Id<Object>, Made>> {
@@ -174,6 +179,8 @@ impl Frame {
                 h.mat(&to).add(&opt).add(&arm.bones); for b in pose.bones.values() { h.mat(b); }
                 cached(h.end(), || Ok((xen_anim::skin_with(&now.mesh, arm, pose, to, &opt)?, vec![]))).map(Some)
             }
+            "COLLISION" | "SURFACE" => Ok(None),
+            _ if crate::sim::is_sim(m) => Ok(crate::sim::modifier(self, id, m, now, done)?.map(|m| (m, Notes::default()))),
             "BOOLEAN" => self.cuts(id, &[m], now, done),
             "NODES" => Err(XenError::unsupported("geometry nodes on a mesh (they work on hair curves)")),
             _ => {
@@ -231,7 +238,7 @@ impl Surfaces {
         if let Some(s) = self.made.borrow().get(&o) { return Ok(s.clone()); }
         let doc = ev.base(); let mut own = Evaluator::new(doc, ev.frame()); own.settle_all()?; let mut world = HashMap::new(); let mut poses = HashMap::new();
         // Only what the target's modifiers may read; a target that itself depends on Shrinkwrap is an error there.
-        let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), render: false, lenient: false, report: Report::default() };
+        let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), render: false, lenient: false, step: None, frame: ev.frame(), report: Report::default() };
         let (mut left, mut seen) = (vec![o], HashSet::new());
         while let Some(x) = left.pop() {
             if !seen.insert(x) { continue; } world.insert(x, own.world(x)?.as_mat4()); let ob = f.object(x)?; if matches!(ob.data, ObjectData::Armature(_)) { poses.insert(x, Arc::new(own.pose(x)?)); }

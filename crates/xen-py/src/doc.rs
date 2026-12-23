@@ -49,7 +49,8 @@ pub enum Loc {
     FCurve(usize), Key(usize, usize), Driver(usize), DriverVar(usize, usize), DriverTarget(usize, usize, usize),
     Spline(usize), Point(usize, usize), ShapeKey(String), Target(String, usize), PoseTarget(String, String, usize),
     /// Settings groups of an object or the scene, and of a modifier, by the property that leads to them.
-    Nested(String), ModNested(String, String), Particles(usize),
+    Nested(String), ModNested(String, String), Particles(usize), /// Values below a dotted prefix of a datablock's or particle system's own.
+    Dot(Option<usize>, String),
     /// Not part of the document: the Struct keeps its own values.
     Free,
 }
@@ -60,7 +61,7 @@ fn loc_of(t: &Bound<'_, PyTuple>) -> PyResult<Loc> {
         "settings" => Loc::Settings(s(1)?), "dof" => Loc::Dof, "mod" => Loc::Modifier(s(1)?), "con" => Loc::Constraint(s(1)?), "pb" => Loc::PoseBone(s(1)?), "pbcon" => Loc::PoseConstraint(s(1)?, s(2)?), "bone" => Loc::Bone(s(1)?),
         "node" => Loc::Node(s(1)?), "in" => Loc::Input(s(1)?, n(2)?), "out" => Loc::Output(s(1)?, n(2)?), "gin" => Loc::GroupInput(n(1)?), "gout" => Loc::GroupOutput(n(1)?),
         "fc" => Loc::FCurve(n(1)?), "kp" => Loc::Key(n(1)?, n(2)?), "drv" => Loc::Driver(n(1)?), "dvar" => Loc::DriverVar(n(1)?, n(2)?), "dtgt" => Loc::DriverTarget(n(1)?, n(2)?, n(3)?),
-        "spl" => Loc::Spline(n(1)?), "pt" => Loc::Point(n(1)?, n(2)?), "key" => Loc::ShapeKey(s(1)?), "tgt" => Loc::Target(s(1)?, n(2)?), "pbtgt" => Loc::PoseTarget(s(1)?, s(2)?, n(3)?), "nested" => Loc::Nested(s(1)?), "modnested" => Loc::ModNested(s(1)?, s(2)?), "psys" => Loc::Particles(n(1)?), "free" => Loc::Free,
+        "spl" => Loc::Spline(n(1)?), "pt" => Loc::Point(n(1)?, n(2)?), "key" => Loc::ShapeKey(s(1)?), "tgt" => Loc::Target(s(1)?, n(2)?), "pbtgt" => Loc::PoseTarget(s(1)?, s(2)?, n(3)?), "nested" => Loc::Nested(s(1)?), "modnested" => Loc::ModNested(s(1)?, s(2)?), "psys" => Loc::Particles(n(1)?), "dot" => Loc::Dot(None, s(1)?), "psysdot" => Loc::Dot(Some(n(1)?), s(2)?), "free" => Loc::Free,
         _ => return Err(PyValueError::new_err(format!("unknown location '{k}'"))),
     })
 }
@@ -95,7 +96,7 @@ fn curve(d: &Document, id: Option<DataRef>) -> Option<&Curve> { match id? { Data
 fn curve_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut Curve> { match id? { DataRef::Curve(i) => d.curves.get_mut(i), _ => None } }
 fn shape<'a>(d: &'a Document, id: Option<DataRef>, n: &str) -> Option<(&'a ShapeKeys, usize)> { match id? { DataRef::Mesh(i) => { let k = d.meshes.get(i)?.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } _ => None } }
 
-fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option<&'a PropBag> {
+pub(crate) fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option<&'a PropBag> {
     match loc {
         Loc::Id => match id? { DataRef::Object(i) => d.objects.get(i).map(|x| &x.props), DataRef::Material(i) => d.materials.get(i).map(|x| &x.props), DataRef::Image(i) => d.images.get(i).map(|x| &x.props), DataRef::Light(i) => d.lights.get(i).map(|x| &x.props), DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.props), DataRef::World(i) => d.worlds.get(i).map(|x| &x.props), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.props), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.props), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.props), _ => None },
         Loc::Settings(n) => d.scene.settings.get(n),
@@ -371,7 +372,7 @@ pub fn from_py(o: &Bound<'_, PyAny>) -> PyResult<PropValue> {
 /// A datablock reference as it travels to and from properties.
 #[pyclass(frozen, eq, hash, module = "_xen3d")]
 #[derive(PartialEq, Eq, Hash)]
-pub struct Handle { #[pyo3(get)] h: i64 }
+pub struct Handle { #[pyo3(get)] pub(crate) h: i64 }
 #[pymethods] impl Handle { #[new] fn new(h: i64) -> PyResult<Self> { data_ref(h)?; Ok(Self { h }) } #[getter] fn kind(&self) -> &'static str { KINDS[(self.h >> 56) as usize] } fn __repr__(&self) -> String { format!("Handle({} #{})", self.kind(), self.h as u32) } }
 
 impl Struct {
@@ -380,6 +381,7 @@ impl Struct {
     pub fn read_value(&self, name: &str) -> PyResult<Option<PropValue>> {
         let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).get(name).cloned()); }
         let st = self.doc.get().read(); self.check(&st)?;
+        if let Loc::Dot(i, p) = &loc { return Ok(crate::sim::whole(&st.doc, self.id, *i).and_then(|b| b.values.get(&format!("{p}.{name}"))).cloned()); }
         if let Some(v) = field(&st, self.id, &loc, name) { return Ok(Some(v)); }
         if let Some(b) = bag(&st.doc, self.id, &loc) { return Ok(match b.get(name) { Some(PropValue::Ref(r)) if !alive(&st.doc, *r) => Some(PropValue::None), v => v.cloned() }); }
         Ok(if matches!(loc, Loc::Id) { custom_ref(&st.doc, self.id).and_then(|c| c.get(&format!("_xen:{name}"))).cloned() } else { None })
@@ -388,6 +390,8 @@ impl Struct {
     pub fn write_value(&self, name: &str, v: PropValue) -> PyResult<bool> {
         let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); }
         let mut st = self.doc.get().write(); self.check(&st)?;
+        if let Loc::Dot(i, p) = &loc { let up = i.map_or(Loc::Id, Loc::Particles); return Ok(match bag_mut(&mut st.doc, self.id, &up) { Some(b) => { b.set_raw(&format!("{p}.{name}"), v); true } None => false }); }
+        crate::sim::ready(&mut st.doc, self.id, &loc);
         if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
         if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
         if matches!(loc, Loc::Id) { if let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); } }
