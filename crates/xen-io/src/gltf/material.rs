@@ -51,7 +51,7 @@ impl<'a> Images<'a> {
         node(&mut tree, "NodeGroupInput", [-200.0, 0.0])?;
         let inputs = ["Occlusion", "Thickness", "Dispersion", "Iridescence Factor", "Iridescence Thickness Minimum"].iter().enumerate()
             .map(|(k, n)| Socket { name: n.to_string(), identifier: format!("Socket_{k}"), kind: "VALUE".into(), default: PropValue::Float(if k == 4 { 100.0 } else { 0.0 }), hide_value: false }).collect();
-        let g = doc.node_groups.insert(NodeGroup { anim: Default::default(), name: NAME.into(), kind: "ShaderNodeTree".into(), tree, inputs, outputs: vec![], custom: CustomProps::new() });
+        let g = doc.node_groups.insert(NodeGroup { anim: Default::default(), interface: Default::default(), name: NAME.into(), kind: "ShaderNodeTree".into(), tree, inputs, outputs: vec![], custom: CustomProps::new() });
         self.group = Some(g);
         Ok(g)
     }

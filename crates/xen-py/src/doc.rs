@@ -420,7 +420,7 @@ impl Struct {
             if let Loc::Dot(i, p) = &loc { let up = i.map_or(Loc::Id, Loc::Particles); return Ok(match bag_mut(&mut st.doc, self.id, &up) { Some(b) => { b.set_raw(&format!("{p}.{name}"), v); true } None => false }); }
         crate::sim::ready(&mut st.doc, self.id, &loc);
         if set_field(st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { crate::splines::lay_after(&mut st.doc, self.id, &loc, name); return Ok(true); }
-            if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
+            if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); if let Loc::Node(k) = &loc && let Some(t) = tree_mut(&mut st.doc, self.id) && t.nodes.get(k).is_some_and(|n| name == "paired_output" || xen_core::geonodes::socket_keys(&n.idname).iter().any(|x| x == name)) { t.refresh(k); } return Ok(true); }
             if matches!(loc, Loc::Id) && let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); }
             Ok(false)
         })

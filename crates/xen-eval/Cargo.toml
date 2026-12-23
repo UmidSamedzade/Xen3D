@@ -15,6 +15,7 @@ xen-anim.workspace = true
 xen-modify.workspace = true
 xen-mesh.workspace = true
 xen-bool.workspace = true
+xen-geo = { path = "../xen-geo" }
 xen-sim = { workspace = true, optional = true }
 rayon.workspace = true
 bytemuck.workspace = true

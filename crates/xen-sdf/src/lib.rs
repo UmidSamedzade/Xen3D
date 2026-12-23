@@ -76,13 +76,15 @@ pub fn sample(node: &Node, bounds: (Vec3, Vec3), voxel: f32) -> Result<Grid> {
 
 /// Signed distance of a mesh on a grid that covers it, exact within `band` (world units) and clamped to it beyond. The sign is the
 /// generalised winding number's, so small holes are tolerated.
-pub fn mesh_to_sdf(m: &Mesh, voxel: f32, band: f32) -> Result<Grid> {
+pub fn mesh_to_sdf(m: &Mesh, voxel: f32, band: f32) -> Result<Grid> { mesh_to_sdf_at(m, voxel, band, false) }
+/// [`mesh_to_sdf`]; `whole` puts the samples at whole multiples of the voxel size, as OpenVDB does.
+pub fn mesh_to_sdf_at(m: &Mesh, voxel: f32, band: f32, whole: bool) -> Result<Grid> {
     check_voxel(voxel)?;
     if !(band >= voxel && band.is_finite()) { return Err(XenError::invalid(format!("band must be at least one voxel ({voxel}), got {band}"))); }
     let field = MeshField::new(m)?;
     let (v, band64) = (voxel as f64, band as f64);
     let b = field.bounds().grow(band64 + 2.0 * v);
-    let origin = b.min.as_vec3();
+    let origin = if whole { ((b.min / v).floor() * v).as_vec3() } else { b.min.as_vec3() };
     let dims = dense_dims(origin.as_dvec3(), b.max, v)?;
     let watertight = field.watertight();
     let at = |p: [usize; 3]| origin.as_dvec3() + DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) * v;

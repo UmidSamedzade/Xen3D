@@ -12,6 +12,7 @@ mod edit; mod edit_ops;
 mod elem;
 mod files;
 mod formats;
+mod geo;
 mod held;
 mod make;
 mod mesh;
@@ -43,6 +44,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     passes::register(m)?;
     refs::register(m)?;
     make::register(m)?;
+    geo::register(m)?;
     sim::register(m)?;
     m.add_function(wrap_pyfunction!(json::json, m)?)?;
     #[cfg(feature = "sim")]

@@ -351,7 +351,7 @@ class SownInstance:
         from mathutils import Matrix
         self.object = self.instance_object = wrap(d, r[0]); self.parent = wrap(d, r[1]); m = r[4]; self.matrix_world = Matrix([[m[c * 4 + k] for c in range(4)] for k in range(4)]); self.persistent_id = (r[2], 0) + (2147483647,) * 6; self.random_id = r[3]; self.particle_system = next(iter(self.parent.particle_systems), None); self.orco = (0.0, 0.0, 0.0); self.uv = (0.0, 0.0)
 _dg = _scene.Depsgraph; _plain = _dg.object_instances
-def _instances(self): d = self._eval_doc(); return _plain.fget(self) + ([] if X.LITE else [SownInstance(d, r) for r in X.sown(d, self._r)])
+def _instances(self): d = self._eval_doc(); l = _plain.fget(self); s = [] if X.LITE else [SownInstance(d, r) for r in X.sown(d, self._r)]; return list(l) + s if s else l
 _dg.object_instances = property(_instances)
 
 

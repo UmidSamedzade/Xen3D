@@ -3438,6 +3438,7 @@ dependencies = [
  "xen-anim",
  "xen-bool",
  "xen-core",
+ "xen-geo",
  "xen-mesh",
  "xen-modify",
  "xen-sim",
@@ -3480,8 +3481,18 @@ dependencies = [
 name = "xen-geo"
 version = "0.1.0"
 dependencies = [
+ "indexmap",
  "rayon",
+ "smallvec",
+ "ttf-parser",
+ "xen-bool",
  "xen-core",
+ "xen-io",
+ "xen-mesh",
+ "xen-modify",
+ "xen-sdf",
+ "xen-shade",
+ "xen-uv",
 ]
 
 [[package]]
@@ -3565,6 +3576,7 @@ dependencies = [
  "xen-eval",
  "xen-fbx",
  "xen-files",
+ "xen-geo",
  "xen-gpu",
  "xen-io",
  "xen-mesh",

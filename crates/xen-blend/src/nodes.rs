@@ -114,7 +114,7 @@ impl<'a> Loader<'a> {
         if inputs.is_empty() && outputs.is_empty() && self.f.version < 400 {
             for (list, o) in [("inputs", &mut inputs), ("outputs", &mut outputs)] { for s in t.list(list)? { let kind = map::name_of("parts/NodeSocket", "type", s.int("type")); o.push(Socket { name: s.str("name"), identifier: s.str("identifier"), kind: kind.into(), default: self.socket_value(kind, s.to("default_value"), &|_| None, &what), hide_value: map::flag(&s, "NodeSocket", "hide_value") }); } }
         }
-        Ok(NodeGroup { kind: t.str("idname"), tree, inputs, outputs, anim: self.anim(t, "", &what)?, custom: self.custom(t, "id.properties"), name })
+        Ok(NodeGroup { interface: Default::default(), kind: t.str("idname"), tree, inputs, outputs, anim: self.anim(t, "", &what)?, custom: self.custom(t, "id.properties"), name })
     }
     fn interface(&self, t: &View<'a>, panel: &View<'a>, depth: u32, what: &str, inputs: &mut Vec<Socket>, outputs: &mut Vec<Socket>) -> Result<()> {
         if depth > 32 { return Err(invalid(format!("the interface panels of {what} nest too deeply"))); }
