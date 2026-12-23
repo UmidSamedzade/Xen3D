@@ -78,7 +78,8 @@ pub struct Sky { pub shader: Option<u32>, pub map: Option<EnvMap>, pub constant:
 pub struct Prepared {
     pub shaders: Vec<Shader>, pub insts: Vec<Inst>, pub top: Bvh, pub camera: Option<Camera>, pub camera_info: CameraInfo,
     pub lamps: Vec<Lamp>, /// Lamps other than suns with a surface that rays can meet, and suns.
-    pub solid_lamps: Vec<u32>, pub suns: Vec<u32>,
+    pub solid_lamps: Vec<u32>, /// Over `solid_lamps`.
+    pub lamp_tree: Bvh, pub suns: Vec<u32>,
     pub glows: Vec<Glow>, /// By `Inst::glow_base` + triangle: emitter number or u32::MAX.
     pub glow_of: Vec<u32>, /// Emitters are the lamps that are not suns (`local_lamps`), then the glowing triangles; the distant lights are the suns, then the sky.
     pub lights: LightTree, pub local_lamps: Vec<u32>, pub lamp_emitter: Vec<u32>, pub sky: Sky, pub sky_pick: Option<usize>, pub catchers: bool, pub see_through: bool, pub media: Vec<Medium>, pub world_medium: u32,
@@ -103,7 +104,7 @@ fn sources(p: &Program, i: &EvalInstance, original: Option<&Mesh>, doc: &Documen
         AttributeRef::Geometry(n) if n == xen_shade::POINT => Source::Ball, AttributeRef::Geometry(n) if n == xen_shade::POINT_RANDOM => Source::BallRandom,
         AttributeRef::Geometry(n) => if n == "position" || n == xen_shade::UNDISPLACED { Source::Generated(Arc::new(m.positions.clone()), Vec3::ZERO, Vec3::ONE) } else { mesh_attr(n) },
         AttributeRef::Object(n) => object_value(n, i, doc).map_or_else(|| mesh_attr(n), Source::Const), AttributeRef::Grid(_) => none(),
-        AttributeRef::Instancer(_) => Source::Const(Vec4::W), AttributeRef::ViewLayer(_) => none(),
+        AttributeRef::Instancer(n) => Source::Const(i.more.instancer.as_ref().and_then(|m| m.get(n)).map_or(Vec4::W, |v| Vec4::from_array(*v))), AttributeRef::ViewLayer(_) => none(),
         AttributeRef::Pointiness => if hair { Source::Const(Vec4::new(0.0, 0.0, 0.0, 1.0)) } else { Source::Point(memo.entry((key, 0)).or_insert_with(|| Arc::new(pointiness(m))).clone()) },
         AttributeRef::RandomPerIsland => if hair { none() } else { Source::Point(memo.entry((key, 1)).or_insert_with(|| Arc::new(islands(m))).clone()) },
     })).collect()
@@ -164,7 +165,7 @@ impl Prepared {
             }
             if let Some(st) = &i.strands { let h = Hair::of(st, round); if !h.segs.is_empty() { let k = shader(st.material, &mut shaders)?; let slots = vec![Slot { shader: k, sources: sources(&shaders[k as usize].program, i, original, doc, true, &mut memo)?, more: more(&shaders, k, i, original, true, &mut memo)?, medium: NONE }]; let mut q = base(Body::Hair(h), slots, vec![], Some(st.clone())); if blur && let Some(m) = &i.more.motion && i.mesh.faces_len() == 0 { q.bend = Bend::new(m, &q.shape, &i.mesh, Some(st)); } insts.push(q); } }
         }
-        let mut p = Self { shaders, insts, top: Bvh::boxes(&[]), camera: None, camera_info: CameraInfo::default(), lamps: vec![], solid_lamps: vec![], suns: vec![], glows: vec![], glow_of: vec![], lights: LightTree::new(&[], vec![]), local_lamps: vec![], lamp_emitter: vec![], sky: Sky::default(), sky_pick: None, catchers: false, see_through: false, media, world_medium: NONE };
+        let mut p = Self { shaders, insts, top: Bvh::boxes(&[]), camera: None, camera_info: CameraInfo::default(), lamps: vec![], solid_lamps: vec![], lamp_tree: Bvh::boxes(&[]), suns: vec![], glows: vec![], glow_of: vec![], lights: LightTree::new(&[], vec![]), local_lamps: vec![], lamp_emitter: vec![], sky: Sky::default(), sky_pick: None, catchers: false, see_through: false, media, world_medium: NONE };
         let ways = p.displace(); for (k, m) in bends { let way = ways.get(&k); let m = match way { None => m, Some(w) => Arc::new(xen_core::block::Motion { positions: m.positions.iter().map(|p| Arc::new(p.iter().zip(w.iter()).map(|(p, d)| *p + *d).collect())).collect(), ..(*m).clone() }) }; let i = &mut p.insts[k]; i.bend = Bend::new(&m, &i.shape, &i.mesh, None); }
         if camera { let c = s.camera.as_ref().ok_or_else(|| xen_core::XenError::invalid("the scene has no camera: add one and make it the scene's camera"))?; let c = Camera::new(c, o)?; p.camera_info = c.info(); p.camera = Some(c); }
         p.catchers = p.insts.iter().any(|i| i.catcher && !i.holdout); p.see_through = p.insts.iter().any(|i| i.slots.iter().any(|s| p.shaders[s.shader as usize].see_through));
@@ -221,22 +222,24 @@ impl Prepared {
     }
     /// Fills the light tree.
     fn gather(&mut self) {
-        let mut em = vec![]; self.lamp_emitter = vec![NONE; self.lamps.len()]; let mut distant = vec![];
+        let mut em = vec![]; self.lamp_emitter = vec![NONE; self.lamps.len()]; let mut distant = vec![]; let mut solid = vec![];
         for (i, l) in self.lamps.iter().enumerate() {
-            if let Shape::Sun { angle, .. } = &l.shape { self.suns.push(i as u32); distant.push(Distant { irradiance: max3(l.strength).abs(), dir: Some(l.co), angle: *angle }); continue; }
-            if l.has_size() { self.solid_lamps.push(i as u32); }
+            if let Shape::Sun { angle, .. } = &l.shape { self.suns.push(i as u32); distant.push(Distant { irradiance: avg(l.strength).abs(), dir: Some(l.co), angle: *angle }); continue; }
+            
             let r = |v: Vec3| Aabb { lo: l.co - v, hi: l.co + v }; let half = std::f32::consts::FRAC_PI_2;
             let (bounds, axis, spread, falloff) = match &l.shape {
                 Shape::Point { radius, .. } => (r(Vec3::splat(*radius)), Vec3::Z, std::f32::consts::PI, half), Shape::Spot { radius, dir, spread, .. } => (r(Vec3::splat(*radius)), *dir, 0.0, if *radius > 0.0 { half } else { spread.clamp(-1.0, 1.0).acos() }),
                 Shape::Area { u, v, lu, lv, dir, tan_half, .. } => (r((*u * *lu * 0.5).abs() + (*v * *lv * 0.5).abs()), *dir, 0.0, if *tan_half == f32::MAX { half } else { tan_half.atan() }), Shape::Sun { .. } => continue,
             };
+            if l.has_size() { self.solid_lamps.push(i as u32); solid.push(bounds); }
             self.lamp_emitter[i] = em.len() as u32; self.local_lamps.push(i as u32); em.push(Emitter { bounds, axis, spread, falloff, power: l.power().abs() / std::f32::consts::PI });
         }
+        self.lamp_tree = Bvh::boxes(&solid);
         for k in 0..self.insts.len() {
             let i = &self.insts[k]; let Body::Mesh(g) = &i.shape else { continue }; if !i.slots.iter().any(|s| { let s = &self.shaders[s.shader as usize]; s.may(has::EMISSION) && s.glow != Some(Vec3::ZERO) }) { continue; }
             let glow: Vec<Option<Emitter>> = (0..g.tris.len()).into_par_iter().map_init(|| (Shading::new(self, &[]), Closures::default()), |(host, c), t| {
                 let sh = &self.shaders[i.slot(t as u32).shader as usize]; if !sh.may(has::EMISSION) { return None; }
-                let e = match sh.glow { Some(g) => max3(g), None => { let mut e = 0.0; for (u, v) in [(1.0 / 3.0, 1.0 / 3.0), (0.1, 0.1), (0.8, 0.1), (0.1, 0.8)] { let hit = self.surface(k as u32, t as u32, u, v, 0.0); host.shader.set(i.slot(t as u32).shader); xen_shade::eval(&sh.program, &hit, host, c); e += max3(finite(c.emission)) * 0.25; } e } };
+                let e = match sh.glow { Some(g) => avg(g), None => { let mut e = 0.0; for (u, v) in [(1.0 / 3.0, 1.0 / 3.0), (0.1, 0.1), (0.8, 0.1), (0.1, 0.8)] { let hit = self.surface(k as u32, t as u32, u, v, 0.0); host.shader.set(i.slot(t as u32).shader); xen_shade::eval(&sh.program, &hit, host, c); e += avg(finite(c.emission)) * 0.25; } e } };
                 // Dim surfaces are found well enough by the rays that bounce into them.
                 if e < 0.05 { return None; }
                 let w = i.world_tri(t as u32, 0.0); let n = (w[1] - w[0]).cross(w[2] - w[0]); let area = n.length() * 0.5; if area <= 0.0 { return None; } let mut b = Aabb::EMPTY; for p in w { b.grow(p); }
@@ -394,7 +397,7 @@ impl Host for Shading<'_> {
                 let (st, seg) = s.place[h.prim as usize]; let Some(all) = &i.strands else { return Vec4::ZERO }; let (a, b) = (all.offsets[st as usize] as usize, all.offsets[st as usize + 1] as usize);
                 match src {
                     Source::RootUv => all.root_uv.get(st as usize).map_or(Vec4::ZERO, |q| Vec4::new(q.x, q.y, 0.0, 1.0)),
-                    Source::Hair => { let len: f32 = all.points[a..b].windows(2).map(|w| w[0].distance(w[1])).sum(); let r = catmull(&s.segs[h.prim as usize].0, h.u).w; Vec4::new((seg as f32 + h.u) / (b - a - 1) as f32, len, crate::rng::hash2(st, 0x51ab) as f32 / u32::MAX as f32, 2.0 * r) }
+                    Source::Hair => { let len: f32 = all.points[a..b].windows(2).map(|w| w[0].distance(w[1])).sum(); let r = catmull(&s.segs[h.prim as usize].0, h.u).w; Vec4::new((seg as f32 + h.u) / (b - a - 1) as f32, len, xen_shade::generated::hash2(st, 0) as f32 / u32::MAX as f32, 2.0 * r) }
                     _ => Vec4::ZERO,
                 }
             }

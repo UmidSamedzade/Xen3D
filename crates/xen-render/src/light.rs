@@ -55,9 +55,9 @@ impl Lamp {
     pub fn is_sun(&self) -> bool { matches!(self.shape, Shape::Sun { .. }) }
     /// Whether rays can meet it at all; lamps without a size only light directly.
     pub fn has_size(&self) -> bool { match &self.shape { Shape::Sun { angle, .. } => *angle > 0.0, Shape::Point { radius, .. } | Shape::Spot { radius, .. } => *radius > 0.0, Shape::Area { inv_area, .. } => *inv_area > 0.0 } }
-    /// Total power, for choosing between lights (a sun's is its irradiance).
+    /// Pi times the intensity straight ahead, for choosing between lights (a sun's is its irradiance).
     pub fn power(&self) -> f32 {
-        let s = max3(self.strength); match &self.shape { Shape::Sun { angle, .. } => s * self.eval * PI * sqr(angle.sin()).max(if *angle == 0.0 { 1.0 / PI } else { 0.0 }), Shape::Area { lu, lv, round, .. } => s * self.eval * PI * lu * lv * if *round { FRAC_PI_4 } else { 1.0 }, Shape::Point { radius, .. } | Shape::Spot { radius, .. } => s * self.eval * PI * 4.0 * PI * if *radius > 0.0 { radius * radius } else { 1.0 / PI } }
+        let s = avg(self.strength); match &self.shape { Shape::Sun { angle, .. } => s * self.eval * PI * sqr(angle.sin()).max(if *angle == 0.0 { 1.0 / PI } else { 0.0 }), Shape::Area { lu, lv, round, .. } => s * self.eval * PI * lu * lv * if *round { FRAC_PI_4 } else { 1.0 }, Shape::Point { radius, .. } | Shape::Spot { radius, .. } => s * self.eval * PI * PI * if *radius > 0.0 { radius * radius } else { 1.0 / PI } }
     }
     fn spot_fall(&self, d: Vec3) -> f32 { let Shape::Spot { cos_half, smooth, to_local, .. } = &self.shape else { return 1.0 }; let r = (*to_local * d).normalize_or_zero(); let x = -r.z - cos_half; if *smooth == f32::MAX { (x > 0.0) as u8 as f32 } else { smoothstep(x * smooth) } }
 

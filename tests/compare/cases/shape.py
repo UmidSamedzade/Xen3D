@@ -20,15 +20,19 @@ def displaced_by_vectors(): stage(); K.paint(ground(), bumpy('DISPLACEMENT', .7,
 @K.case
 def adaptive():
     stage(); o = ground(2); m = o.modifiers.new('s', 'SUBSURF'); m.subdivision_type = 'SIMPLE'; m.use_adaptive_subdivision = True; m.adaptive_pixel_size = 2; K.paint(o, bumpy('DISPLACEMENT', .8)); K.render('a', (160, 120), bounces=2)
-def hairs(shape):
+def hairs(shape, by=None):
     stage(); bpy.context.scene.cycles_curves.shape = shape; c = bpy.data.hair_curves.new('h'); c.add_curves([4] * 9); p, r = [], []
     for i in range(9):
         x = i * .35 - 1.4
         for j in range(4): p += [x + .1 * math.sin(j * 1.7 + i), .3 * math.cos(i + j), j * .5]; r.append(.09 - .02 * j)
     c.attributes['position'].data.foreach_set('vector', p); a = c.attributes.get('radius') or c.attributes.new('radius', 'FLOAT', 'POINT'); a.data.foreach_set('value', r); o = bpy.data.objects.new('h', c); bpy.context.scene.collection.objects.link(o)
-    c.materials.append(K.mat('hair', Base_Color=(.7, .3, .1), Roughness=.3)); K.paint(K.box('floor', (6, 6, .1), (0, 0, -.05)), K.mat('f', Base_Color=(.5, .5, .5))); K.render('a', (160, 120), bounces=3)
+    m = K.mat('hair', Base_Color=(.7, .3, .1), Roughness=.3); c.materials.append(m)
+    if by: t = m.node_tree; n = t.nodes.new('ShaderNodeHairInfo'); b = next(x for x in t.nodes if x.type == 'BSDF_PRINCIPLED'); t.links.new(n.outputs[by], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = 1; b.inputs['Base Color'].default_value = (0, 0, 0, 1)
+    K.paint(K.box('floor', (6, 6, .1), (0, 0, -.05)), K.mat('f', Base_Color=(.5, .5, .5))); K.render('a', (160, 120), bounces=3)
 @K.case
 def round_hair(): hairs('THICK')
+@K.case
+def hair_random(): hairs('RIBBONS', 'Random')
 @K.case
 def ribbon_hair(): hairs('RIBBONS')
 def points():

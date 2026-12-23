@@ -125,7 +125,8 @@ impl Tracer<'_> {
         loop {
             if self.short(p) && let Some(g) = o.fast_gi { p.ray.tmax = p.ray.tmax.min(g.distance); }
             let hit = s.nearest(&p.ray, p.sight(), p.on); let mut end = hit.map_or(p.ray.tmax, |h| h.t); let mut lamp = None;
-            for &l in &s.solid_lamps { let lp = &s.lamps[l as usize]; if l == p.lamp || !p.sees(lp.visible) { continue; } if let Some(x) = lp.hit(p.ray.o, p.ray.d, p.ray.tmin, end) { lamp = Some(l); end = x; } }
+            let mut met = |l: u32| { let lp = &s.lamps[l as usize]; if l != p.lamp && p.sees(lp.visible) && let Some(x) = lp.hit(p.ray.o, p.ray.d, p.ray.tmin, end) { lamp = Some(l); end = x; } };
+            if s.solid_lamps.len() < 8 { for &l in &s.solid_lamps { met(l); } } else { let far = Ray { tmax: hit.map_or(p.ray.tmax, |h| h.t), ..p.ray }; intersect(&s.lamp_tree, &far, |h| { met(s.solid_lamps[h.prim as usize]); Reply::Ignore }); }
             let skin = lamp.is_none() && hit.is_some_and(|h| s.shaders[self.shader_at(&h) as usize].hollow);
             if !p.inside.is_empty() {
                 // Russian roulette as below, before the volume. What goes straight on is only cut short where nothing can shine through.
@@ -152,7 +153,7 @@ impl Tracer<'_> {
     }
     /// The chance that the path lives on; along one ray it only falls, as the same number decides each time.
     fn odds(&self, p: &mut Path) {
-        let sure = if p.has(f::PASSED) { p.transparent <= self.opt.min_transparent_bounces } else { p.bounce <= self.opt.min_light_bounces };
+        let sure = if p.has(f::PASSED) { p.transparent <= self.opt.min_transparent_bounces + 1 } else { p.bounce <= self.opt.min_light_bounces + 1 };
         p.odds = p.odds.min(if sure { 1.0 } else { max3(p.thr.abs()).sqrt().min(1.0) }); p.keep = p.odds;
     }
     /// What the sky's shader gives along the path's ray.

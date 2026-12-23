@@ -20,7 +20,7 @@ fn h_source(at: u32, h: ptr<function, Hit>, offset: vec2<f32>) -> vec4<f32> {
   let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } var i = insts[(*h).instance]; let prim = (*h).prim;
   if (HAIR && (i.flags & INST_HAIR) != 0u) {
     let p = i.corners + prim * 4u; if (kind == 6u) { if (i.strands == NONE) { return vec4<f32>(0.0); } return vec4<f32>(w_v2(i.strands + words[p] * 2u), 0.0, 1.0); }
-    if (kind == 5u) { return vec4<f32>((f32(words[p + 1u]) + (*h).u) / f32(words[p + 2u]), w_f(p + 3u), f32(r_hash2(words[p], 0x51abu)) / 4294967295.0, 2.0 * catmull(segment((*h).instance, prim), (*h).u).w); } return vec4<f32>(0.0);
+    if (kind == 5u) { return vec4<f32>((f32(words[p + 1u]) + (*h).u) / f32(words[p + 2u]), w_f(p + 3u), f32(hash2(words[p], 0u)) / 4294967295.0, 2.0 * catmull(segment((*h).instance, prim), (*h).u).w); } return vec4<f32>(0.0);
   }
   let n = words[at + 1u]; let data = words[at + 2u]; if (kind == 3u) { return h_number(data, n, words[i.faces + prim] & 0x7fffffffu); } if (kind == 5u || kind == 6u) { return vec4<f32>(0.0); }
   let c = i.corners + prim * 3u; var e = vec3<u32>(words[c], words[c + 1u], words[c + 2u]); if (kind == 2u || kind == 4u) { let m = words[at + 3u]; e = vec3<u32>(words[m + e.x], words[m + e.y], words[m + e.z]); }
