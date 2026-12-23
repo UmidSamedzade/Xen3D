@@ -34,7 +34,7 @@ pub fn solidify(m: &Mesh, p: &PropBag) -> Result<Mesh> {
                 let other = if j == 0 { g.get(1) } else { Some(&g[j - 1]) }; let on = |c: u32, e: u32| m.corner_edge[c as usize] == e || m.corner_edge[prev(c) as usize] == e; let mine = other.is_some_and(|q| on(q / 2, m.corner_edge[(*s / 2) as usize])); if mine { x.1 = id; } else { x.2 = id; } } } } }
             if cuts > 0 { o.loops.push((first..first + mine.len() as u32).collect()); if let Some(l) = o.loops.last_mut() && cuts > 2 {
                 // Its turn: where a face leaves this vertex along a border, from the far side to the near one.
-                let end = *mine[0].last().unwrap_or(&0); let c = end / 2; let leaves = border(m.corner_edge[c as usize]) && facing[end as usize] == end ^ 1; if leaves == (end % 2 == 0) { l.reverse(); } } } o.groups.append(&mut mine);
+                let end = *mine[0].last().unwrap_or(&0); let c = end / 2; let leaves = border(m.corner_edge[c as usize]) && facing[end as usize] == end ^ 1; if leaves == end.is_multiple_of(2) { l.reverse(); } } } o.groups.append(&mut mine);
         } o
     }).collect();
     let mut first = vec![0u32; nv + 1]; for v in 0..nv { first[v + 1] = first[v] + rounds[v].groups.len() as u32; } let (scale, clamp) = (group_of(m, p), p.f32("thickness_clamp")); let f = p.f32("thickness_vertex_group"); let mut size: Vec<f32> = match &scale { Some(w) => w.iter().map(|w| f + (1.0 - f) * w).collect(), None => vec![1.0; nv] };

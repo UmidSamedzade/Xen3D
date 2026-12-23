@@ -40,23 +40,24 @@ fn bend(p: &PropBag) -> Result<Box<dyn Fn(f32) -> f32 + Sync>> {
 }
 fn group_index(m: &Mesh, name: &str) -> Option<u16> { m.vertex_groups.iter().position(|n| n == name).map(|i| i as u16) }
 /// A group's weight a vertex; None where the vertex is not in it.
-fn members(m: &Mesh, g: u16) -> Vec<Option<f32>> { (0..m.verts_len()).map(|v| m.weights.get(v).and_then(|w| w.iter().find(|x| x.0 == g)).map(|x| x.1)).collect() }
+fn members(m: &Mesh, g: u16) -> Vec<Option<f32>> { (0..m.verts_len()).into_par_iter().with_min_len(4096).map(|v| m.weights.get(v).and_then(|w| w.iter().find(|x| x.0 == g)).map(|x| x.1)).collect() }
 fn set_weight(w: &mut VertWeights, g: u16, x: Option<f32>) { match x { Some(x) => match w.iter_mut().find(|q| q.0 == g) { Some(q) => q.1 = x, None => { w.push((g, x)); w.sort_by_key(|q| q.0); } }, None => w.retain(|q| q.0 != g) } }
 /// Mixes new weights with the old by the mask settings.
 fn masked(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx, list: &[usize], old: &[f32], new: &mut [f32]) -> Result<()> {
     let k = p.f32("mask_constant"); let tex = if p.str("mask_vertex_group").is_empty() { crate::fields::samples(m, p, ctx, "mask_texture", ["mask_tex_mapping", "mask_tex_map_object", "mask_tex_map_bone", "mask_tex_uv_layer"])? } else { None };
-    if let Some(t) = tex { let how = p.str("mask_tex_use_channel"); for (i, v) in list.iter().enumerate() { let s = &t[*v]; let [r, g, b, a] = if s.rgb { s.color } else { [s.intensity, s.intensity, s.intensity, 1.0] }; let f = k * match how { "RED" => r, "GREEN" => g, "BLUE" => b, "ALPHA" => a, "HUE" => hsv(r, g, b)[0], "SATURATION" => hsv(r, g, b)[1], "VALUE" => hsv(r, g, b)[2], _ => s.intensity }; new[i] = old[i] * (1.0 - f) + new[i] * f; } return Ok(()); }
+    if let Some(t) = tex { let how = p.str("mask_tex_use_channel"); for (i, v) in list.iter().enumerate() { let s = &t[*v]; let [r, g, b, a] = if s.rgb { s.color } else { [s.intensity, s.intensity, s.intensity, 1.0] }; let f = k * match how { "RED" => r, "GREEN" => g, "BLUE" => b, "ALPHA" => a, "HUE" => hsv(r, g, b)[0], "SAT" => hsv(r, g, b)[1], "VAL" => hsv(r, g, b)[2], _ => s.value() }; new[i] = old[i] * (1.0 - f) + new[i] * f; } return Ok(()); }
     let g = group(m, p.str("mask_vertex_group"), p.bool("invert_mask_vertex_group")); for (i, v) in list.iter().enumerate() { let f = k * g.as_ref().map_or(1.0, |g| g[*v]); new[i] = old[i] * (1.0 - f) + new[i] * f; } Ok(())
 }
 fn hsv(r: f32, g: f32, b: f32) -> [f32; 3] { let (hi, lo) = (r.max(g).max(b), r.min(g).min(b)); let d = hi - lo; let h = if d <= 0.0 { 0.0 } else if hi == r { ((g - b) / d).rem_euclid(6.0) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }; [h / 6.0, if hi > 0.0 { d / hi } else { 0.0 }, hi] }
 fn spread(w: &mut [f32]) { let (lo, hi) = w.iter().fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(*x), b.max(*x))); if hi - lo > 1e-9 { for x in w { *x = (*x - lo) / (hi - lo); } } }
-fn store(m: &Mesh, g: u16, list: &[usize], w: &[f32]) -> Mesh { let mut o = m.clone(); o.weights.resize(m.verts_len(), Default::default()); for (&v, x) in list.iter().zip(w) { set_weight(&mut o.weights[v], g, Some(x.clamp(0.0, 1.0))); } o }
+fn store(m: &Mesh, g: u16, list: &[usize], w: &[f32]) -> Mesh { let mut to = vec![None; m.verts_len()]; for (&v, x) in list.iter().zip(w) { to[v] = Some(x.clamp(0.0, 1.0)); } with_weights(m, |v, w| if to[v].is_some() { set_weight(w, g, to[v]); }) }
+/// The mesh with each vertex's weights changed by `f`.
+fn with_weights(m: &Mesh, f: impl Fn(usize, &mut VertWeights) + Sync) -> Mesh { let mut o = m.clone(); o.weights.resize(m.verts_len(), Default::default()); o.weights.par_iter_mut().enumerate().with_min_len(4096).for_each(|(v, w)| f(v, w)); o }
 
 pub fn weight_edit(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
     let Some(g) = group_index(m, p.str("vertex_group")) else { return Ok(m.clone()) }; let kind = bend(p)?; let old = members(m, g); let (add, rem, d) = (p.bool("use_add"), p.bool("use_remove"), p.f32("default_weight"));
-    let base: Vec<f32> = old.iter().map(|w| w.unwrap_or(d)).collect(); let mut new: Vec<f32> = base.iter().map(|&w| kind(w)).collect(); let all: Vec<usize> = (0..m.verts_len()).collect(); masked(m, p, ctx, &all, &base, &mut new)?; if p.bool("normalize") { spread(&mut new); }
-    let mut o = m.clone(); o.weights.resize(m.verts_len(), Default::default());
-    for (v, x) in new.iter().enumerate() { let x = x.clamp(0.0, 1.0); if old[v].is_some() { set_weight(&mut o.weights[v], g, if rem && x <= p.f32("remove_threshold") { None } else { Some(x) }); } else if add && x >= p.f32("add_threshold") { set_weight(&mut o.weights[v], g, Some(x)); } } Ok(o)
+    let base: Vec<f32> = old.par_iter().map(|w| w.unwrap_or(d)).collect(); let mut new: Vec<f32> = base.par_iter().map(|&w| kind(w)).collect(); let all: Vec<usize> = (0..m.verts_len()).collect(); masked(m, p, ctx, &all, &base, &mut new)?; if p.bool("normalize") { spread(&mut new); }
+    let limit = p.f32("remove_threshold"); let from = p.f32("add_threshold"); Ok(with_weights(m, |v, w| { let x = new[v].clamp(0.0, 1.0); if old[v].is_some() { set_weight(w, g, if rem && x <= limit { None } else { Some(x) }); } else if add && x >= from { set_weight(w, g, Some(x)); } }))
 }
 pub fn weight_mix(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
     let Some(a) = group_index(m, p.str("vertex_group_a")) else { return Ok(m.clone()) }; let b = group_index(m, p.str("vertex_group_b")); let (wa, wb) = (members(m, a), b.map(|b| members(m, b)).unwrap_or_else(|| vec![None; m.verts_len()]));

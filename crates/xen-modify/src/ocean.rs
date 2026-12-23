@@ -35,7 +35,7 @@ impl Ocean {
     pub fn new(p: &PropBag, n: usize) -> Result<Self> {
         if n * n > 1 << 26 { return Err(XenError::invalid("an ocean of this resolution is too large")); }
         let (side, depth, wind) = (p.i32("spatial_size").max(1) as f64, p.f32("depth").max(0.01) as f64, p.f32("wind_velocity").max(0.01) as f64); let (dir, align, damp, least) = (p.f32("wave_direction") as f64, p.f32("wave_alignment") as f64, p.f32("damping") as f64, p.f32("wave_scale_min") as f64); let (time, seed) = (p.f32("time") as f64, p.i32("random_seed")); let chop = p.f32("choppiness") as f64;
-        let kind = p.str("spectrum"); let (fetch, sharp) = (p.f32("fetch_jonswap").max(0.1) as f64, p.f32("sharpen_peak_jonswap") as f64); let k0 = std::f64::consts::TAU / side; let (ws, wc) = dir.sin_cos(); let omega = |k: f64| (G * k * (k * depth).min(20.0).tanh()).sqrt();
+        let kind = p.str("spectrum"); let (fetch, sharp) = (p.f32("fetch_jonswap").max(0.1) as f64, p.f32("sharpen_peak_jonswap") as f64); let k0 = std::f64::consts::TAU / side; let (ws, wc) = (-dir).sin_cos(); /* turned as Blender turns it, clockwise */ let omega = |k: f64| (G * k * (k * depth).min(20.0).tanh()).sqrt();
         // The peak of JONSWAP was fitted to Blender's surfaces over wind and fetch.
         let peak = match kind { "PIERSON_MOSKOWITZ" => 0.877 * G / wind, _ => 1.274 * (wind / 30.0).powf(-0.8) * (fetch / 120.0).powf(-0.322) }; let gamma = if kind == "PIERSON_MOSKOWITZ" { 1.0 } else { 1.0 + 5.5 * sharp };
         let power = |k: f64| match kind {

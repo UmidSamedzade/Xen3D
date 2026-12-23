@@ -1,6 +1,6 @@
 """Lattices, metaballs, volumes, point clouds, textures, skin vertices, and the modifiers with settings of their own."""
 import _xen3d as X
-from mathutils import Vector, Matrix
+from mathutils import Vector, Matrix, Euler, Quaternion
 from . import _state as S
 from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, relocate, notice, fill, MISSING
 from . import _data as D
@@ -105,8 +105,8 @@ class MetaBall:
     elements = property(lambda self: MetaElements(self)); materials = property(lambda self: Materials(self))
     is_editmode = property(lambda self: S.mode == 'EDIT' and S.active is not None and X.Struct(S.doc, S.active)._get('data') == X.Handle(self._h))
     def transform(self, matrix):
-        m = Matrix(matrix); q = m.to_quaternion(); k = sum(m.to_scale()) / 3
-        for e in self.elements: e.co = m @ e.co; e.rotation = q @ e.rotation; e.radius *= k; e.size_x *= k; e.size_y *= k; e.size_z *= k
+        m = Matrix(matrix); q = m.to_quaternion(); k = (sum(x * x for x in m.to_scale()) / 3) ** .5
+        for e in self.elements: e.co = m @ e.co; e.rotation = q @ e.rotation; e.radius *= k; j = k ** .5 if e.type == 'ELLIPSOID' else k; e.size_x *= j; e.size_y *= j; e.size_z *= j  # as Blender does it
     def update_gpu_tag(self): pass
 
 
@@ -296,3 +296,22 @@ def texture_images():
         if i is not None and not i._get('has_data'):
             try: X.image_load(S.doc, i._h)
             except X.Error: pass
+@impl('View3DCursor')
+class View3DCursor:
+    @property
+    def matrix(self):
+        k = self.rotation_mode; r = Quaternion(self.rotation_quaternion) if k == 'QUATERNION' else Quaternion(self.rotation_axis_angle[1:], self.rotation_axis_angle[0]) if k == 'AXIS_ANGLE' else Euler(self.rotation_euler, k)
+        return Matrix.LocRotScale(self.location, r, None)
+    @matrix.setter
+    def matrix(self, m):
+        k = self.rotation_mode; m = Matrix(m); r = m.to_quaternion(); self.location = m.translation
+        if k == 'QUATERNION': self.rotation_quaternion = r
+        elif k == 'AXIS_ANGLE': a, t = r.to_axis_angle(); self.rotation_axis_angle = (t, *a)
+        else: self.rotation_euler = m.to_euler(k)
+_LATTICE = 'MESH_CACHE ARMATURE CAST CURVE HOOK LATTICE MESH_DEFORM SHRINKWRAP SIMPLE_DEFORM WARP WAVE SOFT_BODY'
+_SURFACE = _LATTICE + ' SMOOTH SURFACE ARRAY BEVEL BUILD DECIMATE EDGE_SPLIT MIRROR REMESH SCREW SOLIDIFY SUBSURF TRIANGULATE WELD'
+_CURVE = _SURFACE + ' MESH_SEQUENCE_CACHE NODES'
+_KINDS = {k: set(v.split()) for k, v in dict(LATTICE=_LATTICE, SURFACE=_SURFACE, CURVE=_CURVE, FONT=_CURVE, VOLUME='MESH_TO_VOLUME VOLUME_DISPLACE NODES', META='', POINTCLOUD='NODES', EMPTY='NODES').items()}
+def fits(kind, modifier):
+    """Whether Blender lets objects of this type have the modifier."""
+    k = _KINDS.get(kind); return modifier not in ('MESH_TO_VOLUME', 'VOLUME_DISPLACE', 'LINEART') if kind == 'MESH' else k is None or modifier in k

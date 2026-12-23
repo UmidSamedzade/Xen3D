@@ -17,7 +17,7 @@ for t in ('KEY_LINEAR', 'KEY_CARDINAL', 'KEY_CATMULL_ROM', 'KEY_BSPLINE'):
 mod('LATTICE', object=L, vertex_group='G', invert_vertex_group=True); fact('lattice group', co(o)); l.use_outside = True; fact('outside', co(o)); l.use_outside = False
 k = L.vertex_groups.new(name='K'); k.add([0, 3, 5, 7], .5, 'REPLACE'); fact('weights', [[(g.group, g.weight) for g in p.groups] for p in l.points]); l.vertex_group = 'K'; fact('lattice own group', co(o)); l.vertex_group = ''
 L.modifiers.new('w', 'WAVE').height = .3; C.scene.frame_set(20); fact('lattice with modifier', co(o)); L.modifiers.clear(); C.scene.frame_set(1)
-o.modifiers.clear(); w0 = o.matrix_world.copy(); o.parent = L; o.parent_type = 'LATTICE'; o.matrix_parent_inverse = Matrix(); o.data.update(); C.view_layer.update(); fact('parent lattice', [o.matrix_world, co(o)]); o.parent = None; o.matrix_world = w0
+o.modifiers.clear(); w0 = o.matrix_world.copy(); o.parent = L; o.parent_type = 'LATTICE'; o.matrix_parent_inverse = Matrix(); C.view_layer.update(); [x.update_tag() for x in (o, o.data, L, l)]; C.scene.frame_set(5); fact('parent lattice', [o.matrix_world, co(o)]); o.parent = None; o.matrix_world = w0
 mod('LATTICE', object=L); l.points_u = 5; o.data.update(); fact('resized in use', [[p.co, p.co_deform] for p in l.points]); fact('resized in use, deforms', co(o))
 # Blender leaves a lattice that had shape keys in an odd state, so this comes last.
 l = D.lattices.new('L2'); l.points_u, l.points_v, l.points_w = 4, 3, 2; L = put('L2', l, L.matrix_world.copy())
@@ -43,3 +43,4 @@ C.scene.frame_set(9); t = D.textures.new('t', 'BLEND'); mod('WAVE', height=.4, t
 # Displacement by texture
 o.data.uv_layers.new(name='UVMap').data.foreach_set('uv', [x for l in o.data.loops for x in (o.data.vertices[l.vertex_index].co.x * .5 + .5, o.data.vertices[l.vertex_index].co.y * .5 + .5)])
 for k in (dict(), dict(direction='X', texture_coords='GLOBAL'), dict(direction='NORMAL', texture_coords='OBJECT', texture_coords_object=F), dict(direction='RGB_TO_XYZ', space='GLOBAL'), dict(texture_coords='UV', uv_layer='UVMap', direction='Z', space='GLOBAL'), dict(vertex_group='G', mid_level=0)): mod('DISPLACE', texture=t, strength=.6, **k); fact('displace ' + str(k and list(k)), co(o))
+l = D.lattices.new('P'); L = put('P', l, Matrix.Scale(2, 4)); l.points[0].co_deform.x -= .5; o = put('q', shape(), W); O.object.select_all(action='DESELECT'); o.select_set(True); L.select_set(True); C.view_layer.objects.active = L; O.object.parent_set(type='LATTICE'); C.view_layer.update(); fact('parent_set lattice', [o.parent_type, [(m.name, m.type) for m in o.modifiers], o.matrix_world, co(o)])

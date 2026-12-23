@@ -129,8 +129,8 @@ fn magic(p: Vec3, k: f32, n: i32) -> Vec3 {
         x *= k; y *= k; z *= k; y = -(x - y + z).cos() * k;
         if n > 1 { x = (x - y - z).cos() * k; } if n > 2 { z = (-x - y - z).sin() * k; } if n > 3 { x = -(-x + y - z).cos() * k; } if n > 4 { y = -(-x + y + z).sin() * k; } if n > 5 { y = -(-x + y + z).cos() * k; }
         if n > 6 { x = (x + y + z).cos() * k; } if n > 7 { z = (x + y - z).sin() * k; } if n > 8 { x = -(-x - y + z).cos() * k; } if n > 9 { y = -(x - y + z).sin() * k; }
-        let d = k * 2.0; if d != 0.0 { x /= d; y /= d; z /= d; }
-    } Vec3::new(0.5 - x, 0.5 - y, 0.5 - z)
+    }
+    let d = k * 2.0; if d != 0.0 { x /= d; y /= d; z /= d; } Vec3::new(0.5 - x, 0.5 - y, 0.5 - z)
 }
 impl Picture {
     fn new(i: &Image, p: &PropBag) -> Result<Self> {
@@ -140,7 +140,7 @@ impl Picture {
         Ok(Self { w, h, px, srgb, extend: p.str("extension").into(), smooth: b("use_interpolation"), size: p.f32("filter_size"), crop: [p.f32("crop_min_x"), p.f32("crop_min_y"), p.f32("crop_max_x"), p.f32("crop_max_y")], rep: [p.i32("repeat_x").max(1) as f32, p.i32("repeat_y").max(1) as f32], mirror: [b("use_mirror_x"), b("use_mirror_y")], flip: b("use_flip_axis"), alpha: b("use_alpha"), calc: b("use_calculate_alpha"), invert: b("invert_alpha"), checker: [b("use_checker_odd"), b("use_checker_even")], gap: p.f32("checker_distance"), straight })
     }
     fn eval(&self, p: Vec3) -> [f32; 4] {
-        let none = [0.0; 4]; let (mut u, mut v) = ((p.x + 1.0) / 2.0, (p.y + 1.0) / 2.0); if self.flip { std::mem::swap(&mut u, &mut v); } let wrap = !matches!(self.extend.as_str(), "EXTEND" | "CLIP" | "CLIP_CUBE");
+        let none = [0.0; 4]; let (mut u, mut v) = ((p.x + 1.0) / 2.0, (p.y + 1.0) / 2.0); if self.flip { std::mem::swap(&mut u, &mut v); } let hold = self.extend == "EXTEND"; let wrap = self.extend == "REPEAT";
         if self.extend == "CHECKER" {
             let (i, j) = (u.floor(), v.floor()); let even = (i + j) as i64 & 1 == 0; if !(if even { self.checker[0] } else { self.checker[1] }) { return none; } u -= i; v -= j;
             if self.gap < 1.0 { let k = 1.0 / (1.0 - self.gap); u = (u - 0.5) * k + 0.5; v = (v - 0.5) * k + 0.5; } if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) { return none; }
@@ -149,12 +149,14 @@ impl Picture {
         }
         let [x0, y0, x1, y1] = self.crop; u = x0 + u * (x1 - x0); v = y0 + v * (y1 - y0);
         if self.extend.starts_with("CLIP") && (!(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) || self.extend == "CLIP_CUBE" && p.z.abs() > 1.0) { return none; }
-        let (x, y) = (u * self.w as f32, v * self.h as f32); let (w, h) = (self.w as i64, self.h as i64); let clip = self.extend.starts_with("CLIP");
+        let (x, y) = (u * self.w as f32, v * self.h as f32); let (w, h) = (self.w as i64, self.h as i64); let clip = !hold && !wrap;
         let at = |i: i64, j: i64| { if clip && (i < 0 || j < 0 || i >= w || j >= h) { return none; } let (i, j) = if wrap { (i.rem_euclid(w), j.rem_euclid(h)) } else { (i.clamp(0, w - 1), j.clamp(0, h - 1)) }; self.px[(j * w + i) as usize] };
         let mut c = [0.0f32; 4];
         if self.smooth {
             // The mean over a box of `filter_size` pixels; at 1 that is the usual blend of four.
-            let r = self.size.clamp(0.1, 50.0) * 0.5; let (a, b) = (x - r, x + r); let (d, e) = (y - r, y + r); let mut total = 0.0;
+            let r = self.size.clamp(0.1, 50.0) * 0.5; // Held at the border, Blender keeps the place within the pixel and never reaches into the last one from the one before.
+            let span = |x: f32, n: i64| { if !hold { return (x - r, x + r); } let last = (n - 1) as f32; let x = x - x.floor() + x.floor().clamp(0.0, last); let (a, b) = ((x - r).max(0.0), (x + r).min(last)); if b > a { (a, b) } else { (last, last + 1.0) } };
+            let (a, b) = span(x, w); let (d, e) = span(y, h); let mut total = 0.0;
             for j in d.floor() as i64..=e.floor() as i64 { let wy = e.min(j as f32 + 1.0) - d.max(j as f32); if wy <= 0.0 { continue; } for i in a.floor() as i64..=b.floor() as i64 { let k = wy * (b.min(i as f32 + 1.0) - a.max(i as f32)); if k <= 0.0 { continue; } total += k; let q = at(i, j); for n in 0..4 { c[n] += k * q[n]; } } }
             if total > 0.0 { for x in &mut c { *x /= total; } }
         } else { c = at(x.floor() as i64, y.floor() as i64); }

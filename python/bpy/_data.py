@@ -210,9 +210,10 @@ def depsgraph(): return DEPSGRAPH()
 
 
 # ---- modifiers and constraints ----
+_MODS = {'LAPLACIANDEFORM': 'LaplacianDeformModifier', 'LAPLACIANSMOOTH': 'LaplacianSmoothModifier', 'UV_PROJECT': 'UVProjectModifier', 'UV_WARP': 'UVWarpModifier'}
 _CONS = {'IK': 'KinematicConstraint', 'SPLINE_IK': 'SplineIKConstraint', 'LIMIT_DISTANCE': 'LimitDistanceConstraint'}
 def _typed(kind, suffix, special=None):
-    n = (special or {}).get(kind) or ''.join(w.capitalize() for w in kind.split('_')) + suffix
+    n = (special or _MODS).get(kind) or ''.join(w.capitalize() for w in kind.split('_')) + suffix
     return cls(n) if info(n) else cls({'Modifier': 'Modifier', 'Constraint': 'Constraint'}[suffix])
 
 
@@ -222,7 +223,8 @@ class Modifiers(bpy_prop_collection):
     def _names(self): return [n for n, _ in X.modifier_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Modifier'), self._o, ('mod', n), _object=self._o) for n, k in X.modifier_names(self._o)]
     def new(self, name, type):
-        if type == 'SURFACE_DEFORM' and False: pass
+        from ._blocks import fits
+        if not fits(self._o._get('type'), type): notice(f"Object '{self._o.name}'", 'modifiers', f'takes no {type} modifier in Blender: none was added'); return None
         n = X.modifier_new(self._o, name, type); return self[n]
     def remove(self, m): X.modifier_remove(self._o, m.name); forget(self._o, ('mod', m.name))
     def clear(self):
@@ -1780,6 +1782,7 @@ class PoseBone:
 # ---- curves ----
 @impl('Curve')
 class Curve:
+    resolution_u, resolution_v = (property(lambda self, k=k: self._get(k), lambda self, v, k=k: (self._set(k, v), [setattr(s, k, v) for s in self.splines])[0]) for k in ('resolution_u', 'resolution_v'))
     splines = property(lambda self: Splines(self)); materials = property(lambda self: Materials(self))
     @property
     def bevel_object(self): v = self._get('bevel_object'); return wrap(self._doc, v.h) if v else None
@@ -1800,7 +1803,10 @@ class Splines(bpy_prop_collection):
     def _items(self): return [sub(cls('Spline'), self._c, ('spl', i), _c=self._c, _i=i) for i in range(len(X.spline_kinds(self._c)))]
     def new(self, type):
         if type not in ('POLY', 'BEZIER', 'NURBS'): raise TypeError(f'CurveSplines.new(): enum "{type}" not found in (\'POLY\', \'BEZIER\', \'NURBS\')')
-        return self[X.spline_new(self._c, type)]
+        s = self[X.spline_new(self._c, type)]
+        for k in ('resolution_u', 'resolution_v'):
+            if getattr(s, k) != (v := getattr(self._c, k)): setattr(s, k, v)
+        return s
     def remove(self, s): i = s._i; X.spline_remove(self._c, i); reindex(self._c, ('spl',), i); reindex(self._c, ('pt',), i); [setattr(x, '_i', k) for k, x in enumerate(self._items())]
     def clear(self): X.spline_remove(self._c, None); forget(self._c, ('spl',)); forget(self._c, ('pt',))
     active = property(lambda self: self[-1] if len(self) else None)

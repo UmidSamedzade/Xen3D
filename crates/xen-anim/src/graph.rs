@@ -316,10 +316,9 @@ impl<'a> Evaluator<'a> {
         let along = self.object(id)?.props.get("parent_bone_head_tail_factor").and_then(|v| v.as_f64()).unwrap_or(1.0);
         let mut m = self.world(p)?;
         if let Some((three, at)) = hang {
-            // The vertices alone tell the place; the parent inverse has no say, as in Blender.
             let Some(g) = self.geometry() else { return Err(XenError::invalid("vertex parents need evaluated meshes: use xen_eval, not xen_anim alone")) }; let mut v = [None; 3]; for (k, v) in v.iter_mut().enumerate().take(if three { 3 } else { 1 }) { *v = g.vertex(self, p, at[k])?; }
-            if !three { return Ok(Some(DMat4::from_translation(m.transform_point3(v[0].unwrap_or(DVec3::ZERO))))); }
-            let [a, b, c] = v.map(|v| v.unwrap_or(DVec3::ZERO)); let n = (b - a).cross(c - a).normalize_or_zero(); let q = if n == DVec3::ZERO { DMat3::from_cols(DVec3::X, -DVec3::Z, DVec3::Y) } else { let x = (b - a).normalize(); DMat3::from_cols(x, n.cross(x), n) }; return Ok(Some(compose(m3(&m) * q, m.transform_point3((a + b + c) / 3.0))));
+            if !three { return Ok(Some(DMat4::from_translation(m.transform_point3(v[0].unwrap_or(DVec3::ZERO))) * inv)); }
+            let [a, b, c] = v.map(|v| v.unwrap_or(DVec3::ZERO)); let n = (b - a).cross(c - a).normalize_or_zero(); let q = if n == DVec3::ZERO { DMat3::from_cols(DVec3::X, -DVec3::Z, DVec3::Y) } else { let x = (b - a).normalize(); DMat3::from_cols(x, n.cross(x), n) }; return Ok(Some(compose(m3(&m) * q, m.transform_point3((a + b + c) / 3.0)) * inv));
         }
         if let Some(b) = bone.filter(|b| !b.is_empty()) {
             match self.bone_index(p, &b) {

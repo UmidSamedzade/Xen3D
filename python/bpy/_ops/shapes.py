@@ -342,7 +342,7 @@ for k, n in dict(curve='SurfCurve', circle='SurfCircle', surface='SurfPatch', cy
 def _skin():
     o = _active()
     if o is None or o.type != 'MESH' or not len(o.data.skin_vertices): raise RuntimeError('Operator bpy.ops.object.skin_*.poll() failed, context is incorrect')
-    return o, o.data, X.mesh_array(o.data, 'v.select').astype(bool), X.mesh_array(o.data, 'e.verts').reshape(-1, 2)
+    return o, o.data, X.mesh_array(o.data, 'v.select').astype(bool), X.mesh_array(o.data, 'e.vertices').reshape(-1, 2)
 def _parts(n, e):
     """For each vertex the lowest vertex that edges lead to."""
     p = list(range(n))
@@ -382,7 +382,7 @@ def _(modifier=''):
     """An armature with a bone for each edge, from the root outwards."""
     o = _active(); m = o.data; me = o.modifiers.get(modifier)
     if me is None or me.type != 'SKIN': return NO
-    e = X.mesh_array(m, 'e.verts').reshape(-1, 2).tolist(); near = {}
+    e = X.mesh_array(m, 'e.vertices').reshape(-1, 2).tolist(); near = {}
     for i, (a, b) in enumerate(e): near.setdefault(a, []).append(b); near.setdefault(b, []).append(a)
     roots = [i for i, r in enumerate(X.mesh_array(m, 'a..skin_root').tolist()) if r]
     part = _parts(len(m.vertices), np.array(e, 'i4').reshape(-1, 2)); have = {part[r] for r in roots}; roots += [i for i in range(len(part)) if part[i] == i and i in near and i not in have]
@@ -395,3 +395,16 @@ def _(modifier=''):
                 if w in seen: continue
                 seen.add(w); b = arm.edit_bones.new(f'Bone.{n:02d}'); n += 1; b.head, b.tail = co[v], co[w]; b.use_connect = up is not None; b.parent = up; g = o.vertex_groups.new(name=b.name); g.add([v, w], 1.0, 'REPLACE'); left.append((w, b))
     S.mode = 'OBJECT'; k = o.modifiers.new('Armature', 'ARMATURE'); k.object = a; o.modifiers.move(len(o.modifiers) - 1, o.modifiers.find(modifier) + 1); S.touch()
+
+
+@op('object.vertex_parent_set', 'ACTIVE')
+def _():
+    p = _active()
+    if p.type != 'MESH' or S.mode != 'EDIT': raise RuntimeError('Operator bpy.ops.object.vertex_parent_set.poll() failed, context is incorrect')
+    v = np.flatnonzero(X.mesh_array(p.data, 'v.select')).tolist()
+    if len(v) not in (1, 3): raise RuntimeError('Error: Select either 1 or 3 vertices to parent to')
+    for o in _sel():
+        if o == p: continue
+        o.parent = p; o.parent_type = 'VERTEX' if len(v) == 1 else 'VERTEX_3'; o.parent_vertices = (v + [0, 0])[:3]; o.matrix_parent_inverse = Matrix(); S.touch()
+        o.matrix_parent_inverse = (o.matrix_world @ o.matrix_basis.inverted_safe()).inverted_safe()
+    S.touch()

@@ -13,7 +13,8 @@ mod world;
 
 pub use cache::clear as clear_cache;
 use std::sync::Arc;
-use world::{Frame, Made, Surfaces};
+pub use world::Surfaces;
+use world::{Frame, Made};
 pub use joints::{check_joints, rest_drift, world_bounds, Drift, Joint};
 use xen_anim::Evaluator;
 pub use xen_anim::Report;
