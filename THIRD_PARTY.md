@@ -6,6 +6,7 @@ Xen3D is licensed under the Apache License 2.0 (see `LICENSE`). Parts of it foll
 - **Cycles**, Copyright 2011-2025 Blender Foundation and Blender Authors: camera, lamps, light tree, integrator, subsurface, hair, closures, node behaviour
   and the single-scattering sky, reimplemented in Rust and WGSL from the kernel sources. Changed. Used in `xen-render`, `xen-gpu`, `xen-shade`, `xen-py`.
 - **Khronos PBR Neutral tone mapper**, Copyright The Khronos Group: used in `xen-shade`.
+- **Embree**, Copyright 2009-2021 Intel Corporation: intersection of thick curves, reimplemented in Rust by way of Cycles.
 
 ## BSD 3-Clause
 - **Open Shading Language**: Copyright (c) 2009-2010 Sony Pictures Imageworks Inc., et al. All Rights Reserved. Gradient noise and closures in `xen-shade`.
@@ -73,6 +74,7 @@ POSSIBILITY OF SUCH DAMAGE.
 - **ufbx**: Copyright (c) 2020 Samuli Raivio. Linked by `xen-fbx`.
 - **Voronoi distance to edge**: Copyright (c) 2013 Inigo Quilez. In `xen-shade`.
 - **Multiple-scattering sky**: Copyright (c) 2022 Fernando García Liñán. In `xen-shade`.
+- **SMAA**: Copyright (C) 2013 Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez. Reimplemented in Rust in `xen-comp`.
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy of
@@ -116,7 +118,7 @@ Copyright (C) 2011 by Morten S. Mikkelsen
 ```
 
 ## Public domain and methods
-Bob Jenkins' lookup3 hash (public domain). PCG hashes after Jarzynski and Olano. Sparse Cholesky ordering after T. Davis, Algorithm 849 (own code).
+Bob Jenkins' lookup3 hash (public domain). Austin Appleby's MurmurHash3 (public domain). PCG hashes after Jarzynski and Olano. Sparse Cholesky ordering after T. Davis, Algorithm 849 (own code).
 
 ## Rust crates
 Dependencies are fetched by Cargo and keep their own licences: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unlicense, 0BSD or Unicode-3.0. List them with
