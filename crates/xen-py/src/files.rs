@@ -99,6 +99,27 @@ fn write_float_picture(d: &Bound<'_, Doc>, path: &str, px: &Bound<'_, PyAny>, fo
         xen_io::image::save(&i, path, &xen_io::image::SaveOptions { format: format.into(), color_mode: mode.into(), color_depth: depth, exr_codec: codec.into(), ..Default::default() })
     }).map_err(err)
 }
+/// On the GPU when the scene's device is one; what it cannot do is said and done on the CPU, whose maps agree. `clear` None: as the scene says.
+fn run_bake(doc: &xen_core::Document, kind: &str, active: Id<Object>, selected: &[Id<Object>], t: &mut xen_render::bake::BakeTarget, uv_map: &str, clear: Option<bool>) -> Result<xen_render::bake::BakeStats> {
+    let e = xen_eval::evaluate(doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let mut o = xen_render::bake::BakeOptions::from_scene(&e, kind)?; if !uv_map.is_empty() { o.uv_map = uv_map.into(); } if let Some(c) = clear { o.clear = c; }
+    let mut gpu = doc.scene.get("CyclesRenderSettings").str("device") == "GPU"; if gpu && let Err(e) = xen_gpu::available() { eprintln!("xen3d: baking on the CPU: {e}"); gpu = false; }
+    if gpu { match xen_gpu::bake(&e, active, selected, t, &o) { Err(XenError::Unsupported(w)) => eprintln!("xen3d: baking on the CPU, because the GPU does not support {w}"), r => return r } } xen_render::bake::bake(&e, active, selected, t, &o)
+}
+/// Bakes the document `from` into a picture of the document `d`, which keeps its kind of pixels; what is not baked over stays unless `clear`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn bake_image(d: &Bound<'_, Doc>, from: &Bound<'_, Doc>, kind: &str, active: i64, selected: Vec<i64>, image: i64, clear: bool, uv_map: &str) -> PyResult<(u64, u64, u64, u64)> {
+    use rayon::prelude::*; use xen_core::Pixels; let _ = crate::bridge::image_load(d, image)?; crate::bridge::load_images(from); let doc = from.get().read().doc.clone(); let a = object_id(active)?; let sel = selected.into_iter().map(object_id).collect::<PyResult<Vec<_>>>()?;
+    let (size, old, coded, solid) = crate::bridge::image(d, image, |i| Ok(([i.width, i.height], i.pixels.clone(), matches!(i.colorspace.as_str(), "sRGB" | "sRGB OETF"), i.file_channels == 3)))?;
+    let (lin, code) = (xen_io::image::srgb_to_linear, xen_io::image::linear_to_srgb); const MIN: usize = 1 << 14;
+    let (new, s) = d.py().detach(|| -> Result<_> {
+        let mut t = xen_render::bake::BakeTarget::new(size[0], size[1]);
+        if !clear { match &old { Some(Pixels::F32(v)) => t.pixels.par_iter_mut().with_min_len(MIN).zip(v.as_chunks::<4>().0).for_each(|(p, q)| *p = if coded { [lin(q[0]), lin(q[1]), lin(q[2]), q[3]] } else { *q }), Some(Pixels::U8(v)) => { let table: Vec<f32> = (0..256).map(|x| { let x = x as f32 / 255.0; if coded { lin(x) } else { x } }).collect(); t.pixels.par_iter_mut().with_min_len(MIN).zip(v.as_chunks::<4>().0).for_each(|(p, q)| *p = [table[q[0] as usize], table[q[1] as usize], table[q[2] as usize], q[3] as f32 / 255.0]); } None => {} } }
+        let s = run_bake(&doc, kind, a, &sel, &mut t, uv_map, Some(clear))?; if solid { t.pixels.par_iter_mut().with_min_len(MIN).for_each(|p| p[3] = 1.0); }
+        let new = if matches!(old, Some(Pixels::U8(_))) { let mut v = vec![0u8; t.pixels.len() * 4]; v.as_chunks_mut::<4>().0.par_iter_mut().with_min_len(MIN).zip(&t.pixels).for_each(|(q, p)| for k in 0..4 { let x = if coded && k < 3 { code(p[k]) } else { p[k] }; q[k] = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8; }); Pixels::U8(v.into()) } else { if coded { t.pixels.par_iter_mut().with_min_len(MIN).for_each(|p| for x in &mut p[..3] { *x = code(*x); }); } Pixels::F32(t.pixels.into_flattened().into()) }; Ok((new, s))
+    }).map_err(err)?;
+    crate::bridge::image(d, image, |i| { i.pixels = Some(new); Ok(()) })?; Ok((s.texels, s.covered, s.missed, s.overlapped))
+}
 /// Bakes with the scene's bake settings into linear pixels (height x width x 4) handed in and returned; also (texels, covered, missed, overlapped).
 #[pyfunction]
 #[pyo3(signature = (d, kind, active, selected, width, height, pixels=None, uv_map=""))]
@@ -106,7 +127,7 @@ fn write_float_picture(d: &Bound<'_, Doc>, path: &str, px: &Bound<'_, PyAny>, fo
 fn bake<'p>(d: &Bound<'p, Doc>, kind: &str, active: i64, selected: Vec<i64>, width: u32, height: u32, pixels: Option<&Bound<'p, PyAny>>, uv_map: &str) -> PyResult<(Bound<'p, PyAny>, Bound<'p, PyAny>, (u64, u64, u64, u64))> {
     crate::bridge::load_images(d); let doc = d.get().read().doc.clone(); let py = d.py(); let a = object_id(active)?; let sel = selected.into_iter().map(object_id).collect::<PyResult<Vec<_>>>()?; let mut t = xen_render::bake::BakeTarget::new(width, height);
     if let Some(p) = pixels { let v = take_f32(p)?; if v.len() != t.pixels.len() * 4 { return Err(PyValueError::new_err("the target's pixels do not fit its size")); } t.pixels = v.as_chunks::<4>().0.to_vec(); }
-    let (t, s) = py.detach(|| -> Result<_> { let e = xen_eval::evaluate(&doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let mut o = xen_render::bake::BakeOptions::from_scene(&e, kind)?; if !uv_map.is_empty() { o.uv_map = uv_map.into(); } let s = xen_render::bake::bake(&e, a, &sel, &mut t, &o)?; Ok((t, s)) }).map_err(err)?;
+    let (t, s) = py.detach(|| run_bake(&doc, kind, a, &sel, &mut t, uv_map, None).map(|s| (t, s))).map_err(err)?;
     let (h, w) = (height as usize, width as usize); Ok((t.pixels.into_flattened().into_pyarray(py).reshape([h, w, 4])?.into_any(), t.baked.into_pyarray(py).reshape([h, w])?.into_any(), (s.texels, s.covered, s.missed, s.overlapped)))
 }
 
@@ -174,6 +195,6 @@ impl KDTree {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<BVHTree>()?; m.add_class::<KDTree>()?;
     macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } }
-    f!(doc_open doc_save doc_save_blend doc_to_bytes doc_from_bytes import_file export_file gpu_devices preview render write_picture write_float_picture bake uv_op uv_stats uv_islands);
+    f!(doc_open doc_save doc_save_blend doc_to_bytes doc_from_bytes import_file export_file gpu_devices preview render write_picture write_float_picture bake bake_image uv_op uv_stats uv_islands);
     Ok(())
 }

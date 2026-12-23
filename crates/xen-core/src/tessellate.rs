@@ -146,6 +146,8 @@ pub fn volume(m: &Mesh) -> f64 {
     let Some(o) = m.positions.first().map(|p| p.as_dvec3()) else { return 0.0 };
     m.iter_faces().map(|f| { let p = |i: usize| m.positions[f[i] as usize].as_dvec3() - o; let a = p(0); (1..f.len() - 1).map(|i| a.dot(p(i).cross(p(i + 1)))).sum::<f64>() }).sum::<f64>() / 6.0
 }
+/// The same about the origin, as `bmesh` measures: another number only where the mesh is open.
+pub fn volume_from_origin(m: &Mesh) -> f64 { m.iter_faces().map(|f| { let p = |i: usize| m.positions[f[i] as usize].as_dvec3(); let a = p(0); (1..f.len() - 1).map(|i| a.dot(p(i).cross(p(i + 1)))).sum::<f64>() }).sum::<f64>() / 6.0 }
 pub fn signed_area(p: &[DVec2]) -> f64 { let Some(&o) = p.first() else { return 0.0 }; p.windows(2).map(|w| (w[0] - o).perp_dot(w[1] - o)).sum::<f64>() * 0.5 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

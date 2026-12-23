@@ -2,6 +2,9 @@
 import _xen3d as X
 from . import _data, _scene, _state as S
 from ._rna import cls, impl, sub, wrap, forget, bpy_prop_collection
+if X.LITE:
+    def _left_out(*_a, **_k): raise X.Error('physics and particles are not part of Xen3D Lite, which has modelling, materials and textures')
+    for _n in ('fluid_cells', 'fluid_grid', 'sim_info', 'hairs', 'particles'): setattr(X, _n, _left_out)
 
 _FORCE = {'FORCE', 'WIND', 'VORTEX', 'MAGNET', 'HARMONIC', 'CHARGE', 'LENNARDJ', 'TEXTURE', 'GUIDE', 'BOID', 'TURBULENCE', 'DRAG', 'FLUID_FLOW'}
 
@@ -87,6 +90,7 @@ def _scene_data(): from ._blenddata import data; return data
 _M = _data.Modifiers; _new, _remove, _clear = _M.new, _M.remove, _M.clear
 def _m_new(self, name, type):
     if type == 'SOFT_BODY' and _with(type)(self._o): raise RuntimeError('Error: Only one modifier of this type is allowed')
+    if X.LITE and type in ('CLOTH', 'SOFT_BODY', 'FLUID', 'DYNAMIC_PAINT', 'PARTICLE_SYSTEM', 'PARTICLE_INSTANCE', 'EXPLODE', 'COLLISION'): raise X.Error(f'the {type} modifier is not part of Xen3D Lite, which has modelling, materials and textures')
     m = _new(self, name, type)
     if m is not None: _added(self._o, m.name, type)
     return m
@@ -347,7 +351,7 @@ class SownInstance:
         from mathutils import Matrix
         self.object = self.instance_object = wrap(d, r[0]); self.parent = wrap(d, r[1]); m = r[4]; self.matrix_world = Matrix([[m[c * 4 + k] for c in range(4)] for k in range(4)]); self.persistent_id = (r[2], 0) + (2147483647,) * 6; self.random_id = r[3]; self.particle_system = next(iter(self.parent.particle_systems), None); self.orco = (0.0, 0.0, 0.0); self.uv = (0.0, 0.0)
 _dg = _scene.Depsgraph; _plain = _dg.object_instances
-def _instances(self): d = self._eval_doc(); return _plain.fget(self) + [SownInstance(d, r) for r in X.sown(d, self._r)]
+def _instances(self): d = self._eval_doc(); return _plain.fget(self) + ([] if X.LITE else [SownInstance(d, r) for r in X.sown(d, self._r)])
 _dg.object_instances = property(_instances)
 
 

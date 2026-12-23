@@ -92,10 +92,12 @@ impl<'a> Builder<'a> {
         let mut keep = vec![false; self.positions.len()]; for &v in &self.corner_vert { keep[v as usize] = true; } for e in &self.edges { keep[e[0] as usize] = true; keep[e[1] as usize] = true; }
         self.drop_verts(&keep);
     }
-    pub fn finish(self) -> Mesh {
+    pub fn finish(self) -> Mesh { self.finish_linked(None) }
+    /// With `linked` the edges are known: all of them, the listed edge each is (NONE: new), and the edge of each corner.
+    pub fn finish_linked(self, linked: Option<(Vec<[u32; 2]>, Vec<u32>, Vec<u32>)>) -> Mesh {
         let Self { src, positions, vert_from, edges, edge_from, offsets, corner_vert, corner_from, face_from, vmix, cmix, emix } = self;
         // Edges: the listed ones first, then what the faces add, in corner order.
-        let (edges, from, corner_edge) = {
+        let (edges, from, corner_edge) = if let Some(l) = linked { l } else {
             let mut at: Vec<u32> = vec![NONE; if edges.is_empty() { 0 } else { src.edges_len() }]; for (i, &e) in edge_from.iter().enumerate() { let e = e as usize; if e < at.len() && at[e] == NONE { at[e] = i as u32; } }
             link(positions.len(), true, &edges, &offsets, &corner_vert, |c| src.corner_edge.get(corner_from[c] as usize).and_then(|&e| at.get(e as usize)).copied().unwrap_or(NONE))
         }; let efrom: Vec<u32> = from.into_iter().map(|i| if i == NONE { NONE } else { edge_from[i as usize] }).collect();

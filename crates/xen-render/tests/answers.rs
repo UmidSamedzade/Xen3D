@@ -89,9 +89,9 @@ fn texel_centres_or_whole_texels() {
 }
 #[test]
 fn adjacent_margins_close_the_corners() {
-    // A margin of 3 reaches 4 texels straight and as far as 2 a + 3 b <= 8 allows across.
+    // Where no face adjoins, a margin of 3 reaches 2 texels straight and as far as 2 a + 3 b <= 5 allows across, measured in Blender (4 reach 3, 8 reach 5, 32 reach 17).
     let mut s = Set::new(); let a = s.mesh("a", square(|x, y| Vec2::new(0.25 + x * 0.5, 0.25 + y * 0.5)), Mat4::IDENTITY); let s = s.done(); let mut t = BakeTarget::new(16, 16); bake(&s, a, &[], &mut t, &BakeOptions { kind: BakeKind::Uv, margin: 3, samples: 1, ..Default::default() }).unwrap();
-    for y in 0..16i32 { for x in 0..16i32 { let d = |v: i32| (4 - v).max(v - 11).max(0); let (p, q) = (d(x).max(d(y)), d(x).min(d(y))); assert_eq!(t.pixels[(y * 16 + x) as usize][3], if 2 * (p - q) + 3 * q <= 8 { 1.0 } else { 0.0 }, "{x} {y}"); } }
+    for y in 0..16i32 { for x in 0..16i32 { let d = |v: i32| (4 - v).max(v - 11).max(0); let (p, q) = (d(x).max(d(y)), d(x).min(d(y))); assert_eq!(t.pixels[(y * 16 + x) as usize][3], if 2 * (p - q) + 3 * q <= 5 { 1.0 } else { 0.0 }, "{x} {y}"); } }
 }
 
 /// Equal meshes share one tree. Building it must not wait for itself when the threads pick up each other's work.

@@ -16,7 +16,7 @@ xen-modify = { path = "crates/xen-modify" }
 xen-bool = { path = "crates/xen-bool" }
 xen-uv = { path = "crates/xen-uv" }
 xen-anim = { path = "crates/xen-anim" }
-xen-eval = { path = "crates/xen-eval" }
+xen-eval = { path = "crates/xen-eval", default-features = false }
 xen-io = { path = "crates/xen-io" }
 xen-files = { path = "crates/xen-files" }
 xen-fbx = { path = "crates/xen-fbx" }
@@ -31,7 +31,7 @@ xen-geo = { path = "crates/xen-geo" }
 glam = { version = "0.34", features = ["serde", "bytemuck"] }
 rayon = "1"
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 indexmap = { version = "2", features = ["serde", "rayon"] }
 smallvec = { version = "1", features = ["serde", "union"] }
 bytemuck = { version = "1", features = ["derive"] }

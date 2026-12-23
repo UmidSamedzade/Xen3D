@@ -1,26 +1,51 @@
 """What every operator file uses: `op` registers an implementation, `_Op` checks the call and runs it."""
-import json, math, os, sys, time
+import math, os, sys, time
+from _xen3d_lazy import json
 import _xen3d as X
 from _xen3d_lazy import np
 from mathutils import Matrix, Vector, Euler
 from .. import _state as S
 from .._rna import wrap, cls, nearest
+from importlib import import_module
+from . import FILES as _FILES
+try: from ._index import INDEX as _INDEX
+except ImportError: _INDEX = {}
 
 _ARGS = None
 _user = {}     # operators scripts registered
-_impl = {}
+class _Impl(dict):
+    """Implementations by operator name. A file is imported when one of its operators is first asked for: `_index.py`, written by
+    python/dev/index_ops.py, says which files have a hand in each. Without the index every file is imported at once."""
+    def __setitem__(self, n, f):
+        """The last file of FILES that has the operator wins, whichever is imported first; it counts once all of them are there."""
+        m = f.__module__.rpartition('.')[2]; k = _FILES.index(m) if m in _FILES else len(_FILES)
+        if _best.get(n, (-1,))[0] <= k: _best[n] = k, f
+        if all('bpy._ops.' + x in sys.modules for x in _INDEX.get(n, ()) if x in _FILES): dict.__setitem__(self, n, _best[n][1])
+    def __missing__(self, n):
+        for f in _INDEX.get(n, ()):
+            if f in _FILES: import_module('bpy._ops.' + f)
+        if n not in _best: raise KeyError(n)
+        f = _best[n][1]; dict.__setitem__(self, n, f); return f
+    def get(self, n, d=None):
+        try: return self[n]
+        except KeyError: return d
+    def __contains__(self, n): return dict.__contains__(self, n) or any(f in _FILES for f in _INDEX.get(n, ()))
+_best = {}; _impl = _Impl()
+def _load_all():
+    for f in _FILES: import_module('bpy._ops.' + f)
 DONE, NO = {'FINISHED'}, {'CANCELLED'}
 
 
 def _table():
     global _ARGS
-    if _ARGS is None: _ARGS = json.load(open(os.path.join(os.path.dirname(os.path.dirname(__file__)), '_operators.json')))
+    if _ARGS is None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), '_operators.json'), 'rb') as f: _ARGS = X.json(f.read())
     return _ARGS
 
 
 def op(name, mode=None):
     """Registers an implementation; `mode` names what must be active for the operator's poll to pass."""
-    def deco(f): _impl[name] = f; f._mode = mode; return f
+    def deco(f): f._mode = mode; _impl[name] = f; return f
     return deco
 
 
@@ -45,7 +70,7 @@ class _Op:
         kw = kw if self._n in _OWN else _check(self._n, args or {}, kw); f = _impl.get(self._n)
         if f is None:
             if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows
-            raise RuntimeError(f'not supported by Xen3D: bpy.ops.{self._n}()')
+            raise RuntimeError(f'bpy.ops.{self._n}() is not part of Xen3D Lite, which has modelling, materials and textures' if X.LITE and self._n in _INDEX else f'not supported by Xen3D: bpy.ops.{self._n}()')
         why = _poll(f)
         if why: raise RuntimeError(f'Operator bpy.ops.{self._n}.poll() failed, {why}')
         S.fresh()

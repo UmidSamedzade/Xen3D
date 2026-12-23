@@ -2,7 +2,9 @@
 import math, os, sys, tempfile
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from xen3d import Error, bake, check, io, mesh as M, render, rig, scene, sdf, uv  # noqa: E402
+from _xen3d import LITE  # noqa: E402
+from xen3d import Error, bake, check, io, mesh as M, render, scene, sdf, uv  # noqa: E402
+if not LITE: from xen3d import rig  # noqa: E402
 near = lambda a, b, tol=1e-5: np.testing.assert_allclose(a, b, atol=tol, rtol=0)
 vol = lambda m: M.facts(m)['volume']
 
@@ -48,6 +50,7 @@ def test_scene_files_and_rig():
     s = scene.Scene(); s.add('Bar', M.transform(M.box((.2, .2, 2)), move=(0, 0, 1)), materials=[scene.Material('Red', (.8, .1, .1))]); d = tempfile.mkdtemp()
     for x in ('xen', 'glb', 'fbx', 'obj', 'ply', 'stl'):
         f = os.path.join(d, 'a.' + x); s.save(f) if x == 'xen' else io.export(s, f); m = scene.Scene.open(f).mesh('Bar') if x == 'xen' else io.read_mesh(f); near(sorted(M.facts(m)['size']), [.2, .2, 2], 1e-4)
+    if LITE: return  # the rest is not in it
     rig.armature(s, 'Rig', {'a': {'head': (0, 0, 0), 'tail': (0, 0, 1)}, 'b': {'head': (0, 0, 1), 'tail': (0, 0, 2), 'parent': 'a', 'connected': True}}); rig.pose(s, 'Rig', {'b': {'rotate': (90, 0, 0)}})
     near(np.abs(rig.bones(s, 'Rig')['b']['tail']), (0, 1, 1), 1e-5)
     rig.animate(s, 'Bar', 'location', {1: (0, 0, 0), 11: (2, 0, 0)}); rig.set_frame(s, 6); near(s['Bar'].location[:], (1, 0, 0), 1e-5)

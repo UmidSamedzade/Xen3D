@@ -29,7 +29,8 @@ pub fn programs(s: &Prepared) -> Result<Programs> {
 }
 
 /// Tells how long set-up took so far, when XEN_GPU_PROFILE is set.
-pub(super) fn note(what: &str, since: Instant) { if std::env::var_os("XEN_GPU_PROFILE").is_some() { eprintln!("{what} ready after {:.0?}", since.elapsed()); } }
+pub(super) fn note(what: &str, since: Instant) { say(|| format!("{what} ready after {:.1?}", since.elapsed())); }
+pub(super) fn say(what: impl FnOnce() -> String) { if std::env::var_os("XEN_GPU_PROFILE").is_some() { eprintln!("{}", what()); } }
 
 /// Like `xen_render::render`, on the GPU. `progress` gets the share done and may return false to stop; it is called on this thread.
 pub fn render(scene: &EvalScene, opt: &RenderOptions, progress: &dyn Fn(f32) -> bool) -> Result<Frame> {

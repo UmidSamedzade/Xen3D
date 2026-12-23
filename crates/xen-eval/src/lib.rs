@@ -5,6 +5,7 @@
 mod blocks;
 mod cache;
 mod joints;
+#[cfg(feature = "sim")]
 mod paint;
 mod kept;
 mod links;
@@ -12,14 +13,26 @@ mod dice;
 mod motion;
 mod metaball;
 mod nodes;
+#[cfg(feature = "sim")]
 mod bodies;
+#[cfg(feature = "sim")]
 mod fields;
+#[cfg(feature = "sim")]
 mod fluid;
+#[cfg(feature = "sim")]
 pub use fluid::{cells, fluid};
+#[cfg(feature = "sim")]
 mod parts;
+#[cfg(feature = "sim")]
 mod psys;
+#[cfg(feature = "sim")]
 pub use psys::{hairs, particles, sown, Cloud, Sown};
+#[cfg(feature = "sim")]
 pub mod sim;
+#[cfg(not(feature = "sim"))]
+mod off;
+#[cfg(not(feature = "sim"))]
+pub(crate) use off::{fluid, psys, sim};
 mod volumes;
 mod world;
 

@@ -1,5 +1,5 @@
 """Animation beyond plain curves: F-Curve modifiers, NLA tracks and strips, keying sets, markers, motion paths."""
-import json
+from _xen3d_lazy import json
 import _xen3d as X
 from . import _state as S
 from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, forget, reindex, _live

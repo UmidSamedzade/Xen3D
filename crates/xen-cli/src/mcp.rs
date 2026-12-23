@@ -44,7 +44,7 @@ impl Server {
         if self.worker.is_none() {
             let script = self.dir.join("worker.py");
             std::fs::write(&script, WORKER)?;
-            let mut child = python::command()?.arg(&script).env("PYTHONUNBUFFERED", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()
+            let mut child = python::command()?.arg("-file").arg(&script).env("PYTHONUNBUFFERED", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()
                 .map_err(|e| Fail::job(format!("could not start the Python worker: {e}")))?;
             let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { return Err(Fail::job("the Python worker has no pipes")) };
             let (tx, rx) = mpsc::channel();
