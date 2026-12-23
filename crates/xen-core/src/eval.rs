@@ -34,3 +34,15 @@ pub struct EvalCamera { pub object: Id<Object>, pub camera: Camera, pub matrix: 
 /// Materials, worlds and node groups are owned copies, since drivers may change socket values.
 #[derive(Clone, Debug)]
 pub struct EvalScene { pub frame: f32, pub instances: Vec<EvalInstance>, pub lights: Vec<EvalLight>, pub camera: Option<EvalCamera>, pub doc: Arc<Document> }
+impl EvalScene {
+    /// What exporters ask first: whether the meshes of these objects, as made and with their modifiers, are fit for a file.
+    pub fn sound(&self, objects: &[Id<Object>]) -> crate::Result<()> {
+        self.doc.sound(Some(objects))?; let wanted: std::collections::HashSet<_> = objects.iter().copied().collect(); let mut seen = std::collections::HashSet::new();
+        for i in self.instances.iter().filter(|i| wanted.contains(&i.object)) {
+            let name = || self.doc.objects.get(i.object).map(|o| o.name.clone()).unwrap_or_default();
+            if !i.matrix.is_finite() { return Err(crate::doc::damaged(&name(), "its transform is not finite")); }
+            if seen.insert(Arc::as_ptr(&i.mesh)) { i.mesh.sound().map_err(|e| crate::doc::damaged(&name(), &format!("after its modifiers {e}")))?; }
+        }
+        Ok(())
+    }
+}

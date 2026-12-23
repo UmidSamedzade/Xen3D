@@ -17,13 +17,40 @@ pub struct LintReport {
     pub self_intersections: usize, pub self_intersections_at: Vec<[u32; 2]>,
     pub loose_verts: usize, pub loose_edges: usize, pub islands: usize, pub closed: bool,
     pub volume: f64, pub area: f64, pub bounds: Option<[[f32; 3]; 2]>,
+    /// Smallest angle of any triangle, in degrees; `thin_tris` are under 3. Long strips that bend, as on a rod, are thin and harmless; `sliver_tris` (under 1) are not: they lie flat or have a blunt corner, and shade, unwrap and deform badly.
+    pub thinnest_angle: Option<f32>, pub thin_tris: usize, pub sliver_tris: usize, pub sliver_faces_at: Vec<u32>,
+    /// Not wrong, but worth a look; they do not fail a check.
+    pub warnings: Vec<String>,
     /// Plain sentences, worst first; empty: clean.
     pub problems: Vec<String>,
 }
 fn pick(it: impl Iterator<Item = bool>) -> (usize, Vec<u32>) { let (mut n, mut l) = (0, vec![]); for (i, b) in it.enumerate() { if b { n += 1; if l.len() < SHOW { l.push(i as u32); } } } (n, l) }
+/// Corners of a triangle or quad in degrees.
+fn corners(p: &[glam::DVec3]) -> impl Iterator<Item = f64> + '_ { let n = p.len(); (0..n).map(move |i| { let (a, b) = (p[(i + n - 1) % n] - p[i], p[(i + 1) % n] - p[i]); a.cross(b).length().atan2(a.dot(b)).to_degrees() }) }
+/// Finds thin triangles and tells slivers from the long strips of rods, bevels and poles.
+fn thin(m: &Mesh, ec: &[([u32; 2], u32)], face: &[u32], r: &mut LintReport) {
+    let at = |c: u32| m.positions[m.corner_vert[c as usize] as usize].as_dvec3(); let normal = |f: u32| { let v = m.face_verts(f as usize); xen_core::newell(v.iter().map(|&v| m.positions[v as usize])).normalize_or_zero() };
+    let beside = |c: usize| { let (k, n) = ec[m.corner_edge[c] as usize]; if n != 2 { return None; } Some(if k[0] as usize == c { k[1] } else { k[0] }) };
+    let found: Vec<(f64, u32, bool)> = m.loop_tris().par_iter().with_min_len(1024).filter_map(|t| {
+        let p = t.corners.map(at); let least = corners(&p).fold(180.0, f64::min); if least >= 1.0 { return Some((least, t.face, false)).filter(|x| x.0.is_finite()); }
+        let f = t.face as usize; let k = m.face(f); let n = k.len(); if n > 4 { return Some((least, t.face, true)); }
+        // The strip it belongs to: its quad, or the two triangles that were one, as corners in order.
+        let mut strip: Vec<u32> = (k.start as u32..k.end as u32).collect(); let mut other = f as u32;
+        if n == 3 { let len = |c: u32| { let i = (c as usize - k.start + 1) % 3 + k.start; at(c).distance_squared(at(i as u32)) }; let long = strip.iter().copied().max_by(|a, b| len(*a).total_cmp(&len(*b))).unwrap_or(k.start as u32);
+            if let Some(b) = beside(long as usize) { let g = face[b as usize] as usize; let gk = m.face(g); if gk.len() == 3 && normal(g as u32).dot(normal(f as u32)) > 0.99999 { let tip = gk.start as u32 + (b - gk.start as u32 + 2) % 3; let i = strip.iter().position(|c| *c == long).unwrap_or(0); let mut q = strip.clone(); q.insert(i + 1, tip); let pts: Vec<_> = q.iter().map(|c| at(*c)).collect(); if corners(&pts).all(|a| a < 135.0) { strip = q; other = g as u32; } } } }
+        let pts: Vec<_> = strip.iter().map(|c| at(*c)).collect(); let blunt = corners(&pts).any(|a| a > 135.0);
+        // Its two long edges, and whether the surface bends at one of them.
+        let own = normal(f as u32); let size = pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
+        let bends = [f as u32, other].iter().any(|&g| m.face(g as usize).any(|c| { let e = m.edges[m.corner_edge[c] as usize]; m.positions[e[0] as usize].as_dvec3().distance(m.positions[e[1] as usize].as_dvec3()) > size * 0.5 && beside(c).is_some_and(|b| { let h = face[b as usize]; h != f as u32 && h != other && normal(h).angle_between(own).to_degrees() > 0.2 }) }));
+        Some((least, t.face, blunt || !bends))
+    }).collect();
+    r.thinnest_angle = found.iter().map(|x| x.0).min_by(f64::total_cmp).map(|x| x as f32); r.thin_tris = found.iter().filter(|x| x.0 < 3.0).count(); r.sliver_tris = found.iter().filter(|x| x.2).count();
+    let mut l: Vec<(f64, u32)> = found.iter().filter(|x| x.2).map(|x| (x.0, x.1)).collect(); l.sort_by(|a, b| a.0.total_cmp(&b.0)); let worst = l.first().map(|x| x.0).unwrap_or(0.0); let mut l: Vec<u32> = l.into_iter().map(|x| x.1).collect(); let mut had = std::collections::HashSet::new(); l.retain(|f| had.insert(*f)); l.truncate(SHOW); r.sliver_faces_at = l;
+    if r.sliver_tris > 0 { r.warnings.push(format!("{} sliver triangle{}, the thinnest {worst:.2} degrees, first in face {}: they shade, unwrap and bend badly; give flat faces even quads (xen3d.mesh.plate) or fewer points on their outline", r.sliver_tris, if r.sliver_tris == 1 { "" } else { "s" }, r.sliver_faces_at[0])); }
+}
 pub fn lint(m: &Mesh) -> LintReport {
     let mut r = LintReport { verts: m.verts_len(), edges: m.edges_len(), faces: m.faces_len(), tris: m.corners_len().saturating_sub(2 * m.faces_len()), ngons: m.iter_faces().filter(|f| f.len() > 4).count(), ..Default::default() };
-    if m.positions.iter().any(|p| !p.is_finite()) { r.problems.push("some vertices are not finite numbers; nothing else was checked".into()); return r; } r.bounds = m.bounds().map(|(a, b)| [a.to_array(), b.to_array()]);
+    if m.positions.iter().any(|p| !p.is_finite()) { let i = m.positions.iter().position(|p| !p.is_finite()).unwrap_or(0); r.problems.push(format!("some vertices are not finite numbers, the first is {i}; nothing else was checked, and it cannot be saved")); return r; } r.bounds = m.bounds().map(|(a, b)| [a.to_array(), b.to_array()]);
     let ec = m.edge_corners(); let face = m.corner_faces(); let one_way = |c: [u32; 2]| m.corner_vert[c[0] as usize] == m.corner_vert[c[1] as usize];
     (r.open_edges, r.open_edges_at) = pick(ec.iter().map(|x| x.1 == 1)); (r.non_manifold_edges, r.non_manifold_edges_at) = pick(ec.iter().map(|x| x.1 > 2)); (r.inconsistent_edges, r.inconsistent_edges_at) = pick(ec.iter().map(|x| x.1 == 2 && one_way(x.0))); (r.loose_edges, _) = pick(ec.iter().map(|x| x.1 == 0));
     let mut on = vec![false; r.verts]; for e in &m.edges { for v in e { on[*v as usize] = true; } } r.loose_verts = on.iter().filter(|x| !**x).count();
@@ -39,6 +66,7 @@ pub fn lint(m: &Mesh) -> LintReport {
     let tree = Bvh::new(m); let hits = tree.self_crossings(); r.self_intersections = hits.len(); r.self_intersections_at = hits.iter().take(SHOW).map(|x| [x.0, x.1]).collect();
     let back: Vec<u32> = (0..r.faces as u32).filter(|&f| root[f as usize] == f && !open[f as usize] && vol[f as usize] < 0.0).collect();
     r.inverted_shells = back.par_iter().filter(|&&f| { let v = m.face_verts(f as usize); let c = v.iter().map(|&v| m.positions[v as usize]).sum::<Vec3>() / v.len() as f32; let mut n = std::collections::HashMap::new(); for h in tree.ray_all(c, Vec3::new(0.577_213, 0.314_159, 0.753_1), f32::INFINITY) { let i = root[h.face as usize]; if i != f && !open[i as usize] { *n.entry(i).or_insert(0u32) += 1; } } n.values().all(|k| k % 2 == 0) }).count();
+    thin(m, &ec, &face, &mut r);
     let mut say = |n: usize, one: &str, many: &str, fix: &str| if n > 0 { r.problems.push(if n == 1 { format!("1 {one}{fix}") } else { format!("{n} {many}{fix}") }); };
     say(r.non_manifold_edges, "edge is", "edges are", " shared by more than two faces"); say(r.inverted_shells, "closed part faces", "closed parts face", " inward; run recalc_face_normals"); say(r.inconsistent_edges, "edge joins", "edges join", " faces wound opposite ways; run recalc_face_normals"); say(r.self_intersections, "pair of faces crosses", "pairs of faces cross", "; unite the parts with a boolean if that is not meant"); say(r.open_edges, "edge is", "edges are", " open: the mesh is not a closed solid"); say(r.duplicate_faces, "face repeats", "faces repeat", " another; run remove_doubles"); say(r.duplicate_verts, "vertex sits", "vertices sit", " on another; run remove_doubles"); say(r.zero_area_faces, "face has", "faces have", " no area; run dissolve_degenerate"); say(r.loose_edges, "edge has", "edges have", " no face"); say(r.loose_verts, "vertex has", "vertices have", " no edge");
     r

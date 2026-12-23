@@ -167,7 +167,7 @@ pub fn to_bytes(doc: &Document) -> Result<Vec<u8>> {
 /// Writes the document. The file is replaced atomically: a crash leaves the old one intact.
 pub fn save(doc: &Document, path: impl AsRef<Path>) -> Result<()> {
     let path = path.as_ref();
-    util::write_atomic(path, &to_bytes(doc).map_err(|e| XenError::file(path, e))?)
+    doc.sound(None).map_err(|e| XenError::file(path, e))?; util::write_atomic(path, &to_bytes(doc).map_err(|e| XenError::file(path, e))?)
 }
 
 pub fn from_bytes(data: &[u8]) -> Result<Document> {

@@ -242,7 +242,7 @@ pub fn import(doc: &mut Document, path: impl AsRef<Path>, opt: &PlyImport) -> Re
 
 /// Writes the listed mesh objects in world space as one vertex and face list. A vertex is repeated where its UV or normal differs.
 pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &PlyExport) -> Result<()> {
-    let path = path.as_ref();
+    let path = path.as_ref(); eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let list = build::instances(eval, objects, opt.apply_modifiers, opt.forward_axis, opt.up_axis, opt.global_scale)?;
     let has_uv = opt.export_uv && list.iter().any(|(m, _)| m.active_uv_map().is_some());
     let has_color = opt.export_colors != "NONE" && list.iter().any(|(m, _)| m.active_color.as_deref().is_some_and(|n| matches!(m.attr(n).map(|a| &a.data), Some(AttrData::Color(_) | AttrData::ByteColor(_)))));

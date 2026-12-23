@@ -585,7 +585,7 @@ struct Bones { object: Id<Object>, /// (name, node index) in joint order.
 
 /// Writes the listed objects (and the armatures their skins need) as .gltf or .glb.
 pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &GltfExport) -> Result<()> {
-    let path = path.as_ref();
+    let path = path.as_ref(); eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let binary = match opt.export_format.as_str() {
         "GLB" => true, "GLTF_SEPARATE" => false,
         "" => match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() { Some("glb") => true, Some("gltf") => false, _ => return Err(XenError::file(path, "use a .glb or .gltf extension, or set export_format")) },
