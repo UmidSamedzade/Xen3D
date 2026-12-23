@@ -329,6 +329,7 @@ def wrap(doc, h):
     return w
 def sub(c, owner, loc, **attrs):
     """A part of a datablock: `loc` as _xen3d.Struct takes it."""
+    if owner._scene is not None and loc[:1] != ('scene',): loc = ('scene', owner._scene) + loc
     key = (id(owner._doc), owner._h, loc); w = _live.get(key)
     if w is None or not w._alive() or (type(w) is not c):
         w = _live[key] = c(owner._doc, owner._h, loc)

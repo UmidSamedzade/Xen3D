@@ -395,3 +395,31 @@ def _(filepath='', name='', session_uid=0, background=False, location=(0, 0, 0),
     i = images.load(filepath, check_existing=True) if filepath else next((i for i in images if i.session_uid == session_uid), None) if session_uid else images.get(name)
     if i is None: raise RuntimeError('Error: No image given: pass filepath or name')
     o = _new_object('Empty', None, location, rotation); o.empty_display_type = 'IMAGE'; o.data = i; S.touch()
+
+
+# ---- what a view or a render shows ----
+@op('object.isolate_type_render', 'ACTIVE')
+def _():
+    a = _active()
+    for o in _all():
+        if o == a or o.type == a.type: o.hide_render = not (o._h in S.selected)
+    S.touch()
+@op('object.hide_collection', 'OBJECT')
+def _(collection_index=-1, toggle=False, extend=False):
+    layer = _ctx().view_layer.layer_collection.children
+    if not 0 < collection_index <= len(layer): return NO
+    pick = layer[collection_index - 1]
+    if toggle: pick.hide_viewport = not pick.hide_viewport
+    else:
+        for c in layer: c.hide_viewport = c.collection != pick.collection and not (extend and not c.hide_viewport)
+    S.touch()
+@op('object.drop_named_material', 'ACTIVE')
+def _(name='', session_uid=0):
+    m = next((m for m in _data().materials if m.session_uid == session_uid), None) if session_uid else _data().materials.get(name)
+    if m is None: return NO
+    _active().active_material = m; S.touch()
+@op('object.duplicate_move_linked', 'OBJECT')
+def _(**k):
+    r = _impl['object.duplicate'](linked=True)
+    for o in _sel(): o.location += Vector((k.get('TRANSFORM_OT_translate') or {}).get('value', (0, 0, 0)))
+    S.touch(); return r

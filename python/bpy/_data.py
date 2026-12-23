@@ -111,7 +111,7 @@ class Object:
         for c in self.children: out += [c, *c.children_recursive]
         return out
     users_collection = property(lambda self: tuple(S.scene().collection if h == S.scene().collection._h else wrap(self._doc, h) for h in self._doc.users_collection(self._h)))
-    users_scene = property(lambda self: (S.scene(),) if self._h in self._doc.scene_objects() else ())
+    users_scene = property(lambda self: tuple(S.scene(u) for u, _n in self._doc.scenes()[0] if self._h in self._doc.scene_objects(u)))
     modifiers = property(lambda self: Modifiers(self))
     constraints = property(lambda self: Constraints(self))
     vertex_groups = property(lambda self: VertexGroups(self))
@@ -136,7 +136,7 @@ class Object:
 
     # Selection and visibility.
     def select_set(self, state, view_layer=None):
-        if self._h not in self._doc.scene_objects(): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
+        if self._h not in _scene.layer_objects(self._doc): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
         if state: S.selected[self._h] = True
         else: S.selected.pop(self._h, None)
     def select_get(self, view_layer=None): return self._h in S.selected
@@ -144,9 +144,9 @@ class Object:
         if state: S.hidden.add(self._h); S.selected.pop(self._h, None)
         else: S.hidden.discard(self._h)
     def hide_get(self, view_layer=None): return self._h in S.hidden
-    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and self._h in self._doc.scene_objects()
-    def holdout_get(self, view_layer=None): return self.is_holdout
-    def indirect_only_get(self, view_layer=None): return False
+    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and self._h in _scene.layer_objects(self._doc)
+    def holdout_get(self, view_layer=None): return self.is_holdout or self._h in _scene.layer_flagged('holdout', view_layer)
+    def indirect_only_get(self, view_layer=None): return self._h in _scene.layer_flagged('indirect', view_layer)
     def visible_in_viewport_get(self, viewport=None): return self.visible_get()
 
     # Geometry.
@@ -193,6 +193,30 @@ class Object:
         to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ pose_bone.matrix @ pose_bone.matrix_basis.inverted() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
         if pose_bone is None: to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world @ self.matrix_basis.inverted()
         return to_world(to_space).inverted() @ to_world(from_space) @ matrix
+    def update_from_editmode(self): return S.mode == 'EDIT' and self._h == S.active  # edits are made on the mesh itself
+    def local_view_get(self, viewport): return False
+    def cache_release(self): pass
+    def camera_fit_coords(self, depsgraph, coordinates):
+        """Where to put this camera, without turning it, so that all the points (flat list of world x y z) are in frame:
+        (location, orthographic scale)."""
+        if self.type != 'CAMERA': raise RuntimeError(f"Error: Object '{self.name}' is not a camera")
+        import numpy as np
+        cam = self.data; pts = np.array(coordinates, 'f8').reshape(-1, 3); rot = np.array(self.matrix_world.to_quaternion().to_matrix(), 'f8'); local = pts @ rot
+        frame = [np.array(v, 'f8') for v in cam.view_frame(scene=S.scene())]; fx, fy, fz = np.array(frame).T
+        x0, x1, y0, y1 = fx.min(), fx.max(), fy.min(), fy.max()
+        if cam.type == 'ORTHO':
+            lo, hi = local.min(0), local.max(0); mid = (lo + hi) / 2
+            sx, sy = cam.shift_x, cam.shift_y; w, h = x1 - x0, y1 - y0; size = max((hi[0] - lo[0]) / w, (hi[1] - lo[1]) / h) * cam.ortho_scale
+            pos = np.array([mid[0] - (x0 + x1) / 2 / cam.ortho_scale * size, mid[1] - (y0 + y1) / 2 / cam.ortho_scale * size, hi[2] + 1.0 + cam.clip_start])
+            return Vector(rot @ pos), float(size)
+        depth = -fz[0]; out = np.zeros(3); need = []
+        for axis, a, b in ((0, x0 / depth, x1 / depth), (1, y0 / depth, y1 / depth)):
+            # The two planes through the eye and a side of the frame: a*(-z) <= x <= b*(-z).
+            low = (local[:, axis] + a * local[:, 2]).min(); high = (local[:, axis] + b * local[:, 2]).max()
+            z = (high - low) / (b - a); need.append((z, low, high, a, b))
+        out[2] = max(need[0][0], need[1][0])
+        for axis, (z, low, high, a, b) in enumerate(need): out[axis] = low - a * z + (a + b) / 2 * (out[2] - z)  # tight at this side's own distance, then back along the frame's centre line, as Blender places it
+        return Vector(rot @ out), 1.0
     def calc_matrix_camera(self, depsgraph, x=1, y=1, scale_x=1.0, scale_y=1.0): from bpy_extras.object_utils import _projection; return _projection(self.data, x, y, scale_x, scale_y)
 
     # Shape keys.
@@ -778,11 +802,11 @@ class Attributes(bpy_prop_collection):
     @property
     def active(self): i = self.active_index; return self[i] if 0 <= i < len(self) else None
     @active.setter
-    def active(self, a): self._m.__dict__['_active_attr'] = a._n
+    def active(self, a): self._m._custom_set('_xen:active_attr', a._n)
     @property
-    def active_index(self): n = self._m.__dict__.get('_active_attr'); return self.find(n) if n else -1
+    def active_index(self): n = self._m._custom_get('_xen:active_attr'); return self.find(n) if n else -1
     @active_index.setter
-    def active_index(self, i): self._m.__dict__['_active_attr'] = self._names()[i]
+    def active_index(self, i): self._m._custom_set('_xen:active_attr', self._names()[i])
     @property
     def active_color(self): n = X.mesh_active_color(self._m); return self.get(n) if n else None
     @active_color.setter
@@ -796,7 +820,12 @@ class Attributes(bpy_prop_collection):
     def active_color_index(self): return ColorAttributes(self._m).find(self.active_color_name)
     @active_color_index.setter
     def active_color_index(self, i): X.mesh_active_color(self._m, ColorAttributes(self._m)._names()[i])
-    render_color_index = active_color_index
+    @property
+    def render_color_index(self):
+        names = ColorAttributes(self._m)._names(); n = self._m._custom_get('_xen:render_color')
+        return names.index(n) if n in names else 0 if names else -1
+    @render_color_index.setter
+    def render_color_index(self, i): self._m._custom_set('_xen:render_color', ColorAttributes(self._m)._names()[i])
 
 
 class ColorAttributes(Attributes):
@@ -1477,7 +1506,10 @@ class Collection:
         out = []
         for c in self.children: out += [c, *c.children_recursive]
         return out
-    def __repr__(self): return "bpy.data.scenes['Scene'].collection" if self._h == S.scene()._get('collection').h else f"bpy.data.collections['{self.name}']"
+    def __repr__(self):
+        for u, n in self._doc.scenes()[0]:
+            if S.scene(u)._get('collection').h == self._h: return f"bpy.data.scenes['{n}'].collection"
+        return f"bpy.data.collections['{self.name}']"
 
 
 class ObjectList(bpy_prop_collection):

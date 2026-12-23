@@ -526,3 +526,59 @@ def _(modifier='', keep_modifier=False, report=False, use_selected_objects=False
         if not keep_modifier: o.modifiers.remove(m)
         done = True
     S.touch(); return _done(done)
+
+
+# ---- data transfer ----
+_TRANSFER = {'VGROUP_WEIGHTS': 'verts', 'BEVEL_WEIGHT_VERT': 'verts', 'COLOR_VERTEX': 'verts', 'SHARP_EDGE': 'edges', 'SEAM': 'edges', 'CREASE': 'edges', 'BEVEL_WEIGHT_EDGE': 'edges', 'CUSTOM_NORMAL': 'loops', 'UV': 'loops', 'COLOR_CORNER': 'loops', 'SMOOTH': 'polys'}
+def _layout(src, dst, data_type, select_src, select_dst):
+    """Makes the layers `dst` lacks, so that a transfer has somewhere to write."""
+    s, d = src.data, dst.data
+    if data_type == 'VGROUP_WEIGHTS':
+        names = X.group_names(s)
+        if not names: return
+        if select_src == 'ACTIVE': names = [src.vertex_groups.active.name]
+        elif select_src in ('BONE_SELECT', 'BONE_DEFORM'): keep = _deform_bones(src, select_src == 'BONE_SELECT'); names = [n for n in names if n in keep]
+        if select_dst == 'INDEX':
+            while len(dst.vertex_groups) < len(X.group_names(s)): dst.vertex_groups.new()
+        else:
+            for n in names:
+                if n not in X.group_names(d): dst.vertex_groups.new(name=n)
+    elif data_type == 'UV':
+        for u in ([s.uv_layers.active] if select_src == 'ACTIVE' else s.uv_layers):
+            if u is not None and u.name not in d.uv_layers.keys(): d.uv_layers.new(name=u.name)
+    elif data_type in ('COLOR_VERTEX', 'COLOR_CORNER'):
+        want = 'POINT' if data_type == 'COLOR_VERTEX' else 'CORNER'
+        for a in s.color_attributes:
+            if a.domain == want and a.name not in d.attributes.keys(): d.attributes.new(a.name, a.data_type, want)
+    elif data_type != 'CUSTOM_NORMAL' and data_type != 'SMOOTH':
+        name, domain, kind = {'BEVEL_WEIGHT_VERT': ('bevel_weight_vert', 'POINT', 'FLOAT'), 'SHARP_EDGE': ('sharp_edge', 'EDGE', 'BOOLEAN'), 'SEAM': ('uv_seam', 'EDGE', 'BOOLEAN'), 'CREASE': ('crease_edge', 'EDGE', 'FLOAT'), 'BEVEL_WEIGHT_EDGE': ('bevel_weight_edge', 'EDGE', 'FLOAT')}[data_type]
+        if name in s.attributes.keys() and name not in d.attributes.keys(): d.attributes.new(name, kind, domain)
+@op('object.data_transfer', 'ACTIVE')
+def _(data_type='VGROUP_WEIGHTS', use_create=True, vert_mapping='NEAREST', edge_mapping='NEAREST', loop_mapping='NEAREST_POLYNOR', poly_mapping='NEAREST', use_object_transform=True, use_max_distance=False, max_distance=1.0,
+      ray_radius=0.0, islands_precision=0.1, layers_select_src='ACTIVE', layers_select_dst='ACTIVE', mix_mode='REPLACE', mix_factor=1.0, use_reverse_transfer=False, use_freeze=False):
+    if use_reverse_transfer: raise RuntimeError('not supported by Xen3D: data_transfer(use_reverse_transfer=True); make the source the active object')
+    kind = _TRANSFER.get(data_type)
+    if kind is None: raise RuntimeError(f'not supported by Xen3D: data_transfer of {data_type}')
+    src = _active(); done = False
+    if src.type != 'MESH': raise RuntimeError('Error: the active object is not a mesh')
+    for o in _sel():
+        if o == src or o.type != 'MESH' or o.data == src.data: continue
+        if use_create: _layout(src, o, data_type, layers_select_src, layers_select_dst)
+        m = o.modifiers.new('_transfer', 'DATA_TRANSFER')
+        try:
+            m.object = src; m.use_object_transform = use_object_transform; m.use_max_distance = use_max_distance; m.max_distance = max_distance; m.mix_mode = mix_mode; m.mix_factor = mix_factor
+            setattr(m, {'verts': 'use_vert_data', 'edges': 'use_edge_data', 'loops': 'use_loop_data', 'polys': 'use_poly_data'}[kind], True); setattr(m, 'data_types_' + kind, {data_type})
+            setattr(m, {'verts': 'vert_mapping', 'edges': 'edge_mapping', 'loops': 'loop_mapping', 'polys': 'poly_mapping'}[kind], {'verts': vert_mapping, 'edges': edge_mapping, 'loops': loop_mapping, 'polys': poly_mapping}[kind])
+            doc = _only(o, m.name); X.key_clear(wrap(doc, o.data._h)); X.mesh_take_layers(o.data, X.eval_mesh(doc, o._h)); done = True
+        finally: o.modifiers.remove(m)
+    S.touch(); return _done(done)
+@op('object.datalayout_transfer', 'ACTIVE')
+def _(modifier='', data_type='', use_delete=False, layers_select_src='ACTIVE', layers_select_dst='ACTIVE'):
+    src = _active()
+    if modifier:
+        m = src.modifiers.get(modifier)
+        if m is None or m.type != 'DATA_TRANSFER' or m.object is None: return NO
+        for kind, t in (('use_vert_data', 'data_types_verts'), ('use_edge_data', 'data_types_edges'), ('use_loop_data', 'data_types_loops')):
+            if getattr(m, kind):
+                for d in getattr(m, t): _layout(m.object, src, d, m.layers_vgroup_select_src if d == 'VGROUP_WEIGHTS' else 'ALL', 'NAME')
+    S.touch()

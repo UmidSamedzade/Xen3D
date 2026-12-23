@@ -126,6 +126,13 @@ fn mirror(m: &mut Mesh, groups: &[u16], weights: bool, flip: bool, all: bool, pa
     })
 }
 
+/// Takes the per-element layers of `from` (the same mesh after a data transfer), keeping points and shape keys.
+#[pyfunction] fn mesh_take_layers(m: &Bound<'_, PyAny>, from: &Bound<'_, PyAny>) -> PyResult<()> {
+    let f = crate::mesh::get(from)?;
+    edit(m, |m| { if m.positions.len() != f.positions.len() || m.corners_len() != f.corners_len() || m.edges.len() != f.edges.len() { return Err(PyValueError::new_err("the layers are of a mesh with other elements")); }
+        m.attributes = f.attributes.clone(); m.vertex_groups = f.vertex_groups.clone(); m.weights = f.weights.clone(); m.uv_maps = f.uv_maps.clone(); Ok(()) })
+}
+
 fn oid(s: &Bound<'_, Struct>) -> PyResult<xen_core::Id<xen_core::Object>> { match s.get().id { Some(DataRef::Object(i)) => Ok(i), _ => Err(PyTypeError::new_err("expected an object")) } }
 /// Copies one modifier of `src` to the end of `dst`'s stack (they may be the same object); returns the copy's name.
 #[pyfunction] fn modifier_clone(src: &Bound<'_, Struct>, name: &str, dst: &Bound<'_, Struct>) -> PyResult<String> {
@@ -143,6 +150,6 @@ fn oid(s: &Bound<'_, Struct>) -> PyResult<xen_core::Id<xen_core::Object>> { matc
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    for f in [wrap_pyfunction!(vgroup_op, m)?, wrap_pyfunction!(vgroup_copy, m)?, wrap_pyfunction!(vgroup_order, m)?, wrap_pyfunction!(modifier_clone, m)?, wrap_pyfunction!(key_order, m)?, wrap_pyfunction!(constraint_clone, m)?] { m.add_function(f)?; }
+    for f in [wrap_pyfunction!(vgroup_op, m)?, wrap_pyfunction!(vgroup_copy, m)?, wrap_pyfunction!(vgroup_order, m)?, wrap_pyfunction!(modifier_clone, m)?, wrap_pyfunction!(key_order, m)?, wrap_pyfunction!(mesh_take_layers, m)?, wrap_pyfunction!(constraint_clone, m)?] { m.add_function(f)?; }
     Ok(())
 }

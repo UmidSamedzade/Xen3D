@@ -55,15 +55,32 @@ def blend_path():
 def reset():
     """Forget everything that belonged to the previous file."""
     global active, mode, active_collection, version
-    selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); tools.clear(); fake_users.clear(); _eval.clear(); problems.clear()
+    selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); tools.clear(); _by_scene.clear(); fake_users.clear(); _eval.clear(); problems.clear()
     active, mode, active_collection = None, 'OBJECT', None; version += 1
     from . import _rna
     _rna._live.clear()
 
 
-def scene():
+def scene(uid=None):
     from . import _rna
-    return _rna.sub(_rna.cls('Scene'), X.Struct(doc), ('settings', 'Scene'))
+    u = doc.current_scene() if uid is None else uid
+    return _rna.sub(_rna.cls('Scene'), X.Struct(doc), ('scene', u, 'settings', 'Scene'))
+
+
+_by_scene = {}                    # (selected, active, active collection) of the scenes not shown
+
+
+def activate(uid):
+    """Makes another scene of the file the current one; each keeps its own selection."""
+    global active, active_collection
+    old = doc.current_scene()
+    if old == uid: return
+    _by_scene[old] = (dict(selected), active, active_collection)
+    doc.scene_activate(uid)
+    if uid in _by_scene: s, active, active_collection = _by_scene.pop(uid)
+    else: s, active, active_collection = {h: True for h in selected if h in set(doc.scene_objects(uid))}, None, None
+    selected.clear(); selected.update(s)
+    touch()
 
 
 def save_state():
