@@ -4,10 +4,16 @@
 #![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention)]
 mod cache;
 mod joints;
+mod paint;
 mod kept;
 mod nodes;
 mod bodies;
 mod fields;
+mod fluid;
+pub use fluid::{cells, fluid};
+mod parts;
+mod psys;
+pub use psys::{hairs, particles, sown, Cloud, Sown};
 pub mod sim;
 mod world;
 
@@ -73,7 +79,8 @@ fn scene(mut f: Frame) -> Result<(EvalScene, Report)> {
     for (id, matrix, hidden, random) in shown {
         let o = f.object(id)?;
         if let ObjectData::Light(l) = o.data { let light = doc.lights.get(l).ok_or_else(|| XenError::not_found(format!("the light of '{}'", o.name)))?.clone(); lights.push(EvalLight { object: id, light, matrix, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), more: Default::default() }); continue; }
-        if let Some(i) = instance(&f, id, &made, matrix, hidden, random)? { instances.push(i); }
+        let sown = !o.particles.is_empty(); if let Some(i) = instance(&f, id, &made, matrix, hidden, random)? && !(sown && !o.props.bool(if f.render { "show_instancer_for_render" } else { "show_instancer_for_viewport" })) { instances.push(i); }
+        if sown { psys::show(&mut f, id, matrix, hidden, &made, &mut instances)?; }
     }
     let camera = match doc.scene.camera.and_then(|c| Some((c, doc.objects.get(c)?))) { Some((c, o)) => match o.data { ObjectData::Camera(k) => doc.cameras.get(k).map(|k| camera(&f, c, k)), _ => None }, None => None };
     Ok((EvalScene { frame: doc.scene.frame, instances, lights, camera, doc }, f.report))
@@ -104,7 +111,7 @@ fn instance(f: &Frame, id: Id<Object>, made_all: &std::collections::HashMap<Id<O
     };
     let slots = mesh.materials.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1)); let materials: Vec<_> = (0..slots).map(|s| f.doc.slot_material(o, &mesh, s)).collect();
     if let Some(s) = &mut strands { let m = materials.first().copied().flatten(); if s.material != m { Arc::make_mut(s).material = m; } }
-    Ok(Some(EvalInstance { object: id, mesh, strands, matrix, materials, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), random, more: Default::default() }))
+    Ok(Some(EvalInstance { object: id, mesh, strands, matrix, materials, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), random, more: More { volumes: fluid::volumes(f, id), ..Default::default() } }))
 }
 fn visibility(o: &Object) -> Visibility { let on = |k: &str| o.props.bool(k); Visibility { camera: on("visible_camera"), diffuse: on("visible_diffuse"), glossy: on("visible_glossy"), transmission: on("visible_transmission"), shadow: on("visible_shadow"), volume: on("visible_volume_scatter"), holdout: on("is_holdout"), shadow_catcher: on("is_shadow_catcher") } }
 fn camera(f: &Frame, id: Id<Object>, c: &Camera) -> EvalCamera {

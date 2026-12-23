@@ -46,6 +46,8 @@ impl Surface {
         }); best
     }
     /// The nearest place within `far`: the place, whether `p` is inside a closed surface, and the triangle.
+    /// How fast a triangle's middle moves when the step takes `dt`.
+    pub fn speed(&self, tri: u32, dt: f32) -> Vec3 { let (a, b) = (self.corners(tri, 0.0), self.corners(tri, 1.0)); (b[0] + b[1] + b[2] - a[0] - a[1] - a[2]) / (3.0 * dt.max(1e-9)) }
     /// The nearest point of it, at the end of the step.
     pub fn near(&self, p: Vec3) -> Option<Vec3> { self.nearest(p, self.t1, f32::INFINITY).map(|x| x.0) }
     pub fn nearest(&self, p: Vec3, t: f32, far: f32) -> Option<(Vec3, bool, u32)> {

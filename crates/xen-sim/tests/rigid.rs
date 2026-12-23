@@ -73,3 +73,9 @@ fn animated_bodies_carry_and_throw() {
 fn bad_input_is_an_error() {
     assert!(Rigid::new(&[BodyDef { shape: Shape::Mesh { verts: vec![], tris: vec![] }, ..Default::default() }], &[]).is_err()); assert!(Rigid::new(&[BodyDef { pos: Vec3::NAN, ..Default::default() }], &[]).is_err()); assert!(Rigid::new(&[BodyDef { shape: Shape::Hull(vec![]), ..Default::default() }], &[]).is_err());
 }
+#[test]
+fn a_box_dropped_off_centre_on_another_stays_there() {
+    // In Blender it ends 0.3 up and within 2 mm of where it fell, for each of these.
+    let cube = |x: f32, z: f32| BodyDef { pos: Vec3::new(x, 0.0, z), shape: Shape::Box(Vec3::splat(0.1)), margin: 0.001, friction: 0.5, ..free() };
+    for off in [0.02, 0.05, 0.08] { let mut w = Rigid::new(&[ground(), cube(0.0, 1.0), cube(off, 1.5)], &[]).unwrap(); let p = frames(&mut w, 120).pop().unwrap()[2].pos; assert!((p.z - 0.3).abs() < 0.01 && (p.x - off).abs() < 0.03, "off {off}: {p}"); }
+}

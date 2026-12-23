@@ -12,6 +12,7 @@ xen-mesh.workspace = true
 xen-bool.workspace = true
 xen-sim.workspace = true
 rayon.workspace = true
+bytemuck.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

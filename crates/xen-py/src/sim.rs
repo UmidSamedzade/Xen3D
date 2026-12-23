@@ -23,16 +23,16 @@ type Groups = std::collections::BTreeMap<String, PropBag>;
 fn groups<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> PyResult<&'a Groups> { Ok(match (id, loc) { (None | Some(DataRef::Scene), _) => &d.scene.nested, (Some(DataRef::Object(i)), Loc::Modifier(m) | Loc::ModNested(m, _)) => &d.objects.get(i).and_then(|o| o.modifiers.iter().find(|x| x.name == *m)).ok_or_else(gone)?.nested, (Some(DataRef::Object(i)), _) => &d.objects.get(i).ok_or_else(gone)?.nested, _ => return Err(PyTypeError::new_err("this datablock has no settings groups")) }) }
 fn groups_mut<'a>(d: &'a mut Document, id: Option<DataRef>, loc: &Loc) -> PyResult<&'a mut Groups> { Ok(match (id, loc) { (None | Some(DataRef::Scene), _) => &mut d.scene.nested, (Some(DataRef::Object(i)), Loc::Modifier(m) | Loc::ModNested(m, _)) => &mut d.objects.get_mut(i).and_then(|o| o.modifiers.iter_mut().find(|x| x.name == *m)).ok_or_else(gone)?.nested, (Some(DataRef::Object(i)), _) => &mut d.objects.get_mut(i).ok_or_else(gone)?.nested, _ => return Err(PyTypeError::new_err("this datablock has no settings groups")) }) }
 /// Names of the settings groups that are there: of the scene, an object or a modifier.
-#[pyfunction] fn group_names(s: &Bound<'_, Struct>) -> PyResult<Vec<String>> { read(s, |d, id, l| Ok(groups(d, id, l)?.keys().cloned().collect())) }
-#[pyfunction] fn group_has(s: &Bound<'_, Struct>, name: &str) -> PyResult<bool> { read(s, |d, id, l| Ok(groups(d, id, l)?.contains_key(name))) }
+#[pyfunction] fn settings_names(s: &Bound<'_, Struct>) -> PyResult<Vec<String>> { read(s, |d, id, l| Ok(groups(d, id, l)?.keys().cloned().collect())) }
+#[pyfunction] fn settings_has(s: &Bound<'_, Struct>, name: &str) -> PyResult<bool> { read(s, |d, id, l| Ok(groups(d, id, l)?.contains_key(name))) }
 /// Makes a settings group with Blender's defaults, or gives it another's values.
 #[pyfunction] #[pyo3(signature = (s, name, like=None))]
-fn group_new(s: &Bound<'_, Struct>, name: &str, like: Option<&Bound<'_, Struct>>) -> PyResult<()> {
+fn settings_new(s: &Bound<'_, Struct>, name: &str, like: Option<&Bound<'_, Struct>>) -> PyResult<()> {
     let from = match like { Some(l) => read(l, |d, id, l| Ok(groups(d, id, l)?.get(name).cloned()))?, None => None };
     write(s, |d, id, l| { let kind = match (id, l) { (Some(DataRef::Object(i)), Loc::Modifier(m)) => d.objects.get(i).and_then(|o| o.modifiers.iter().find(|x| x.name == *m)).map(|m| m.kind.clone()).unwrap_or_default(), _ => String::new() }; let t = xen_core::sim::group_type(&kind, name).ok_or_else(|| PyKeyError::new_err(format!("no settings group '{name}'")))?; groups_mut(d, id, l)?.insert(name.into(), from.unwrap_or_else(|| PropBag::new(t))); Ok(()) })
 }
 /// Removes a settings group and those below it.
-#[pyfunction] fn group_remove(s: &Bound<'_, Struct>, name: &str) -> PyResult<()> { let below = format!("{name}."); write(s, |d, id, l| { groups_mut(d, id, l)?.retain(|k, _| k != name && !k.starts_with(&below)); Ok(()) }) }
+#[pyfunction] fn settings_remove(s: &Bound<'_, Struct>, name: &str) -> PyResult<()> { let below = format!("{name}."); write(s, |d, id, l| { groups_mut(d, id, l)?.retain(|k, _| k != name && !k.starts_with(&below)); Ok(()) }) }
 
 // ---- particle systems ----
 /// (name, settings) of an object's particle systems.
@@ -67,5 +67,30 @@ fn sim_keep(doc: &Bound<'_, Doc>, on: bool, object: Option<i64>, name: Option<St
 #[pyfunction] fn density(material: &str) -> Option<f32> { xen_sim::rigid::density(material) }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    for f in [wrap_pyfunction!(group_names, m)?, wrap_pyfunction!(group_has, m)?, wrap_pyfunction!(group_new, m)?, wrap_pyfunction!(group_remove, m)?, wrap_pyfunction!(psys_list, m)?, wrap_pyfunction!(psys_edit, m)?, wrap_pyfunction!(sim_info, m)?, wrap_pyfunction!(sim_range, m)?, wrap_pyfunction!(sim_run, m)?, wrap_pyfunction!(sim_keep, m)?, wrap_pyfunction!(sim_save, m)?, wrap_pyfunction!(sim_places, m)?, wrap_pyfunction!(density, m)?] { m.add_function(f)?; } Ok(())
+    for f in [wrap_pyfunction!(sim_apart, m)?, wrap_pyfunction!(fluid_cells, m)?, wrap_pyfunction!(fluid_grid, m)?, wrap_pyfunction!(settings_names, m)?, wrap_pyfunction!(settings_has, m)?, wrap_pyfunction!(settings_new, m)?, wrap_pyfunction!(settings_remove, m)?, wrap_pyfunction!(psys_list, m)?, wrap_pyfunction!(psys_edit, m)?, wrap_pyfunction!(sim_info, m)?, wrap_pyfunction!(sim_range, m)?, wrap_pyfunction!(sim_run, m)?, wrap_pyfunction!(sim_keep, m)?, wrap_pyfunction!(sim_save, m)?, wrap_pyfunction!(sim_places, m)?, wrap_pyfunction!(density, m)?, wrap_pyfunction!(particles, m)?, wrap_pyfunction!(hairs, m)?, wrap_pyfunction!(sown, m)?] { m.add_function(f)?; } Ok(())
+}
+
+// ---- particles ----
+fn bytes<'p>(py: Python<'p>, v: &[f32]) -> Bound<'p, pyo3::types::PyBytes> { pyo3::types::PyBytes::new(py, bytemuck::cast_slice(v)) }
+/// A system's particles at the scene's frame: (count, state, place, speed, turn, spin, birth, death, size) with the numbers as bytes of floats, None before the simulation's first frame. State: 0 unborn, 1 alive, 2 dead.
+#[pyfunction] fn particles<'p>(py: Python<'p>, doc: &Bound<'p, Doc>, object: i64, index: usize, render: bool) -> PyResult<Option<Bound<'p, pyo3::types::PyDict>>> {
+    let DataRef::Object(id) = data_ref(object)? else { return Err(PyTypeError::new_err("expected an object")) }; let d = doc.get().read().doc.clone(); let opt = xen_eval::EvalOptions { frame: d.scene.frame, render }; let Some(c) = py.detach(|| xen_eval::particles(&d, id, index, &opt)).map_err(err)? else { return Ok(None) }; let n = c.len(); let o = pyo3::types::PyDict::new(py);
+    o.set_item("count", n)?; o.set_item("state", pyo3::types::PyBytes::new(py, &(0..n).map(|i| c.state(i) as u8).collect::<Vec<_>>()))?; o.set_item("location", bytes(py, bytemuck::cast_slice(&c.pos)))?; o.set_item("velocity", bytes(py, bytemuck::cast_slice(&c.vel)))?; o.set_item("rotation", bytes(py, &(0..n).flat_map(|i| { let q = c.rot(i); [q.w, q.x, q.y, q.z] }).collect::<Vec<_>>()))?; if !c.spin.is_empty() { o.set_item("angular_velocity", bytes(py, bytemuck::cast_slice(&c.spin)))?; }
+    o.set_item("birth_time", bytes(py, &(0..n).map(|i| c.rules.birth(i, c.count)).collect::<Vec<_>>()))?; o.set_item("die_time", bytes(py, &(0..n).map(|i| c.die(i)).collect::<Vec<_>>()))?; o.set_item("size", bytes(py, &(0..n).map(|i| c.rules.size_of(i)).collect::<Vec<_>>()))?; Ok(Some(o))
+}
+/// A fluid domain's cells: how many each way and how wide in metres.
+#[pyfunction] fn fluid_cells(py: Python<'_>, doc: &Bound<'_, Doc>, object: i64) -> PyResult<Option<([usize; 3], f32)>> { let DataRef::Object(id) = data_ref(object)? else { return Err(PyTypeError::new_err("expected an object")) }; let d = doc.get().read().doc.clone(); let opt = xen_eval::EvalOptions { frame: d.scene.frame, render: false }; py.detach(|| xen_eval::cells(&d, id, &opt)).map_err(err) }
+/// A number field of a gas domain at the scene's frame: (cells each way, first cell, cells of the whole domain, times finer, floats as bytes), x fastest.
+#[pyfunction] fn fluid_grid<'p>(py: Python<'p>, doc: &Bound<'p, Doc>, object: i64, name: &str) -> PyResult<Option<([usize; 3], [usize; 3], [usize; 3], usize, Bound<'p, pyo3::types::PyBytes>)>> {
+    let DataRef::Object(id) = data_ref(object)? else { return Err(PyTypeError::new_err("expected an object")) }; let d = doc.get().read().doc.clone(); let opt = xen_eval::EvalOptions { frame: d.scene.frame, render: false }; let Some(s) = py.detach(|| xen_eval::fluid(&d, id, &opt)).map_err(err)? else { return Ok(None) }; let (g, n) = (s.u32s("grid"), s.u32s(&format!("{name}#"))); if g.len() < 6 || n.len() < 4 { return Ok(None); } let v = |a: &[u32]| [a[0] as usize, a[1] as usize, a[2] as usize]; Ok(Some((v(n), v(g), v(&g[3..]), n[3] as usize, bytes(py, s.f32s(name)))))
+}
+/// Gives a copy of a document simulations of its own; copies otherwise look at the same ones.
+#[pyfunction] fn sim_apart(doc: &Bound<'_, Doc>) { doc.get().write().doc.sims = Default::default(); }
+/// Hair of a system: (keys a guide, guide keys in the world, offsets of the strands drawn, their points in the world), numbers as bytes.
+#[pyfunction] fn hairs<'p>(py: Python<'p>, doc: &Bound<'p, Doc>, object: i64, index: usize, render: bool) -> PyResult<Option<(usize, Bound<'p, pyo3::types::PyBytes>, Vec<u32>, Bound<'p, pyo3::types::PyBytes>, Bound<'p, pyo3::types::PyBytes>)>> {
+    let DataRef::Object(id) = data_ref(object)? else { return Err(PyTypeError::new_err("expected an object")) }; let d = doc.get().read().doc.clone(); let opt = xen_eval::EvalOptions { frame: d.scene.frame, render }; let r = py.detach(|| xen_eval::hairs(&d, id, index, &opt)).map_err(err)?; Ok(r.map(|(k, g, s, q)| (k, bytes(py, bytemuck::cast_slice(&g)), s.offsets, bytes(py, bytemuck::cast_slice(&s.points)), bytes(py, bytemuck::cast_slice(&q)))))
+}
+/// What systems and instancers put into the scene: (object shown, object it belongs to, number, random, matrix as 16 floats, columns first).
+#[pyfunction] fn sown(py: Python<'_>, doc: &Bound<'_, Doc>, render: bool) -> PyResult<Vec<(i64, i64, usize, u32, [f32; 16])>> {
+    let d = doc.get().read().doc.clone(); let opt = xen_eval::EvalOptions { frame: d.scene.frame, render }; Ok(py.detach(|| xen_eval::sown(&d, &opt)).map_err(err)?.into_iter().map(|s| (handle(DataRef::Object(s.object)), handle(DataRef::Object(s.by)), s.number, s.random, s.matrix.to_cols_array())).collect())
 }

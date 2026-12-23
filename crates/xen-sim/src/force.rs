@@ -51,7 +51,7 @@ impl Field {
             Kind::Force => dir * s, Kind::Wind => axis * s,
             // About a point it only turns; about an axis it also holds what turns, and what moves is dragged along.
             Kind::Vortex => { let turn = axis.cross(to); if plane { let w = s * share; return (turn * w - side * w * w - v * (1.0 + self.flow) * share) * self.weight; } turn.normalize_or_zero() * far * s }
-            Kind::Magnet => { let b = if plane { axis } else { axis.cross(dir) } * s; v.cross(b) }
+            Kind::Magnet => { let b = if plane { axis } else { axis.cross(dir).normalize_or_zero() } * s; v.cross(b) }
             Kind::Harmonic => return (-(way - dir * self.size) * s - v * (2.0 * self.damping * s.max(0.0).sqrt()) - v * self.flow) * share * self.weight,
             Kind::Charge => dir * s * who.charge * far,
             Kind::LennardJones => { let x = (who.size / far.max(1e-6)).min(4.0); let x6 = x.powi(6); dir * (s * (x6 * x6 - x6)).clamp(-who.size.max(0.01), who.size.max(0.01)) }

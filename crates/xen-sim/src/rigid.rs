@@ -153,7 +153,9 @@ impl Rigid {
         let n = substeps.max(1); let dt = time / n as f32; if dt.is_nan() || dt <= 0.0 { return; }
         // Enough small steps for stacks to stand: at least about 240 a second.
         let inner = ((1.0 / 200.0f32).recip() * dt).ceil().clamp(1.0, 8.0) as usize;
-        let p = IntegrationParameters { dt, num_solver_iterations: inner, num_internal_pgs_iterations: (iterations as usize).div_ceil(10).clamp(1, 20), normalized_allowed_linear_error: 0.001, max_ccd_substeps: 1, contact_clustering: false, ..Default::default() };
+        // Too few turns leave the corners of a box unevenly held when it lands, so that it slides or tips off a stack.
+        let turns = (iterations as usize).div_ceil(3).clamp(2, 20);
+        let p = IntegrationParameters { dt, num_solver_iterations: inner, num_internal_pgs_iterations: turns, num_internal_stabilization_iterations: turns, normalized_allowed_linear_error: 0.001, max_ccd_substeps: 1, contact_clustering: false, ..Default::default() };
         if self.dt != dt {
             self.dt = dt; let h = dt / inner as f32;
             // Bullet keeps (1 - damping)^time of the speed, rapier 1 / (1 + time * damping).

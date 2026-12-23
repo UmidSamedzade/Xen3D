@@ -3415,6 +3415,7 @@ dependencies = [
 name = "xen-eval"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "rayon",
  "serde_json",
  "xen-anim",

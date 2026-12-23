@@ -180,6 +180,8 @@ impl Frame {
                 cached(h.end(), || Ok((xen_anim::skin_with(&now.mesh, arm, pose, to, &opt)?, vec![]))).map(Some)
             }
             "COLLISION" | "SURFACE" => Ok(None),
+            "PARTICLE_INSTANCE" => Ok(crate::psys::copies(self, id, m, &now.mesh)?.map(|m| { let m = Arc::new(m); (Made { key: cache::name(&m), mesh: m }, Notes::default()) })),
+            "EXPLODE" => Ok(crate::psys::explode(self, id, m, &now.mesh)?.map(|m| { let m = Arc::new(m); (Made { key: cache::name(&m), mesh: m }, Notes::default()) })),
             _ if crate::sim::is_sim(m) => Ok(crate::sim::modifier(self, id, m, now, done)?.map(|m| (m, Notes::default()))),
             "BOOLEAN" => self.cuts(id, &[m], now, done),
             "NODES" => Err(XenError::unsupported("geometry nodes on a mesh (they work on hair curves)")),
