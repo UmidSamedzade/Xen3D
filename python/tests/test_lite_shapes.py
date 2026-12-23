@@ -1,6 +1,7 @@
 """Shapes from few numbers: sheet metal, bars, lofts, sweeps, plates, thin walls, distance fields. Run: python python/tests/test_lite_shapes.py [name ...]"""
 import math, os, sys, warnings
 import numpy as np
+import _xen3d as X
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from xen3d import Error, check, mesh as M, sdf, uv  # noqa: E402
 near = lambda a, b, tol=1e-5: np.testing.assert_allclose(a, b, atol=tol, rtol=0)
@@ -216,6 +217,30 @@ def test_sdf_finds_its_own_voxel():
         assert not heard(rod.mesh)[1]
     finally: M._DETAIL[:] = old
     refuses((sdf.half_space((0, 0, 1), 0).mesh, 'unbounded'))
+
+
+def test_many_points_take_no_time():
+    "An outline of many points once made the grid of a plate cost the fourth power of their number."
+    import time, warnings
+    t = np.linspace(0, 2 * np.pi, 1200, endpoint=False); start = time.perf_counter()
+    for p in (np.c_[.23 * np.cos(t), .043 * np.sin(t)], np.c_[(.1 + .01 * np.sin(6 * t)) * np.cos(t), (.1 + .01 * np.sin(6 * t)) * np.sin(t)]):
+        for r in (0, .004): h = M.plate(p, .022, r); assert check(h, closed=True, uv=False) and len(M.faces(h)) < 25000
+    assert time.perf_counter() - start < 12
+    with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); M.outline([(np.cos(a), np.sin(a), '~') for a in t[::100]], segments=64); assert 'each stretch' in str(w[0].message)
+def test_rings_of_a_repeated_point():
+    import warnings
+    for a, b in ((0, .004), (.003, .004), (.003, 0)):
+        with warnings.catch_warnings(): warnings.simplefilter('error'); q = M.revolve([(.03, 0, a), (.05, 0, b), (.05, .02), (.03, .02), (.03, 0)])
+        assert check(q, closed=True, uv=False) and abs(M.facts(q)['volume'] / (np.pi * .02 * (.05 ** 2 - .03 ** 2)) - 1) < .06
+def test_round_rims_are_smooth():
+    "No hard edge along the bead, at any fineness; the bead meets the wall in one."
+    kept = list(M._DETAIL)
+    try:
+        for d in ([2e-4, 1], [2e-4, 4], [4e-5, .5]):
+            M._DETAIL[:] = d
+            for q in (M.revolve([(0, 0), (.04, 0, .006), (.05, .08)], wall=.002, rim=.003), M.revolve([(0, 0), (.04, 0, .006), (.05, .08)], wall=.002), M.shell(M.rounded_rect(.1, .08, .015), .08, .0015, radius=.006, rim=.003)):
+                e = M.edges(q); v = M.verts(q); hard = np.array(X.mesh_array(q, 'a.sharp_edge')).astype(bool) if any(a == 'sharp_edge' for a, _, _ in X.mesh_attributes(q)) else np.zeros(len(e), bool); top = v[:, 2].max(); assert not hard[(v[e][:, :, 2] > top - .0028).all(1)].any() and check(q, closed=True, uv=False), d
+    finally: M._DETAIL[:] = kept
 
 
 if __name__ == '__main__':

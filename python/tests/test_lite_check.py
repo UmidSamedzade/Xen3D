@@ -1,6 +1,7 @@
 """Tests of check, report, review and build (round 0.6).  PYTHONPATH=python python python/tests/test_lite_check.py [name ...]"""
 import contextlib, io as txt, json, math, os, sys, tempfile
 import numpy as np
+import _xen3d as X
 from xen3d import Error, build, check, checks, io, mesh as M, render, review, scene, uv
 
 T = M.transform
@@ -98,6 +99,20 @@ def test_build_leaves_nothing_old():
     assert run(good, '--no-render')[0] == 0 and ls() == ['a.glb', 'a.py', 'a.xen', 'a_review.png'], ls()
     open(os.path.join(d, 'a.glb'), 'ab').write(b'mine'); c, o, e = run(good + 'raise ValueError(1)\n'); assert c == 1 and 'a.glb' in ls() and 'NOT the result' in e, e  # changed by somebody: not touched, but named
     c, o, e = run(good + "warnings.warn('look here')\n"); assert c == 0 and 'read the warnings' in o and 'a.py:4: look here' in o, o
+
+
+def test_joint_views_see_the_seam():
+    "The camera of a joint's close-up has most of the line where the parts meet before it, and near."
+    cup = M.revolve([(0, 0), (.035, 0, .006), (.04, .09)], wall=.002); top = T(M.plate(M.rounded_rect(.6, .4, .05), .03, .008), move=(0, 0, -.03))
+    for a, b, ends in ((cup, M.tube([(.038, 0, .02), (.07, 0, .02, .012), (.07, 0, .07, .012), (.038, 0, .07)], .004), [(.038, 0, .02), (.0385, 0, .07)]), (top, T(M.sphere(.012), move=(0, -.2, -.015)), [(0, -.2, -.015)]), (top, M.bar((.2, .1, -.4), (.2, .1, -.01), .014), [(.2, .1, -.03)]), (top, cup, [(0, 0, 0)])):
+        s = scene.Scene(); s.add('A', a); s.add('B', b); r = s.report(); j = r['joints'][0]; P = [X.BVHTree._of(M.triangulate(q)) for q in (a, b)]; V = [M.verts(q)[np.asarray(X.mesh_array(q, 'l.vertex_index')).reshape(-1, 3).astype(int)] for q in map(M.triangulate, (a, b))]
+        size = sorted(M.facts(b)['size']); eye, at = review._crease((P[0], V[0]), (P[1], V[1]), np.array(j['at']), size[0], float(np.linalg.norm(size)), float(np.linalg.norm(r['size'])), X.BVHTree._of(M.join([a, b])))
+        assert min(np.linalg.norm(at - np.array(e)) for e in ends) < .035, (at, ends); assert np.linalg.norm(eye - at) < .45
+        h = X.BVHTree._of(M.join([a, b])).ray_cast(eye.tolist(), ((at - eye) / np.linalg.norm(at - eye)).tolist()); assert h[0] is not None
+def test_room_in_the_limit_is_used():
+    "Small rounds get finer when much of the limit is free, coarser when it is not; sizes given by hand stay."
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('Pin', m.bar((0, 0, 0), (0, 0, .3), .004)); s.add('Own', m.transform(m.cylinder(.004, .3, segments=10), move=(.1, 0, 0)))\n")
+    n = [build.build(p, max_tris=k, final=False, size=(64, 48)) for k in (100, 20000)]; pin = [r['parts']['Pin']['tris'] for r in n]; assert pin[1] > pin[0] * 1.5 and n[1]['parts']['Own']['tris'] == n[0]['parts']['Own']['tris'] and 'made finer' in ' '.join(n[1]['notes']), pin
 
 
 if __name__ == '__main__':

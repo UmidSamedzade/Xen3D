@@ -53,7 +53,7 @@ def _run(path, argv, tolerance, coarse, limit=120.0):
 def _count(s): return sum(_m.facts(s.mesh(o))['tris'] for o in s.objects.values() if o.type == 'MESH' and not o.hide_render)
 
 def _level(tol, x):
-    "Tolerance and roughness of step x: what shows least goes first, small rounds and inner grid lines up to x = 2, then the outlines of the large ones, too."
+    "Tolerance and roughness of step x: what shows least goes first, small rounds and inner grid lines up to x = 2, then the outlines of the large ones, too. Below 0 small rounds get finer."
     return tol * 2 ** max(x - 2, 0), 2 ** min(x, 2)
 FLOOR = 5.0  # the last step: facets lie .0016 of the object's size off the true curve, two pixels of the final picture. Coarser would spoil the shape without a word
 def _angular(s, before, size):
@@ -153,6 +153,7 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     on the .glb as it came out (see `xen3d.review.review`). The final picture is 1200 x 900, at 12 samples or, with glass, 24; without a GPU that traces it is a reduced one, and a note says so.
     Files of an earlier build of that name are set aside as `.old` meanwhile; they stay so when this one fails."""
     from . import io, render as R, review as V
+    from .checks import check
     from concurrent.futures import ThreadPoolExecutor
     name = os.path.splitext(os.path.basename(script))[0]; out = out or os.path.dirname(os.path.abspath(script)); os.makedirs(out, exist_ok=True); notes = []; tol, k = 2e-4, 1.0; went = time.perf_counter(); s, said = _run(script, argv, tol, k, timeout); went = time.perf_counter() - went; slow = max(SLOW, key=SLOW.get, default=0)
     if went > 5 and slow: notes.append(f'note: the script takes {went:.0f} s a run, {SLOW[slow]:.0f} s of it in line {slow}: {linecache.getline(os.path.abspath(script), slow).strip()[:100]}')
@@ -166,6 +167,15 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
         except Error: pass  # what worked at first counts, not a facet size nobody asked for
     first, fine = n, s
     if lim and n > lim: s, said, n, said_why = _fit(lambda x: _run(script, argv, *_level(tol, x), timeout), lim, s, said, n, went); notes += said_why
+    elif lim and went < 4:  # much room left: small rounds get finer, so that close-ups show no corners
+        for x in (-2, -1):
+            if n * (2.6 if x < -1 else 1.6) > .75 * lim: continue
+            try: t, words = _run(script, argv, *_level(tol, x), timeout); c = _count(t)
+            except Error: continue
+            if c > .8 * lim or c < n or len(check(t).problems) > len(check(s).problems): continue
+            if c > n: notes.append(f'note: small rounds made finer, as the limit has room: {c} instead of {n} triangles'); s, said, n = t, words, c
+            break
+        first = n
     bad = []
     if n != first:
         notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (what has `segments` or `grid` of its own stays; what one part saves the others get back)')

@@ -27,8 +27,8 @@ def detail(tolerance: float | None = None) -> float:
         _DETAIL[0] = float(tolerance)
     return _DETAIL[0]
 def _steps(r, angle=2 * math.pi, rough=.02):
-    "Into how many steps an arc is divided: as the tolerance asks, but no facet further off than the share `rough` of the radius."
-    t, k = _DETAIL; s = min(t / max(abs(r), 1e-12), rough * k, .5); n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
+    "Into how many steps an arc is divided: as the tolerance asks, but no facet further off than the share `rough` of the radius. A factor below 1 refines what has fewer than 64 steps."
+    t, k = _DETAIL; s = min(t / max(abs(r), 1e-12), rough * max(k, 1), .5); s = max(s * k, min(s, .0012)) if k < 1 else s; n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
     return max(int(math.ceil(n / 4 - 1e-6)) * 4, 6 if k > 3 else 8) if abs(angle) > 6.28 else max(int(math.ceil(n - 1e-6)), 1)
 
 
@@ -196,19 +196,25 @@ def _along_axis(axis, what):
 def revolve(profile: Sequence[Sequence[Any]], *, wall: float | None = None, rim: float | None = None, segments: int | None = None, angle: float = 360.0, axis: str | Sequence[float] = (0, 0, 1)) -> Mesh:
     """(radius, height) points turned about an axis through the origin (a direction or 'X', 'Y', 'Z'); `angle` in degrees. Points may carry a third entry as in `outline`: a corner radius or '~'.
     `wall` makes a thin-walled vessel: the points are then its outside only, one open line from the middle of the bottom to the rim (or from rim to rim of
-    a tube or shade), and the inside follows at that distance. Its rims come out round; `rim` above half the wall rolls them to a bead of that radius.
-    With `wall` it is closed, faces outward and is shaded; without, the line should start and end on the axis to give a closed solid, or repeat its first
+    a tube or shade), and the inside follows at that distance. Its rims come out round; `rim` above half the wall rolls them to a bead of that radius
+    about the middle of the wall, which stands out by rim - wall / 2 on both sides. With `wall` it is closed, faces outward and is shaded; without, the line should start and end on the axis to give a closed solid, or repeat its first
     point to give a ring; any other line gives an open surface, with a warning."""
-    axis = _along_axis(axis, 'revolve'); p = line(profile) if any(len(q) > 2 for q in profile) else np.asarray(profile, 'f8')
-    if wall is not None: p = _hollow(p, float(wall), rim)
+    axis = _along_axis(axis, 'revolve'); profile = [tuple(q) for q in profile]; ring = wall is None and len(profile) > 3 and _again(np.array([q[:2] for q in profile], 'f8')); at = None
+    if any(len(q) > 2 for q in profile): p = outline(profile) if ring else line(profile); p = np.concatenate([p, p[:1]]) if ring else p
+    else: p = np.asarray(profile, 'f8')
+    if wall is not None: p, at = _hollow(p, float(wall), rim)
     elif len(p) > 1 and np.linalg.norm(p[0] - p[-1]) > (eps := float(np.ptp(p, 0).max()) * 1e-6):
         off = [i for i in (0, -1) if abs(p[i, 0]) > eps]
         if off: import warnings; warnings.warn(f"revolve: the profile {'starts' if off[0] == 0 else 'ends'} off the axis at ({p[off[0], 0]:g}, {p[off[0], 1]:g}), so the surface is open there: repeat the first point at the end for a ring, start and end at radius 0 for a solid, or give wall= for a vessel", stacklevel=2)
         elif abs(angle) < 360 - 1e-3: p = np.concatenate([p, p[:1]])  # a slice of a solid gets its two cut faces
     m = X.revolve(p, axis, math.radians(angle), segments or max(_steps(float(np.abs(p[:, 0]).max()), rough=.01), 12))[0]
-    return smooth(outward(m), 35) if wall is not None else m
+    if wall is None: return m
+    m = outward(m); a = np.asarray(axis, 'f8'); a = a / np.linalg.norm(a); v = verts(m).astype('f8'); h = v @ a; r = np.linalg.norm(v - np.outer(h, a), axis=1); k = np.array([np.hypot(p[:, 0] - x, p[:, 1] - y).argmin() for x, y in np.c_[r, h].tolist()])
+    lv = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); o = _off(m); part = np.minimum.reduceat(np.isin(k, at)[lv].astype(int), o[:-1])  # the round rims: their steps are no edges
+    if part.any(): X.mesh_add_attribute(m, _STRENGTH, 'INT', 'FACE', True); X.mesh_assign(m, 'a.' + _STRENGTH, (part * -16384).astype('i4'))
+    return smooth(m, 35)
 def _hollow(p, w, rim):
-    "The closed section of a wall whose outside is the open line p."
+    "The closed section of a wall whose outside is the open line p, and which of its points belong to the round rims."
     if not w > 0: raise Error('the wall must be thicker than 0')
     p = np.array(p, 'f8'); size = np.ptp(p, 0).max(); eps = size * 1e-6; p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > eps]]; on = [abs(p[i, 0]) < eps for i in (0, -1)]
     if on[0] and on[1]: raise Error('a wall needs an open end: the line of the outside starts and ends on the axis')
@@ -225,11 +231,11 @@ def _hollow(p, w, rim):
     if k[-1] != len(q) - 1: k[-1] = len(q) - 1
     q = q[k]
     def end(x, y, t):  # round from x to y about their middle, bulging along t
-        h = (y - x) / 2; r = max(float(rim or 0), w / 2 * (1 + 1e-9)); back = math.sqrt(r * r - w * w / 4); c = x + h + t * back; f = math.asin(min(w / 2 / r, 1)) if back > w * 1e-3 else math.pi / 2; n = max(_steps(r, 2 * math.pi - 2 * f, .06), 3); k = np.linspace(math.pi + (math.pi / 2 - f), -(math.pi / 2 - f), n + 1)[1:-1]; u = h / (w / 2)
+        h = (y - x) / 2; r = max(float(rim or 0), w / 2 * (1 + 1e-9)); back = math.sqrt(r * r - w * w / 4); c = x + h + t * back; f = math.asin(min(w / 2 / r, 1)) if back > w * 1e-3 else math.pi / 2; n = max(_steps(r, 2 * math.pi - 2 * f, .06), math.ceil((2 * math.pi - 2 * f) / .8)); k = np.linspace(math.pi + (math.pi / 2 - f), -(math.pi / 2 - f), n + 1)[1:-1]; u = h / (w / 2)
         return c + np.outer(np.cos(k), u) * r + np.outer(np.sin(k), t) * r
-    t = p[-1] - p[-2]; out = [p, end(p[-1], q[-1], t / np.linalg.norm(t)), q[::-1]]
-    if not on[0]: t = p[0] - p[1]; out += [end(q[0], p[0], t / np.linalg.norm(t)), p[:1]]
-    return np.concatenate(out)
+    t = p[-1] - p[-2]; out = [p, end(p[-1], q[-1], t / np.linalg.norm(t)), q[::-1]]; n = np.cumsum([len(x) for x in out]); at = list(range(n[0] - 1, n[1] + 1))
+    if not on[0]: t = p[0] - p[1]; out += [end(q[0], p[0], t / np.linalg.norm(t)), p[:1]]; at += [*range(n[2] - 1, n[2] + len(out[3])), 0]
+    return np.concatenate(out), np.array(at)
 def _beside(p, w):
     "The open line at the distance w to the left of p. Sides that a corner tighter than that uses up go, and their neighbours meet."
     e = np.diff(p, axis=0); e = e / np.linalg.norm(e, axis=1)[:, None]; n = np.c_[-e[:, 1], e[:, 0]]; keep = np.arange(len(e))
@@ -292,6 +298,7 @@ def outline(points: Sequence[Sequence[Any]], *, size: Sequence[float] | None = N
         q = (q - (lo + hi) / 2) * f + mid
     if size is not None: lo, hi = o.min(0), o.max(0); o = (o - (lo + hi) / 2) * (np.asarray(size, 'f8') / (hi - lo)) + mid
     if step: e = np.roll(o, -1, 0) - o; m = np.maximum(np.ceil(np.linalg.norm(e, axis=1) / step - 1e-6), 1).astype(int); o = np.concatenate([a + d * (np.arange(k)[:, None] / k) for a, d, k in zip(o, e, m)])
+    if segments and len(o) > 400: _warn(f'outline: {len(o)} points: segments={segments} counts for each round corner and each stretch between two points; leave it out for as many as the size asks for')
     return o
 def line(points: Sequence[Sequence[Any]], *, segments: int | None = None) -> np.ndarray:
     """An open 2D line written like `outline`: `(x, y)`, `(x, y, radius)` or `(x, y, '~')`. For the profile of `revolve` or the side of `shell`."""
@@ -329,7 +336,7 @@ def _through(p, closed, seg):
     if seg is None:
         q = _through(p, closed, 8); k = len(p) if closed else len(p) - 1; off = 0.0; q = np.concatenate([q, q[:1]]) if closed else q
         for i in range(k): s = q[i * 8:i * 8 + 9]; d = s[-1] - s[0]; l = max(float(np.linalg.norm(d)), 1e-30); d = d / l; e = s - s[0]; off = max(off, float(np.linalg.norm(e - np.outer(e @ d, d), axis=1).max()) / l * l)
-        seg = min(max(int(math.ceil(math.sqrt(off / _DETAIL[0]))), 2), 32)
+        seg = min(max(int(math.ceil(math.sqrt(off / _DETAIL[0] / min(_DETAIL[1], 1)))), 2), 32)
     n = len(p); g = np.concatenate([p[-1:], p, p[:2]]) if closed else np.concatenate([2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]]); out = []
     for i in range(n if closed else n - 1):
         a, b, c, d = g[i:i + 4]; k = np.cumsum([0, *[max(np.linalg.norm(y - x), 1e-12) ** .5 for x, y in ((a, b), (b, c), (c, d))]]); t = (k[1] + (k[2] - k[1]) * np.arange(seg) / seg)[:, None]; L = lambda x, y, i, j: (x * (k[j] - t) + y * (t - k[i])) / (k[j] - k[i])
@@ -1121,7 +1128,7 @@ def _grid(edge, rows, cols):
     if rows < 2 or cols < 2: return g
     b = np.zeros((rows - 1, cols - 1, 2)); b[0] += g[0, 1:-1]; b[-1] += g[-1, 1:-1]; b[:, 0] += g[1:-1, 0]; b[:, -1] += g[1:-1, -1]
     s = lambda n: (np.sin(np.pi * np.outer(np.arange(1, n), np.arange(1, n)) / n) * math.sqrt(2 / n), 2 - 2 * np.cos(np.pi * np.arange(1, n) / n))
-    (u, x), (v, y) = s(rows), s(cols); g[1:-1, 1:-1] = np.einsum('ai,bj,ijk->abk', u, v, np.einsum('ai,bj,abk->ijk', u, v, b) / (x[:, None] + y[None])[..., None])
+    (u, x), (v, y) = s(rows), s(cols); g[1:-1, 1:-1] = np.stack([u @ (u.T @ b[..., k] @ v / (x[:, None] + y[None])) @ v.T for k in (0, 1)], -1)
     i, j = np.arange(1, rows)[:, None, None] / rows, np.arange(1, cols)[None, :, None] / cols; h = g.copy()
     h[1:-1, 1:-1] = (1 - i) * g[:1, 1:-1] + i * g[-1:, 1:-1] + (1 - j) * g[1:-1, :1] + j * g[1:-1, -1:] - ((1 - i) * (1 - j) * g[0, 0] + (1 - i) * j * g[0, -1] + i * (1 - j) * g[-1, 0] + i * j * g[-1, -1])
     if _worst(h) > _worst(g): g = h
@@ -1157,7 +1164,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     the plate afterwards; by themselves both numbers follow the size of the plate and `detail`. Closed, facing out, shaded smooth over the round edge and flat on the faces."""
     p = np.asarray(outline, 'f8').reshape(-1, 2); bottom_radius = top_radius if bottom_radius is None else bottom_radius
     if not np.isfinite(p).all(): raise Error('plate: the outline has a point that is not finite')
-    segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _DETAIL[1] > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * _DETAIL[1]))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size
+    segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _DETAIL[1] > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * max(_DETAIL[1], 1)))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size
     if len(p) < 3: raise Error('plate: the outline needs 3 points or more')
     area = (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() / 2
     if area == 0: raise Error('plate: the outline has no area')
@@ -1210,6 +1217,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place')
     if strip and any(_over_turned(q[to], np.roll(q[to], -1, 0), np.roll(inner[group], -1, 0), inner[group], cell) for q, to in edges_): strip, full = False, True
     idx = np.arange((rows + 1) * (cols + 1)).reshape(rows + 1, cols + 1); around = np.r_[idx[0], idx[1:, -1], idx[-1, -2::-1], idx[-2:0:-1, 0]]; V, F, ends, at = [], [], [], 0
+    if cols * rows > max(1600, 6 * box[0] * box[1] / cell ** 2): strip, full = False, True  # an outline of many points asks for no finer face
     for up, (inset, z) in enumerate((rim[0], rim[-1])):
         edge = inner if strip else edges_[up][0]; g = None if full else _grid(edge, rows, cols)
         if full or _worst(g) < .1 or _needles(g):  # one grid does not suit a triangle, a star or a heart
@@ -1382,7 +1390,7 @@ def shell(outline: Points, height: float | Callable[[float, float], float], wall
         if side: raise Error('shell: give a height function or a side line, not both')
         if not np.isfinite(tall).all() or height <= max(radius, wall) + max(rim or 0, wall / 2) * 2: raise Error(f'shell: the height function gives {height:.4g} at its lowest, which leaves no wall above the bottom')
     base = side[0] if side else (0, 0)
-    prof = line([(base[0] - max(cell, radius * 2, wall * 3), base[1]), (base[0], base[1], radius), *(side[1:] if side else [(0, height)])]); far_in = prof[0, 0]; prof = _hollow(prof - [far_in, 0], float(wall), rim); prof = prof[prof[:, 0] > far * 1e-6] + [far_in, 0]; p = p if tall is not None else _eased(p, -float(prof[:, 0].min()) * 1.05, far)
+    prof = line([(base[0] - max(cell, radius * 2, wall * 3), base[1]), (base[0], base[1], radius), *(side[1:] if side else [(0, height)])]); far_in = prof[0, 0]; prof, at = _hollow(prof - [far_in, 0], float(wall), rim); keep = prof[:, 0] > far * 1e-6; round_ = np.isin(np.arange(len(prof)), at)[keep]; prof = prof[keep] + [far_in, 0]; p = p if tall is not None else _eased(p, -float(prof[:, 0].min()) * 1.05, far)
     e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); m = e / np.maximum(l, 1e-30)[:, None]; nn = np.c_[-m[:, 1], m[:, 0]]; o = nn + np.roll(nn, 1, 0); o /= np.maximum((o * nn).sum(1), .05)[:, None]; most = -(((np.roll(o, -1, 0) - o) * m).sum(1)) / l; at = int(np.argmax(most)); most = 1 / most[at] if most[at] > 0 else np.inf; need = -float(prof[:, 0].min())
     if need > most * .97: raise Error(f'shell: wall and bottom radius reach {need:.4g} in from the outline, but its tightest corner, near ({p[at, 0]:.4f}, {p[at, 1]:.4f}), allows {most * .95:.4g}; round that corner more or take smaller numbers')
     N = len(p); low = max(radius, wall); up_ = lambda z: np.full(N, z) if tall is None else z + (tall - height) * min(max((z - low) / max(height - 2 * max(rim or 0, wall / 2) - low, 1e-12), 0), 1); V = [np.c_[p - o * x, up_(z)] for x, z in prof]; i = np.arange(N); skin = None; j = (i + 1) % N; F = [f for a in range(len(prof) - 1) for f in np.c_[a * N + i, a * N + j, (a + 1) * N + j, (a + 1) * N + i].tolist()]; top = len(V) * N
@@ -1390,7 +1398,8 @@ def shell(outline: Points, height: float | Callable[[float, float], float], wall
         q, faces_ = _lattice(V[ring][:, :2], cell); to = np.r_[np.arange(N) + ring * N, np.arange(len(q) - N) + top]; z = np.full(len(q), prof[ring, 1])
         if dome: skin = skin or _bulge(q, faces_, N); z -= dome * _over(q, *skin); V[ring][:, 2] = z[:N]
         V.append(np.c_[q[N:], z[N:]]); top += len(q) - N; F += [[int(to[x]) for x in (f if up else f[::-1])] for f in faces_]
-    out = from_arrays(np.concatenate(V), F); return smooth(out, 35)
+    out = from_arrays(np.concatenate(V), F); k = np.zeros(len(F), 'i4'); k[:(len(prof) - 1) * N] = np.repeat(round_[1:] & round_[:-1], N) * -16384  # the steps of the round rim are no edges
+    X.mesh_add_attribute(out, _STRENGTH, 'INT', 'FACE', True); X.mesh_assign(out, 'a.' + _STRENGTH, k); return smooth(out, 35)
 def _bulge(q, faces_, n):
     "A flat mesh as an evenly pressed skin held at its first n points: its triangles, and how high each point rises, 1 at most (linear finite elements)."
     T = np.array([(f[0], f[i], f[i + 1]) for f in faces_ for i in range(1, len(f) - 1)]); A = np.zeros((len(q), len(q))); b = np.zeros(len(q)); P = q[T]; g = np.roll(P, -1, 1) - np.roll(P, -2, 1); a = np.abs(g[:, 0, 0] * g[:, 1, 1] - g[:, 0, 1] * g[:, 1, 0]) / 2

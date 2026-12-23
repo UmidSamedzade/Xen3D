@@ -140,6 +140,48 @@ def _outline_over(ref, s, view, w, h):
     e = f & ~(np.roll(f, 1, 0) & np.roll(f, -1, 0) & np.roll(f, 1, 1) & np.roll(f, -1, 1)); e |= np.roll(e, 1, 0) | np.roll(e, 1, 1); a[e[m + 1:m + 1 + h, n + 1:n + 1 + w]] = (255, 40, 40, 255); return a, ky / kx
 
 
+def _crease(a, b, at, thin, small, whole, tree):
+    """Where to look from, and at what, to judge the joint of two parts, each a (tree, triangles): into the crease between their surfaces along the line where these cross,
+    or round the place where they lie on each other; near enough that this fills the picture."""
+    up = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-30); normal = lambda t: up(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])); (ta, A), (tb, B) = a, b; lines = []
+    pairs = np.array([p[:2] for p in ta.overlap(tb)][:60000], int).reshape(-1, 2)
+    if len(pairs):
+        S, T = A[pairs[:, 0]], B[pairs[:, 1]]; na, nb = normal(S), normal(T); hit, ends = np.zeros((len(pairs), 6), bool), np.zeros((len(pairs), 6, 3))
+        for k, (P, Q, n) in enumerate(((S, T, nb), (T, S, na))):  # the sides of each triangle through the other
+            for e in range(3):
+                x, y = P[:, e], P[:, (e + 1) % 3]; u, v = (((z - Q[:, 0]) * n).sum(1) for z in (x, y)); c = u * v < 0; q = x + (y - x) * (u / np.where(c, u - v, 1))[:, None]
+                for g in range(3): c = c & ((np.cross(Q[:, (g + 1) % 3] - Q[:, g], q - Q[:, g]) * n).sum(1) >= -1e-12)
+                hit[:, k * 3 + e] = c; ends[:, k * 3 + e] = q
+        ok = np.flatnonzero(hit.sum(1) >= 2)
+        if len(ok):  # pieces of the seam, joined where they meet: the longest counts
+            first = hit[ok].argmax(1); last = 5 - hit[ok][:, ::-1].argmax(1); p, q = ends[ok, first], ends[ok, last]; ids = {}; root = []
+            def find(x):
+                while root[x] != x: root[x] = root[root[x]]; x = root[x]
+                return x
+            def node(v):
+                k = tuple(np.round(v / (whole * 1e-5)).astype(int).tolist())
+                if k not in ids: ids[k] = len(root); root.append(len(root))
+                return ids[k]
+            ab = [(node(x), node(y)) for x, y in zip(p, q)]
+            for x, y in ab: root[find(x)] = find(y)
+            which = np.array([find(x) for x, _ in ab]); l = np.linalg.norm(q - p, axis=1); best = max(set(which.tolist()), key=lambda w: l[which == w].sum()); g = which == best; lines = (p[g] + q[g]) / 2, up(na[ok][g] + nb[ok][g]), l[g]
+    if not len(lines):  # face to face: the edge of the patch where they touch
+        little, big, tr = (A, B, tb) if np.ptp(A.reshape(-1, 3), 0).max() <= np.ptp(B.reshape(-1, 3), 0).max() else (B, A, ta); v = np.unique(little.reshape(-1, 3), axis=0); v = v[np.linalg.norm(v - at, axis=1) < small]; near = []
+        for x in v[::max(len(v) // 3000, 1)].tolist():
+            h = tr.find_nearest(x, whole * 1e-3)
+            if h[0] is not None: near.append((x, tuple(h[1])))
+        if len(near) >= 3: P = np.array([x for x, _ in near]); n = up(np.array([n for _, n in near]).mean(0)); c = (P.min(0) + P.max(0)) / 2; w = P - c; w = w - np.outer(w @ n, n); far = np.linalg.norm(w, axis=1); g = far > far.max() * .7; lines = P[g], up(up(w[g]) + n * .6), np.ones(int(g.sum()))
+        else: lines = at[None], np.array([[-.45, -.75, .5]]), np.ones(1)
+    P, N, l = lines; ext = float(np.ptp(P, 0).max()); d = max(ext * 2.3, min(thin * 2, small * .5), whole * .004); cap = max(thin * 6, whole * .02); mid = (P.min(0) + P.max(0)) / 2; pick = np.unique(np.linspace(0, len(P) - 1, 24).astype(int)); best = None
+    order = np.argsort(np.arctan2(N[:, 1], N[:, 0])); see = P[np.unique(np.linspace(0, len(P) - 1, 16).astype(int))]
+    for k in order[pick]:
+        n = up(N[k] + [0, 0, .12]); near = d > cap; to = P[k] if near else mid; D = min(d, cap); eye = to + n * D * 2; hid = 0.0
+        for q in ([to] if near else see):  # what of the seam something else stands before
+            v = q - eye; w = float(np.linalg.norm(v)); h = tree.ray_cast(eye.tolist(), (v / w).tolist()); hid += (h[0] is not None and h[3] < w - D * .03) / (1 if near else len(see))
+        score = hid * 2 - .25 * float(n @ up(np.array([-.35, -.8, .5])))
+        if best is None or score < best[0]: best = score, eye, to
+    return best[1], best[2]
+
 def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | None = None, angle: tuple[float, float] | None = None, max_tris: int | None = None, closed: bool = True, size: int = 480, first: Any = None, seen: Any = None) -> Any:
     """Writes the picture to `path` and returns the report (see `Scene.report`), which prints as text, with `legend` and, with `ref`,
     `angle`, `likeness`, `others` (sides whose outline fits about as well) and `proportion` (how many times as wide the model is for its height as the reference)."""
@@ -173,18 +215,14 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
         same = next((i for i in picks if alike(i, j)), None)
         if same is None: picks.append(j); j['like'] = 0
         else: same['like'] += 1
-    mid = (np.array(r['min']) + r['max']) / 2; whole = float(np.linalg.norm(r['size']))
-    from . import mesh as _m; tree = X.BVHTree._of(_m.join(s.mesh(o, world=True) for o in s.objects.values() if o.type == 'MESH' and not o.hide_render))
-    def hidden(eye, at, d):  # how much of the middle something else stands before
-        n = 0
-        for q in ((0, 0, 0), (d, 0, 0), (-d, 0, 0), (0, d, 0), (0, -d, 0), (0, 0, d), (0, 0, -d)): v = at + np.array(q) * .3 - eye; l = float(np.linalg.norm(v)); h = tree.ray_cast(eye, v / l); n += h[0] is not None and h[3] < l - d * .7
-        return n
+    whole = float(np.linalg.norm(r['size']))
+    from . import mesh as _m; tree = X.BVHTree._of(_m.join(s.mesh(o, world=True) for o in s.objects.values() if o.type == 'MESH' and not o.hide_render)); known = {}
+    def part(n):
+        if n not in known: m = _m.triangulate(s.mesh(n, world=True)); known[n] = X.BVHTree._of(m), np.asarray(m.verts, 'f8')[np.asarray(X.mesh_array(m, 'l.vertex_index')).reshape(-1, 3).astype(int)]
+        return known[n]
     MOST = 12; left = picks[MOST // 2:-MOST // 2] if len(picks) > MOST else []; picks = [j for j in picks if not any(j is k for k in left)]  # of the largest parts and of the smallest
     for i, j in enumerate(picks):
-        p, q = (r['parts'][j[k]] for k in 'ab'); lo, hi = np.maximum(p['min'], q['min']), np.minimum(p['max'], q['max']); solid = p['islands'] == q['islands'] == 1 and (lo <= hi + 1e-4).all(); at = (lo + hi) / 2 if solid else np.array(j['at'])  # where both are; of several pieces the place that was measured
-        small = min((p['size'], q['size']), key=np.linalg.norm); d = max(float(np.sort(small)[1]) * 2.8, min(float((hi - lo).max()) * 1.6, float(np.linalg.norm(small)) * 1.5) if solid else 0, whole * .004); d = min(d, whole * .8); unit = lambda v: v / max(np.linalg.norm(v), 1e-9); thin = min((p, q), key=lambda p: abs(p['volume']))
-        to = unit((np.array(thin['min']) + thin['max']) / 2 - at); out = (at - mid) * [1, 1, 0]; out = unit(out) if np.linalg.norm(out) > whole * .02 and out @ to > -.2 * np.linalg.norm(out) else np.array([-.5, -.86, 0.]); out = out - min(out @ to, 0) * to; out = to * .6 + unit(out) * .8 + [0, 0, -.3 if to[2] < -.4 else .35]  # from the side where the part that goes in stands
-        turn = lambda a: at + np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]) @ unit(out) * d * 2; eye = min((turn(math.radians(a)) for a in (0, 35, -35, 70, -70, 110, -110)), key=lambda e: hidden(e, at, d))
+        small = min((r['parts'][j[k]]['size'] for k in 'ab'), key=np.linalg.norm); eye, at = _crease(part(j['a']), part(j['b']), np.array(j['at']), float(min(small)), float(np.linalg.norm(small)), whole, tree)
         add(shot([{'eye': eye.tolist(), 'target': at.tolist(), 'fov': 30}], 'solid')[0], f'joint {i + 1}'); notes.append(f"joint {i + 1}: {j['a']} - {j['b']}" + (f" (and {j['like']} alike)" if j['like'] else ''))
     if left: notes.append(f"{len(left)} more kinds of joint not shown: " + ', '.join(f"{j['a']} - {j['b']}" for j in left[:12]) + (f' and {len(left) - 12} more' if len(left) > 12 else ''))
     for v, t in zip(shot([(-35, 25), (145, 25)], 'zebra'), ('zebra', 'zebra back')): add(v, t)

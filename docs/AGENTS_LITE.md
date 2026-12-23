@@ -46,7 +46,7 @@ s.add("Tray", m.transform(tray, move=(0, -.0385, .005)), materials=[steel])
 
 ## Functions
 They take meshes and return new ones; no selection, mode or active object. Every solid comes out closed, facing outward and shaded.
-Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle, or round each corner or edge) if you
+Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle; in `outline`, `line` and `path` for each round corner and each stretch between two points) if you
 must fix it; `plate` and `shell` take `grid=` (cells across the flat face), `sphere` and `bar` `rings=`, `torus` `sides=`. What you fix is not made coarser for the limit. **Points** may end in a corner
 radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve. A mesh has `.verts .faces .edges .bounds .size .tris`.
 ```
@@ -58,7 +58,8 @@ m.sheet(outline, thickness, holes=(), edge=0, bends=())            bent sheet me
 m.shell(outline, height, wall, radius=0, rim=None, side=None, dome=0)      thin-walled tray, tin, housing on z = 0, open at the top; height: number or f(x, y); radius:
                                                                    bottom edge; rim: bead; side=[(outwards, height), ...]: slanted walls, a flange; dome: bulge
 m.revolve(profile, wall=None, rim=None, angle=360)                  (radius, height) points turned about Z: a solid from axis to axis, or with wall=
-                                                                   a vessel whose outside is the line from the axis (or a rim) to the rim
+                                                                   a vessel whose outside is the line from the axis (or a rim) to the rim; rim=: a bead
+                                                                   of that radius, standing out by rim - wall/2. A ring: repeat the first point at the end
 m.tube(points, radius=None, profile=None, rounding=0, closed=False, up=None)     bent bar, pipe, wire along (x, y, z[, bend radius or "~"]) points; radius: number or
                                                                    list along it; profile: closed outline instead of the circle, its y axis kept to `up`
 m.bar(start, end, radius, rounding=0, start_plane=None, end_plane=None, start_in=None, end_in=None, depth=None)      straight; radius: number, list along it or
