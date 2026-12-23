@@ -56,6 +56,9 @@ def test_options():
     c = bpy.data.collections.new('C'); bpy.context.scene.collection.children.link(c); e = bpy.data.objects.new('Em', None); c.objects.link(e); e.hide_render = True
     def names(**k): import json; bpy.ops.export_scene.gltf(filepath=d + '/g.gltf', export_format='GLTF_SEPARATE', **k); return sorted(n['name'] for n in json.load(open(d + '/g.gltf')).get('nodes', []))
     assert names() == ['Em', 'Sec ond.1'] and names(use_renderable=True) == ['Sec ond.1'] and names(collection='C') == ['Em']
+    try: bpy.ops.object.shade_flat(nonsense=1)
+    except TypeError: pass
+    else: raise AssertionError('an unknown keyword passed')
     try: bpy.ops.wm.obj_export(filepath=d + '/a.obj', export_animation=True)
     except RuntimeError as x: assert 'export_animation' in str(x)
     else: raise AssertionError('no error')

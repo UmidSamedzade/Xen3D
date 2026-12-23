@@ -24,6 +24,9 @@ def op(name, mode=None):
     return deco
 
 
+_OWN = {'import_curve.svg', 'import_mesh.threemf', 'export_mesh.threemf', 'export.dxf'}  # their arguments are not in Blender's table
+
+
 class _Op:
     def __init__(self, name): self._n = name
     def idname(self): a, b = self._n.split('.'); return f'{a.upper()}_OT_{b}'
@@ -39,7 +42,7 @@ class _Op:
         if u: return _run_user(self._n, u, kw, a)
         args = _table().get(self._n)
         if args is None and self._n not in _impl: raise AttributeError(f'Calling operator "bpy.ops.{self._n}" error, could not be found{nearest(self._n, _table())}')
-        kw = _check(self._n, args, kw) if args else kw; f = _impl.get(self._n)
+        kw = kw if self._n in _OWN else _check(self._n, args or {}, kw); f = _impl.get(self._n)
         if f is None:
             if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows
             raise RuntimeError(f'not supported by Xen3D: bpy.ops.{self._n}()')
