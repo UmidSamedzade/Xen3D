@@ -328,11 +328,12 @@ def _ring(l, trees, r, step, segments):
 def _sound(m, d=0.0, short=0.0):
     """A boolean's result without what trips up a triangulation: edges shorter than `short`, vertices between two faces only that lie within `d` of a straight
     line, and with faces beside each other as triangles where both would else be cut along the same line, which leaves the exported file open. Whatever would harm the mesh is left out."""
-    bad = lambda q: (lambda r: [r[k] for k in ('open_edges', 'non_manifold_edges', 'inconsistent_edges', 'self_intersections', 'duplicate_faces', 'zero_area_faces', 'loose_edges', 'loose_verts')])(json.loads(X.lint(q))); had = bad(m)
+    bad = lambda q: (lambda r: [r[k] for k in ('open_edges', 'non_manifold_edges', 'inconsistent_edges', 'self_intersections', 'duplicate_faces', 'zero_area_faces', 'loose_edges', 'loose_verts')])(json.loads(X.lint(q))); had = bad(m); f0 = facts(m); slack = 1e-6 * f0['area'] ** 1.5 + max(d, short) * f0['area'] * .1; wide = 1e-4 + 20 * max(d, short) / max(f0['area'] ** .5, 1e-30)
+    same = lambda q: (lambda f: abs(f['volume'] - f0['volume']) <= slack and abs(f['area'] - f0['area']) <= wide * f0['area'])(facts(q))  # cleaning must not change the shape
     def step(q, name, **k):
         try: n = _op(q, name, **k)
         except (Error, RuntimeError, ValueError): return q
-        return n if all(y <= x for x, y in zip(had, bad(n))) else q
+        return n if all(y <= x for x, y in zip(had, bad(n))) and same(n) else q
     def lone(q):
         "Vertices with two edges, their neighbours and how far they lie off the line between these."
         e = edges(q); n = X.mesh_counts(q)[0]; v = np.concatenate([e[:, 0], e[:, 1]]); w = np.concatenate([e[:, 1], e[:, 0]]); o = np.argsort(v, kind='stable'); c = np.bincount(v, minlength=n); at = np.r_[0, np.cumsum(c)[:-1]]; k = np.flatnonzero(c == 2); a, b = w[o[at[k]]], w[o[at[k] + 1]]

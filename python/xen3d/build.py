@@ -54,15 +54,28 @@ def _count(s): return sum(_m.facts(s.mesh(o))['tris'] for o in s.objects.values(
 
 def _level(tol, x):
     "Tolerance and roughness of step x: what shows least goes first, small rounds and inner grid lines up to x = 2, then the outlines of the large ones, too."
-    return tol * 2 ** max(x - 2, 0), 2 ** (min(x, 2) + max(x - 7, 0))
+    return tol * 2 ** max(x - 2, 0), 2 ** min(x, 2)
+FLOOR = 5.0  # the last step: facets lie .0016 of the object's size off the true curve, two pixels of the final picture. Coarser would spoil the shape without a word
+def _angular(s, before, size):
+    "Parts whose round outlines show corners after coarsening: a facet more than a pixel (.0009 of the object) off the curve, where there was none before."
+    def off(m):
+        a = np.abs(np.asarray(_m.edge_angles(m), 'f8')); c = np.diff(_m._off(m)); e = np.asarray(_X.mesh_array(m, 'l.edge_index')).astype(int); f = np.repeat(np.arange(len(c)), c); V = np.asarray(m.verts, 'f8'); E = np.asarray(m.edges); l = np.maximum(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), 1e-12)
+        area = np.asarray(_X.mesh_array(m, 'p.area'), 'f8'); w = np.full(len(l), np.inf); np.minimum.at(w, e, area[f] / l[e]); a[(a > 62) | ~np.isfinite(w)] = 0  # sharper edges are meant
+        return float((np.minimum(w, l * 50) / 2 * np.tan(np.radians(a) / 4)).max(initial=0))
+    out = []
+    for n, o in s.objects.items():
+        if o.type != 'MESH' or o.hide_render or n not in before.objects: continue
+        m, b = s.mesh(o), before.mesh(n)
+        if m.tris < b.tris and (d := off(m)) > size * 9e-4 and d > off(b) * 1.3: out.append((d / size, n))
+    return [n for _, n in sorted(out, reverse=True)]
 def _fit(run, lim, s, said, n, each=0.0):
     "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, halved until the count is just below the limit."
-    good = None; lo, hi = (0.0, n), None; x = 1.0 if each < 3 else min(2.3 + 2 * math.log2(n / lim), 11); failed = None; start = time.perf_counter()  # a slow script gets few, larger steps
+    good = None; lo, hi = (0.0, n), None; x = 1.0 if each < 3 else min(2.3 + 2 * math.log2(n / lim), FLOOR); failed = None; start = time.perf_counter()  # a slow script gets few, larger steps
     for i in range(10):
         if time.perf_counter() - start > 60: break
         try: t, words = run(x); c = _count(t); m = (t, words, c)
         except Error as e: failed = failed or e; c = m = None
-        if m is None: x += .17; continue  # another facet size, not the end
+        if m is None: x += .17 if x + .17 <= FLOOR else -.29; continue  # another facet size, not the end
         if c <= lim:
             if good is None or c > good[2]: good = m
             hi = (x, c)
@@ -71,8 +84,8 @@ def _fit(run, lim, s, said, n, each=0.0):
             lo = max(lo, (x, c))
             if c < n: s, said, n = m
         if hi is None:
-            if x >= 11: break
-            x = min(x + max(math.log2(c / lim) * 1.3, .5), 11)
+            if x >= FLOOR: break
+            x = min(x + max(math.log2(c / lim) * 1.3, .5), FLOOR)
         else:
             if hi[0] - lo[0] < .06 or time.perf_counter() - start > 6 and good: break
             f = math.log(lo[1] / (.96 * lim)) / max(math.log(lo[1] / max(hi[1], 1)), 1e-9); x = lo[0] + (hi[0] - lo[0]) * min(max(f, .15), .85)
@@ -151,9 +164,13 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
             t, words = _run(script, argv, best, k, timeout); c = _count(t); tol = best
             if c != n: s, said, n = t, words, c
         except Error: pass  # what worked at first counts, not a facet size nobody asked for
-    first = n
+    first, fine = n, s
     if lim and n > lim: s, said, n, said_why = _fit(lambda x: _run(script, argv, *_level(tol, x), timeout), lim, s, said, n, went); notes += said_why
-    if n != first: notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (round shapes with `segments` or `grid` of their own stay as they are)')
+    bad = []
+    if n != first:
+        notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (what has `segments` or `grid` of its own stays; what one part saves the others get back)')
+        if n > lim: notes.append('note: coarser than this would spoil the round outlines, so it stops here: simplify or leave out what has most triangles')
+        bad = _angular(s, fine, float(np.linalg.norm(hi - lo)))
     _m._DETAIL[:] = [2e-4, 1.0]; files = [os.path.join(out, name + e) for e in ('.xen', '.glb')]; s.save(files[0]); io.export(s, files[1]); t = Scene.open(files[1]); pic, fin = os.path.join(out, name + '_review.png'), os.path.join(out, name + '_final.png')
     seen = V._find(t, V.read_picture(ref), tuple(angle[:2]) if angle else None) if ref is not None else None
     if seen and angle is None and seen['likeness'] >= .65: angle = seen['angle']
@@ -162,6 +179,7 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     size = size or ((800, 600) if slow else (1200, 900)); samples = samples or (24 if hard and not slow else 12)
     main = view or (tuple(angle[:2]) if angle else 'left34'); shot = lambda: R.render(s, [main], size=size, samples=samples, path=fin)[0] if final else None
     r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, seen=seen, max_tris=lim, closed=closed, first=shot)
+    if bad: r['warnings'] = [*r.warnings, 'corners show in the round outlines of ' + ', '.join(bad[:6]) + (f' and {len(bad) - 6} more' if len(bad) > 6 else '') + ', made coarser for the limit: save triangles elsewhere, or give these parts `segments` of their own']
     even = [w for w in r.warnings if ' sliver triangle' in w and _even_slivers(t.mesh(w.split(': ')[0]))]; r['warnings'] = [w for w in r.warnings if w not in even]
     notes += ['note: ' + w.split(':')[0] + ':' + w.split(':')[1] + ': each lies in an even face and does not show' for w in even]; r['said'] = said; r['notes'] = notes; r['files'] = [*files, pic] + ([fin] if final else []); return r
 
