@@ -27,6 +27,8 @@ impl Col {
     pub fn is_empty(&self) -> bool { self.len() == 0 }
     pub fn ty(&self) -> Ty { match self { Col::F(_) => Ty::F, Col::I(_) => Ty::I, Col::B(_) => Ty::B, Col::V(_) => Ty::V, Col::C(_) => Ty::C, Col::Q(_) => Ty::Q, Col::M(_) => Ty::M, Col::S(_) => Ty::S, Col::I3(_) => Ty::I3 } }
     pub fn zeros(ty: Ty, n: usize) -> Col { match ty { Ty::F => Col::F(vec![0.0; n]), Ty::I => Col::I(vec![0; n]), Ty::B => Col::B(vec![false; n]), Ty::V => Col::V(vec![Vec3::ZERO; n]), Ty::C => Col::C(vec![Vec4::ZERO; n]), Ty::Q => Col::Q(vec![Quat::IDENTITY; n]), Ty::M => Col::M(vec![Mat4::IDENTITY; n]), Ty::S => Col::S(vec!["".into(); n]), Ty::I3 => Col::I3(vec![IVec3::ZERO; n]) } }
+    /// What stands for a value that is not there: zero throughout, also for turns and matrices.
+    pub fn none(ty: Ty) -> Col { match ty { Ty::Q => Col::Q(vec![Quat::from_xyzw(0.0, 0.0, 0.0, 0.0)]), Ty::M => Col::M(vec![Mat4::ZERO]), ty => Col::zeros(ty, 1) } }
     /// One value an element.
     pub fn full(self, n: usize) -> Col { if self.len() == n { return self; } re_col!(self, v => match v.into_iter().next() { Some(x) => vec![x; n], None => vec![] }) }
     pub fn range(&self, r: std::ops::Range<usize>) -> Col { re_col!(self, v => v[r].to_vec()) }

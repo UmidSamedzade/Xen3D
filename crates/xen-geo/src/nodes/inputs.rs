@@ -32,7 +32,7 @@ pub fn normal(smooth: bool) -> Fld {
     }))
 }
 /// Handles of Bézier points, or their offsets from the point.
-pub fn handle(left: bool, relative: bool) -> Fld { on_curves(Ty::V, Dom::Point, move |c| { let ty = c.types(); if !ty.contains(&2) { return Col::V(vec![Vec3::ZERO; c.positions.len()]); } let h = c.vecs(if left { "handle_left" } else { "handle_right" }, Domain::Point); let mut o = vec![Vec3::ZERO; h.len()]; for k in 0..c.len() { for p in c.span(k) { let at = if ty[k] == 2 { h[p] } else { c.positions[p] }; o[p] = if relative { at - c.positions[p] } else { at }; } } Col::V(o) }) }
+pub fn handle(left: bool, relative: bool) -> Fld { on_curves(Ty::V, Dom::Point, move |c| { let ty = c.types(); if !ty.contains(&2) { return Col::V(if relative { c.positions.iter().map(|p| -*p).collect() } else { vec![Vec3::ZERO; c.positions.len()] }); } let h = c.vecs(if left { "handle_left" } else { "handle_right" }, Domain::Point); let mut o = vec![Vec3::ZERO; h.len()]; for k in 0..c.len() { for p in c.span(k) { let at = if ty[k] == 2 { h[p] } else { c.positions[p] }; o[p] = if relative { at - c.positions[p] } else { at }; } } Col::V(o) }) }
 
 /// Numbers of the connected parts, by the lowest vertex, and how many there are.
 pub fn islands(m: &Mesh) -> (Vec<i32>, i32) {

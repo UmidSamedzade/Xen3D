@@ -8,9 +8,10 @@ use xen_mesh::edit::Csr;
 /// Curve attributes keep the domain "Face" for whole curves.
 pub const CURVE: Domain = Domain::Face;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Dom { Point, Edge, Face, Corner, Curve, Instance }
+pub enum Dom { Point, Edge, Face, Corner, Curve, Instance, /// Of drawings, which no geometry here has.
+    Layer }
 impl Dom {
-    pub fn parse(s: &str) -> Result<Dom> { Ok(match s { "POINT" | "Point" => Dom::Point, "EDGE" | "Edge" => Dom::Edge, "FACE" | "Face" => Dom::Face, "CORNER" | "Face Corner" => Dom::Corner, "CURVE" | "SPLINE" | "Spline" => Dom::Curve, "INSTANCE" | "Instance" => Dom::Instance, x => return Err(XenError::unsupported(format!("the {x} domain"))) }) }
+    pub fn parse(s: &str) -> Result<Dom> { Ok(match s { "POINT" | "Point" => Dom::Point, "EDGE" | "Edge" => Dom::Edge, "FACE" | "Face" => Dom::Face, "CORNER" | "Face Corner" => Dom::Corner, "CURVE" | "SPLINE" | "Spline" => Dom::Curve, "LAYER" | "Layer" => Dom::Layer, "INSTANCE" | "Instance" => Dom::Instance, x => return Err(XenError::unsupported(format!("the {x} domain"))) }) }
     pub fn mesh(self) -> Option<Domain> { Some(match self { Dom::Point => Domain::Point, Dom::Edge => Domain::Edge, Dom::Face => Domain::Face, Dom::Corner => Domain::Corner, _ => return None }) }
     pub fn curve(self) -> Option<Domain> { match self { Dom::Point => Some(Domain::Point), Dom::Curve => Some(CURVE), _ => None } }
 }
