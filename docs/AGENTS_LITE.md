@@ -1,6 +1,6 @@
 # Xen3D Lite: instructions for agents
 
-You are an AI agent with this folder. It is a complete headless 3D modeller: polygon modelling, materials, textures, UVs, baking, pictures.
+You are an AI agent with this folder. It is a complete headless 3D modeller: polygon modelling, materials, textures, UVs, baking, rigging, animation, pictures.
 It runs scripts written for Blender 5.2 (`import bpy`) and has a simpler API of its own (`import xen3d`). Nothing needs installing: Python 3 with
 numpy is in `runtime/`. No Blender, no window, no network.
 
@@ -70,6 +70,7 @@ s.save(sys.argv[-1])
 | `scene` | `Scene`, `Material`: objects, node materials, picture textures, lights, cameras |
 | `render` | `contact_sheet preview clay ruler compare render` |
 | `bake` | `bake(scene, low, [high], maps=('normal','ao','color'), size=2048, folder='tex')`, `orm` |
+| `rig` | `armature skin pose rest animate bones set_frame` |
 | `io` | `load read_mesh export` |
 
 Pick edges with `m.edges_where(mesh, angle=30, concave=False, inside=(lo, hi), direction=(0, 0, 1))`; `m.edges_named(part, "xen_cut_edge")` are those a boolean made.
@@ -77,20 +78,44 @@ Signatures and explanations: `XEN run --expr "from xen3d import mesh; help(mesh.
 
 ## Scripts with `bpy` (existing Blender scripts)
 Run them unchanged. In Lite: `bpy.data`, `bpy.context`, `bpy.ops` for objects, meshes, curves, text, UVs, materials, images, modifiers, import, export,
-render and bake; `bmesh`, `mathutils`; node materials with procedural and picture textures; geometry nodes; modifiers for modelling.
+render and bake; `bmesh`, `mathutils`; node materials with procedural and picture textures; geometry nodes; modifiers; armatures, poses, constraints, drivers, shape keys, keyframes and NLA.
 - Read whole arrays with `foreach_get` / `foreach_set`; it is far faster than a loop.
 - Prefer `bmesh` or `xen3d` to operators in edit mode.
 - As in Blender, saving leaves out data that nothing uses unless `use_fake_user` is set.
 
+## Rigging and animation
+```python
+import bpy
+import xen3d as x
+from xen3d import mesh as m, rig
+
+tube = m.box((.3, .3, 2), center=(0, 0, 1))
+for z in range(1, 20): tube = m.bisect(tube, (0, 0, z * .1), (0, 0, 1))     # rings, so that it can bend
+s = x.Scene()
+s.add("Arm", tube)
+rig.armature(s, "Rig", {"upper": {"head": (0, 0, 0), "tail": (0, 0, 1)},
+                        "fore": {"head": (0, 0, 1), "tail": (0, 0, 2), "parent": "upper", "connected": True}})
+rig.skin(s, "Arm", "Rig", "auto")                                          # or a bone's name for a rigid part
+rig.pose(s, "Rig", {"fore": {"rotate": (60, 0, 0)}})                       # degrees, in the bone's own axes
+s.save("arm.xen")
+```
+With `bpy` it goes as in Blender: `armature_add`, `edit_bones`, `parent_set(type='ARMATURE_AUTO')`, `pose.bones[...]`, `constraints.new('IK')`,
+`keyframe_insert`, `scene.frame_set`, `nla.bake`. For games: bake IK and constraints with
+`bpy.ops.nla.bake(frame_start=1, frame_end=40, only_selected=False, visual_keying=True, clear_constraints=True, bake_types={'POSE'})` in pose mode,
+then export `.fbx` or `.glb`; skeleton, weights and actions go along.
+- Look at poses, not only at the rest pose: `XEN sheet arm.xen --frame 20 --views front,right --out pose.png`.
+- After `frame_set` or a change of pose read deformed points from `obj.evaluated_get(depsgraph).data`, not from `obj.data`.
+- An edge loop at every joint is needed for a bend; check the elbow at its extreme angle.
+
 ## Not in Lite
-Rigging, keyframes, constraint operators, particles, cloth, fluids and rigid bodies. A call to one raises an error that contains
-`is not part of Xen3D Lite`. Do not look for a way round it: do that step elsewhere, or drop it. Anything else unsupported raises
+Physics: rigid bodies, cloth, soft bodies, fluids, particles, dynamic paint. A call to one raises an error that contains
+`not part of Xen3D Lite`. Do not look for a way round it: do that step elsewhere, or drop it. Anything else unsupported raises
 `not supported by Xen3D: ...` with the name of what is missing.
 
 ## Known differences from Blender
 - Element numbers may differ after booleans, and on UV spheres made by `bmesh.ops.create_uvsphere`. Choose elements by position, angle or name, never by a number copied from Blender.
 - Bake margins of type `ADJACENT_FACES` differ from Blender's in a few pixels outside the islands.
-- `python/tests` of the project compares about 5,300 facts for this edition with Blender 5.2.1; about 95 % agree within tolerance, the rest are listed there.
+- `python/tests` of the project compares about 7,300 facts for this edition with Blender 5.2.1; about 96 % agree within tolerance, the rest are listed there.
 
 ## MCP
 `XEN mcp` serves the Model Context Protocol on stdin/stdout and keeps one document open between calls, so there is no start-up at all.
