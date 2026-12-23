@@ -409,7 +409,7 @@ impl Struct {
         self.acted(|st| {
             if set_field(st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
             if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
-            if matches!(loc, Loc::Id) { if let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); } }
+            if matches!(loc, Loc::Id) && let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); }
             Ok(false)
         })
     }
@@ -620,7 +620,8 @@ fn visit_users(d: &Document, f: &mut dyn FnMut(Option<DataRef>, DataRef)) {
     fn tree(u: DataRef, t: &NodeTree, f: &mut dyn FnMut(Option<DataRef>, DataRef)) { for n in t.nodes.values() { bags(u, &n.props, f); if let Some(g) = n.group { f(Some(u), DataRef::NodeGroup(g)); } for s in n.inputs.iter() { if let PropValue::Ref(r) = &s.default { if !matches!(r, DataRef::Object(_)) { f(Some(u), *r); } } } } }
     fn anim(u: DataRef, a: &AnimData, f: &mut dyn FnMut(Option<DataRef>, DataRef)) { if let Some(x) = a.action { f(Some(u), DataRef::Action(x)); } fn strips(u: DataRef, s: &[NlaStrip], f: &mut dyn FnMut(Option<DataRef>, DataRef)) { for s in s { if let Some(x) = s.action { f(Some(u), DataRef::Action(x)); } strips(u, &s.strips, f); } } for t in &a.nla { strips(u, &t.strips, f); } }
     f(None, DataRef::Collection(d.scene.root)); if let Some(w) = d.scene.world { f(None, DataRef::World(w)); } if let Some(g) = d.scene.compositor { f(None, DataRef::NodeGroup(g)); } anim(DataRef::Scene, &d.scene.anim, f); for b in d.scene.nested.values() { bags(DataRef::Scene, b, f); }
-    for s in &d.other_scenes { f(None, DataRef::Collection(s.root)); if let Some(w) = s.world { f(None, DataRef::World(w)); } if let Some(g) = s.compositor { f(None, DataRef::NodeGroup(g)); } anim(DataRef::Scene, &s.anim, f); }
+    for s in &d.other_scenes { f(None, DataRef::Collection(s.root)); if let Some(w) = s.world { f(None, DataRef::World(w)); } if let Some(g) = s.compositor { f(None, DataRef::NodeGroup(g)); }
+        anim(DataRef::Scene, &s.anim, f); }
     for (i, c) in d.collections.iter() { let u = DataRef::Collection(i); for o in &c.objects { f(Some(u), DataRef::Object(*o)); } for k in &c.children { f(Some(u), DataRef::Collection(*k)); } }
     for (i, o) in d.objects.iter() {
         let u = DataRef::Object(i); if let Some(x) = data_of(o) { f(Some(u), x); } for m in o.material_overrides.values().flatten() { f(Some(u), DataRef::Material(*m)); }
