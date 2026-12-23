@@ -66,6 +66,11 @@ pub fn floats(v: &Value) -> Vec<f32> { v.px.par_iter().map(|p| p[0]).collect() }
 pub fn from_floats(d: Domain, v: Vec<f32>) -> Value { Value::image(Ty::Float, d, v.into_par_iter().map(|v| [v, v, v, 1.0]).collect()) }
 /// Steps of growth (or shrinking) by whole pixels.
 pub fn steps(v: &Value, n: i32) -> Value { match v.dom { Some(d) if n != 0 => from_floats(d, extreme(&floats(v), d.w, n.unsigned_abs() as usize, n > 0)), _ => v.clone() } }
+/// Grows (or shrinks) by a round brush.
+pub fn disc(px: &[P], d: Domain, n: i32) -> Vec<f32> {
+    let r = n.abs() as i64; let g = Grid::new(px, d); let rows: Vec<(i64, i64)> = (-r..=r).map(|j| (j, ((r * r - j * j) as f64).sqrt() as i64)).collect(); let mut o = vec![if n > 0 { f32::MIN } else { f32::MAX }; d.len()];
+    o.par_chunks_mut(d.w).enumerate().for_each(|(y, o)| for (x, o) in o.iter_mut().enumerate() { for (j, e) in &rows { let y = y as i64 + j; if y < 0 || y >= g.h { continue; } for x in (x as i64 - e).max(0)..=(x as i64 + e).min(g.w - 1) { let v = g.px[(y * g.w + x) as usize][0]; *o = if n > 0 { o.max(v) } else { o.min(v) }; } } }); o
+}
 pub fn box_blur(v: &Value, r: usize) -> Value { match v.dom { Some(d) if r > 0 => { let k = vec![1.0 / (2 * r + 1) as f32; r + 1]; Value { px: Arc::new(separable(&v.px, d, &k, &k)), ..v.clone() } } _ => v.clone() } }
 
 /// The shape of an aperture with straight or rounded blades: how far the pixel lies inside its edge, for each colour, 0..1.
@@ -103,7 +108,7 @@ impl<'a> Ev<'a> {
                 let (rx, ry) = (sx.ceil() as i64, sy.ceil() as i64); let mut k = vec![]; for j in -ry..=ry { for i in -rx..=rx { let w = profile(&kind, (if sx > 0.0 { i as f32 / sx } else { 0.0 }).hypot(if sy > 0.0 { j as f32 / sy } else { 0.0 })); if w != 0.0 { k.push((i, j, w)); } } } let sum: f32 = k.iter().map(|k| k.2).sum(); for k in &mut k { k.2 /= sum; }
                 single(Value { px: Arc::new(gather(&c.px, d, &k)), ..c })
             }
-            "BokehImage" => { let (f, a, r, c, s) = get!("Flaps", "Angle", "Roundness", "Catadioptric Size", "Color Shift"); let b = Bokeh { blades: f.i(), angle: a.f(), round: r.f().clamp(0.0, 1.0), inner: c.f().clamp(0.0, 1.0), shift: s.f().clamp(-1.0, 1.0) }; let d = Domain::new(512, 512); single(Value::image(Ty::Color, d, build(d, |x, y| b.at(x as f32 + 0.5 - 256.0, y as f32 + 0.5 - 256.0, 256.0)))) }
+            "BokehImage" => { let (f, a, r, c, s) = get!("Flaps", "Angle", "Roundness", "Catadioptric Size", "Color Shift"); let b = Bokeh { blades: f.i(), angle: a.f(), round: r.f().clamp(0.0, 1.0), inner: c.f().clamp(0.0, 1.0), shift: s.f().clamp(-1.0, 1.0) }; let d = Domain::new(512, 512); single(Value::image(Ty::Color, d, build(d, |x, y| { let c = b.at(x as f32 + 0.5 - 256.0, y as f32 + 0.5 - 256.0, 256.0); [c[0], c[1], c[2], (c[0] + c[1] + c[2]) / 3.0] }))) }
             "BokehBlur" => self.bokeh_blur(at).map(|v| Some(vec![v])),
             "Bilateralblur" => {
                 let (c, k, s, t) = get!("Image", "Determinator", "Size", "Threshold"); let c = c.upright(); let (r, t) = (s.i() as i64, t.f()); let Some(d) = c.dom else { return single(c) }; if r < 1 { return single(c); } let k = fill(&k, d); let (g, h) = (Grid::new(&c.px, d), Grid::new(&k.px, d));
@@ -113,8 +118,7 @@ impl<'a> Ev<'a> {
                 let (m, s, t, f, k) = get!("Mask", "Size", "Type", "Falloff Size", "Falloff"); let (m, n) = (m.upright(), s.i()); let Some(d) = m.dom else { return single(m) }; if n == 0 { return single(m); }
                 single(match t.text.as_deref() {
                     Some("Threshold") => { let on: Vec<bool> = m.px.iter().map(|p| p[0] > 0.5).collect(); let edge = signed(&on, d); let (n, f) = (n as f32, f.f()); from_floats(d, edge.into_par_iter().map(|e| { let v = n - e; if f <= 0.0 { (v > 0.0) as u8 as f32 } else { (v / f).clamp(0.0, 1.0) } }).collect()) }
-                    Some("Distance") => { let r = n.abs() as i64; let g = Grid::new(&m.px, d); let rows: Vec<(i64, i64)> = (-r..=r).map(|j| (j, ((r * r - j * j) as f64).sqrt() as i64)).collect(); let mut o = vec![if n > 0 { f32::MIN } else { f32::MAX }; d.len()];
-                        o.par_chunks_mut(d.w).enumerate().for_each(|(y, o)| for (x, o) in o.iter_mut().enumerate() { for (j, e) in &rows { let y = y as i64 + j; if y < 0 || y >= g.h { continue; } for x in (x as i64 - e).max(0)..=(x as i64 + e).min(g.w - 1) { let v = g.px[(y * g.w + x) as usize][0]; *o = if n > 0 { o.max(v) } else { o.min(v) }; } } }); from_floats(d, o) }
+                    Some("Distance") => from_floats(d, disc(&m.px, d, n)),
                     Some("Feather") => Value { px: Arc::new(feather(&m.px, d, n.abs(), k.text.as_deref().unwrap_or("Smooth"), n < 0)), ..m }, _ => steps(&m, n),
                 })
             }
@@ -122,11 +126,11 @@ impl<'a> Ev<'a> {
                 let (c, f, t) = get!("Image", "Fac", "Type"); let c = c.upright(); let Some(d) = c.dom else { return single(c) }; let f = f.on(d); let g = Grid::new(&c.px, d); let t = t.text.as_deref().unwrap_or("Soften").to_string();
                 let near = |x: i64, y: i64, k: &[f32; 9]| { let mut o = [0.0; 4]; for (i, w) in k.iter().enumerate() { if *w != 0.0 { add(&mut o, g.at(x + i as i64 % 3 - 1, y + i as i64 / 3 - 1), *w); } } o };
                 let edge = match t.as_str() { "Laplace" => Some([-0.125, -0.125, -0.125, -0.125, 1.0, -0.125, -0.125, -0.125, -0.125]), "Sobel" => Some([1.0, 0.0, -1.0, 2.0, 0.0, -2.0, 1.0, 0.0, -1.0]), "Prewitt" => Some([1.0, 0.0, -1.0, 1.0, 0.0, -1.0, 1.0, 0.0, -1.0]), "Kirsch" => Some([5.0, -3.0, -2.0, 5.0, -3.0, -2.0, 5.0, -3.0, -2.0]), _ => None }; let plain = KERNELS.iter().find(|k| k.0 == t).map_or(KERNELS[0].1, |k| k.1);
-                single(Value { px: Arc::new(build(d, |x, y| { let c = g.at(x, y); let v = match &edge { Some(k) => { let u: [f32; 9] = std::array::from_fn(|i| k[i / 3 + i % 3 * 3]); zip(near(x, y, k), near(x, y, &u), f32::hypot) } None => near(x, y, &plain) }; let o = lerp(c, v, f.at((y * g.w + x) as usize)[0]); [o[0].max(0.0), o[1].max(0.0), o[2].max(0.0), c[3]] })), ..c })
+                single(Value { px: Arc::new(build(d, |x, y| { let c = g.at(x, y); let v = match &edge { Some(k) => { let u: [f32; 9] = std::array::from_fn(|i| k[i / 3 + i % 3 * 3]); zip(near(x, y, k), near(x, y, &u), f32::hypot) } None => near(x, y, &plain) }; let o = lerp(c, v, f.at((y * g.w + x) as usize)[0]); [o[0].max(0.0), o[1].max(0.0), o[2].max(0.0), if edge.is_some() { c[3] } else { o[3].max(0.0) }] })), ..c })
             }
             "Despeckle" => {
                 let (c, f, a, b) = get!("Image", "Fac", "Color Threshold", "Neighbor Threshold"); let c = c.upright(); let Some(d) = c.dom else { return single(c) }; let f = f.on(d); let (a, b) = (a.f(), b.f()); let g = Grid::new(&c.px, d); let far = |p: P, q: P| (0..3).any(|i| (p[i] - q[i]).abs() > a);
-                single(Value { px: Arc::new(build(d, |x, y| { let c = g.at(x, y); let (mut mean, mut odd, mut no) = ([0.0; 4], [0.0; 4], 0.0); for j in -1i64..=1 { for i in -1i64..=1 { let w = match i.abs() + j.abs() { 0 => continue, 1 => 1.0, _ => std::f32::consts::FRAC_1_SQRT_2 }; let q = g.at(x + i, y + j); add(&mut mean, q, w); if far(q, c) { add(&mut odd, q, w); no += w; } } } const ALL: f32 = 4.0 + 4.0 * std::f32::consts::FRAC_1_SQRT_2; if no == 0.0 || no / ALL < b || !far(mean.map(|v| v / ALL), c) { return c; } lerp(c, odd.map(|v| v / no), f.at((y * g.w + x) as usize)[0]) })), ..c })
+                single(Value { px: Arc::new(build(d, |x, y| { let c = g.at(x, y); let (mut mean, mut odd, mut no) = ([0.0; 4], [0.0; 4], 0.0); for j in -1i64..=1 { for i in -1i64..=1 { let w = match i.abs() + j.abs() { 0 => continue, 1 => 1.0, _ => std::f32::consts::FRAC_1_SQRT_2 }; let q = g.at(x + i, y + j); add(&mut mean, q, w); if far(q.map(|v| v * w), c) { add(&mut odd, q, w); no += w; } } } const ALL: f32 = 4.0 + 4.0 * std::f32::consts::FRAC_1_SQRT_2; if no == 0.0 || no / ALL < b || !far(mean.map(|v| v / ALL), c) { return c; } lerp(c, odd.map(|v| v / no), f.at((y * g.w + x) as usize)[0]) })), ..c })
             }
             "AntiAliasing" => { let (c, t, k, r) = get!("Image", "Threshold", "Contrast Limit", "Corner Rounding"); single(crate::smaa::filter(&c.upright(), &crate::smaa::Options { threshold: t.f().clamp(0.0, 1.0) / 2.0, contrast: k.f().max(0.0), rounding: r.f().clamp(0.0, 1.0) })) }
             "Pixelate" => { let (c, s) = get!("Color", "Size"); let c = c.upright(); let s = s.i() as usize; let Some(d) = c.dom else { return single(c) }; if s < 2 { return single(c); } let (w, h) = (d.w.div_ceil(s), d.h.div_ceil(s)); let small: Vec<P> = (0..w * h).into_par_iter().map(|i| { let (x, y) = (i % w * s, i / w * s); let (mut o, mut n) = ([0.0; 4], 0.0); for y in y..(y + s).min(d.h) { for x in x..(x + s).min(d.w) { add(&mut o, c.px[y * d.w + x], 1.0); n += 1.0; } } o.map(|v| v / n) }).collect(); single(Value { px: Arc::new(build(d, |x, y| small[y as usize / s * w + x as usize / s])), ..c }) }
@@ -162,7 +166,7 @@ impl<'a> Ev<'a> {
         let s = s.on(d); let most = s.px.par_iter().map(|p| p[0]).reduce(|| 0.0, f32::max).ceil() as i64; let e = Domain::new(1, 1); let b = Value { dom: Some(b.dom.unwrap_or(e)), ..b }; let shape = b.with_options(Interp::Bilinear, [Ext::Extend; 2]); let q = shape.sampler(); let bd = shape.dom.unwrap_or(e); let g = Grid::new(&c.px, d); let gs = Grid::new(&s.px, d); let m = m.on(d);
         Ok(Value { px: Arc::new(build(d, |x, y| {
             if m.at((y * g.w + x) as usize)[0] <= 0.0 { return g.at(x, y); } let own = gs.at(x, y)[0].max(0.0); let mut o = g.at(x, y); let mut n = [1.0; 4];
-            for j in -most..=most { for i in -most..=most { if (i, j) == (0, 0) { continue; } let k = own.min(gs.at(x + i, y + j)[0]); if (i.abs().max(j.abs())) as f32 > k || k <= 0.0 { continue; } let uv = [(i as f32 / k * 0.5 + 0.5) * bd.w as f32, (j as f32 / k * 0.5 + 0.5) * bd.h as f32]; let w = q.at(uv.into(), Default::default()); let c = g.at(x + i, y + j); for z in 0..4 { o[z] += c[z] * w[z]; n[z] += w[z]; } } } zip(o, n, |a, b| a / b)
+            for j in -most..=most { for i in -most..=most { if (i, j) == (0, 0) { continue; } let k = own.min(gs.at(x + i, y + j)[0]); if (i.abs().max(j.abs())) as f32 > k || k <= 0.0 { continue; } let uv = [(0.5 - i as f32 / k * 0.5) * bd.w as f32, (0.5 - j as f32 / k * 0.5) * bd.h as f32]; let w = q.at(uv.into(), Default::default()); let c = g.at(x + i, y + j); for z in 0..4 { o[z] += c[z] * w[z]; n[z] += w[z]; } } } zip(o, n, |a, b| a / b)
         })), ..c })
     }
 }
@@ -174,5 +178,5 @@ fn gather(px: &[P], d: Domain, k: &[(i64, i64, f32)]) -> Vec<P> { let g = Grid::
 /// The aperture's picture at every place of a square this far around the middle.
 fn kernel(b: &Value, r: i64) -> Vec<(i64, i64, P)> {
     let e = Domain::new(1, 1); let d = b.dom.unwrap_or(e); let v = Value { dom: Some(d), ..b.clone() }.with_options(Interp::Bilinear, [Ext::Extend; 2]); let q = v.sampler(); let n = (2 * r + 1) as f32; let mut o = vec![];
-    for j in -r..=r { for i in -r..=r { let w = q.at([((i + r) as f32 + 0.5) / n * d.w as f32, ((j + r) as f32 + 0.5) / n * d.h as f32].into(), Default::default()); if w != [0.0; 4] { o.push((i, j, w)); } } } o
+    for j in -r..=r { for i in -r..=r { let w = q.at([((r - i) as f32 + 0.5) / n * d.w as f32, ((r - j) as f32 + 0.5) / n * d.h as f32].into(), Default::default()); if w != [0.0; 4] { o.push((i, j, w)); } } } o
 }

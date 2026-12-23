@@ -73,7 +73,7 @@ impl<'a> Ev<'a> {
             for (name, n) in &t.nodes {
                 if n.mute { continue; } let at = At { f, name, node: n, want: 0 };
                 match n.idname.as_str() {
-                    "CompositorNodeOutputFile" => { let mut items = vec![]; for i in 0..n.inputs.len() { if n.inputs[i].kind != "CUSTOM" && t.source(name, i).is_some() { items.push((i, self.input(at, i)?.upright())); } } if !items.is_empty() { o.files.push(Written { group, node: name.clone(), items }); } }
+                    "CompositorNodeOutputFile" => { let mut items = vec![]; for i in 0..n.inputs.len() { if n.inputs[i].kind != "CUSTOM" && t.source(name, i).is_some() { { let v = self.input(at, i)?.upright(); let v = match v.dom { Some(d) => v.on(Domain::new(d.w, d.h)), None => v }; items.push((i, v)) }; } } if !items.is_empty() { o.files.push(Written { group, node: name.clone(), items }); } }
                     "CompositorNodeViewer" if f == 0 && self.active(t, name) => if t.source(name, 0).is_some() { let v = self.input(at, 0)?.to(Ty::Color).upright(); let r = v.dom.map(|d| Domain::new(d.w, d.h)).unwrap_or(self.region()); o.viewer = Some(fill(&v, r)); },
                     "NodeGroupOutput" if f == 0 && self.active(t, name) => if n.inputs.first().is_some_and(|s| s.kind != "CUSTOM") { let v = self.input(at, 0)?.to(Ty::Color); let r = self.region(); o.image = Some(fill(&v, r)); },
                     "CompositorNodeGroup" => if let Some(c) = self.child(f, name, n)? { todo.push(c); },

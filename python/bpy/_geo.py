@@ -115,7 +115,7 @@ def _checked(self, v):
     if self.type == 'INT_VECTOR': return self._set('default_value', [int(x) for x in v])
     _put_value(self, v)
 D.NodeSocket._put_value = _checked
-for _n in ('Float', 'Int', 'Bool', 'Vector', 'Rotation', 'Color', 'String', 'Object', 'Image', 'Collection', 'Material', 'Menu', 'IntVector', 'Font', 'Sound', 'Texture'):
+for _n in ('Float', 'Int', 'Bool', 'Vector', 'Rotation', 'Color', 'String', 'Object', 'Image', 'Collection', 'Material', 'Menu', 'IntVector', 'IntVector2D', 'Font', 'Sound', 'Texture'):
     impl('NodeSocket' + _n)(type(f'NodeSocket{_n}Value', (), {'default_value': property(lambda self: D.NodeSocket.__getattr__(self, 'default_value'), _checked)}))
 
 _EXTEND = {'__extend__main': 'main_items', '__extend__generation': 'generation_items'}

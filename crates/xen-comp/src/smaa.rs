@@ -52,8 +52,8 @@ impl Edges {
     /// `flip` 0: rows and columns as they are, 1: swapped, so that vertical lines are followed by the same code.
     #[inline(always)] fn t(&self, a: i64, b: i64, k: usize, flip: usize) -> bool { if flip == 0 { self.get(a, b, k) } else { self.get(b, a, 1 - k) } }
     fn line(&self, a: i64, b: i64, flip: usize, o: &Options) -> [f32; 2] {
-        let cross = |i: i64| self.t(i, b, 0, flip) || self.t(i, b - 1, 0, flip); let n = if flip == 0 { self.w } else { self.h };
-        let mut l = a; while a - l < REACH && l > 0 && !cross(l) && self.t(l - 1, b, 1, flip) { l -= 1; } let mut r = a; while r - a < REACH && r + 1 < n && !cross(r + 1) && self.t(r + 1, b, 1, flip) { r += 1; }
+        let cross = |i: i64| self.t(i, b, 0, flip) || self.t(i, b - 1, 0, flip);
+        let mut l = a; while a - l < REACH && !cross(l) && self.t(l - 1, b, 1, flip) { l -= 1; } let mut r = a; while r - a < REACH && !cross(r + 1) && self.t(r + 1, b, 1, flip) { r += 1; }
         let end = |i: i64| usize::from(self.t(i, b, 0, flip)) * 3 + usize::from(self.t(i, b - 1, 0, flip)); let (d1, d2) = ((a - l) as f32, (r - a) as f32); let (e1, e2) = (end(l), end(r + 1)); let t = &tables().ortho;
         let at = |x: usize, y: usize| t[((e2 * 5 + e1) * ORTHO + y.min(ORTHO - 1)) * ORTHO + x.min(ORTHO - 1)]; let (p, q) = (d1.sqrt(), d2.sqrt()); let (i, j) = (p as usize, q as usize); let (u, v) = (p.fract(), q.fract());
         let w: [f32; 2] = std::array::from_fn(|k| (at(i, j)[k] * (1.0 - u) + at(i + 1, j)[k] * u) * (1.0 - v) + (at(i, j + 1)[k] * (1.0 - u) + at(i + 1, j + 1)[k] * u) * v);

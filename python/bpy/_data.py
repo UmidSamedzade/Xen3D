@@ -922,7 +922,7 @@ class KeyPoint(Elem):
 
 # ---- node trees ----
 with open(os.path.join(os.path.dirname(__file__), '_sockets.json'), 'rb') as _f: _SOCKETS = X.json(_f.read())
-_SOCKET_KIND = {'NodeSocketFloat': 'VALUE', 'NodeSocketInt': 'INT', 'NodeSocketBool': 'BOOLEAN', 'NodeSocketVector': 'VECTOR', 'NodeSocketIntVector': 'INT_VECTOR', 'NodeSocketFont': 'FONT', 'NodeSocketRotation': 'ROTATION', 'NodeSocketMatrix': 'MATRIX', 'NodeSocketColor': 'RGBA', 'NodeSocketShader': 'SHADER', 'NodeSocketString': 'STRING', 'NodeSocketObject': 'OBJECT', 'NodeSocketImage': 'IMAGE', 'NodeSocketGeometry': 'GEOMETRY', 'NodeSocketCollection': 'COLLECTION', 'NodeSocketMaterial': 'MATERIAL', 'NodeSocketMenu': 'MENU', 'NodeSocketBundle': 'BUNDLE', 'NodeSocketClosure': 'CLOSURE'}
+_SOCKET_KIND = {'NodeSocketFloat': 'VALUE', 'NodeSocketInt': 'INT', 'NodeSocketBool': 'BOOLEAN', 'NodeSocketVector': 'VECTOR', 'NodeSocketRotation': 'ROTATION', 'NodeSocketMatrix': 'MATRIX', 'NodeSocketColor': 'RGBA', 'NodeSocketShader': 'SHADER', 'NodeSocketString': 'STRING', 'NodeSocketObject': 'OBJECT', 'NodeSocketImage': 'IMAGE', 'NodeSocketGeometry': 'GEOMETRY', 'NodeSocketCollection': 'COLLECTION', 'NodeSocketMaterial': 'MATERIAL', 'NodeSocketMenu': 'MENU', 'NodeSocketBundle': 'BUNDLE', 'NodeSocketClosure': 'CLOSURE'}
 _KIND_SOCKET = {v: k for k, v in _SOCKET_KIND.items()}
 _SOCKET_DEFAULT = {'INT_VECTOR': (0, 0, 0), 'VALUE': 0.0, 'INT': 0, 'BOOLEAN': False, 'VECTOR': (0.0, 0.0, 0.0), 'ROTATION': (0.0, 0.0, 0.0), 'RGBA': (0.0, 0.0, 0.0, 1.0), 'STRING': '', 'MENU': ''}
 
@@ -982,6 +982,7 @@ class Nodes(bpy_prop_collection):
         try: n = X.node_new(self._t, type)
         except X.Error as e: raise RuntimeError(f'Error: Node type {type} undefined: {e}') from None
         w = self[n]
+        if self._t.type == 'COMPOSITING' and (k := {'ShaderNodeTexNoise': 'noise_dimensions', 'ShaderNodeTexWhiteNoise': 'noise_dimensions', 'ShaderNodeTexVoronoi': 'voronoi_dimensions'}.get(type)): setattr(w, k, '2D')
         if type in ('NodeGroupInput', 'NodeGroupOutput'): X.node_sync_group(self._t, n)
         return w
     def remove(self, node): n = node.name; X.node_remove(self._t, n); forget(self._t, ('node', n)); forget(self._t, ('in', n)); forget(self._t, ('out', n))
@@ -1093,7 +1094,7 @@ class Sockets(bpy_prop_collection):
     def __init__(self, node, out): self._n, self._out = node, out; self._what = 'NodeOutputs' if out else 'NodeInputs'
     def _list(self): return X.node_sockets(self._n._tree, self._n.name, self._out)
     def _names(self): return [s[0] for s in self._list()]
-    def _wrap(self, i, kind): c = _KIND_SOCKET.get(kind, 'NodeSocketVirtual'); return sub(cls(c), self._n._tree, ('out' if self._out else 'in', self._n.name, i), _node=self._n, _index=i, _isout=self._out)
+    def _wrap(self, i, kind): c = _KIND_SOCKET.get(kind, 'NodeSocketVirtual'); c = 'NodeSocketIntVector2D' if kind == 'INT_VECTOR' and self._n.bl_idname == 'CompositorNodeBlankImage' else c; return sub(cls(c), self._n._tree, ('out' if self._out else 'in', self._n.name, i), _node=self._n, _index=i, _isout=self._out)
     def _items(self): return [self._wrap(i, s[2]) for i, s in enumerate(self._list())]
     def _at(self, i):
         l = self._list()
@@ -1149,7 +1150,7 @@ class NodeSocket:
             v = float(v) if k == 'VALUE' else int(v) if k == 'INT' else bool(v)
         elif k in ('RGBA', 'VECTOR', 'ROTATION', 'INT_VECTOR'):
             if not hasattr(v, '__iter__'): raise bad(f'a sequence of {4 if k == "RGBA" else 3} numbers')
-            v = [float(x) for x in v]; old = self._get('default_value'); n = len(old) if isinstance(old, tuple) else 4 if k == 'RGBA' else 3
+            v = [float(x) for x in v]; old = self._get('default_value'); n = len(old) if hasattr(old, '__len__') else 4 if k == 'RGBA' else 3
             if len(v) != n: raise ValueError(f'bpy_struct: item.attr = val: sequences of dimension 0 should contain {n} items, not {len(v)}')
         elif k in ('STRING', 'MENU'):
             if not isinstance(v, str): raise bad('a string')
@@ -1163,7 +1164,7 @@ def _socket_default(c):
     """`default_value` is a data descriptor on the socket classes that have one."""
     get = lambda self: NodeSocket.__getattr__(self, 'default_value')
     return property(get, NodeSocket._put_value)
-for _n in ('NodeSocketFloat', 'NodeSocketInt', 'NodeSocketBool', 'NodeSocketVector', 'NodeSocketRotation', 'NodeSocketColor', 'NodeSocketString', 'NodeSocketObject', 'NodeSocketImage', 'NodeSocketCollection', 'NodeSocketMaterial', 'NodeSocketMenu', 'NodeSocketIntVector', 'NodeSocketFont'):
+for _n in ('NodeSocketFloat', 'NodeSocketInt', 'NodeSocketBool', 'NodeSocketVector', 'NodeSocketRotation', 'NodeSocketColor', 'NodeSocketString', 'NodeSocketObject', 'NodeSocketImage', 'NodeSocketCollection', 'NodeSocketMaterial', 'NodeSocketMenu'):
     impl(_n)(type(_n + 'Value', (), {'default_value': _socket_default(_n)}))
 
 

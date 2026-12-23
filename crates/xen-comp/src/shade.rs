@@ -26,27 +26,28 @@ impl<'a> Ev<'a> {
             "ShaderNodeMix" if n.props.str("data_type") == "RGBA" => { let (f, a, b) = (self.get(at, "Factor_Float")?, self.get(at, "A_Color")?, self.get(at, "B_Color")?); let v = mix(n.props.str("blend_type"), n.props.bool("clamp_factor"), n.props.bool("clamp_result"), false, &f, &a, &b); return Ok(n.outputs.iter().map(|s| if s.identifier == "Result_Color" { v.clone() } else { zero(Ty::Float) }).collect()); }
             "ShaderNodeMixRGB" => { let (f, a, b) = (self.input(at, 0)?, self.input(at, 1)?, self.input(at, 2)?); return Ok(vec![mix(n.props.str("blend_type"), true, n.props.bool("use_clamp"), n.props.bool("use_alpha"), &f, &a, &b)]); }
             "ShaderNodeGamma" => { let (c, g) = (self.input(at, 0)?, self.input(at, 1)?); return Ok(vec![Self::pix(Ty::Color, [&c, &g], |[c, g]| { let f = |x: f32| if x > 0.0 { x.powf(g[0]) } else { x }; [f(c[0]), f(c[1]), f(c[2]), c[3]] })]); }
-            "ShaderNodeRGBCurve" => { let (f, c) = (self.input(at, 0)?, self.input(at, 1)?); let t = rgb_curves(&curves(n, "mapping", || line(4, 0.0))); return Ok(vec![Self::pix(Ty::Color, [&c, &f], |[c, f]| { let mut o = c; for k in 0..3 { let v = t[k].at(t[3].at(c[k])); o[k] = c[k] + (v - c[k]) * f[0]; } o })]); }
+            "ShaderNodeRGBCurve" => { let (f, c) = (self.input(at, 0)?, self.input(at, 1)?); let t = rgb_curves(&curves(n, "mapping", || line(4, 0.0))); return Ok(vec![Self::pix(Ty::Color, [&c, &f], |[c, f]| { let mut o = c; for k in 0..3 { let v = t[k].at(t[3].at(c[k])); o[k] = c[k] + (v - c[k]) * f[0]; } o[3] = 1.0; o })]); }
             _ => {}
         }
         let mut ins = vec![]; let mut tree = NodeTree::default(); let mut links = vec![];
         for (i, s) in n.inputs.iter().enumerate() {
             let implicit = s.identifier == "Vector" && n.idname.starts_with("ShaderNodeTex") && !self.is_linked(at, "Vector");
-            let v = if implicit { let d = self.region(); Self::pix_on(Some(d), Ty::Vec, [], |x, y, []| [x as f32 / d.w as f32, y as f32 / d.h as f32, 0.0, 0.0]) } else { self.input(at, i)? };
+            let v = if implicit { let d = self.region(); Self::pix_on(Some(d), Ty::Vec, [], |x, y, []| { let k = d.w.max(d.h) as f32; [(2.0 * x as f32 + 1.0 - d.w as f32) / k, (2.0 * y as f32 + 1.0 - d.h as f32) / k, 0.0, 0.0] }) } else { self.input(at, i)? };
             if v.ty == Ty::Text { continue; }
             let name = format!("in{}", ins.len()); ins.push(v); let mut a = Node::new("ShaderNodeAttribute")?; a.props.set_raw("attribute_name", name.as_str()); a.props.set_raw("attribute_type", "GEOMETRY");
             links.push(Link { from_node: name.clone(), from_socket: match ty(&s.kind) { Ty::Color => 0, Ty::Vec => 1, _ => 2 }, to_node: "n".into(), to_socket: i }); tree.nodes.insert(name, a);
         }
         let d = Self::domain(&ins.iter().collect::<Vec<_>>()); if let Some(d) = d { for v in &mut ins { *v = v.on(d); } }
         tree.nodes.insert("n".into(), n.clone()); let mut out = Node::new("ShaderNodeOutputAOV")?; out.props.set_raw("aov_name", "o"); tree.nodes.insert("o".into(), out); tree.links = links;
-        let mut res = vec![];
+        let mut res = vec![]; let ramp = n.idname == "ShaderNodeValToRGB";
         for (i, s) in n.outputs.iter().enumerate() {
-            let t = ty(&s.kind); if !at.wants(i) { res.push(zero(t)); continue; } let color = t != Ty::Float;
+            let t = ty(&s.kind); if !at.wants(i) && !ramp { res.push(zero(t)); continue; } let color = t != Ty::Float;
             let mut tree = tree.clone(); tree.links.push(Link { from_node: "n".into(), from_socket: i, to_node: "o".into(), to_socket: usize::from(!color) });
             let mut doc = Document::default(); let m = doc.materials.insert(Material { name: at.name.into(), use_nodes: true, tree, ..Default::default() });
             let p = xen_shade::compile_aov(&doc, m, "o", color)?.ok_or_else(|| missing(&format!("the {} node", n.idname)))?; if let Some(w) = p.warnings.first() { return Err(missing(w)); }
             res.push(run(&p, &ins, d, t)?);
         }
+        if ramp && let [c, a] = &res[..] { let v = Self::pix(Ty::Color, [c, a], |[c, a]| [c[0], c[1], c[2], a[0]]); res[0] = v; }
         Ok(res)
     }
 }
@@ -80,7 +81,7 @@ pub fn blend(kind: &str) -> fn(f32, P, P) -> P {
     }
 }
 fn mix(kind: &str, clamp_t: bool, clamp: bool, alpha: bool, f: &Value, a: &Value, b: &Value) -> Value {
-    let g = blend(kind); Ev::pix(Ty::Color, [f, a, b], |[f, a, b]| { let mut t = if clamp_t { f[0].clamp(0.0, 1.0) } else { f[0] }; if alpha { t *= b[3]; } let o = g(t, a, b); if clamp { [o[0].clamp(0.0, 1.0), o[1].clamp(0.0, 1.0), o[2].clamp(0.0, 1.0), o[3]] } else { o } })
+    let g = blend(kind); Ev::pix(Ty::Color, [a, b, f], |[a, b, f]| { let mut t = if clamp_t { f[0].clamp(0.0, 1.0) } else { f[0] }; if alpha { t *= b[3]; } let o = g(t, a, b); if clamp { [o[0].clamp(0.0, 1.0), o[1].clamp(0.0, 1.0), o[2].clamp(0.0, 1.0), o[3]] } else { o } })
 }
 pub fn rgb_to_hsv(c: P) -> [f32; 3] { let (m, n) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2])); let d = m - n; let h = if d == 0.0 { 0.0 } else if m == c[0] { (c[1] - c[2]) / d } else if m == c[1] { 2.0 + (c[2] - c[0]) / d } else { 4.0 + (c[0] - c[1]) / d } / 6.0; [if h < 0.0 { h + 1.0 } else { h }, if m != 0.0 { d / m } else { 0.0 }, m] }
 pub fn hsv_to_rgb(h: [f32; 3]) -> [f32; 3] { let k = |n: f32| { let q = (n + h[0] * 6.0).rem_euclid(6.0); h[2] - h[2] * h[1] * q.min(4.0 - q).clamp(0.0, 1.0) }; [k(5.0), k(3.0), k(1.0)] }

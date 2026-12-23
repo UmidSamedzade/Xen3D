@@ -73,7 +73,7 @@ impl<'a> Ev<'a> {
     }
     fn lens(&mut self, at: At<'a>) -> Result<Value> {
         let mut g = |k: &str| self.get(at, k); let (c, t, k, p, jitter, fit) = (g("Image")?.upright(), g("Type")?, g("Distortion")?.f(), g("Dispersion")?.f(), g("Jitter")?.b(), g("Fit")?.b()); let Some(d) = c.dom else { return Ok(c) }; let q = c.sampler(); let (w, h) = (d.w as f32, d.h as f32);
-        if t.text.as_deref() == Some("Horizontal") { let e = p.clamp(0.0, 1.0) * 5.0; if e == 0.0 { return Ok(c); } return Ok(Value::image(Ty::Color, d, build(d, |x, y| { let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5); let (a, m, b) = (q.bilinear(p + Vec2::X * e), q.bilinear(p), q.bilinear(p - Vec2::X * e)); [a[0], m[1], b[2], m[3]] }))); }
+        if t.text.as_deref() == Some("Horizontal") { let e = p.clamp(0.0, 1.0) * 5.0; if e == 0.0 { return Ok(c); } return Ok(Value::image(Ty::Color, d, build(d, |x, y| { let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5); let (a, m, b) = (q.bilinear(p + Vec2::X * e), q.bilinear(p), q.bilinear(p - Vec2::X * e)); [a[0], m[1], b[2], (a[3] + m[3] + b[3]) / 3.0] }))); }
         // Red, green and blue bend differently; between them the light is gathered in steps of a pixel.
         let k = k.clamp(-0.999, 1.0); let e = p.clamp(0.0, 1.0) / 4.0; let ks = [(k + e).min(1.0), k, (k - e).max(-0.999)]; let most = ks[0]; let scale = if fit && k > 0.0 { 1.0 / (1.0 + 2.0 * most) } else { 1.0 / (1.0 + most) }; if ks == [0.0; 3] { return Ok(c); }
         let bent = move |k: f32, u: Vec2| { let r = 1.0 - 4.0 * k * u.length_squared(); if r < 0.0 { return None; } let v = u / (1.0 + r.sqrt()); Some(Vec2::new((v.x + 0.5) * w, (v.y + 0.5) * h)) };
@@ -110,6 +110,6 @@ impl<'a> Ev<'a> {
     }
 }
 /// Turned or scaled about its own centre, which stays where it is.
-fn turned(mut c: Value, a: Mat2) -> Value { if let Some(d) = &mut c.dom { d.m.matrix2 = a * d.m.matrix2; } c }
+fn turned(mut c: Value, a: Mat2) -> Value { if let Some(d) = &mut c.dom { d.m = Affine2::from_mat2(a) * d.m; } c }
 /// A number 0..1 out of three (PCG, Jarzynski & Olano 2020).
 fn hash(x: u32, y: u32, z: u32) -> f32 { let mut v = [x, y, z].map(|v| v.wrapping_mul(1664525).wrapping_add(1013904223)); for _ in 0..2 { v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2])); v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0])); v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1])); v = v.map(|v| v ^ (v >> 16)); } v[0] as f32 / 4294967296.0 }

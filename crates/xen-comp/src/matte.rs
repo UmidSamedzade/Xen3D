@@ -9,7 +9,7 @@ fn ramp(v: f32, lo: f32, hi: f32) -> f32 { if hi > lo { ((v - lo) / (hi - lo)).c
 /// The key colour's strongest channel.
 fn strongest(k: P) -> usize { if k[0] > k[1] && k[0] > k[2] { 0 } else if k[1] >= k[2] { 1 } else { 2 } }
 /// How far the channel stands above a mix of the other two, and that mix.
-fn above(c: P, i: usize, balance: f32) -> (f32, f32) { let (a, b) = match i { 0 => (1, 2), 1 => (0, 2), _ => (0, 1) }; let m = c[a] * (1.0 - balance) + c[b] * balance; (c[i] - m, m) }
+fn above(c: P, i: usize, balance: f32) -> (f32, f32) { let (a, b) = match i { 0 => (1, 2), 1 => (0, 2), _ => (0, 1) }; let m = c[a] * balance + c[b] * (1.0 - balance); (c[i] - m, m) }
 /// MurmurHash3 of a name as the number that stands for it in a cryptomatte (Friedman & Jones 2015).
 pub fn crypto_id(name: &str) -> f32 {
     let b = name.as_bytes(); let mut h = 0u32; let mix = |k: u32| k.wrapping_mul(0xcc9e_2d51).rotate_left(15).wrapping_mul(0x1b87_3593); let mut c = b.chunks_exact(4);
@@ -32,12 +32,12 @@ impl<'a> Ev<'a> {
             }
             "ChromaMatte" => {
                 let (c, k, lo, hi, f) = get!("Image", "Key Color", "Minimum", "Maximum", "Falloff"); let two = |c: P| { let y = to_ycc(c, 1); [y[1] * 2.0 - 1.0, y[2] * 2.0 - 1.0] };
-                let m = Self::pix(Ty::Float, [&c, &k, &lo, &hi, &f], |[c, k, lo, hi, f]| { let (c, k) = (two(c), two(k)); let l = k[0].hypot(k[1]); let (s, t) = if l > 0.0 { (k[1] / l, k[0] / l) } else { (0.0, 1.0) }; let (x, z) = (c[0] * t + c[1] * s, c[1] * t - c[0] * s); let a = z.abs().atan2(x); grey(if a < lo[0] * 0.5 { 0.0 } else if a < hi[0] * 0.5 { let in_ = x - z.abs() / (hi[0] * 0.5).tan(); if f[0] > 0.0 { 1.0 - (in_ / f[0]).clamp(0.0, 1.0) } else { 0.0 } } else { 1.0 }) }); keyed(&c, m)
+                let m = Self::pix(Ty::Float, [&c, &k, &lo, &hi, &f], |[c, k, lo, hi, f]| { let (c, k) = (two(c), two(k)); let l = k[0].hypot(k[1]); let (s, t) = if l > 0.0 { (k[1] / l, k[0] / l) } else { (0.0, 1.0) }; let (x, z) = (c[0] * t + c[1] * s, c[1] * t - c[0] * s); let a = z.abs().atan2(x); grey(if a < lo[0] * 0.5 { 0.0 } else if a < hi[0] * 0.5 { let in_ = x - z.abs() / (hi[0] * 0.5).tan(); if f[0] > 0.0 { 1.0 - in_ / f[0] } else { 0.0 } } else { 1.0 }) }); keyed(&c, m)
             }
             "ColorMatte" => { let (c, k, h, s, v) = get!("Image", "Key Color", "Hue", "Saturation", "Value"); let m = Self::pix(Ty::Float, [&c, &k, &h, &s, &v], |[c, k, h, s, v]| { let (a, b) = (rgb_to_hsv(c), rgb_to_hsv(k)); let d = (a[0] - b[0]).abs(); let off = d.min(1.0 - d) < h[0] * 0.5 && (a[1] - b[1]).abs() < s[0] && (a[2] - b[2]).abs() < v[0]; grey(!off as u8 as f32) }); keyed(&c, m) }
             "ColorSpill" => {
                 let (c, f, ch, how, by, limit, own, by_hand) = get!("Image", "Factor", "Spill Channel", "Limit Method", "Limit Channel", "Limit Strength", "Use Spill Strength", "Spill Strength"); let pick = |v: &Value| match v.text.as_deref() { Some("R") => 0, Some("B") => 2, _ => 1 }; let (s, l) = (pick(&ch), pick(&by)); let average = how.text.as_deref() == Some("Average"); let own = own.b();
-                Ok(Some(vec![Self::pix(Ty::Color, [&c, &f, &limit, &by_hand], |[c, f, limit, hand]| { let o = if average { (c[(s + 1) % 3] + c[(s + 2) % 3]) * 0.5 } else { c[l] }; let d = (c[s] - o * limit[0]).max(0.0) * f[0].clamp(0.0, 1.0); std::array::from_fn(|i| if i == 3 { c[3] } else { (c[i] + d * if own { hand[i] * if i == s { -1.0 } else { 1.0 } } else if i == s { -1.0 } else { 0.0 }).max(0.0) }) })]))
+                Ok(Some(vec![Self::pix(Ty::Color, [&c, &f, &limit, &by_hand], |[c, f, limit, hand]| { let o = if average { (c[(s + 1) % 3] + c[(s + 2) % 3]) * 0.5 } else { c[l] }; let d = (c[s] * f[0].clamp(0.0, 1.0) - o * limit[0]).max(0.0); std::array::from_fn(|i| if i == 3 { c[3] } else { (c[i] + d * if own { hand[i] * if i == s { -1.0 } else { 1.0 } } else if i == s { -1.0 } else { 0.0 }).max(0.0) }) })]))
             }
             "DiffMatte" => { let (c, k, t, f) = get!("Image 1", "Image 2", "Tolerance", "Falloff"); let m = Self::pix(Ty::Float, [&c, &k, &t, &f], |[c, k, t, f]| grey(ramp((0..3).map(|i| (c[i] - k[i]).abs()).sum::<f32>() / 3.0, t[0], t[0] + f[0]))); keyed(&c, m) }
             "DistanceMatte" => { let (c, k, s, t, f) = get!("Image", "Key Color", "Color Space", "Tolerance", "Falloff"); let ycc = s.text.as_deref() == Some("YCC"); let m = Self::pix(Ty::Float, [&c, &k, &t, &f], |[c, k, t, f]| { let (a, b) = if ycc { (to_ycc(c, 1), to_ycc(k, 1)) } else { ([c[0], c[1], c[2]], [k[0], k[1], k[2]]) }; let d = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt(); grey(ramp(d, t[0], t[0] + f[0])) }); keyed(&c, m) }
@@ -52,7 +52,7 @@ impl<'a> Ev<'a> {
             "DoubleEdgeMask" => {
                 let (outer, inner, sides, only) = get!("Outer Mask", "Inner Mask", "Image Edges", "Only Inside Outer"); let Some(d) = outer.dom.or(inner.dom).map(|d| d.upright()) else { return Ok(Some(vec![zero(Ty::Float)])) }; let (outer, inner) = (fill(&outer, d), fill(&inner, d)); let (sides, only) = (sides.b(), only.b()); let o: Vec<bool> = outer.px.iter().map(|p| p[0] > 0.0).collect(); let i: Vec<bool> = inner.px.iter().zip(&o).map(|(p, o)| p[0] > 0.0 && (*o || !only)).collect(); let (w, h) = (d.w as i64, d.h as i64);
                 let edge = |m: &[bool], on: &dyn Fn(usize) -> bool| -> Vec<bool> { (0..m.len()).map(|k| { if !m[k] || !on(k) { return false; } let (x, y) = (k as i64 % w, k as i64 / w); [(0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)].iter().any(|(i, j)| { let (x, y) = (x + i, y + j); if x < 0 || y < 0 || x >= w || y >= h { sides } else { !m[(y * w + x) as usize] } }) }).collect() };
-                let (eo, ei) = (nearest(&edge(&o, &|_| true), d.w, d.h), nearest(&edge(&i, &|_| true), d.w, d.h)); let px = (0..d.len()).into_par_iter().map(|k| if i[k] { 1.0 } else if o[k] { let (a, b) = (eo[k].0, ei[k].0); if !b.is_finite() { 0.0 } else if !a.is_finite() { 1.0 } else { let (a, b) = (a.sqrt(), b.sqrt()); if a + b > 0.0 { a / (a + b) } else { 0.0 } } } else { 0.0 }).collect(); Ok(Some(vec![from_floats(d, px)]))
+                let (eo, ei) = (nearest(&edge(&o, &|_| true), d.w, d.h), nearest(&edge(&i, &|_| true), d.w, d.h)); let px = (0..d.len()).into_par_iter().map(|k| if inner.px[k][0] > 0.0 { 1.0 } else if o[k] { let (a, b) = (eo[k].0, ei[k].0); if !b.is_finite() { 0.0 } else if !a.is_finite() { 1.0 } else { let (a, b) = (a.sqrt(), b.sqrt()); if a + b > 0.0 { a / (a + b) } else { 0.0 } } } else { 0.0 }).collect(); Ok(Some(vec![from_floats(d, px)]))
             }
             "Keying" => self.keying(at).map(Some),
             "Mask" => {
@@ -65,7 +65,7 @@ impl<'a> Ev<'a> {
     }
     fn keying(&mut self, at: At<'a>) -> Result<Vec<Value>> {
         let mut g = |k: &str| self.get(at, k); let (c, key, pre, balance, black, white, r, tol) = (g("Image")?.upright(), g("Key Color")?, g("Preprocess Blur Size")?.i(), g("Key Balance")?, g("Black Level")?, g("White Level")?, g("Edge Search Size")?.i().max(0) as i64, g("Edge Tolerance")?.f());
-        let (garbage, core, post, dilate, feather_, fall, spill, mix) = (g("Garbage Matte")?, g("Core Matte")?, g("Postprocess Blur Size")?.i(), g("Postprocess Dilate Size")?.i(), g("Postprocess Feather Size")?.i(), g("Postprocess Feather Falloff")?, g("Despill Strength")?, g("Despill Balance")?);
+        let (garbage, core, post, dilate, feather_, fall, spill, mix) = (g("Garbage Matte")?, g("Core Matte")?, g("Postprocess Blur Size")?.i(), g("Postprocess Dilate Size")?.i(), g("Postprocess Feather Size")?.i(), g("Feather Falloff")?, g("Despill Strength")?, g("Despill Balance")?);
         // The colour is softened before the comparison, its brightness is not.
         let soft = match c.dom { Some(_) if pre / 2 > 0 => { let y = c.map(Ty::Color, |p| { let v = to_ycc(p, 1); [v[0], v[1], v[2], p[3]] }); let b = box_blur(&y, pre as usize / 2); Self::pix(Ty::Color, [&y, &b], |[y, b]| { let v = from_ycc([y[0], b[1], b[2]], 1); [v[0], v[1], v[2], y[3]] }) } _ => c.clone() };
         let mut m = Self::pix(Ty::Float, [&soft, &key, &balance], |[c, k, b]| { let i = strongest(k); let of = |c: P| { let (d, m) = above(c, i, b[0]); (d, d * (1.0 - m).abs()) }; let ((d, s), (_, k)) = (of(c), of(k)); grey(if d < 0.0 { 1.0 } else if s >= k { 0.0 } else { (1.0 - s / k).min(1.0) }) });
@@ -74,7 +74,7 @@ impl<'a> Ev<'a> {
             // Where enough of the neighbourhood differs, the matte is an edge and keeps its values.
             let all = ((2 * r + 1) * (2 * r + 1)) as f32 * 0.9; let e = { let q = Grid::new(&m.px, d); build(d, |x, y| { let v = q.at(x, y)[0]; let mut n = 0; for j in -r..=r { for i in -r..=r { n += ((q.at(x + i, y + j)[0] - v).abs() < tol) as i32; } } grey(((n as f32) < all) as u8 as f32) }) };
             edges = Value::image(Ty::Float, d, e); m = Self::pix(Ty::Float, [&m, &edges, &black, &white, &garbage, &core], |[m, e, b, w, g, c]| { let v = if e[0] > 0.0 { m[0] } else { ((m[0] - b[0]) / (w[0] - b[0]).max(1e-6)).clamp(0.0, 1.0) }; grey(v.min(1.0 - g[0]).max(c[0])) });
-            if post / 2 > 0 { m = box_blur(&m, post as usize / 2); } m = steps(&m, dilate); if feather_ != 0 { m = Value { px: Arc::new(feather(&m.px, d, feather_.abs(), fall.text.as_deref().unwrap_or("Smooth"), feather_ < 0)), ..m }; }
+            if post / 2 > 0 { m = box_blur(&m, post as usize / 2); } if dilate != 0 { m = from_floats(d, disc(&m.px, d, dilate)); } if feather_ != 0 { m = Value { px: Arc::new(feather(&m.px, d, feather_.abs(), fall.text.as_deref().unwrap_or("Smooth"), feather_ < 0)), ..m }; }
         }
         let o = Self::pix(Ty::Color, [&c, &key, &m, &spill, &mix], |[mut c, k, m, s, b]| { let i = strongest(k); let d = above(c, i, b[0]).0; if d > 0.0 { c[i] -= d * s[0]; } c.map(|v| v * m[0]) }); Ok(vec![o, m, edges])
     }
