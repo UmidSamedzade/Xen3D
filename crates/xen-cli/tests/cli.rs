@@ -74,18 +74,10 @@ fn convert_info_check() {
 fn blend_output() {
     let d = dir("blend");
     cube_obj(&d.join("box.obj"), false);
-    // Without Blender the answer says so, and nothing is written.
-    let o = Command::new(XEN).args(["convert", "box.obj", "none.blend"]).env("XEN_BLENDER", d.join("no-such-blender")).current_dir(&d).output().unwrap();
-    assert_eq!(o.status.code(), Some(3));
-    assert!(text(&o.stderr).contains("not installed"), "{}", text(&o.stderr));
-    assert!(!d.join("none.blend").exists());
-    // With it, the file is a real .blend holding the same cube.
-    if !ok_or_report(&d).contains("to .blend): not installed") {
-        ok(&d, &["convert", "box.obj", "box.blend"]);
-        let info: Value = serde_json::from_str(&ok(&d, &["info", "box.blend", "--json"])).unwrap();
-        assert_eq!((&info["total_tris"], &info["objects"][0]["name"]), (&json!(12), &json!("Box")), "{info}");
-        assert_eq!(info["bounds"], json!([[-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]]));
-    }
+    ok(&d, &["convert", "box.obj", "box.blend"]);
+    let info: Value = serde_json::from_str(&ok(&d, &["info", "box.blend", "--json"])).unwrap();
+    assert_eq!((&info["total_tris"], &info["objects"][0]["name"]), (&json!(12), &json!("Box")), "{info}");
+    assert_eq!(info["bounds"], json!([[-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]]));
 }
 
 /// Width, height and how many pixels differ from the corner's.

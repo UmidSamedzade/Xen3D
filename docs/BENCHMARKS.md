@@ -23,3 +23,39 @@
 - `bevel_holes`: Xen3D keeps finished modifier results by their inputs. The job builds the boolean once while preparing, so Xen3D would only time the bevel; the number above adds the time of `bool_200_holes` so that both programs are charged for both steps.
 - Counts differ where the programs lay out faces differently after a boolean; volume and area are compared by `tests/compare/run.py`.
 - "GPU" is OptiX in Blender and Vulkan ray queries in Xen3D, on the same card.
+
+## Everyday jobs, Xen3D Lite
+
+Milliseconds inside a running program, Blender 5.2.1 beside the packaged Lite build on the same PC (2026-12-23). Slower ones are listed too.
+
+| Job | Blender | Xen3D | |
+|---|---|---|---|
+| new mesh 131k faces from lists | 209.5 | 90.9 | 2.3x |
+| smart uv 131k | 272.9 | 55.6 | 4.9x |
+| unwrap 8k | 69.9 | 302.3 | 0.2x |
+| edit bevel 8k | 142.9 | 25.2 | 5.7x |
+| edit subdivide 131k | 727.2 | 152.9 | 4.8x |
+| edit extrude 131k | 423.2 | 127.4 | 3.3x |
+| edit inset 8k individual | 23.6 | 18.2 | 1.3x |
+| edit triangulate 131k | 212.2 | 24.3 | 8.7x |
+| solidify 131k | 17.9 | 15.0 | 1.2x |
+| mirror 131k | 15.4 | 37.6 | 0.4x |
+| array 131k | 8.9 | 22.7 | 0.4x |
+| triangulate 131k | 77.7 | 13.9 | 5.6x |
+| weld 131k | 35.7 | 18.7 | 1.9x |
+| remesh 131k | 126.9 | 112.4 | 1.1x |
+| smooth 131k | 18.0 | 6.6 | 2.7x |
+| wireframe 131k | 320.2 | 67.7 | 4.7x |
+| screw 131k | 526.0 | 288.8 | 1.8x |
+| simple_deform 131k | 0.8 | 2.8 | 0.3x |
+| displace 131k | 0.5 | 6.9 | 0.1x |
+| weighted_normal 131k | 65.7 | 12.8 | 5.2x |
+| bmesh python loop 8k | 3.1 | 8.2 | 0.4x |
+| 200 cube operators | 569.5 | 35.7 | 15.9x |
+| 100 node materials | 12.4 | 8.4 | 1.5x |
+| save .blend | 8.0 | 3.4 | 2.4x |
+| export glb | 201.0 | 6.5 | 31.1x |
+| export obj | 4.1 | 7.8 | 0.5x |
+| open .blend | 17.4 | 1.3 | 13.9x |
+
+`unwrap 8k` is a closed ball without seams, which Xen3D cuts by itself first and Blender does not. A new process takes about 75 ms to `import bpy` and about 150 ms for `xen run` with one operator (numpy is loaded for it).

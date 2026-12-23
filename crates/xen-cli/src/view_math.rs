@@ -1,6 +1,6 @@
 //! Named views, the cameras they stand for, and studio lighting for files that have none.
 use crate::cli::{Fail, Res};
-use xen_core::{glam::Mat3, Camera, Document, EvalCamera, EvalScene, Id, Mat4, Object, ObjectData, PropBag, Quat, Vec3};
+use xen_core::{glam::Mat3, Camera, Document, EvalCamera, EvalInstance, EvalScene, Id, Mat4, Mesh, Object, ObjectData, PropBag, Quat, Vec3};
 
 pub const VIEW_NAMES: &str = "front back left right top bottom left34 right34 rear34 iso camera orbit:AZIMUTH:ELEVATION";
 
@@ -111,20 +111,35 @@ pub fn camera_for(scene: &EvalScene, view: ViewSpec, objects: &[Id<Object>], asp
     }
 }
 
-/// Suns and a grey sky for a path-traced picture of a file with no light at all. Returns whether it added them.
-pub fn light_if_dark(doc: &mut Document) -> Res<bool> {
+/// The brightness of a backdrop: light, grey, dark or a number from 0 to 1. As in python/xen3d/render.py.
+pub fn backdrop(s: &str) -> Res<f32> {
+    match s { "light" => Ok(1.0), "grey" | "gray" => Ok(GREY), "dark" => Ok(0.03), _ => s.parse().ok().filter(|b| (0.0..=1.0).contains(b)).ok_or_else(|| Fail::usage(format!("backdrop '{s}' is not light, grey, dark or a number from 0 to 1"))) }
+}
+pub const GREY: f32 = 0.2;
+
+/// The floor of the studio, kept apart from the scene until a camera above it looks at it.
+pub struct Studio { floor: Option<EvalInstance>, height: f32 }
+
+/// Studio lighting for a path-traced picture of a file with no light at all: three suns, a soft sky and a floor that takes the shadow and is as bright as
+/// the backdrop, so that neither shows an edge. Returns the floor's object if it added them; hand it to `Studio::new` after evaluating.
+pub fn light_if_dark(doc: &mut Document, backdrop: f32) -> Res<Option<Id<Object>>> {
     let lit = !doc.lights.is_empty() || doc.scene.world.is_some() || doc.materials.iter().any(|m| m.1.tree.nodes.values().any(|n| n.idname == "ShaderNodeEmission"));
-    if lit { return Ok(false); }
+    if lit { return Ok(None); }
+    // The sky lights with 0.18 and shows the backdrop to the camera; the floor's colour makes it as bright as that under 1.14 of light.
     let world = doc.new_world("Studio");
-    if let Some(w) = doc.worlds.get_mut(world) && let Some(n) = w.tree.nodes.values_mut().find(|n| n.idname == "ShaderNodeBackground") {
-        n.set_input("Color", [0.22f32, 0.23, 0.25, 1.0])?;
+    if let Some(w) = doc.worlds.get_mut(world) && let Some(name) = w.tree.nodes.iter().find(|n| n.1.idname == "ShaderNodeBackground").map(|n| n.0.clone()) {
+        let (path, math) = (w.tree.add("ShaderNodeLightPath", None)?, w.tree.add("ShaderNodeMath", None)?);
+        if let Some(n) = w.tree.nodes.get_mut(&math) { n.props.set("operation", "MULTIPLY_ADD")?; n.inputs[1].default = (backdrop - 0.18).into(); n.inputs[2].default = 0.18f32.into(); }
+        if let Some(n) = w.tree.nodes.get_mut(&name) { n.set_input("Color", [1.0f32; 4])?; }
+        w.tree.link_named(&path, "Is Camera Ray", &math, "Value")?;
+        w.tree.link_named(&math, "Value", &name, "Strength")?;
     }
     doc.scene.world = Some(world);
-    for (name, azimuth, elevation, energy) in [("Key", -40.0, 45.0, 2.0f32), ("Fill", 55.0, 15.0, 0.6), ("Rim", 160.0, 40.0, 1.4)] {
+    for (name, azimuth, elevation, energy, angle) in [("Key", -50.0, 45.0, 3.2f32, 12.0f32), ("Fill", 60.0, 20.0, 0.3, 40.0), ("Rim", 160.0, 40.0, 1.0, 14.0)] {
         let light = doc.new_light(name, "SUN")?;
         if let Some(l) = doc.lights.get_mut(light) {
             l.props.set("energy", energy)?;
-            l.props.set("angle", 0.2f32)?;
+            l.props.set("angle", angle.to_radians())?;
         }
         let o = doc.add_object(name, ObjectData::Light(light));
         let (dir, up) = axes(azimuth, elevation);
@@ -133,6 +148,33 @@ pub fn light_if_dark(doc: &mut Document) -> Res<bool> {
             o.trs.set_matrix(&Mat4::from_quat(Quat::from_mat3(&m).normalize()));
         }
     }
-    Ok(true)
+    let material = doc.new_material("Studio Floor");
+    if let Some(m) = doc.materials.get_mut(material) && let Some(n) = m.tree.nodes.values_mut().find(|n| n.idname == "ShaderNodeBsdfPrincipled") {
+        let c = backdrop / 1.14;
+        n.set_input("Base Color", [c, c, c, 1.0])?; n.set_input("Roughness", 1.0f32)?; n.set_input("Specular IOR Level", 0.0f32)?;
+    }
+    let mut mesh = Mesh::from_polygons("Studio Floor", [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| Vec3::new(x, y, 0.0)).to_vec(), &[], [[0u32, 1, 2, 3]])?;
+    mesh.materials = vec![Some(material)];
+    let mesh = doc.add_mesh(mesh);
+    Ok(Some(doc.add_object("Studio Floor", ObjectData::Mesh(mesh))))
+}
+
+impl Studio {
+    /// Takes the floor out of the evaluated scene, so that framing does not see it, and lays it under what is there.
+    pub fn new(scene: &mut EvalScene, floor: Option<Id<Object>>, objects: &[Id<Object>]) -> Self {
+        let Some(at) = scene.instances.iter().position(|i| Some(i.object) == floor) else { return Self { floor: None, height: 0.0 } };
+        let mut f = scene.instances.remove(at);
+        let Some((lo, hi)) = bounds(scene, objects) else { return Self { floor: None, height: 0.0 } };
+        let r = ((hi - lo).length() * 0.5).max(1e-6);
+        f.matrix = Mat4::from_scale_rotation_translation(Vec3::splat(r * 200.0), Quat::IDENTITY, Vec3::new((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, lo.z - r * 1e-4));
+        Self { height: lo.z, floor: Some(f) }
+    }
+    /// Shows the floor to a camera above it; from below it would hide everything.
+    pub fn show(&self, scene: &mut EvalScene) {
+        let Some(f) = &self.floor else { return };
+        scene.instances.retain(|i| i.object != f.object);
+        if scene.camera.as_ref().is_some_and(|c| c.matrix.w_axis.z > self.height) { scene.instances.push(f.clone()); }
+    }
+    pub fn hide(&self, scene: &mut EvalScene) { if let Some(f) = &self.floor { scene.instances.retain(|i| i.object != f.object); } }
 }
 

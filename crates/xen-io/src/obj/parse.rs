@@ -92,7 +92,7 @@ fn parse_piece(data: &[u8]) -> Result<Piece<'_>, (usize, String)> {
             b"v" => {
                 let mut f = [0.0f32; 7];
                 let mut n = 0;
-                for w in Words(rest).take(7) { f[n] = number(w).ok_or_else(|| (at, format!("'{}' is not a number", String::from_utf8_lossy(w))))?; n += 1; }
+                for w in Words(rest).take(7) { f[n] = std::str::from_utf8(w).ok().and_then(|x| x.parse().ok()).filter(|x: &f32| n > 2 || x.is_finite()).ok_or_else(|| (at, format!("'{}' is not a finite number", String::from_utf8_lossy(w))))?; if !f[n].is_finite() { f[n] = 0.0; } n += 1; }
                 if n < 3 { return Err((at, "a vertex needs 3 coordinates".into())); }
                 if n >= 6 { p.colors.push((p.v.len() as u32, [f[3], f[4], f[5]])); }
                 p.v.push(Vec3::new(f[0], f[1], f[2]));

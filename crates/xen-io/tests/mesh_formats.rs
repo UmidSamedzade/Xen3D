@@ -170,3 +170,11 @@ fn non_finite_ply_uvs_become_zero() {
     assert_eq!(uv[0], Vec2::ZERO);
     assert_eq!(uv[1], Vec2::new(0.5, 0.25));
 }
+
+#[test]
+fn a_damaged_vertex_is_an_error_not_a_zero() {
+    let path = scratch("obj-nan").join("nan.obj");
+    std::fs::write(&path, "o Box\nv 0 0 0\nv 1 0 0\nv nan 1 0\nf 1 2 3\n").expect("write");
+    let e = xen_io::obj::import(&mut Document::new(), &path, &Default::default()).expect_err("it was read").to_string();
+    assert!(e.contains("line 4") && e.contains("nan"), "{e}");
+}

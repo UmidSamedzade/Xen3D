@@ -96,7 +96,7 @@ fn prune_with(code: &str, roots: &[&str], kinds: u64) -> String {
 }
 
 /// Which argument of a function is a place in the program's own data.
-fn data_argument(f: Fn) -> Option<usize> { match f { Fn::ColorRamp | Fn::SkyPreetham | Fn::SkyNishita => Some(1), Fn::Curves | Fn::FloatCurve => Some(4), _ => None } }
+fn data_argument(f: Fn) -> Option<usize> { match f { Fn::ColorRamp | Fn::SkyPreetham | Fn::SkyNishita => Some(1), Fn::Curves | Fn::FloatCurve => Some(4), Fn::Ies => Some(2), _ => None } }
 fn emit(p: &[&Program]) -> Result<(String, Vec<Entry>)> {
     let (mut known, mut code, mut entries, mut at) = (HashMap::<String, u32>::new(), String::new(), vec![], crate::tables::all().len() as u32);
     for (q, b) in p.iter().zip(wgsl_bases(p)) {

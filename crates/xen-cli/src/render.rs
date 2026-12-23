@@ -41,9 +41,11 @@ pub struct Look {
     pub names: bool,
     pub objects: Vec<Id<Object>>,
     pub zoom: f32,
+    /// Brightness behind an unlit file's objects; None: the usual grey.
+    pub backdrop: Option<f32>,
 }
 impl Default for Look {
-    fn default() -> Self { Self { engine: Engine::Preview, width: 1600, height: 1152, samples: None, style: Style::Solid, wire: false, ruler: false, dimensions: false, names: false, objects: vec![], zoom: 1.0 } }
+    fn default() -> Self { Self { engine: Engine::Preview, width: 1600, height: 1152, samples: None, style: Style::Solid, wire: false, ruler: false, dimensions: false, names: false, objects: vec![], zoom: 1.0, backdrop: None } }
 }
 
 pub const STYLES: &str = "solid clay metal zebra wire material albedo normals faces uv id matid depth";
@@ -84,14 +86,19 @@ pub fn pictures(doc: &Document, frame: Option<f32>, views: &[(String, ViewSpec)]
         return Ok((out.iter().map(|p| Canvas::from_bottom_up(look.width, look.height, p)).collect(), notes));
     }
     let mut lit = doc.clone();
-    if vm::light_if_dark(&mut lit)? { notes.push("the file has no light and no world: lit by the studio setup (3 suns, grey sky)".into()); }
+    let floor = vm::light_if_dark(&mut lit, look.backdrop.unwrap_or(vm::GREY))?;
+    if floor.is_some() { notes.push("the file has no light and no world: lit by the studio setup (3 suns, a floor; --backdrop light|grey|dark|0..1)".into()); }
+    else if look.backdrop.is_some() { notes.push("--backdrop has no effect: the file has its own light or world".into()); }
     let mut scene = load::evaluate(&lit, frame, true)?;
+    let studio = vm::Studio::new(&mut scene, floor, &look.objects);
     let mut out = vec![];
     for (name, view) in views {
         let camera = vm::camera_for(&scene, *view, &look.objects, aspect, look.zoom)?;
         let original = scene.camera.replace(camera);
+        studio.show(&mut scene);
         let image = path_trace(&scene, look, name, progress);
         scene.camera = original;
+        studio.hide(&mut scene);
         out.push(image?);
     }
     Ok((out, notes))
@@ -141,6 +148,7 @@ fn common(a: &mut Args, look: &mut Look) -> Res<Matcap> {
     look.ruler = a.flag("--ruler");
     look.dimensions = a.flag("--dimensions");
     look.names = a.flag("--names");
+    look.backdrop = a.value("--backdrop")?.map(|s| vm::backdrop(&s)).transpose()?;
     look.zoom = a.parsed("--zoom")?.unwrap_or(1.0);
     Ok(matcap)
 }

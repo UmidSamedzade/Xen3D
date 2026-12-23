@@ -506,6 +506,7 @@ impl<'a> Importer<'a> {
             let n = &list[i];
             let mesh = index(&n["mesh"]);
             let skin = index(&n["skin"]).filter(|_| mesh.is_some());
+            let copies = &n["extensions"]["EXT_mesh_gpu_instancing"]["attributes"];
             if let Some(s) = skin && s >= skins.len() { return Err(bad(format!("node {i} names a missing skin"))); }
             let camera = index(&n["camera"]);
             let light = index(&n["extensions"]["KHR_lights_punctual"]["light"]);
@@ -518,7 +519,7 @@ impl<'a> Importer<'a> {
             let own_data = if bone.is_some() || is_rig_node { None }
                 else if let Some(c) = camera { Some(me.camera(c)?) }
                 else if let Some(l) = light { Some(me.light(l)?) }
-                else if let (Some(m), None) = (mesh, skin) { Some(ObjectData::Mesh(me.mesh(m, None)?)) }
+                else if let (Some(m), None, true) = (mesh, skin, copies.is_null()) { Some(ObjectData::Mesh(me.mesh(m, None)?)) }
                 else if skin.is_some() && !animated.contains(&i) && arr(n, "children").is_empty() { None }
                 else { Some(ObjectData::Empty) };
             // Where children of this node (and extra objects) attach: (parent object, parent bone, matrix applied before the local one).
@@ -559,8 +560,21 @@ impl<'a> Importer<'a> {
                 post.insert(i, corrected);
             }
 
+            // An instanced mesh: an object for each copy below the node's empty.
+            if !copies.is_null() && skin.is_none() && let Some(m) = mesh && let Some(&holder) = object_of.get(&i) {
+                let read = |k: &str| index(&copies[k]).map(|a| g.floats(a)).transpose();
+                let (t, r, s) = (read("TRANSLATION")?, read("ROTATION")?, read("SCALE")?); let count = [&t, &r, &s].into_iter().flatten().map(|x| x.count()).max().unwrap_or(0);
+                if t.as_ref().is_some_and(|x| x.n != 3 || x.count() < count) || r.as_ref().is_some_and(|x| x.n != 4 || x.count() < count) || s.as_ref().is_some_and(|x| x.n != 3 || x.count() < count) { return Err(bad(format!("node {i}: its instances' attributes do not match"))); }
+                let mid = me.mesh(m, None)?; let own = mesh_name.clone().unwrap_or_else(|| name.clone());
+                for k in 0..count {
+                    let id = me.object(&own, ObjectData::Mesh(mid));
+                    let t = t.as_ref().map_or(Vec3::ZERO, |x| Vec3::from_slice(&x.v[k * 3..])); let q = r.as_ref().map_or(Quat::IDENTITY, |x| Quat::from_slice(&x.v[k * 4..]).normalize()); let s = s.as_ref().map_or(Vec3::ONE, |x| Vec3::from_slice(&x.v[k * 3..]));
+                    if let Some(o) = me.doc.objects.get_mut(id) { o.parent = Some(holder); set_trs(o, conv_vec(t), conv_quat(q), Vec3::new(s.x, s.z, s.y)); }
+                }
+            }
+
             // Meshes that are not the node's own object: skinned ones, and those on bone or armature nodes.
-            let separate = mesh.filter(|_| skin.is_some() || bone.is_some() || is_rig_node || camera.is_some() || light.is_some());
+            let separate = mesh.filter(|_| copies.is_null() || skin.is_some()).filter(|_| skin.is_some() || bone.is_some() || is_rig_node || camera.is_some() || light.is_some());
             if let Some(m) = separate {
                 let obj_name = mesh_name.unwrap_or_else(|| name.clone());
                 if let Some(si) = skin {

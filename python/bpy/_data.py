@@ -1,5 +1,6 @@
 """Behaviour of Blender's data types over the native document: datablocks, meshes, materials, armatures, curves, images."""
-import json, math, os
+import math, os
+from _xen3d_lazy import json
 import _xen3d as X
 from mathutils import Vector, Matrix, Euler, Quaternion, Color
 from . import _state as S
@@ -920,7 +921,7 @@ class KeyPoint(Elem):
 
 
 # ---- node trees ----
-_SOCKETS = json.load(open(os.path.join(os.path.dirname(__file__), '_sockets.json')))
+with open(os.path.join(os.path.dirname(__file__), '_sockets.json'), 'rb') as _f: _SOCKETS = X.json(_f.read())
 _SOCKET_KIND = {'NodeSocketFloat': 'VALUE', 'NodeSocketInt': 'INT', 'NodeSocketBool': 'BOOLEAN', 'NodeSocketVector': 'VECTOR', 'NodeSocketRotation': 'ROTATION', 'NodeSocketMatrix': 'MATRIX', 'NodeSocketColor': 'RGBA', 'NodeSocketShader': 'SHADER', 'NodeSocketString': 'STRING', 'NodeSocketObject': 'OBJECT', 'NodeSocketImage': 'IMAGE', 'NodeSocketGeometry': 'GEOMETRY', 'NodeSocketCollection': 'COLLECTION', 'NodeSocketMaterial': 'MATERIAL', 'NodeSocketMenu': 'MENU', 'NodeSocketBundle': 'BUNDLE', 'NodeSocketClosure': 'CLOSURE'}
 _KIND_SOCKET = {v: k for k, v in _SOCKET_KIND.items()}
 _SOCKET_DEFAULT = {'VALUE': 0.0, 'INT': 0, 'BOOLEAN': False, 'VECTOR': (0.0, 0.0, 0.0), 'ROTATION': (0.0, 0.0, 0.0), 'RGBA': (0.0, 0.0, 0.0, 1.0), 'STRING': '', 'MENU': ''}

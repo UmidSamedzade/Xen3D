@@ -242,14 +242,14 @@ pub fn import(doc: &mut Document, path: impl AsRef<Path>, opt: &PlyImport) -> Re
 
 /// Writes the listed mesh objects in world space as one vertex and face list. A vertex is repeated where its UV or normal differs.
 pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &PlyExport) -> Result<()> {
-    let path = path.as_ref();
+    let path = path.as_ref(); eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let list = build::instances(eval, objects, opt.apply_modifiers, opt.forward_axis, opt.up_axis, opt.global_scale)?;
     let has_uv = opt.export_uv && list.iter().any(|(m, _)| m.active_uv_map().is_some());
     let has_color = opt.export_colors != "NONE" && list.iter().any(|(m, _)| m.active_color.as_deref().is_some_and(|n| matches!(m.attr(n).map(|a| &a.data), Some(AttrData::Color(_) | AttrData::ByteColor(_)))));
-    // Point float attributes of any exported mesh.
-    let mut extra: Vec<String> = vec![];
+    // Point attributes of numbers and vectors of any exported mesh: the attribute, its component and the property's name.
+    let mut extra: Vec<(String, usize, String)> = vec![];
     if opt.export_attributes {
-        for (m, _) in &list { for (n, a) in &m.attributes { if a.domain == Domain::Point && matches!(a.data, AttrData::Float(_)) && !extra.contains(n) && !n.starts_with('.') && !n.contains(char::is_whitespace) { extra.push(n.clone()); } } }
+        for (m, _) in &list { for (n, a) in &m.attributes { if a.domain == Domain::Point && !n.starts_with('.') && !n.contains(char::is_whitespace) && !extra.iter().any(|e| &e.0 == n) { match a.data { AttrData::Float(_) => extra.push((n.clone(), 0, n.clone())), AttrData::Float3(_) => extra.extend(['x', 'y', 'z'].iter().enumerate().map(|(k, c)| (n.clone(), k, format!("{n}_{c}")))), _ => {} } } } }
     }
     struct Vertex { p: Vec3, n: Vec3, uv: Vec2, color: [u8; 4], extra: Vec<f32> }
     let (mut verts, mut faces, mut edges): (Vec<Vertex>, Vec<Vec<u32>>, Vec<[u32; 2]>) = (vec![], vec![], vec![]);
@@ -272,7 +272,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
             }
         };
         let corner_color = color.is_some_and(|a| a.domain == Domain::Corner);
-        let extras: Vec<Option<&[f32]>> = extra.iter().map(|n| m.floats(n, Domain::Point)).collect();
+        let extras: Vec<Option<(&AttrData, usize)>> = extra.iter().map(|(n, k, _)| m.attr(n).filter(|a| a.domain == Domain::Point).map(|a| (&a.data, *k))).collect();
         let base = verts.len() as u32;
         let mut made: HashMap<(u32, [u32; 2], [u32; 3], [u8; 4]), u32> = HashMap::new();
         let mut first_of = vec![u32::MAX; m.verts_len()];
@@ -282,7 +282,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
             let col = if has_color { match corner { Some(c) => color_at(v, c), None if !corner_color => color_at(v, 0), None => [255; 4] } } else { [255; 4] };
             let key = (v as u32, [t.x.to_bits(), t.y.to_bits()], [n.x.to_bits(), n.y.to_bits(), n.z.to_bits()], col);
             let id = *made.entry(key).or_insert_with(|| {
-                verts.push(Vertex { p: matrix.transform_point3(m.positions[v]), n, uv: t, color: col, extra: extras.iter().map(|e| e.map_or(0.0, |e| e[v])).collect() });
+                verts.push(Vertex { p: matrix.transform_point3(m.positions[v]), n, uv: t, color: col, extra: extras.iter().map(|e| match e { Some((AttrData::Float(x), _)) => x[v], Some((AttrData::Float3(x), k)) => x[v][*k], _ => 0.0 }).collect() });
                 verts.len() as u32 - 1
             });
             if first_of[v] == u32::MAX { first_of[v] = id; }
@@ -308,7 +308,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
     if opt.export_normals { out.extend_from_slice(b"property float nx\nproperty float ny\nproperty float nz\n"); }
     if has_color { out.extend_from_slice(b"property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\n"); }
     if has_uv { out.extend_from_slice(b"property float s\nproperty float t\n"); }
-    for n in &extra { let _ = writeln!(out, "property float {n}"); }
+    for (_, _, n) in &extra { let _ = writeln!(out, "property float {n}"); }
     let big_faces = faces.iter().any(|f| f.len() > 255);
     let _ = write!(out, "element face {}\nproperty list {} uint vertex_indices\n", faces.len(), if big_faces { "uint" } else { "uchar" });
     if !edges.is_empty() { let _ = write!(out, "element edge {}\nproperty int vertex1\nproperty int vertex2\n", edges.len()); }

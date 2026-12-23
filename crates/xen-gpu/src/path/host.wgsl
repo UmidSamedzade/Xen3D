@@ -55,7 +55,8 @@ fn xen_texture(i: u32, uv0: vec2<f32>) -> vec4<f32> {
   for (var j = 0; j < 4; j++) { var r = vec4<f32>(0.0); for (var l = 0; l < 4; l++) { r += h_texel(t, x + l - 1, y + j - 1) * u[l]; } o += r * v[j]; } return o;
 }
 fn xen_object(h: ptr<function, Hit>) -> ObjectInfo {
-  var o: ObjectInfo; o.to_world = mat4x4<f32>(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0); o.to_object = o.to_world; o.color = vec4<f32>(1.0); if ((*h).instance == NONE) { return o; } let i = insts[(*h).instance]; let l = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  var o: ObjectInfo; o.to_world = mat4x4<f32>(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0); o.to_object = o.to_world; o.color = vec4<f32>(1.0); let l = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+  if ((*h).instance == NONE) { if ((*h).prim != NONE) { let k = (*h).prim; o.to_world = transpose(mat4x4<f32>(lamps[k].w0, lamps[k].w1, lamps[k].w2, l)); o.to_object = transpose(mat4x4<f32>(lamps[k].l0, lamps[k].l1, lamps[k].l2, l)); } return o; } let i = insts[(*h).instance];
   o.to_world = transpose(mat4x4<f32>(i.w0, i.w1, i.w2, l)); o.to_object = transpose(mat4x4<f32>(i.l0, i.l1, i.l2, l)); o.color = i.color; o.index = i.index; o.random = i.random; return o;
 }
 fn xen_other_object(i: u32) -> ObjectInfo { return other_objects[i]; }

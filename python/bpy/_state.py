@@ -1,5 +1,5 @@
 """What Blender keeps in its window context and Xen3D's document does not: selection, active object, mode, text blocks."""
-import json
+from _xen3d_lazy import json
 import _xen3d as X
 
 doc = X.Doc()

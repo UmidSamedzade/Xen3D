@@ -59,7 +59,7 @@ pub(super) fn resolve_uri(uri: &str, dir: &Path) -> Result<Vec<u8>> {
     util::read(&dir.join(name))
 }
 
-const KNOWN_REQUIRED: [&str; 7] = ["KHR_materials_transmission", "KHR_materials_ior", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_lights_punctual", "KHR_mesh_quantization", "KHR_materials_unlit"];
+const KNOWN_REQUIRED: [&str; 16] = ["KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_specular", "KHR_materials_anisotropy", "KHR_materials_volume", "KHR_materials_dispersion", "KHR_materials_iridescence", "KHR_materials_pbrSpecularGlossiness", "EXT_mesh_gpu_instancing", "KHR_materials_transmission", "KHR_materials_ior", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_lights_punctual", "KHR_mesh_quantization", "KHR_materials_unlit"];
 
 impl Gltf {
     pub fn parse(data: &[u8], dir: &Path) -> Result<Self> {

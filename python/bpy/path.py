@@ -1,5 +1,6 @@
 """`bpy.path`."""
-import os, re
+import os
+from _xen3d_lazy import re
 from . import _state as S
 
 extensions_image = frozenset({'.png', '.jpg', '.jpeg', '.tga', '.bmp', '.tif', '.tiff', '.webp', '.hdr', '.exr'}); extensions_movie = frozenset({'.mp4', '.mov', '.avi', '.mkv', '.webm'}); extensions_audio = frozenset({'.wav', '.mp3', '.ogg', '.flac'})
