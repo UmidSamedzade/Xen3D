@@ -102,7 +102,7 @@ impl<'a> Loader<'a> {
         if let Some(k) = v.to("key") { m.shape_keys = Some(self.shape_keys(&k, nv, &what)?); }
         Ok(m)
     }
-    fn shape_keys(&self, k: &View<'a>, nv: usize, what: &str) -> Result<ShapeKeys> {
+    pub fn shape_keys(&self, k: &View<'a>, nv: usize, what: &str) -> Result<ShapeKeys> {
         let blocks = k.list("block")?; let total = blocks.len();
         let keys = blocks.iter().map(|b| {
             let name = b.str("name"); let n = count(b, "totelem")?; if n != nv { return Err(invalid(format!("{what}: shape key '{name}' has {n} points for {nv} vertices"))); }

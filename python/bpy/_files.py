@@ -57,6 +57,14 @@ def _guess_active():
     if h: S.active = h[0]
 
 
+def save_blend(path, overwrite=False, compress=False):
+    """Writes the document as a .blend that Blender 5.2 opens, and returns its path. A file that is there is only replaced with `overwrite`."""
+    from . import path as P
+    full = os.path.abspath(P.abspath(path)); full += '' if full.lower().endswith('.blend') else '.blend'; S.save_state(); d = S.doc.snapshot(); d.purge(list(S.fake_users), False)
+    for n in X.doc_save_blend(d, full, bool(overwrite), bool(compress)): print(f'xen3d: {os.path.basename(full)}: {n}', file=sys.stderr)
+    return full
+
+
 def save_file(path, copy=False, remap=True):
     """Returns the path of the .xen that was written."""
     from . import app, data, path as P

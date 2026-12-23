@@ -41,10 +41,11 @@ class Scene:
     @classmethod
     def open(cls, path: str) -> 'Scene': "A .xen or .blend file, without touching the open document."; d, notes = X.doc_open(os.fspath(path)); s = cls(d); s.notes = notes; d.update(); return s
     def save(self, path: str) -> str:
-        "Writes a .xen file; a .blend name gets its .xen beside it."
+        "Writes a .xen file; a .blend name gets its .xen beside it. `save_blend` writes a .blend itself."
         a, e = os.path.splitext(os.fspath(path)); p = a + '.xen' if e.lower().startswith('.blend') or not e else os.fspath(path)
         if os.path.splitext(p)[1].lower() != '.xen': raise Error(f"'{path}': scenes are saved as .xen; use xen3d.io.export for other formats")
         X.doc_save(self.doc, p); return p
+    def save_blend(self, path: str, overwrite: bool = False, compress: bool = False) -> list[str]: "Writes a .blend for Blender 5.2; an existing one is only replaced with overwrite=True. Returns what the file cannot hold."; return X.doc_save_blend(self.doc, os.fspath(path), overwrite, compress)
     def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; return Scene(self.doc.snapshot())
     def _w(self, h): from bpy._rna import wrap; return wrap(self.doc, h)
     @property

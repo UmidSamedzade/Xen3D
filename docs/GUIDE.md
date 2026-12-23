@@ -12,7 +12,7 @@ Warnings are worth reading: a clamped bevel, an uncertain boolean and a property
 
 ## Two ways to write a script
 **`bpy`**: scripts for Blender run as they are, with `xen run script.py` or Blender's own command line (`xen -b file.blend --python script.py -- args`).
-Saving `x.blend` writes `x.xen` beside it; a `.blend` is never changed.
+Saving `x.blend` writes `x.xen` beside it; `xen3d.save_blend(path)` or `xen convert x.xen x.blend` writes a real `.blend`, never over one that is there unless you say `overwrite=True` or `--force`.
 
 **`xen3d`**: functions that take values and return new ones. Metres, degrees, Z up.
 ```python

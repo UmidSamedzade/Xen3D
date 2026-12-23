@@ -32,6 +32,7 @@ xen-eval.workspace = true
 xen-sim = { workspace = true, optional = true }
 xen-fbx.workspace = true
 xen-blend.workspace = true
+xen-files.workspace = true
 xen-gpu.workspace = true
 xen-uv.workspace = true
 xen-modify.workspace = true

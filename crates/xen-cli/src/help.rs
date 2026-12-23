@@ -6,7 +6,7 @@ pub const MAIN: &str = "xen: headless 3D modelling for agents (a Blender replace
   xen sheet file [after] --ruler     many views on one contact sheet
   xen info file [--json]             objects, triangles, bounds, materials, bones
   xen check file [--json]            mesh and UV lint; exit code 1 on problems
-  xen convert in out                 .blend .xen .fbx .glb .gltf .obj .ply .stl
+  xen convert in out                 .blend .xen .fbx .glb .gltf .usd .abc .obj .ply .stl .3mf
   xen bake file --low L --high H     normal, AO and other maps
   xen view file                      a window for a person to look
   xen mcp                            Model Context Protocol server on stdio
@@ -23,7 +23,7 @@ pub fn command(name: &str) -> &'static str {
 xen run [FILE] --expr CODE
 
 Runs a Python script (bpy, bmesh, mathutils, xen3d, numpy) without Blender; output is live and the exit code is the script's.
-A .blend is never written: saving x.blend writes x.xen beside it.
+Saving x.blend writes x.xen beside it; xen3d.save_blend(path) or save_as_mainfile(..., overwrite=False) writes the .blend itself.
 
   xen run make_chair.py -- --seed 3
   xen run chair.xen --expr \"import bpy; print(len(bpy.data.objects))\"
@@ -59,9 +59,9 @@ self intersections, loose geometry, collapsed UVs; reports volume, area and UV c
   xen check game.glb --allow-open --json",
         "convert" => "xen convert INPUT OUTPUT [--force] [--objects A,B] [--frame N]
 
-Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .obj .ply .stl.
-Writing .blend drives an installed Blender in the background (meshes, materials with nodes, armatures, poses, actions,
-constraints, modifiers, lights, cameras). An existing .blend is never overwritten without --force.
+Reads .xen .blend .fbx .glb .gltf .usd .usda .usdc .usdz .abc .obj .ply .stl .3mf .svg .vdb;
+writes .xen .blend .fbx .glb .gltf .usd .usda .usdc .usdz .abc .obj .ply .stl .3mf .dxf.
+A .blend is written for Blender 5.2, without needing Blender. An existing .blend is never overwritten without --force.
 
   xen convert a.fbx b.obj
   xen convert rig.xen rig.blend",

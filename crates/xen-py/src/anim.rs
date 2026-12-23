@@ -102,8 +102,8 @@ pub fn set_field(d: &mut Document, id: Option<DataRef>, p: &Place, n: &str, v: &
     } Ok(true)
 }
 
-fn read<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let st = s.doc.get().read(); s.check(&st)?; f(&st.doc, s.id, &s.location()) }
-fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); let mut st = s.doc.get().write(); s.check(&st)?; f(&mut st.doc, s.id, &loc) }
+fn read<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); s.seen(|st| f(&st.doc, s.id, &loc)) }
+fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); s.acted(|st| f(&mut st.doc, s.id, &loc)) }
 fn at(l: &Loc) -> PyResult<At> { at_of(l).ok_or_else(|| PyTypeError::new_err("expected an F-Curve")) }
 
 /// The location of a curve, key or modifier as it is now, in the form `Struct` takes.
