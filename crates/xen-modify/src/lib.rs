@@ -7,11 +7,18 @@ pub mod copy;
 pub mod data;
 pub mod decimate;
 pub mod deform;
+pub mod fields;
 pub mod remesh;
 pub mod shade;
 pub mod shell;
 pub mod subsurf;
+pub mod texture;
+pub mod bound;
+pub mod ocean;
+pub mod skin;
+pub mod timed;
 pub mod util;
+pub mod volume;
 
 use std::sync::Arc;
 use xen_core::*;
@@ -28,6 +35,12 @@ pub trait ModCtx {
     fn document(&self) -> Option<&Document> { None }
     /// World matrix of the object being modified.
     fn own_matrix(&self) -> Mat4 { Mat4::IDENTITY }
+    /// Another object's grids. With `object_mesh`, which tells where it is.
+    fn object_volumes(&self, _id: Id<Object>) -> Result<Arc<Vec<VolumeGrid>>> { Err(XenError::unsupported("volumes here")) }
+    /// The frame, for what moves by itself.
+    fn frame(&self) -> f32 { self.document().map_or(1.0, |d| d.scene.frame) }
+    /// A pose bone's matrix in its armature's space.
+    fn bone_matrix(&self, _id: Id<Object>, _bone: &str) -> Option<Mat4> { None }
     /// The object's points before any modifier, for CORRECTIVE_SMOOTH's rest_source ORCO; None: the points it is given.
     fn original_positions(&self) -> Option<Vec<Vec3>> { None }
 }
@@ -42,12 +55,14 @@ pub fn bind(m: &Mesh, modifier: &mut Modifier, ctx: &dyn ModCtx) -> Result<()> {
         "CORRECTIVE_SMOOTH" => { p.set("rest_source", "BIND")?; p.set_raw(BIND_REST, flat(&m.positions)); p.set_raw("is_bind", true); }
         "SURFACE_DEFORM" => { let id = p.object("target").ok_or_else(|| XenError::invalid("SURFACE_DEFORM needs a target to bind to"))?; let (t, mat) = ctx.object_mesh(id)?; if t.faces_len() == 0 { return Err(XenError::invalid("the SURFACE_DEFORM target has no faces")); }
             let q: Vec<Vec3> = t.positions.iter().map(|x| mat.transform_point3(*x)).collect(); p.set_raw(BIND_REST, flat(&m.positions)); p.set_raw(BIND_TARGET, flat(&q)); p.set_raw("is_bound", true); }
+        "MESH_DEFORM" => { let id = p.object("object").ok_or_else(|| XenError::invalid("MESH_DEFORM needs a cage to bind to"))?; let (t, mat) = ctx.object_mesh(id)?; let q: Vec<Vec3> = t.positions.iter().map(|x| mat.transform_point3(*x)).collect(); p.set_raw(BIND_REST, flat(&m.positions)); p.set_raw(BIND_TARGET, flat(&q)); p.set_raw("is_bound", true); }
+        "LAPLACIANDEFORM" => { if p.str("vertex_group").is_empty() { return Err(XenError::invalid("LAPLACIANDEFORM needs a vertex group of anchors")); } p.set_raw(BIND_REST, flat(&m.positions)); p.set_raw("is_bind", true); }
         k => return Err(XenError::invalid(format!("a {k} modifier is not bound to anything"))),
     }
     Ok(())
 }
 
-pub const KINDS: &[&str] = &["ARRAY", "BEVEL", "DATA_TRANSFER", "DECIMATE", "EDGE_SPLIT", "MASK", "MIRROR", "NORMAL_EDIT", "UV_PROJECT", "UV_WARP", "VERTEX_WEIGHT_EDIT", "VERTEX_WEIGHT_MIX", "VERTEX_WEIGHT_PROXIMITY", "WEIGHTED_NORMAL", "CAST", "CORRECTIVE_SMOOTH", "CURVE", "DISPLACE", "LAPLACIANSMOOTH", "SHRINKWRAP", "REMESH", "SCREW", "SIMPLE_DEFORM", "SMOOTH", "SOLIDIFY", "SUBSURF", "SURFACE_DEFORM", "TRIANGULATE", "WELD", "WIREFRAME"];
+pub const KINDS: &[&str] = &["ARRAY", "BEVEL", "DATA_TRANSFER", "DECIMATE", "EDGE_SPLIT", "MASK", "MIRROR", "NORMAL_EDIT", "UV_PROJECT", "UV_WARP", "VERTEX_WEIGHT_EDIT", "VERTEX_WEIGHT_MIX", "VERTEX_WEIGHT_PROXIMITY", "WEIGHTED_NORMAL", "CAST", "LATTICE", "HOOK", "VOLUME_TO_MESH", "BUILD", "MESH_CACHE", "SKIN", "OCEAN", "MESH_DEFORM", "LAPLACIANDEFORM", "WARP", "WAVE", "CORRECTIVE_SMOOTH", "CURVE", "DISPLACE", "LAPLACIANSMOOTH", "SHRINKWRAP", "REMESH", "SCREW", "SIMPLE_DEFORM", "SMOOTH", "SOLIDIFY", "SUBSURF", "SURFACE_DEFORM", "TRIANGULATE", "WELD", "WIREFRAME"];
 /// True for every kind `apply` runs.
 pub fn supported(kind: &str) -> bool { KINDS.contains(&kind) }
 
@@ -76,6 +91,17 @@ pub fn apply(m: &Mesh, modifier: &Modifier, ctx: &dyn ModCtx) -> Result<Mesh> {
         "LAPLACIANSMOOTH" => deform::laplacian(m, p),
         "CORRECTIVE_SMOOTH" => deform::corrective_from(m, p, ctx),
         "SIMPLE_DEFORM" => deform::simple_deform(m, p, ctx),
+        "LATTICE" => fields::lattice(m, p, ctx),
+        "HOOK" => fields::hook(m, p, ctx),
+        "WARP" => fields::warp(m, p, ctx),
+        "WAVE" => fields::wave(m, p, ctx),
+        "MESH_DEFORM" => bound::mesh_deform(m, p, ctx),
+        "LAPLACIANDEFORM" => bound::laplacian_deform(m, p),
+        "OCEAN" => ocean::ocean(m, p, ctx),
+        "SKIN" => skin::skin(m, p),
+        "BUILD" => timed::build(m, p, ctx),
+        "MESH_CACHE" => timed::cache(m, p, ctx),
+        "VOLUME_TO_MESH" => volume::to_mesh(m, p, ctx),
         "CAST" => deform::cast(m, p, ctx),
         "DISPLACE" => deform::displace(m, p, ctx),
         "SHRINKWRAP" => deform::shrinkwrap(m, p, ctx),

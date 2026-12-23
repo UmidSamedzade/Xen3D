@@ -7,6 +7,7 @@ pub mod build;
 pub mod check;
 pub mod curve;
 pub mod edit;
+pub mod metaball;
 pub mod normals;
 pub mod ops;
 pub mod poly;

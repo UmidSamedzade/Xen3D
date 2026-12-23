@@ -196,13 +196,16 @@ class Depsgraph:
     @property
     def objects(self): d = self._eval_doc(); return [o for h in d.scene_objects() if (o := wrap(d, h)) and h not in S.hidden and not (o.hide_render if self._r else o.hide_viewport)]
     ids = property(lambda self: self.objects); updates = property(lambda self: [])
-    object_instances = property(lambda self: [Instance(o) for o in self.objects])
+    object_instances = property(lambda self: [Instance(self, *x) for x in X.shown(S.doc, self._r)] if any(o.instance_type != 'NONE' for o in S.scene().objects) else [Instance(self, o._h, None, (), 0.0) for o in self.objects])
     def id_eval_get(self, id): return id.evaluated_get(self)
     def id_type_updated(self, t): return True
     def debug_tag_update(self): pass
 class Instance:
-    is_instance = False; show_self = True; show_particles = False; parent = instance_object = particle_system = None; persistent_id = (0,) * 8; random_id = 0
-    def __init__(self, o): self.object = o; self.matrix_world = o.matrix_world.copy()
+    show_self = True; show_particles = False; particle_system = None; uv = orco = Vector((0, 0, 0)).freeze()
+    def __init__(self, dg, h, m, path, rnd):
+        self.object = wrap(S.evaluated(dg._r), h); self.is_instance = bool(path); self.matrix_world = Matrix((m[:4], m[4:8], m[8:12], m[12:])) if m else self.object.matrix_world.copy()
+        self.instance_object = self.object if path else None; self.parent = wrap(self.object._doc, path[-1][0]) if path else None; self._path = path; self.random_id = int(rnd * 4294967295) & 0xffffffff if path else 0
+        self.persistent_id = tuple([p[1] for p in reversed(path)] + [2147483647] * (8 - len(path)))[:8] if path else (0,) * 8
 def depsgraph(render=False): return Depsgraph(bool(render))
 
 

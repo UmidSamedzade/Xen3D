@@ -30,7 +30,7 @@ pub fn mirror(m: &mut Mesh, geom: &Geom, matrix: &Mat4, merge_dist: f32, axis: u
     Ok(g)
 }
 /// Hull triangles, indices into `p`, facing out. Exact, so flat and repeated points are safe.
-fn hull_tris(p: &[Vec3]) -> Result<Vec<[u32; 3]>> {
+pub fn hull_triangles(p: &[Vec3]) -> Result<Vec<[u32; 3]>> {
     let flat = || XenError::invalid("a convex hull needs 4 points that are not in one plane"); if p.iter().any(|p| !p.is_finite()) { return Err(XenError::invalid("a hull point is not finite")); }
     let k = |v: u32| { let p = p[v as usize].as_dvec3(); robust::Coord3D { x: p.x, y: p.y, z: p.z } }; let above = |t: [u32; 3], v: u32| -robust::orient3d(k(t[0]), k(t[1]), k(t[2]), k(v)); // over 0: in front of t
     let q = |v: u32| p[v as usize].as_dvec3(); let all = 0..p.len() as u32; let far = |f: &dyn Fn(u32) -> f64| all.clone().map(|v| (f(v), v)).fold((0.0, NONE), |a, b| if b.0 > a.0 { b } else { a }).1;
@@ -54,12 +54,12 @@ fn hull_tris(p: &[Vec3]) -> Result<Vec<[u32; 3]>> {
 }
 /// The convex hull of points, triangles facing out. Only the hull's own points stay, in their given order.
 pub fn hull(points: &[Vec3]) -> Result<Mesh> {
-    let t = hull_tris(points)?; let mut map = vec![NONE; points.len()]; for f in &t { for v in f { map[*v as usize] = 0; } } let mut p = vec![]; for (i, x) in map.iter_mut().enumerate() { if *x == 0 { *x = p.len() as u32; p.push(points[i]); } }
+    let t = hull_triangles(points)?; let mut map = vec![NONE; points.len()]; for f in &t { for v in f { map[*v as usize] = 0; } } let mut p = vec![]; for (i, x) in map.iter_mut().enumerate() { if *x == 0 { *x = p.len() as u32; p.push(points[i]); } }
     let mut m = Mesh { name: "Hull".into(), positions: p, face_offsets: (0..=t.len() as u32).map(|i| i * 3).collect(), corner_vert: t.into_iter().flatten().map(|v| map[v as usize]).collect(), ..Default::default() }; rebuild_edges(&mut m); Ok(m)
 }
 /// Adds the hull of the chosen vertices as triangles joined to them, except where the mesh already has that face. `hull` makes a mesh of its own.
 pub fn convex_hull(m: &mut Mesh, verts: Option<&[u32]>) -> Result<Geom> {
-    let ids: Vec<u32> = match verts { Some(v) => { flags(m.verts_len(), v, "vertex")?; let mut v = v.to_vec(); v.sort_unstable(); v.dedup(); v } None => (0..m.verts_len() as u32).collect() }; let p: Vec<Vec3> = ids.iter().map(|&v| m.positions[v as usize]).collect(); let t = hull_tris(&p)?;
+    let ids: Vec<u32> = match verts { Some(v) => { flags(m.verts_len(), v, "vertex")?; let mut v = v.to_vec(); v.sort_unstable(); v.dedup(); v } None => (0..m.verts_len() as u32).collect() }; let p: Vec<Vec3> = ids.iter().map(|&v| m.positions[v as usize]).collect(); let t = hull_triangles(&p)?;
     let key = |mut f: [u32; 3]| { f.sort_unstable(); f }; let have: std::collections::HashSet<[u32; 3]> = m.iter_faces().filter(|f| f.len() == 3).map(|f| key([f[0], f[1], f[2]])).collect();
     let src = std::mem::take(m); let mut b = Builder::with_edges(&src); for f in 0..src.faces_len() { b.keep_face(f); } let ne = src.edges_len() as u32; let mut out = Geom::default(); for f in t { let f = f.map(|v| ids[v as usize]); out.verts.extend(f); if !have.contains(&key(f)) { out.faces.push(b.face(NONE, f.map(|v| (v, NONE)))); } } out.verts.sort_unstable(); out.verts.dedup(); *m = b.finish(); out.edges = (ne..m.edges_len() as u32).collect(); Ok(out)
 }

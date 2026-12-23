@@ -24,7 +24,7 @@ impl Doc {
     pub fn from_document(doc: Document) -> Self { Self { state: RwLock::new(State { doc, world: HashMap::new(), pose: HashMap::new(), epoch: 0 }), writes: Default::default() } }
 }
 
-pub const KINDS: [&str; 13] = ["Object", "Mesh", "Material", "Image", "Light", "Camera", "World", "Armature", "Action", "Curve", "Collection", "NodeGroup", "Scene"];
+pub const KINDS: [&str; 14] = ["Object", "Mesh", "Material", "Image", "Light", "Camera", "World", "Armature", "Action", "Curve", "Collection", "NodeGroup", "Scene", "Block"];
 /// A datablock as a Python int: kind, generation, index.
 pub fn handle(r: DataRef) -> i64 {
     fn h<T>(k: i64, i: Id<T>) -> i64 { (k << 56) | ((i.generation as i64 & 0xff_ffff) << 32) | i.index as i64 }
@@ -93,7 +93,7 @@ pub fn action(d: &Document, id: Option<DataRef>) -> Option<&Action> { match id? 
 pub fn action_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut Action> { match id? { DataRef::Action(i) => d.actions.get_mut(i), _ => None } }
 fn curve(d: &Document, id: Option<DataRef>) -> Option<&Curve> { match id? { DataRef::Curve(i) => d.curves.get(i), _ => None } }
 fn curve_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut Curve> { match id? { DataRef::Curve(i) => d.curves.get_mut(i), _ => None } }
-fn shape<'a>(d: &'a Document, id: Option<DataRef>, n: &str) -> Option<(&'a ShapeKeys, usize)> { match id? { DataRef::Mesh(i) => { let k = d.meshes.get(i)?.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } _ => None } }
+fn shape<'a>(d: &'a Document, id: Option<DataRef>, n: &str) -> Option<(&'a ShapeKeys, usize)> { match id? { DataRef::Mesh(i) => { let k = d.meshes.get(i)?.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } DataRef::Block(i) => { let BlockData::Lattice(l) = &d.blocks.get(i)?.data else { return None }; let k = l.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } _ => None } }
 
 fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option<&'a PropBag> {
     match loc {
@@ -178,7 +178,7 @@ impl State {
     }
     fn set_world(&mut self, id: Id<Object>, m: Mat4) {
         let Some(o) = self.doc.objects.get(id) else { return };
-        let local = match self.parent_matrix(o) { Some(p) => (p * o.parent_inverse).inverse() * m, None => m };
+        let hung = o.parent.is_some() && o.parent_bone.is_none() && o.props.str("parent_type").starts_with("VERTEX"); let local = if hung { o.trs.matrix() * self.world_of(id).inverse() * m } else { match self.parent_matrix(o) { Some(p) => (p * o.parent_inverse).inverse() * m, None => m } };
         if let Some(o) = self.doc.objects.get_mut(id) { set_trs(&mut o.trs, &local); }
         self.world.insert(id, m);
     }
@@ -208,7 +208,7 @@ fn field(st: &State, id: Option<DataRef>, loc: &Loc, n: &str) -> Option<PropValu
                     let o = d.objects.get(i)?;
                     if let Some(v) = trs_get(&o.trs, n) { return Some(v); } if let Some(v) = n.strip_prefix("delta_").and_then(|n| trs_get(&o.delta, n)) { return Some(v); }
                     Some(match n {
-                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { "OBJECT" }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
+                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { match o.props.str("parent_type") { "" | "BONE" => "OBJECT", t => t } }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
                         "matrix_world" => mat_value(&st.world_of(i)), "matrix_local" => mat_value(&match st.parent_matrix(o) { Some(p) => p.inverse() * st.world_of(i), None => st.world_of(i) }),
                         "type" => s(match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Armature(_) => "ARMATURE", ObjectData::Curve(c) => match d.curves.get(c).map(|c| c.kind.as_str()) { Some("FONT") => "FONT", Some("HAIR") => "CURVES", Some("SURFACE") => "SURFACE", _ => "CURVE" }, ObjectData::Block(b) => match d.blocks.get(b).map(|b| b.kind.as_str()) { Some("MetaBall") => "META", Some("Volume") => "VOLUME", Some("PointCloud") => "POINTCLOUD", _ => "LATTICE" } }),
                         _ => return None,
@@ -331,7 +331,7 @@ fn set_field(st: &mut State, id: Option<DataRef>, loc: &Loc, n: &str, v: &PropVa
         Loc::DriverTarget(i, j, k) => { let x = anim_mut(d, id).and_then(|a| a.drivers.get_mut(*i)?.vars.get_mut(*j)?.targets.get_mut(*k)).ok_or_else(gone)?; match n { "id" => put!(x.id = v.as_ref()), "data_path" => put!(x.data_path = text(v)), "bone_target" => put!(x.bone = text(v)), "transform_type" => put!(x.transform_type = text(v)), "transform_space" => put!(x.transform_space = text(v)), "rotation_mode" => put!(x.rotation_mode = text(v)), _ => {} } }
         Loc::Spline(i) => { let x = curve_mut(d, id).and_then(|c| c.splines.get_mut(*i)).ok_or_else(gone)?; match n { "type" => put!(x.kind = text(v)), "use_cyclic_u" => put!(x.cyclic = flag(v)), "order_u" => put!(x.order = int(v) as u32), "use_endpoint_u" => put!(x.use_endpoint = flag(v)), "use_bezier_u" => put!(x.use_bezier = flag(v)), "resolution_u" => put!(x.resolution = int(v) as u32), "use_smooth" => put!(x.smooth = flag(v)), "material_index" => put!(x.material_index = int(v) as u32), _ => {} } }
         Loc::Point(i, j) => { let x = curve_mut(d, id).and_then(|c| c.splines.get_mut(*i)?.points.get_mut(*j)).ok_or_else(gone)?; match n { "co" => put!({ x.co = vec(v); if let Some(w) = v.as_floats().and_then(|f| f.get(3)) { x.w = *w as f32; } }), "handle_left" => put!(x.handle_left = vec(v)), "handle_right" => put!(x.handle_right = vec(v)), "handle_left_type" => put!(x.handle_left_type = text(v)), "handle_right_type" => put!(x.handle_right_type = text(v)), "weight" => put!(x.w = num(v)), "radius" => put!(x.radius = num(v)), "tilt" => put!(x.tilt = num(v)), _ => {} } }
-        Loc::ShapeKey(k) => { let Some(DataRef::Mesh(i)) = id else { return Err(gone()) }; let ks = d.mesh_mut(i).and_then(|m| m.shape_keys.as_mut()).ok_or_else(gone)?; let rel = ks.keys.iter().position(|x| Some(x.name.as_str()) == v.as_str()); let x = ks.keys.iter_mut().find(|x| &x.name == k).ok_or_else(gone)?; match n { "value" => put!(x.value = num(v).clamp(x.slider_min, x.slider_max)), "slider_min" => put!({ x.slider_min = num(v); x.value = x.value.max(x.slider_min); }), "slider_max" => put!({ x.slider_max = num(v); x.value = x.value.min(x.slider_max); }), "mute" => put!(x.mute = flag(v)), "vertex_group" => put!(x.vertex_group = text(v)), "relative_key" => put!(x.relative_to = rel.ok_or("no such shape key")?), _ => {} } }
+        Loc::ShapeKey(k) => { let ks = match id { Some(DataRef::Mesh(i)) => d.mesh_mut(i).and_then(|m| m.shape_keys.as_mut()), Some(DataRef::Block(i)) => match d.blocks.get_mut(i).map(|b| &mut b.data) { Some(BlockData::Lattice(l)) => l.shape_keys.as_mut(), _ => None }, _ => None }.ok_or_else(gone)?; let rel = ks.keys.iter().position(|x| Some(x.name.as_str()) == v.as_str()); let x = ks.keys.iter_mut().find(|x| &x.name == k).ok_or_else(gone)?; match n { "value" => put!(x.value = num(v).clamp(x.slider_min, x.slider_max)), "slider_min" => put!({ x.slider_min = num(v); x.value = x.value.max(x.slider_min); }), "slider_max" => put!({ x.slider_max = num(v); x.value = x.value.min(x.slider_max); }), "mute" => put!(x.mute = flag(v)), "vertex_group" => put!(x.vertex_group = text(v)), "relative_key" => put!(x.relative_to = rel.ok_or("no such shape key")?), _ => {} } }
         _ => {}
     }
     Ok(false)
@@ -599,4 +599,4 @@ fn remove(st: &mut State, r: DataRef) {
     }
 }
 /// The mesh a Struct points to, shared.
-pub fn shared_mesh(s: &Struct) -> PyResult<Arc<Mesh>> { let st = s.doc.get().read(); s.check(&st)?; match s.id { Some(DataRef::Mesh(i)) => st.doc.meshes.get(i).cloned().ok_or_else(|| PyReferenceError::new_err("the mesh has been removed")), _ => Err(PyTypeError::new_err("expected a mesh")) } }
+pub fn shared_mesh(s: &Struct) -> PyResult<Arc<Mesh>> { let st = s.doc.get().read(); s.check(&st)?; match s.id { Some(DataRef::Mesh(i)) => st.doc.meshes.get(i).cloned().ok_or_else(|| PyReferenceError::new_err("the mesh has been removed")), Some(DataRef::Block(i)) => st.doc.blocks.get(i).and_then(crate::blocks::as_mesh).ok_or_else(|| PyTypeError::new_err("expected a mesh")), _ => Err(PyTypeError::new_err("expected a mesh")) } }

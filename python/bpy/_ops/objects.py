@@ -10,7 +10,7 @@ def _leave():
         S.touch()
 @op('object.mode_set', 'ACTIVE')
 def _(mode='OBJECT', toggle=False):
-    o = _active(); ok = {'MESH': ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'), 'ARMATURE': ('OBJECT', 'EDIT', 'POSE'), 'CURVE': ('OBJECT', 'EDIT'), 'SURFACE': ('OBJECT', 'EDIT'), 'FONT': ('OBJECT', 'EDIT'), 'CURVES': ('OBJECT', 'EDIT', 'SCULPT_CURVES')}.get(o.type, ('OBJECT',))
+    o = _active(); ok = {'MESH': ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'), 'ARMATURE': ('OBJECT', 'EDIT', 'POSE'), 'CURVE': ('OBJECT', 'EDIT'), 'SURFACE': ('OBJECT', 'EDIT'), 'FONT': ('OBJECT', 'EDIT'), 'CURVES': ('OBJECT', 'EDIT', 'SCULPT_CURVES'), 'LATTICE': ('OBJECT', 'EDIT', 'WEIGHT_PAINT'), 'META': ('OBJECT', 'EDIT'), 'POINTCLOUD': ('OBJECT', 'EDIT')}.get(o.type, ('OBJECT',))
     if mode not in ok: raise TypeError(f'Converting py args to operator properties: enum "{mode}" not found in {ok}')
     if toggle and S.mode == mode: mode = 'OBJECT'
     if mode == S.mode: return DONE

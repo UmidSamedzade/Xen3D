@@ -82,7 +82,7 @@ pub use extrude::{extrude_discrete_faces, extrude_edge_only, extrude_face_region
 pub use inset::{inset_individual, inset_region};
 pub use orient::{recalc_face_normals, reverse_faces};
 pub use remove::{delete, duplicate, split, split_edges};
-pub use solid::{convex_hull, hull, mirror, symmetrize};
+pub use solid::{convex_hull, hull, hull_triangles, mirror, symmetrize};
 pub use subdiv::{connect_verts, poke, subdivide_edges};
 pub use tri::{join_triangles, triangulate};
 pub(crate) use weld::{root, union};

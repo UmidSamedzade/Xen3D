@@ -5,12 +5,12 @@ use xen_core::*;
 use xen_mesh::query::{Bvh, KdTree};
 
 /// The mesh with new positions; automatic normals follow, custom ones stay as they are.
-fn moved(m: &Mesh, p: Vec<Vec3>) -> Mesh { let mut o = m.clone(); o.positions = p; o.shape_keys = None; o }
-fn blend(m: &Mesh, w: &Option<Vec<f32>>, f: impl Fn(usize, Vec3, f32) -> Vec3 + Sync) -> Mesh {
+pub(crate) fn moved(m: &Mesh, p: Vec<Vec3>) -> Mesh { let mut o = m.clone(); o.positions = p; o.shape_keys = None; o }
+pub(crate) fn blend(m: &Mesh, w: &Option<Vec<f32>>, f: impl Fn(usize, Vec3, f32) -> Vec3 + Sync) -> Mesh {
     let p = m.positions.par_iter().enumerate().with_min_len(1024).map(|(i, &p)| { let w = w.as_ref().map_or(1.0, |w| w[i]); if w == 0.0 { p } else { f(i, p, w) } }).collect(); moved(m, p)
 }
 /// Matrix from this object's space to another object's.
-fn into_object(ctx: &dyn ModCtx, id: Id<Object>) -> Mat4 { ctx.object_matrix(id).inverse() * ctx.own_matrix() }
+pub(crate) fn into_object(ctx: &dyn ModCtx, id: Id<Object>) -> Mat4 { ctx.object_matrix(id).inverse() * ctx.own_matrix() }
 
 /// Each step moves a vertex toward the mean of its edges' middles.
 pub fn smooth(m: &Mesh, factor: f32, iterations: u32, axes: [bool; 3], w: &Option<Vec<f32>>) -> Mesh {
@@ -145,16 +145,19 @@ pub fn cast(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
     Ok(blend(m, &w, |i, old, k| { let c = q[i]; let l = far(c); if l < 1e-12 || radius > 0.0 && l > radius { return old; } let t = c * size / l; b.transform_point3(c + (t - c) * fac * k * ax * flat) }))
 }
 
-/// Moves points along an axis or their normals. Without a texture every point has full intensity.
+/// Moves points along an axis or their normals, by a texture or evenly.
 pub fn displace(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
-    if !matches!(p.get("texture"), None | Some(PropValue::None)) { return Err(XenError::unsupported("DISPLACE with a texture (textures are not part of the document)")); }
-    if p.str("direction") == "RGB_TO_XYZ" { return Ok(m.clone()); } let w = group_of(m, p); let d = p.f32("strength") * (1.0 - p.f32("mid_level")); let dir = p.str("direction"); let l = Mat3::from_mat4(ctx.own_matrix()).transpose(); let world = p.str("space") == "GLOBAL";
+    let tex = crate::fields::texture_values(m, p, ctx)?; let dir = p.str("direction"); let w = group_of(m, p); let (k, mid) = (p.f32("strength"), p.f32("mid_level")); let l = Mat3::from_mat4(ctx.own_matrix()).transpose(); let world = p.str("space") == "GLOBAL";
+    if dir == "RGB_TO_XYZ" {
+        // Without a texture white: every axis by the same.
+        return Ok(blend(m, &w, |i, v, w| { let c = tex.as_ref().map_or(Vec3::ONE, |t| if t[i].rgb { Vec3::from_slice(&t[i].color[..3]) } else { Vec3::splat(t[i].intensity) }); let d = (c - mid) * (k * w); v + if world { l * d } else { d } }));
+    }
     let n: Vec<Vec3> = match dir {
         "NORMAL" => m.vertex_normals(),
         "CUSTOM_NORMAL" => { let mut v = vec![Vec3::ZERO; m.verts_len()]; for (c, n) in m.corner_normals().into_iter().enumerate() { v[m.corner_vert[c] as usize] += n; } v.into_iter().map(|x| x.normalize_or_zero()).collect() }
         _ => { let a = match dir { "X" => Vec3::X, "Y" => Vec3::Y, _ => Vec3::Z }; let a = if world { l * a } else { a }; vec![a; m.verts_len()] }
     };
-    Ok(blend(m, &w, |i, v, k| v + n[i] * (d * k)))
+    Ok(blend(m, &w, |i, v, w| v + n[i] * ((tex.as_ref().map_or(1.0, |t| t[i].value()) - mid) * k * w)))
 }
 
 /// Moves points onto or near another object's surface.

@@ -7,6 +7,7 @@ pub mod expr;
 pub mod fcurve;
 pub mod graph;
 pub mod heat;
+pub mod sparse;
 mod ik;
 pub mod math;
 pub mod path;
