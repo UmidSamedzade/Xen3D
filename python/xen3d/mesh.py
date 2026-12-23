@@ -188,7 +188,7 @@ def _aligned(rings, cyclic):
         out.append(q); last = h or last
     if cyclic and last and (h := shape(out[0])) and turned(last, h) is not None: import warnings; warnings.warn('loft: the last ring meets the first one turned; the skin twists there. Start all rings on the same side', stacklevel=3)
     return out
-def _axis(axis, what):
+def _along_axis(axis, what):
     "An axis given as a letter or a direction."
     if not isinstance(axis, str): return axis
     if axis.upper() not in ('X', 'Y', 'Z'): raise Error(f"{what}: the axis '{axis}' is not X, Y, Z or a direction such as (0, 0, 1)")
@@ -199,7 +199,7 @@ def revolve(profile: Sequence[Sequence[Any]], *, wall: float | None = None, rim:
     a tube or shade), and the inside follows at that distance. Its rims come out round; `rim` above half the wall rolls them to a bead of that radius.
     With `wall` it is closed, faces outward and is shaded; without, the line should start and end on the axis to give a closed solid, or repeat its first
     point to give a ring; any other line gives an open surface, with a warning."""
-    axis = _axis(axis, 'revolve'); p = line(profile) if any(len(q) > 2 for q in profile) else np.asarray(profile, 'f8')
+    axis = _along_axis(axis, 'revolve'); p = line(profile) if any(len(q) > 2 for q in profile) else np.asarray(profile, 'f8')
     if wall is not None: p = _hollow(p, float(wall), rim)
     elif len(p) > 1 and np.linalg.norm(p[0] - p[-1]) > (eps := float(np.ptp(p, 0).max()) * 1e-6):
         off = [i for i in (0, -1) if abs(p[i, 0]) > eps]

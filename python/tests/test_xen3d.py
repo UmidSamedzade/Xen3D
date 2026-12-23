@@ -270,7 +270,13 @@ def test_guide_matches():
             if v == '...': assert p[n].default is inspect.Parameter.empty, (name, n)  # must be given, by name
             elif eq: assert eval(v) == p[n].default, (name, n, v, p[n].default)
             else: assert p[n].kind is not inspect.Parameter.KEYWORD_ONLY, (name, n, 'goes by name only')
-    assert seen > 30, seen; d = tempfile.mkdtemp()
+    organic = next(b for b in t.split('```')[1::2] if 'sdf.sphere(radius)' in b); solid = type(sdf.sphere(1))
+    for name, args in re.findall(r'(?<![\w])\.?(\w+)\(((?:[^()]|\([^()]*\))*)\)', organic.replace('sdf.', '')):
+        f = getattr(sdf, name, None) if name in ('sphere', 'box', 'cylinder', 'cone', 'torus', 'ellipsoid', 'capsule', 'extruded', 'revolved', 'from_mesh') else getattr(solid, name); p = inspect.signature(f).parameters; seen += 1
+        for n, v in re.findall(r'(?:^|, )([a-z_]+)=([^,()]+)', args): assert eval(v) == p[n].default, (name, n, v, p[n].default)
+        assert len([q for q in p.values() if q.default is q.empty and q.name != 'self']) <= len(re.sub(r'\([^()]*\)', '0', args).split(',')), (name, args)
+    assert seen > 45, seen; bracket = M.sheet(M.rounded_rect(.04, .12, .006), .002, holes=[(0, .04, .003)], edge=.0005, bends=[((0, 0), (1, 0), 90, .002)]); assert check(bracket, closed=True, uv=False) and bracket.size[2] > .05
+    d = tempfile.mkdtemp()
     for i, b in enumerate(re.findall(r'```python\n(.*?)```', t, re.S)):
         p = os.path.join(d, f'e{i}.py'); open(p, 'w', encoding='utf8').write(b); o = txt.StringIO()
         with contextlib.redirect_stdout(o): assert build.main([p, '--no-render', '--max-tris', '30000']) == 0, o.getvalue()
@@ -331,6 +337,13 @@ def test_holes_close_to_the_edge():
         if 2 * r + gap > h: continue
         c = M.circle(r, int(rng.choice([16, 24, 64]))) + [w / 2, r + gap]; d = np.roll(c, -1, 0); a = abs((c[:, 0] * d[:, 1] - c[:, 1] * d[:, 0]).sum() / 2)
         near(vol(M.extrude([(0, 0), (w, 0), (w, h), (0, h)], .02, holes=[c])) / ((w * h - a) * .02), 1, 1e-5)
+
+
+def test_no_name_twice():
+    "A second function of the same name replaces the first without a word."
+    import collections, glob, re
+    for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(M.__file__)), '*.py')):
+        c = collections.Counter(re.findall(r'^(?:def|class) (\w+)', open(p, encoding='utf8').read(), re.M)); assert max(c.values(), default=0) < 2, (p, [n for n, k in c.items() if k > 1])
 
 
 if __name__ == '__main__':

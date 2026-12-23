@@ -1,17 +1,22 @@
 """What `xen` starts Python with: `python xen_start.py [Blender's arguments]`, or `python xen_start.py -c CODE` / `-file FILE` for its own use.
 
 A package has `start.bin` here, made by tools/package.py: the compiled modules of the packages and of the runtime they came with, in one file,
-since opening a hundred small ones takes longer than running them. It is used only by the very Python that made it; without it all is as usual."""
+since opening a hundred small ones takes longer than running them. It is used only by the very Python that made it; without it all is as usual.
+A file under python/ that was changed since counts, not its copy in there."""
 import sys
 
 
 def _install():
     import marshal, sys  # its own: the names of this file are gone while a script runs
+    from _imp import source_hash
+    if sys.platform == 'win32': from nt import stat
+    else: from posix import stat
     here = __file__.replace('\\', '/').rpartition('/')[0]
     try:
         with open(here + '/start.bin', 'rb') as f:
             if f.readline().strip() != sys.version.encode(): return here
             data = f.read()
+        made = stat(here + '/start.bin').st_mtime + 3
     except OSError: return here
     table, start = marshal.loads(data[4:4 + int.from_bytes(data[:4], 'little')]), 4 + int.from_bytes(data[:4], 'little'); root = here.rpartition('/')[0] + '/'
     from _frozen_importlib import ModuleSpec
@@ -30,7 +35,14 @@ def _install():
         def find_spec(name, path=None, target=None):
             e = table.get(name)
             if e is None: return None
-            rel, package, pos, n = e; full = (root + rel).replace('/', '\\') if sys.platform == 'win32' else root + rel
+            rel, package, pos, n, size, mark = e; full = (root + rel).replace('/', '\\') if sys.platform == 'win32' else root + rel
+            if mark:
+                try:
+                    t = stat(full)
+                    if t.st_size != size or t.st_mtime > made:
+                        with open(full, 'rb') as f:
+                            if source_hash(1, f.read()) != mark: return None
+                except OSError: return None
             s = ModuleSpec(name, Loader(full, pos, n), origin=full, is_package=package); s.has_location = True
             if package: s.submodule_search_locations.append(full[:-12])
             return s

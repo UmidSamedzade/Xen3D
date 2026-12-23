@@ -22,9 +22,9 @@ def tree(a, b, out=(), keep=lambda p: True):
 
 
 BUNDLE = r'''
-import sys, os, marshal, importlib.util, io, contextlib
+import sys, os, marshal, _imp, importlib.util, io, contextlib
 dest, root = sys.argv[1:]
-import bpy, bmesh, mathutils, xen3d.runner, xen3d.session, xen3d.mesh, xen3d.uv, xen3d.scene, xen3d.render, xen3d.io, xen3d.checks, xen3d.sdf, xen3d.bake, numpy, traceback, json, re, random, math, tempfile, collections, dataclasses, pathlib, glob, argparse, subprocess, time
+import bpy, bmesh, mathutils, xen3d.runner, xen3d.session, xen3d.mesh, xen3d.uv, xen3d.scene, xen3d.render, xen3d.io, xen3d.checks, xen3d.sdf, xen3d.bake, xen3d.build, xen3d.review, xen3d._sheet, numpy, traceback, json, re, random, math, tempfile, collections, dataclasses, pathlib, glob, argparse, subprocess, time
 import numpy.linalg, numpy.random, importlib.readers
 from bpy._ops import FILES
 for f in FILES: __import__('bpy._ops.' + f)
@@ -34,8 +34,9 @@ for name, m in sorted(sys.modules.items()):
     if name == '__main__' or not p or not p.endswith('.py') or not os.path.abspath(p).lower().startswith(root.lower()): continue
     rel = os.path.relpath(p, root).replace('\\', '/')
     # Names of files in tracebacks are from the package's folder, not from where it was made.
-    with open(p, 'rb') as f: b = marshal.dumps(compile(f.read(), rel, 'exec', dont_inherit=True, optimize=0))
-    table[m.__spec__.name] = (rel, hasattr(m, '__path__'), at, len(b)); blob.append(b); at += len(b)
+    with open(p, 'rb') as f: text = f.read()
+    b = marshal.dumps(compile(text, rel, 'exec', dont_inherit=True, optimize=0))
+    table[m.__spec__.name] = (rel, hasattr(m, '__path__'), at, len(b), len(text), _imp.source_hash(1, text) if rel.startswith('python/') else None); blob.append(b); at += len(b)
 t = marshal.dumps(table)
 with open(dest, 'wb') as f: f.write(sys.version.encode() + b'\n' + len(t).to_bytes(4, 'little') + t + b''.join(blob))
 print(len(table), 'modules in start.bin,', round((at + len(t)) / 1e6, 1), 'MB')

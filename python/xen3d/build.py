@@ -207,7 +207,7 @@ def main(argv: list[str]) -> int:
             elif name == '--size': k['size'] = tuple(int(x) for x in need().split('x')); k['size'][1]
             elif name == '--spp': k['samples'] = int(need())
             elif name == '--timeout': k['timeout'] = float(need())
-            elif name == '--open': k['closed'] = False
+            elif name in ('--open', '--allow-open'): k['closed'] = False
             elif name == '--no-render': k['final'] = False
             elif a.startswith('-'): raise Error(f"no option '{a}'")
             else: files.append(a)

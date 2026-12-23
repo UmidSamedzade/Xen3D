@@ -53,34 +53,45 @@ radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in
 m.outline(points, size=None)                                       closed 2D outline for plate, shell, extrude; size=(w, d) makes it measure exactly that
 m.rounded_rect(width, height, radius)   m.circle(radius)           ready outlines about the origin
 m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well
-m.shell(outline, height, wall, radius=0, rim=None, side=None)      thin-walled tray, tin, housing on z = 0, open at the top; radius: bottom edge; rim: bead;
-                                                                   side=[(outwards, height), ...]: slanted walls, a flange
+m.sheet(outline, thickness, holes=(), edge=0, bends=())            bent sheet metal from its flat pattern; hole: (x, y, r) or an outline; edge: rounds the rims;
+                                                                   bend: (point, direction, angle, inner radius[, length of the line]); + folds up
+m.shell(outline, height, wall, radius=0, rim=None, side=None, dome=0)      thin-walled tray, tin, housing on z = 0, open at the top; height: number or f(x, y); radius:
+                                                                   bottom edge; rim: bead; side=[(outwards, height), ...]: slanted walls, a flange; dome: bulge
 m.revolve(profile, wall=None, rim=None, angle=360)                  (radius, height) points turned about Z: a solid from axis to axis, or with wall=
                                                                    a vessel whose outside is the line from the axis (or a rim) to the rim
 m.tube(points, radius=None, profile=None, rounding=0, closed=False, up=None)     bent bar, pipe, wire along (x, y, z[, bend radius or "~"]) points; radius: number or
                                                                    list along it; profile: closed outline instead of the circle, its y axis kept to `up`
 m.bar(start, end, radius, rounding=0, start_plane=None, end_plane=None, start_in=None, end_in=None, depth=None)      straight; radius: number, list along it or
                                                                    f(0..1); start_in/end_in=mesh: that end stops inside it; start_plane=(0, 0, 1): stands flat
-m.box(size, center=(0, 0, 0))  m.cylinder(radius, height, radius_top=None)  m.sphere(radius)  m.torus(major, minor)      centred on the origin
+m.box(size)  m.cylinder(radius, height, radius_top=None)  m.sphere(radius)  m.torus(major, minor)      each centred on center=(0, 0, 0)
 m.extrude(outline, height, holes=())  m.loft(rings)  m.sweep(profile, path, scale=None, twist=0, up=None)  m.from_arrays(verts, faces)
-m.fuse(a, *others, radius=...)                                     one skin with a soft fillet of that radius wherever they meet, however small the faces
-m.cut(a, *others)  m.union(a, *others)  m.intersect(a, *others)    exact solids
+m.fuse(a, *others, radius=...)                                     one skin with a soft fillet of that radius where they meet, for tubes, bars and round or
+                                                                   flat bodies; not where the fillet would run over a rim: there blend sdf shapes
+m.cut(a, *others)  m.union(a, *others)  m.intersect(a, *others)    exact solids; a part that misses is warned about
 m.drill(mesh, points, radius, direction=(0, 0, -1), depth=None, sink=None)       round holes from points on the surface; sink: radius of the countersink
 m.bevel(mesh, which, width, segments=2)      which = m.edges_where(mesh, angle=30):    rounds the sharp edges of boxes and extrusions; edges_where also takes inside=(lo, hi), concave=,
-                                                                   direction=; "xen_cut_edge" instead of it is the seam that cut and union leave
+                                                                   direction=; "xen_cut_edge" instead of it: all seams that cut and union have left. A width that
+                                                                   does not fit is narrowed evenly, with a warning that tells the one that does
 m.transform(mesh, move=(0, 0, 0), rotate=(0, 0, 0), scale=1)       about the origin: scale, turn, move
 m.place(what, origin, z=(0, 0, 1), x=None)                         a part modelled upright at the origin, to a place and direction; `what`: mesh or list
 m.turn(what, angle, axis=(0, 0, 1), about=(0, 0, 0))               mesh or list turned about an axis anywhere: a lid on its hinge
-m.stand(what, bend=None, lean=0)                                  a plate upright (y becomes height), curved in plan with radius `bend`, leaning back; with
-                                                                   [(x, height), ...] instead of the plate: where these points went, to aim bars at
+m.stand(what, bend=None, lean=0, of=None)                          a plate upright (y becomes height), curved in plan with radius `bend`, leaning back; with
+                                                                   [(x, height), ...] instead of the plate: where these points went, to aim bars at (of=the flat plate)
 m.along(a, b, t=None, x=None, y=None, z=None)                      point of a line at a fraction, or where it reaches an x, y or z
-m.array(mesh, count, step)  m.radial(mesh, count, axis="Z")  m.mirror(mesh, axis="X")  m.join(meshes)  m.deform(mesh, fn)      fn: (n, 3) array to (n, 3) array
+m.array(mesh, count, step)  m.radial(mesh, count, axis="Z")  m.join(meshes)  m.deform(mesh, fn)      fn: (n, 3) array to (n, 3) array
+m.mirror(mesh, axis="X")                                           the mesh AND its mirror image as one; the image alone: transform(mesh, scale=(-1, 1, 1))
 m.smooth(mesh, angle=35)                                           shading; only needed after cut, union, bevel, box, extrude and loft
 s = x.Scene(max_tris=None)  s.add(name, mesh, materials=[...])  s.mesh(name)  s.report()  s.save("a.xen")  x.export(s, "a.glb")  x.Scene.open("any.glb")
 x.Material(name, "#rrggbb", roughness=.5, metallic=0, emission=None, emission_strength=1, transmission=0, coat=0, bump=0, bump_scale=50, texture=None)
 ```
-Organic forms that melt together: `from xen3d import sdf`; `sdf.sphere(.1).move((0, 0, .1)).blend(sdf.capsule(a, b, .02), .03).mesh(voxel=.004)`; also `box(size, round)`,
-`cylinder(radius, height, round)`, `cone(bottom, top, height)`, `torus(major, minor)`, `ellipsoid(radii)`, `-` cuts, `.shell(wall)`, `.mirror("X")`.
+An L bracket with one hole: `m.sheet(m.rounded_rect(.04, .12, .006), .002, holes=[(0, .04, .003)], edge=.0005, bends=[((0, 0), (1, 0), 90, .002)])`
+
+Organic forms that melt together, `from xen3d import sdf`: `sdf.sphere(.1).blend(sdf.capsule((0, 0, 0), (.2, 0, .1), .02), .03).mesh()` gives a mesh, as fine as the limit allows.
+```
+sdf.sphere(radius) box(size, round=0) cylinder(radius, height, round=0) cone(bottom, top, height) torus(major, minor) ellipsoid(radii) capsule(a, b, radius)
+sdf.extruded(outlines, height, round=0) revolved(profile) from_mesh(mesh)      a | b   a - b   a & b   .blend(b, radius)  .carve(b, radius)  .move(v)
+.rotate((x, y, z))  .scale(s)  .grow(d)  .shell(thickness)  .mirror("X")  .mesh(voxel=None, sharp=None)      sharp=True keeps hard creases
+```
 
 ## Reading the verdict
 - `joints: Leg - Seat 12.0 mm deep` is a part that enters another; `touching` meets it face to face; `and out again` pierces it; `floats free` touches nothing.
