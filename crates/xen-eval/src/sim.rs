@@ -96,6 +96,7 @@ fn begin(f: &Frame, o: &Object, m: &Modifier, now: &Made, own: Mat4) -> Result<L
     })
 }
 pub(crate) fn gravity(d: &Document, weights: &PropBag) -> Vec3 { let s = d.scene.get("Scene"); if !s.bool("use_gravity") { return Vec3::ZERO; } Vec3::from_array(s.floats("gravity")) * weights.f32("gravity") * weights.f32("all").min(1.0) }
+#[allow(clippy::too_many_arguments)]
 fn go(f: &Frame, o: &Object, m: &Modifier, t: &mut Track, to: &[Vec3], hit: &[Surface], mesh: &Mesh, push: &[Field]) -> Result<()> {
     use rayon::prelude::*; let w = weights(&f.doc, o, m); let r = f.doc.scene.get("RenderSettings"); let fps = (r.f32("fps") / r.f32("fps_base").max(1e-6)).max(1e-3); let g = gravity(&f.doc, &w); let who = Who { time: f.frame() / fps, ..Default::default() };
     match &mut t.live {
