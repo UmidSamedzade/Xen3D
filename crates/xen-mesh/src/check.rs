@@ -17,14 +17,27 @@ pub struct LintReport {
     pub self_intersections: usize, pub self_intersections_at: Vec<[u32; 2]>,
     pub loose_verts: usize, pub loose_edges: usize, pub islands: usize, pub closed: bool,
     pub volume: f64, pub area: f64, pub bounds: Option<[[f32; 3]; 2]>,
-    /// Smallest angle of any triangle, in degrees; `thin_tris` are under 3. Long strips that bend, as on a rod, are thin and harmless; `sliver_tris` (under 1) are not: they lie flat or have a blunt corner, and shade, unwrap and deform badly.
+    /// Smallest angle of any triangle, in degrees; `thin_tris` are under 3. Long strips that bend, as on a rod, are thin and harmless. `sliver_tris` are not: needles under 0.5 in a flat face, or under 1 with a blunt corner, shade, unwrap and deform badly.
     pub thinnest_angle: Option<f32>, pub thin_tris: usize, pub sliver_tris: usize, pub sliver_faces_at: Vec<u32>,
+    /// Vertices that a file format doubled at hard edges and UV seams, and the sharpest such edge in degrees (`lint_split`).
+    pub split_verts: usize, pub sharpest_split: Option<f32>,
     /// Not wrong, but worth a look; they do not fail a check.
     pub warnings: Vec<String>,
     /// Plain sentences, worst first; empty: clean.
     pub problems: Vec<String>,
 }
 fn pick(it: impl Iterator<Item = bool>) -> (usize, Vec<u32>) { let (mut n, mut l) = (0, vec![]); for (i, b) in it.enumerate() { if b { n += 1; if l.len() < SHOW { l.push(i as u32); } } } (n, l) }
+/// As `lint`, for a mesh out of a game format. These store a vertex once for each normal and UV that it has, so a closed solid arrives open at every hard
+/// edge: vertices in one place count as one, and the report says how many were doubled.
+pub fn lint_split(m: &Mesh) -> LintReport {
+    let r = lint(m); if r.open_edges == 0 { return r; }
+    let size = m.bounds().map(|(a, b)| (b - a).max_element()).unwrap_or(0.0); let d = size * 1e-6; let mut w = m.clone();
+    let split_verts = match ops::remove_doubles(&mut w, None, d) { Ok(n) if n > 0 => n, _ => return r };
+    let mut q = lint(&w); if q.open_edges >= r.open_edges { return r; }
+    let to = ops::find_doubles(m, None, d); let face = m.corner_faces(); let normals = m.face_normals(); let mut sides: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut sharpest = 0f32;
+    for (e, (c, n)) in m.edges.iter().zip(m.edge_corners()) { if n != 1 { continue; } let (a, b) = (to[e[0] as usize], to[e[1] as usize]); let f = face[c[0] as usize]; if let Some(g) = sides.insert((a.min(b), a.max(b)), f) { sharpest = sharpest.max(normals[f as usize].angle_between(normals[g as usize]).to_degrees()); } }
+    q.split_verts = split_verts; q.sharpest_split = Some(sharpest); q
+}
 /// Corners of a triangle or quad in degrees.
 fn corners(p: &[glam::DVec3]) -> impl Iterator<Item = f64> + '_ { let n = p.len(); (0..n).map(move |i| { let (a, b) = (p[(i + n - 1) % n] - p[i], p[(i + 1) % n] - p[i]); a.cross(b).length().atan2(a.dot(b)).to_degrees() }) }
 /// Finds thin triangles and tells slivers from the long strips of rods, bevels and poles.
@@ -42,11 +55,12 @@ fn thin(m: &Mesh, ec: &[([u32; 2], u32)], face: &[u32], r: &mut LintReport) {
         // Its two long edges, and whether the surface bends at one of them.
         let own = normal(f as u32); let size = pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
         let bends = [f as u32, other].iter().any(|&g| m.face(g as usize).any(|c| { let e = m.edges[m.corner_edge[c] as usize]; m.positions[e[0] as usize].as_dvec3().distance(m.positions[e[1] as usize].as_dvec3()) > size * 0.5 && beside(c).is_some_and(|b| { let h = face[b as usize]; h != f as u32 && h != other && normal(h).angle_between(own).to_degrees() > 0.2 }) }));
-        Some((least, t.face, blunt || !bends))
+        // A quad strip that bends is as it should be, however skewed; one in a flat face is worth a word when it is a needle.
+        Some((least, t.face, if bends { blunt && n == 3 } else { least < 0.5 || blunt }))
     }).collect();
     r.thinnest_angle = found.iter().map(|x| x.0).min_by(f64::total_cmp).map(|x| x as f32); r.thin_tris = found.iter().filter(|x| x.0 < 3.0).count(); r.sliver_tris = found.iter().filter(|x| x.2).count();
     let mut l: Vec<(f64, u32)> = found.iter().filter(|x| x.2).map(|x| (x.0, x.1)).collect(); l.sort_by(|a, b| a.0.total_cmp(&b.0)); let worst = l.first().map(|x| x.0).unwrap_or(0.0); let mut l: Vec<u32> = l.into_iter().map(|x| x.1).collect(); let mut had = std::collections::HashSet::new(); l.retain(|f| had.insert(*f)); l.truncate(SHOW); r.sliver_faces_at = l;
-    if r.sliver_tris > 0 { r.warnings.push(format!("{} sliver triangle{}, the thinnest {worst:.2} degrees, first in face {}: they shade, unwrap and bend badly; give flat faces even quads (xen3d.mesh.plate) or fewer points on their outline", r.sliver_tris, if r.sliver_tris == 1 { "" } else { "s" }, r.sliver_faces_at[0])); }
+    if r.sliver_tris > 0 { r.warnings.push(format!("{} sliver triangle{}, the thinnest {worst:.2} degrees, first in face {}: harmless in a face that stays flat, bad for bending, smooth shading and UVs; xen3d.mesh.plate makes even faces", r.sliver_tris, if r.sliver_tris == 1 { "" } else { "s" }, r.sliver_faces_at[0])); }
 }
 pub fn lint(m: &Mesh) -> LintReport {
     let mut r = LintReport { verts: m.verts_len(), edges: m.edges_len(), faces: m.faces_len(), tris: m.corners_len().saturating_sub(2 * m.faces_len()), ngons: m.iter_faces().filter(|f| f.len() > 4).count(), ..Default::default() };

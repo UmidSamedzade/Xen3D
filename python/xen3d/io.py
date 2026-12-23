@@ -14,11 +14,11 @@ _NEW = {'usd', 'abc', 'svg', 'vdb', '3mf', 'dxf'}
 
 
 def load(path: str, scene: Scene | None = None, **options: Any) -> list[Any]:
-    """Imports a file into `scene` (a new one if None; reach it through `objects[0].id_data` or pass your own) and returns the new objects.
+    """Imports a file into `scene` and returns the list of new objects. For a file as a scene of its own use `Scene.open(path)`.
     Options carry the names of Blender's importers (global_scale, forward_axis ...)."""
     e = os.path.splitext(path)[1].lower()
-    if e not in _IN: raise Error(f"'{path}': cannot import '{e}'; use {', '.join(_IN)}, or Scene.open for .blend and .xen")
-    s = scene or Scene(); r = (X.format_import if _IN[e] in _NEW else X.import_file)(s.doc, _IN[e], os.path.abspath(path), options); s.doc.update(); return [s._w(h) for h in r]
+    if e not in _IN: raise Error(f"'{path}': cannot import '{e}'; use {', '.join(_IN)}; Scene.open reads these and .blend and .xen")
+    s = scene or Scene(); r = (X.format_import if _IN[e] in _NEW else X.import_file)(s.doc, _IN[e], os.path.abspath(path), options); s.split = True; s.doc.update(); return [s._w(h) for h in r]
 def read_mesh(path: str, **options: Any) -> _m.Mesh: "All geometry of a file as one mesh in world space."; s = Scene(); o = [x for x in load(path, s, **options) if x.type == 'MESH']; return _m.join(s.mesh(x, world=True) for x in o)
 def export(what: Scene | _m.Mesh, path: str, objects: Iterable[Any] | None = None, **options: Any) -> str:
     """Writes a scene, some of its objects, or one mesh. Options carry the names of Blender's exporters."""

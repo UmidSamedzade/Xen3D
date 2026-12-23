@@ -6,7 +6,8 @@ For agents and people writing scripts. `xen <command> --help` has examples for e
 1. Write a script; `xen run make.py -- out`. Python errors and exit codes come through unchanged.
 2. `xen check part.xen` for open edges, inverted or crossing faces, bad UVs. Exit code 1 means there is a problem, and each comes with a next step.
 3. `xen sheet part.xen --out sheet.png`, and **look at the picture**. Numbers miss shading faults. `xen sheet old.xen new.xen` shows before and after.
-4. `xen render part.xen --out part.png`, then `xen convert part.xen part.glb`.
+4. `xen review part.glb --ref photo.jpg --max-tris 20000` puts all of that, the joints and the reference side by side into one picture and one text; `print(s.report())` gives the text in a script.
+5. `xen render part.xen --out part.png`, then `xen convert part.xen part.glb`.
 
 Warnings are worth reading: a clamped bevel, an uncertain boolean and a property that is stored but not used are reported, not hidden.
 
@@ -57,3 +58,16 @@ x.export(s, "part.glb")
 claude mcp add xen3d -- D:/path/to/Xen3D/bin/xen.exe mcp
 ```
 Tools: `run_python`, `scene_info`, `check_mesh`, `render_views`, `contact_sheet`, `open_file`, `import_file`, `export_file`, `undo`, `reset`, `docs`.
+
+## Parts that fit
+```python
+import xen3d as x
+from xen3d import mesh as m
+
+seat = m.transform(m.plate(m.outline([(-.2, -.2, .05), (0, -.21, "~"), (.2, -.2, .05), (.2, .2, .05), (-.2, .2, .05)], size=(.4, .4)), .03, .006), move=(0, 0, .45))
+post = m.bar((.12, -.12, 0), (.12, -.12, .46), (.012, .016), start_plane=(0, 0, 1), end_in=seat)
+s = x.Scene(); s.add("Seat", seat); s.add("Post", post)
+print(s.report(max_tris=5000))
+```
+`outline` gives exact sizes, a radius per corner and smoothly passed points (`"~"`); `stand` puts a plate upright, bent and leaning, with its height kept; `along` finds a point on a line;
+`start_in`/`end_in` let a bar end inside another part. The report lists sizes, joints with their depth, and parts that float or come out on the other side.

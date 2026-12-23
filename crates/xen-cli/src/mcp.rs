@@ -31,6 +31,8 @@ struct Server {
     worker: Option<Worker>,
     /// The worker's copy differs from `doc`.
     stale: bool,
+    /// Something came from a format that doubles vertices at hard edges.
+    split: bool,
     dir: PathBuf,
 }
 
@@ -129,15 +131,17 @@ impl Server {
                 text(if a["json"] == json!(true) { j.to_string() } else { info::scene_text(&j) })
             }
             "check_mesh" => {
-                let opt = info::CheckOptions { allow_open: a["allow_open"] == json!(true), skip_uv: false, raw: false, object: a["object"].as_str().map(String::from), frame: None };
+                let opt = info::CheckOptions { allow_open: a["allow_open"] == json!(true), skip_uv: false, raw: false, object: a["object"].as_str().map(String::from), frame: None, split: self.split };
                 let (j, _) = info::check(&self.doc, &opt)?;
                 text(info::check_text(&j))
             }
             "render_views" => self.render_views(a),
             "contact_sheet" => self.contact_sheet(a),
             "open_file" => {
-                let (doc, notes) = load::open_noted(Path::new(&need("path")?))?;
+                let path = need("path")?;
+                let (doc, notes) = load::open_noted(Path::new(&path))?;
                 self.replace(doc);
+                self.split = load::doubles_vertices(Path::new(&path));
                 text(format!("{}{}", notes.iter().map(|n| format!("note: {n}\n")).collect::<String>(), self.summary()))
             }
             "import_file" => {
@@ -146,6 +150,7 @@ impl Server {
                 let mut doc = self.doc.clone();
                 let new = load::import_into(&mut doc, Path::new(&path))?;
                 load::load_images(&mut doc);
+                self.split = true;
                 let names: Vec<String> = new.iter().filter_map(|&i| doc.objects.get(i)).map(|o| o.name.clone()).collect();
                 self.replace(doc);
                 text(format!("imported: {}", names.join(", ")))
@@ -354,7 +359,7 @@ pub fn command(mut a: Args) -> Res {
     let file = a.value("--file")?;
     if !a.finish()?.is_empty() { return Err(Fail::usage("usage: xen mcp [--file scene.xen]")); }
     let doc = match file { Some(f) => load::open(Path::new(&f))?, None => Document::new() };
-    let mut server = Server { doc, history: vec![], worker: None, stale: true, dir: convert::temp_dir("mcp")? };
+    let mut server = Server { doc, history: vec![], worker: None, stale: true, split: false, dir: convert::temp_dir("mcp")? };
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line?;

@@ -18,10 +18,13 @@ _ORBITS = {'hero': (-35, 25), 'hero2': (145, 25), 'low': (-35, -20), 'left34': (
 
 
 def _view(s, v):
-    if isinstance(v, Mapping): return dict(v)
+    if isinstance(v, Mapping):
+        if 'eye' in v: return {'matrix': look_at(v['eye'], v['target']).tolist(), 'size': float(v.get('fov', 40))}
+        return dict(v)
     if isinstance(v, tuple): return {'azimuth': float(v[0]), 'elevation': float(v[1])}
     if v in AXES: return {'axis': v}
     if v in _ORBITS: a, e = _ORBITS[v]; return {'azimuth': float(a), 'elevation': float(e), 'ortho': v == 'iso'}
+    if v.startswith('orbit:'): a, e = v[6:].split(':'); return {'azimuth': float(a), 'elevation': float(e)}
     if v == 'camera': return {}
     o = s.objects.get(v)
     if o is None or o.type != 'CAMERA': raise Error(f"view '{v}' is not a camera of the scene nor one of: camera, {', '.join((*AXES, *_ORBITS))}, (azimuth, elevation) or a dict")
@@ -39,7 +42,7 @@ def save(path: str, picture: np.ndarray, quality: int = 90) -> str:
 
 def preview(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), style: str = 'material', overlays: Sequence[str] = (), only: Iterable[Any] = (), frame: Iterable[Any] = (), zoom: float = 1.0, **options: Any) -> list[np.ndarray]:
     """One raster picture a view. Views: front back right left top bottom (orthographic), hero hero2 low iso, 'camera', a camera's name,
-    (azimuth, elevation) in degrees, or {'matrix': 4 x 4, 'size': degrees}. Styles: material solid clay metal zebra wire normals orientation uv
+    (azimuth, elevation) in degrees, {'eye': point, 'target': point, 'fov': degrees} or {'matrix': 4 x 4, 'size': degrees}. Styles: material solid clay metal zebra wire normals orientation uv
     albedo id material_id depth. Overlays: wire sharp seam open axes grid ruler bounds names. `only` draws just these objects, `frame` fills the
     picture with these. Options: supersample cavity outline xray background line_width show_hidden bounds."""
     s = _as_scene(scene); s.doc.update(); h = lambda l: [s._o(o)._h for o in l]; r = X.preview(s.doc, [_view(s, v) for v in views], dict(width=size[0], height=size[1], style=style, overlays=list(overlays), only=h(only), frame=h(frame), zoom=float(zoom), **options)); return [a[::-1] for a in r]
@@ -62,10 +65,24 @@ def compare(before: Scene | _m.Mesh, after: Scene | _m.Mesh, path: str | None = 
 def difference(a: np.ndarray, b: np.ndarray) -> dict[str, float]: "Mean and largest difference of two pictures (0 to 255) and the changed part."; d = np.abs(np.asarray(a, 'i2')[..., :3] - np.asarray(b, 'i2')[..., :3]); return {'mean': float(d.mean()), 'max': float(d.max()), 'changed': float((d.max(2) > 2).mean())}
 
 
+def _suited(s):
+    "As in crates/xen-cli/src/view_math.rs."
+    l = {}
+    for o in s.objects.values():
+        if o.type != 'MESH' or o.hide_render: continue
+        m = [x.material for x in o.material_slots if x.material]
+        if not m: return .2
+        for x in m:
+            b = next((n for n in x.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if x.node_tree else None
+            if b is None: continue
+            if b.inputs['Base Color'].is_linked: return .2
+            c = b.inputs['Base Color'].default_value; l[x.name] = c[0] * .2126 + c[1] * .7152 + c[2] * .0722
+    return .75 if l and sum(l.values()) / len(l) < .35 else .2
 BACKDROPS = {'light': 1.0, 'grey': 0.2, 'dark': 0.03}
-def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, backdrop: str | float = 'grey') -> Scene:
+def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, backdrop: str | float | None = None) -> Scene:
     """A copy of the scene with studio lighting: a key, a fill and a rim sun, a soft sky and a floor that takes the shadow and runs into the backdrop
-    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1; the light on the subject stays the same."""
+    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1, by itself grey behind light objects and light behind dark ones; the light on the subject stays the same."""
+    if backdrop is None: backdrop = _suited(scene)
     b = BACKDROPS.get(backdrop, backdrop) if isinstance(backdrop, str) else backdrop
     if isinstance(b, str) or not 0 <= b <= 1: raise Error(f"backdrop {backdrop!r} is not light, grey, dark or a number from 0 to 1")
     s = scene.copy(); lo, hi = s.bounds(); c = (lo + hi) / 2; r = max(float(np.linalg.norm(hi - lo)) / 2, 1e-6)
@@ -76,7 +93,7 @@ def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, backdrop:
     k.inputs[1].default_value = (b - .18) * exposure; k.inputs[2].default_value = .18 * exposure; t.links.new(t.nodes.new('ShaderNodeLightPath').outputs['Is Camera Ray'], k.inputs[0]); t.links.new(k.outputs[0], g.inputs['Strength']); s.settings.world = w
     if floor: from .scene import Material; s.add('Studio Floor', _m.transform(_m.plane(r * 400), move=(c[0], c[1], lo[2] - r * 1e-4)), materials=[Material('Studio Floor', (b / 1.14,) * 3, roughness=1.0, inputs={'Specular IOR Level': 0.0})])
     return s
-def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), samples: int = 128, lighting: str = 'studio', backdrop: str | float = 'grey', path: str | None = None, lens: float = 50.0, device: str = 'auto') -> list[np.ndarray]:
+def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), samples: int = 128, lighting: str = 'studio', backdrop: str | float | None = None, path: str | None = None, lens: float = 50.0, device: str = 'auto') -> list[np.ndarray]:
     """Path-traced pictures, one a view, on the 'gpu', the 'cpu', or whichever is there ('auto'). `lighting` 'studio' adds ready-made lamps, a floor and a
     `backdrop` of 'light', 'grey', 'dark' or a brightness from 0 to 1 (see `studio`); 'scene' uses only the scene's own.
     With `path`, 'x.png' becomes x.png for one view and x_<view>.png for several."""
@@ -91,7 +108,7 @@ def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: t
             d = np.array(axis[q['axis']], 'f8'); m = look_at(c + d * r * 3, c); e = np.abs(m[:3, :2].T) @ (hi - lo); s.camera('View', location=c + d * r * 3, target=c, ortho=float(max(e[0], e[1] * asp) * 1.1) if asp >= 1 else float(max(e[1], e[0] / asp) * 1.1))
         elif 'azimuth' in q:
             a, el = np.radians([q['azimuth'], q['elevation']]); d = np.array([np.sin(a) * np.cos(el), -np.cos(a) * np.cos(el), np.sin(el)]); half = np.arctan(18 / lens / max(asp, 1 / asp)); k = r / np.sin(half) * 1.02; s.camera('View', location=c + d * k, target=c, lens=lens)
-        elif 'matrix' in q: o = s.camera('View', lens=lens); from mathutils import Matrix; o.matrix_world = Matrix(np.asarray(q['matrix'], 'f8').tolist())
+        elif 'matrix' in q: o = s.camera('View', lens=18 / math.tan(math.radians(q['size']) / 2) if 'size' in q else lens); from mathutils import Matrix; o.matrix_world = Matrix(np.asarray(q['matrix'], 'f8').tolist())
         elif s.settings.camera is None: raise Error('the scene has no active camera; add one with Scene.camera or choose another view')
         cam = s.settings.camera.data
         if ground is not None: ground.hide_render = s.settings.camera.matrix_world.translation.z <= lo[2]  # from below it would hide everything
