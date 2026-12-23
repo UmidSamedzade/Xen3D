@@ -10,23 +10,24 @@ fn rim(m: &Mesh, on: &[bool]) -> (Vec<u32>, bool) {
 }
 /// Returns the new top: move its vertices to give the extrusion its height. The faces given are replaced by the top where they border others;
 /// a free-standing sheet keeps them as its turned-over bottom (as does `keep_orig`).
-pub fn extrude_face_region(m: &mut Mesh, faces: &[u32], opt: &ExtrudeOptions) -> Result<Geom> { sweep(m, faces, 1, opt.keep_orig, opt.flip_normals, |p, _| p) }
+pub fn extrude_face_region(m: &mut Mesh, faces: &[u32], opt: &ExtrudeOptions) -> Result<Geom> { sweep(m, faces, 1, opt.keep_orig, false, opt.flip_normals, |p, _| p) }
 
 /// The region carried through `steps` places; `at(p, i)` puts vertex p at step i (1..=steps).
-fn sweep(m: &mut Mesh, faces: &[u32], steps: u32, keep_orig: bool, flip: bool, at: impl Fn(Vec3, u32) -> Vec3) -> Result<Geom> {
-    let on = flags(m.faces_len(), faces, "face")?; if !on.iter().any(|x| *x) { return Ok(Geom::default()); } let (rim, joined) = rim(m, &on); let keep = keep_orig || !joined; let face = m.corner_faces(); let ec = edge_corners(m);
+fn sweep(m: &mut Mesh, faces: &[u32], steps: u32, keep_orig: bool, caps: bool, flip: bool, at: impl Fn(Vec3, u32) -> Vec3) -> Result<Geom> {
+    let on = flags(m.faces_len(), faces, "face")?; if !on.iter().any(|x| *x) { return Ok(Geom::default()); } let (rim, joined) = rim(m, &on); let keep = keep_orig || !joined || caps; let face = m.corner_faces(); let ec = edge_corners(m);
     let src = std::mem::take(m); let nv = src.verts_len(); let mut b = Builder::with_verts(&src); let mut out = Geom::default();
     // A vertex or edge wholly inside a region that goes moves up instead of staying behind.
     let (mut e_out, mut e_in, mut v_in, mut v_out, mut on_rim) = (vec![false; src.edges_len()], vec![false; src.edges_len()], vec![false; nv], vec![keep; nv], vec![false; nv]);
     for f in 0..on.len() { for c in src.face(f) { let e = src.corner_edge[c] as usize; if on[f] { e_in[e] = true; v_in[src.corner_vert[c] as usize] = true; } else { e_out[e] = true; } } }
     for &c in &rim { e_out[src.corner_edge[c as usize] as usize] = true; for v in src.edges[src.corner_edge[c as usize] as usize] { on_rim[v as usize] = true; } }
     for (i, e) in src.edges.iter().enumerate() { if e_out[i] || !e_in[i] || keep { b.edge(e[0], e[1], i as u32); for v in e { v_out[*v as usize] = true; } } }
-    let mut rings: Vec<Vec<u32>> = vec![(0..nv as u32).collect()]; for i in 1..=steps { let mut r = vec![NONE; nv]; for v in 0..nv { if v_in[v] && (on_rim[v] || i == steps) { r[v] = b.vert(at(src.positions[v], i), if v_out[v] || i < steps { copy(v as u32) } else { v as u32 }); } } rings.push(r); }
+    let mut rings: Vec<Vec<u32>> = vec![(0..nv as u32).collect()]; for i in 1..=steps { let mut r = vec![NONE; nv]; for v in 0..nv { if v_in[v] && (on_rim[v] || i == steps || caps) { r[v] = b.vert(at(src.positions[v], i), if v_out[v] || i < steps { copy(v as u32) } else { v as u32 }); } } rings.push(r); }
     let top = &rings[steps as usize]; out.verts = top.iter().copied().filter(|v| *v != NONE).collect();
     for (i, e) in src.edges.iter().enumerate() { if e_in[i] { out.edges.push(b.edge(top[e[0] as usize], top[e[1] as usize], if e_out[i] || keep { copy(i as u32) } else { i as u32 })); } }
     for f in 0..src.faces_len() {
         if !on[f] { b.keep_face(f); continue; } let r = src.face(f); let corner = |c: usize, k: bool| (top[src.corner_vert[c] as usize], if k { c as u32 } else { copy(c as u32) });
-        if keep { b.face(f as u32, r.clone().map(|c| { let c = if c == r.start { c } else { r.end - (c - r.start) }; (src.corner_vert[c], c as u32) })); }
+        if caps { b.keep_face(f); for ring in &rings[1..steps as usize] { b.face(copy(f as u32), r.clone().map(|c| (ring[src.corner_vert[c] as usize], copy(c as u32)))); } }
+        else if keep { b.face(f as u32, r.clone().map(|c| { let c = if c == r.start { c } else { r.end - (c - r.start) }; (src.corner_vert[c], c as u32) })); }
         let from = if keep { copy(f as u32) } else { f as u32 }; out.faces.push(if flip { b.face(from, r.clone().map(|c| corner(if c == r.start { c } else { r.end - (c - r.start) }, !keep))) } else { b.face(from, r.map(|c| corner(c, !keep))) });
     }
     for w in rings.windows(2) { for &c in &rim { let f = face[c as usize]; let n = next_corner(&src, f, c); let (x, y) = (src.corner_vert[c as usize] as usize, src.corner_vert[n as usize] as usize); 
@@ -79,7 +80,7 @@ pub fn spin(m: &mut Mesh, geom: &Geom, opt: &SpinOptions) -> Result<Geom> {
         return Ok(last);
     }
     let base = m.verts_len();
-    let mut last = if !geom.faces.is_empty() { sweep(m, &geom.faces, opt.steps, false, opt.flip_normals, at)? } else if !geom.edges.is_empty() { let g = sweep_edges(m, &geom.edges, opt.steps, at)?; if opt.flip_normals { let on = flags(m.faces_len(), &g.faces, "face")?; super::orient::flip(m, &on); } g }
+    let mut last = if !geom.faces.is_empty() { sweep(m, &geom.faces, opt.steps, false, full, opt.flip_normals, at)? } else if !geom.edges.is_empty() { let g = sweep_edges(m, &geom.edges, opt.steps, at)?; if opt.flip_normals { let on = flags(m.faces_len(), &g.faces, "face")?; super::orient::flip(m, &on); } g }
         else { let mut prev = geom.verts.clone(); let src = std::mem::take(m); flags(src.verts_len(), &prev, "vertex")?; let mut b = Builder::with_edges(&src); for f in 0..src.faces_len() { b.keep_face(f); } let mut g = Geom::default(); for i in 1..=opt.steps { g = Geom::default(); for (k, &v) in geom.verts.iter().enumerate() { let n = b.vert(at(src.positions[v as usize], i), copy(v)); g.edges.push(b.edge(prev[k], n, NONE)); g.verts.push(n); prev[k] = n; } } *m = b.finish(); g };
     if full && !geom.faces.is_empty() { // the cap came round to where it started: join it to the first ring
         let mut at: HashMap<[u32; 3], u32> = HashMap::new(); for v in 0..m.verts_len().min(base) as u32 { at.entry(m.positions[v as usize].to_array().map(f32::to_bits)).or_insert(v); } let mut t: Vec<u32> = (0..m.verts_len() as u32).collect(); let on = flags(m.verts_len(), &last.verts, "vertex")?; for &v in &last.verts { if let Some(&o) = at.get(&m.positions[v as usize].to_array().map(f32::to_bits)) && !on[o as usize] { t[v as usize] = o; } } let f = std::mem::take(&mut last.faces); super::weld::weld(m, &t)?; return Ok(Geom::faces(f)); }

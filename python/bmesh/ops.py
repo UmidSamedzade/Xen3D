@@ -33,8 +33,8 @@ def _call(bm, name, kw):
 
 
 # How each operator names its results: key -> which of vertices, edges, faces.
-_OUT = {'bisect_plane': {'geom_cut': 've', 'geom': 'vef'}, 'duplicate': {'geom': 'vef'}, 'split': {'geom': 'vef'}, 'extrude_face_region': {'geom': 'vef'}, 'extrude_edge_only': {'geom': 'vef'}, 'extrude_discrete_faces': {'faces': 'f'}, 'extrude_vert_indiv': {'edges': 'e', 'verts': 'v'}, 'spin': {'geom_last': 'vef'}, 'bridge_loops': {'faces': 'f', 'edges': 'e'}, 'holes_fill': {'faces': 'f'}, 'edgeloop_fill': {'faces': 'f'}, 'contextual_create': {'faces': 'f', 'edges': 'e'}, 'inset_individual': {'faces': 'f'}, 'inset_region': {'faces': 'f'}, 'poke': {'verts': 'v', 'faces': 'f'}, 'connect_verts': {'edges': 'e'}, 'connect_vert_pair': {'edges': 'e'}, 'convex_hull': {'geom': 'vef'}, 'mirror': {'geom': 'vef'}, 'subdivide_edges': {'geom_inner': 'vef', 'geom_split': 'e', 'geom': 'vef'}}
-_NONE = ('remove_doubles', 'recalc_face_normals', 'reverse_faces', 'dissolve_degenerate', 'delete', 'dissolve_verts', 'dissolve_edges', 'collapse', 'split_edges')
+_OUT = {'bisect_plane': {'geom_cut': 've', 'geom': 'vef'}, 'duplicate': {'geom': 'vef'}, 'split': {'geom': 'vef'}, 'extrude_face_region': {'geom': 'vef'}, 'extrude_edge_only': {'geom': 'vef'}, 'extrude_discrete_faces': {'faces': 'f'}, 'extrude_vert_indiv': {'edges': 'e', 'verts': 'v'}, 'spin': {'geom_last': 'vef'}, 'bridge_loops': {'faces': 'f', 'edges': 'e'}, 'holes_fill': {'faces': 'f'}, 'edgeloop_fill': {'faces': 'f'}, 'contextual_create': {'faces': 'f', 'edges': 'e'}, 'inset_individual': {'faces': 'f'}, 'inset_region': {'faces': 'f'}, 'poke': {'verts': 'v', 'faces': 'f'}, 'connect_verts': {'edges': 'e'}, 'connect_vert_pair': {'edges': 'e'}, 'convex_hull': {'geom': 'vef'}, 'mirror': {'geom': 'vef'}, 'connect_verts_concave': {'edges': 'e', 'faces': 'f'}, 'connect_verts_nonplanar': {'edges': 'e', 'faces': 'f'}, 'edgenet_fill': {'faces': 'f'}, 'edgenet_prepare': {'edges': 'e'}, 'grid_fill': {'faces': 'f'}, 'offset_edgeloops': {'edges': 'e'}, 'planar_faces': {'geom': 'vef'}, 'subdivide_edgering': {'faces': 'f'}, 'triangle_fill': {'geom': 'vef'}, 'wireframe': {'faces': 'f'}, 'subdivide_edges': {'geom_inner': 'vef', 'geom_split': 'e', 'geom': 'vef'}}
+_NONE = ('remove_doubles', 'recalc_face_normals', 'reverse_faces', 'dissolve_degenerate', 'delete', 'dissolve_verts', 'dissolve_edges', 'collapse', 'split_edges', 'circularize', 'flatten', 'flip_quad_tessellation', 'smooth_laplacian_vert', 'space_edge_loops_evenly', 'unsubdivide')
 
 
 def _run(bm, name, kw):
@@ -43,7 +43,10 @@ def _run(bm, name, kw):
         given = list(kw.get('faces', ())); v, e, f, _ = _call(bm, name, {**kw, 'faces': given}); return {'edges': [], 'faces': [x for x in given if x.is_valid], 'face_map': {}, 'face_map_double': {}}
     if name in ('join_triangles', 'dissolve_limit', 'dissolve_faces'): given = list(kw.get('faces', ())); _call(bm, name, kw); return {'faces': [x for x in given if x.is_valid]} if name != 'dissolve_limit' else {'region': []}
     if name == 'extrude_face_region': kw = {**kw, 'geom': list(kw.get('geom', ()))}; kw['use_keep_orig'] = kw.get('use_keep_orig', False) or all(isinstance(x, BMFace) for x in kw['geom'])  # Blender drops the old faces only when their edges are given too
+    if name == 'edgenet_prepare': given = list(kw.get('edges', ())); kw = {**kw, 'edges': given}
     v, e, f, n = _call(bm, name, kw)
+    if name == 'edgenet_prepare': e = [*(x for x in given if x.is_valid), *e]
+    if name not in _OUT: return None  # as Blender: no slots, no dict
     return {k: (v if 'v' in w else []) + (e if 'e' in w else []) + (f if 'f' in w else []) for k, w in _OUT.get(name, {}).items()}
 
 
@@ -102,14 +105,98 @@ def bevel(bm, *, geom=(), offset=0.0, offset_type='OFFSET', profile_type='SUPERE
 def object_load_bmesh(bm, *, scene=None, object=None): object.data and bm.from_mesh(object.data)
 def mesh_to_bmesh(bm, *, mesh=None, object=None, use_add_key_index=False): bm.from_mesh(mesh)
 def bmesh_to_mesh(bm, *, mesh=None, object=None): bm.to_mesh(mesh)
-def solidify(bm, *, geom=(), thickness=0.0):
-    g = [x for x in geom if isinstance(x, BMFace)]
-    if len(g) < len(bm.faces): raise X.Error('not supported by Xen3D: bmesh.ops.solidify on part of the mesh')
-    from xen3d.mesh import modify
-    m = modify(bm._mesh(), 'SOLIDIFY', thickness=thickness, use_even_offset=True); bm.clear(); bm._moved(bm._c.append(m)); return {'geom': [*bm.verts, *bm.edges, *bm.faces]}
-def rotate_edges(bm, *, edges=(), use_ccw=False): raise X.Error('not supported by Xen3D: bmesh.ops.rotate_edges')
-def region_extend(bm, *, geom=(), use_contract=False, use_faces=False, use_face_step=False): raise X.Error('not supported by Xen3D: bmesh.ops.region_extend')
+def rotate_edges(bm, *, edges=(), use_ccw=False): _, e, _, _ = _call(bm, 'rotate_edges', {'edges': edges, 'use_ccw': use_ccw}); return {'edges': e}
+def solidify(bm, *, geom=(), thickness=0.0): v, e, f, _ = _call(bm, 'solidify', {'faces': [x for x in geom if isinstance(x, BMFace)], 'thickness': thickness}); return {'geom': [*v, *e, *f]}
+def beautify_fill(bm, *, faces=(), edges=(), use_restrict_tag=False, method='AREA'):
+    _, e, _, _ = _call(bm, 'beautify_fill', {'faces': faces, 'edges': edges, 'method': method, 'use_restrict_tag': use_restrict_tag}); return {'geom': [*e, *dict.fromkeys(f for x in e for f in x.link_faces)]}
+def bisect_edges(bm, *, edges=(), cuts=0, edge_percents={}):
+    """Puts `cuts` vertices on each edge; with one cut at the share given for it."""
+    from .utils import edge_split
+    out = []
+    for e in list(edges):
+        a = e.verts[0]; left = e; v = a
+        for i in range(cuts):
+            t = edge_percents.get(e, .5) if cuts == 1 else 1 / (cuts + 1 - i); new, v = edge_split(left, v, t); left = new if v in new.verts and a not in new.verts else left; out += [v, new]
+            left = next(x for x in v.link_edges if a not in x.verts); a = v
+        if cuts: out.append(left)
+    return {'geom_split': out}
 
+
+# ---- data of face corners ----
+def _loop_layers(bm, kinds=('uv', 'float_color', 'color')): return [l for k in kinds for l in getattr(bm.loops.layers, k).values()]
+def _get(l, k): v = l[k]; return v.uv.copy() if hasattr(v, 'uv') else v[:]
+def _put(l, k, v):
+    if hasattr(l[k], 'uv'): l[k].uv = v
+    else: l[k] = v
+def _turn(bm, faces, layer, step):
+    """The values of each face move on by `step` corners; None turns their order round."""
+    if layer is None: return
+    for f in faces: l = list(f.loops); n = len(l); v = [_get(x, layer) for x in l]; [_put(x, layer, v[(i - step) % n] if step is not None else v[n - 1 - i]) for i, x in enumerate(l)]
+def _colors(bm, i): c = _loop_layers(bm, ('float_color', 'color')); return c[i] if i < len(c) else None
+def rotate_uvs(bm, *, faces=(), use_ccw=False): _turn(bm, faces, bm.loops.layers.uv.active, -1 if use_ccw else 1)
+def reverse_uvs(bm, *, faces=()): _turn(bm, faces, bm.loops.layers.uv.active, None)
+def rotate_colors(bm, *, faces=(), use_ccw=False, color_index=0): _turn(bm, faces, _colors(bm, color_index), -1 if use_ccw else 1)
+def reverse_colors(bm, *, faces=(), color_index=0): _turn(bm, faces, _colors(bm, color_index), None)
+def average_vert_facedata(bm, *, verts=()):
+    """All corners at the vertices take the middle of the range of their values."""
+    l = [x for v in verts for x in v.link_loops]
+    for k in _loop_layers(bm) if l else ():
+        m = [(min(c) + max(c)) / 2 for c in zip(*(_get(x, k) for x in l))]; [_put(x, k, m) for x in l]
+def pointmerge_facedata(bm, *, verts=(), vert_target=None):
+    """The corners at the vertices take the mean of those at the target vertex."""
+    t = list(vert_target.link_loops) if vert_target is not None else []
+    for k in _loop_layers(bm) if t else (): m = [sum(c) / len(t) for c in zip(*(_get(x, k) for x in t))]; [_put(l, k, m) for v in verts for l in v.link_loops]
+def collapse_uvs(bm, *, edges=()):
+    """The UVs along the edges come together, each group of joined corners in its mean."""
+    e = list(edges); up = {}
+    def root(x):
+        while up.setdefault(x, x) != x: x = up[x]
+        return x
+    for x in e:
+        for l in x.link_loops: up[root(l)] = root(l.link_loop_next)
+    vert = {}
+    for k in _loop_layers(bm):
+        groups = {}
+        for l in list(up): groups.setdefault(root(l), []).append(l)
+        for g in groups.values(): a = [_get(l, k) for l in g]; m = [(min(c) + max(c)) / 2 for c in zip(*a)]; [_put(l, k, m) for l in g]
+def face_attribute_fill(bm, *, faces=(), use_normals=False, use_data=False):
+    """Faces take direction and data after the neighbours that are not in the list, from the border inwards."""
+    todo = dict.fromkeys(faces); wave = [(f, l) for f in todo for l in reversed(f.loops) if any(x.face not in todo for x in l.edge.link_loops if x != l)]; kinds = _loop_layers(bm)
+    while wave:
+        after = []; turn = []
+        for f, l in wave:
+            if f not in todo: continue
+            o = next((x for x in l.edge.link_loops if x != l and x.face not in todo), None)
+            if o is None: continue
+            after.append(f)
+            if use_data:
+                f.material_index = o.face.material_index; f.smooth = o.face.smooth; at = {o.vert: o, o.link_loop_next.vert: o.link_loop_next}
+                for x in f.loops:
+                    s = at.get(x.vert) or min((o, o.link_loop_next), key=lambda y: (y.vert.co - x.vert.co).length)
+                    for k in kinds: _put(x, k, _get(s, k))
+            if use_normals and o.vert == l.vert: f.normal_flip()
+            todo.pop(f)
+        wave = [(g, l) for f in after for e in f.edges for g in e.link_faces if g in todo for l in g.loops if l.edge == e]
+    return {'faces_fail': list(todo)}
+def region_extend(bm, *, geom=(), use_contract=False, use_faces=False, use_face_step=False):
+    """What a step outwards (or inwards) adds to the region (or takes from it)."""
+    on = set(geom); v = {x for x in on if isinstance(x, BMVert)}; e = {x for x in on if isinstance(x, BMEdge)}; f = {x for x in on if isinstance(x, BMFace)}; out = {}
+    v = sorted(v, key=lambda x: x._i)
+    if use_faces:
+        near = lambda x: (g for w in x.verts for g in w.link_faces) if use_face_step else (g for w in x.edges for g in w.link_faces)
+        if use_contract: out = dict.fromkeys(x for x in f if any(g not in f for g in near(x)))
+        else: out = dict.fromkeys(g for x in f for g in near(x) if g not in f)
+        return {'geom': list(out)}
+    if use_contract:
+        for x in v:
+            if any(g not in f for g in x.link_faces) if use_face_step else any(y not in e for y in x.link_edges): out[x] = None; out.update(dict.fromkeys(x.link_edges))
+        return {'geom': list(out)}
+    for x in v:  # Blender gives the members of the region that a step meets as well
+        if use_face_step:
+            for g in x.link_faces: g in out or out.update(dict.fromkeys([g, *g.verts, *g.edges]))
+        for y in x.link_edges:
+            if y not in out: out[y] = None; out.setdefault(y.other_vert(x))
+    return {'geom': list(out)}
 
 _names = None
 def __getattr__(n):

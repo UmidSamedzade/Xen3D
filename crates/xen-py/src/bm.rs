@@ -5,7 +5,6 @@ use pyo3::{IntoPyObjectExt, exceptions::*, prelude::*, types::*};
 use smallvec::SmallVec;
 use std::{collections::HashMap, sync::Mutex};
 use xen_core::*;
-use xen_mesh::ops::*;
 
 const NONE: u32 = u32::MAX;
 #[derive(Default)]

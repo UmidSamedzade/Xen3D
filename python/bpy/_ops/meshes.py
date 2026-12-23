@@ -17,6 +17,9 @@ def _pick_only(m, v=(), e=(), f=()):
     lv, le, c, lf = _loops(m); on = s[2][lf]; s[0][lv[on]] = True; s[1][le[on]] = True; s[0][_ev(m)[s[1]].ravel()] = True
     for k, a in zip(SELS, s): X.mesh_assign(m, k, a)
     if _low() < 2: _step('flush', m)  # in face mode vertices and edges stay chosen without a face, as in Blender
+def _raise(m):
+    """Chooses what lies wholly between chosen vertices."""
+    v = _get(m, SELS[0]).astype(bool); X.mesh_assign(m, SELS[1], v[_ev(m)].all(1)); lv, _, n, lf = _loops(m); X.mesh_assign(m, SELS[2], np.bincount(lf, ~v[lv], len(n)) == 0)
 def _unpick(m): [X.mesh_assign(m, k, np.zeros(c, bool)) for k, c in zip(SELS, X.mesh_counts(m))]
 
 
@@ -49,9 +52,9 @@ def _(**k): m = _mesh(); v, _, _, _ = _do('extrude_vert_indiv', m, verts=_picked
 op('mesh.extrude_faces_move', 'EDIT_MESH')(_move('extrude_faces_indiv')); op('mesh.extrude_edges_move', 'EDIT_MESH')(_move('extrude_edges_indiv')); op('mesh.extrude_vertices_move', 'EDIT_MESH')(_move('extrude_verts_indiv'))
 @op('mesh.extrude_repeat', 'EDIT_MESH')
 def _(steps=10, offset=(0, 0, 0), scale_offset=1.0):
-    m = _mesh(); d = np.array(offset, 'f8')
+    m = _mesh(); d = np.array(offset, 'f8') * scale_offset
     for i in range(steps):
-        _extrude(); p = _co(m).copy(); v = _get(m, SELS[0]).astype(bool); p[v] += d; X.mesh_assign(m, 'v.co', p.astype('f4').ravel()); d = d * scale_offset
+        _extrude(); p = _co(m).copy(); v = _get(m, SELS[0]).astype(bool); p[v] += d; X.mesh_assign(m, 'v.co', p.astype('f4').ravel())
 @op('mesh.inset', 'EDIT_MESH')
 def _(use_boundary=True, use_even_offset=True, use_relative_offset=False, use_edge_rail=False, thickness=0.0, depth=0.0, use_outset=False, use_select_inset=False, use_individual=False, use_interpolate=True, **k):
     m = _mesh(); f = _picked(m, SELS[2])
@@ -66,7 +69,7 @@ def _(offset_type='OFFSET', offset=0.0, profile_type='SUPERELLIPSE', offset_pct=
     if profile_type == 'CUSTOM': raise RuntimeError('not supported by Xen3D: mesh.bevel with a custom profile')
     m = _mesh(); c = X.BMeshCore(m); e, v = _picked(m, SELS[1]), _picked(m, SELS[0])
     if not len(e if affect == 'EDGES' else v): return NO
-    _, f = c.bevel(v.tolist(), e.tolist() if affect == 'EDGES' else [], {'width': offset_pct if offset_type == 'PERCENT' else offset, 'offset_type': offset_type, 'segments': max(segments, 1), 'profile': profile, 'affect': affect, 'use_clamp_overlap': clamp_overlap, 'material': material, 'loop_slide': loop_slide, 'mark_seam': mark_seam, 'mark_sharp': mark_sharp, 'harden_normals': harden_normals, 'face_strength_mode': 'FSTR_' + face_strength_mode, 'miter_outer': 'MITER_' + miter_outer, 'miter_inner': 'MITER_' + miter_inner, 'spread': spread, 'vmesh_method': vmesh_method}); n, _ = c.finish(); X.mesh_replace(m, n, keep_materials=True); _pick_only(m, f=f)
+    (nv, _, _), f = c.bevel(v.tolist(), e.tolist() if affect == 'EDGES' else [], {'width': offset_pct if offset_type == 'PERCENT' else offset, 'offset_type': offset_type, 'segments': max(segments, 1), 'profile': profile, 'affect': affect, 'use_clamp_overlap': clamp_overlap, 'material': material, 'loop_slide': loop_slide, 'mark_seam': mark_seam, 'mark_sharp': mark_sharp, 'harden_normals': harden_normals, 'face_strength_mode': 'FSTR_' + face_strength_mode, 'miter_outer': 'MITER_' + miter_outer, 'miter_inner': 'MITER_' + miter_inner, 'spread': spread, 'vmesh_method': vmesh_method}); n, _ = c.finish(); X.mesh_replace(m, n, keep_materials=True); _unpick(m); nv = np.asarray(nv, 'u4'); s = np.ones(X.mesh_counts(m)[0], bool); s[nv[nv != 0xffffffff]] = False; X.mesh_assign(m, SELS[0], s); _raise(m)
 
 
 # ---- removing ----
@@ -121,7 +124,7 @@ def _(type='CENTER', uvs=False):
     if type == 'COLLAPSE':
         e = _picked(m, SELS[1])
         if not len(e): return NO
-        _do('collapse', m, edges=e); return
+        _do('collapse', m, edges=e); _raise(m); return
     p = _co(m)
     if type in ('FIRST', 'LAST') and not h: raise TypeError(f'Converting py args to operator properties: enum "{type}" not found in (\'CENTER\', \'CURSOR\', \'COLLAPSE\')')
     if type == 'CENTER': c = p[v].mean(0); keep = v[0]
@@ -132,7 +135,7 @@ def _(type='CENTER', uvs=False):
 def _(threshold=1e-4, use_centroid=True, use_unselected=False, use_sharp_edge_from_normals=False, **k):
     m = _mesh(); v = _picked(m, SELS[0])
     if not len(v): return NO
-    if use_unselected: _do('automerge', m, verts=v, dist=threshold)
+    if use_unselected: _do('automerge', m, verts=v, dist=threshold, centroid=use_centroid)
     else: _do('remove_doubles', m, verts=v, dist=threshold, centroid=use_centroid)
     _step('flush')
 @op('mesh.symmetrize', 'EDIT_MESH')
@@ -152,7 +155,8 @@ def _(direction='NEGATIVE_X', threshold=0.05, factor=0.5, use_center=True, use_t
 def _(number_cuts=1, smoothness=0.0, ngon=True, quadcorner='STRAIGHT_CUT', fractal=0.0, fractal_along_normal=0.0, seed=0):
     m = _mesh(); e = _picked(m, SELS[1])
     if not len(e): return NO
-    v, e, f, _ = _do('subdivide_edges', m, edges=e, cuts=number_cuts, smooth=smoothness, fractal=fractal, along_normal=fractal_along_normal, seed=seed, use_grid_fill=True, use_only_quads=not ngon, use_single_edge=False if not ngon else False, quad_corner_type=quadcorner, keep_selection=True); _step('flush')
+    if fractal: raise RuntimeError('not supported by Xen3D: mesh.subdivide with fractal')
+    old = _picked(m, SELS[0]); v, _, _, _ = _do('subdivide_edges', m, edges=e, cuts=number_cuts, smooth=smoothness, use_grid_fill=True, use_only_quads=False, use_single_edge=not ngon, quad_corner_type='INNERVERT' if not ngon and quadcorner == 'STRAIGHT_CUT' else quadcorner); _unpick(m); s = np.zeros(X.mesh_counts(m)[0], bool); s[old] = True; s[np.asarray(v, 'i8')] = True; X.mesh_assign(m, SELS[0], s); _raise(m)
 @op('mesh.poke', 'EDIT_MESH')
 def _(offset=0.0, use_relative_offset=False, center_mode='MEDIAN_WEIGHTED'): m = _mesh(); f = _picked(m, SELS[2]); return NO if not len(f) else _pick_only(m, *(lambda r: (r[0], r[1], r[2]))(_do('poke', m, faces=f, offset=offset, use_relative_offset=use_relative_offset, center_mode=center_mode.replace('MEDIAN', 'MEAN'))))
 @op('mesh.bisect', 'EDIT_MESH')
@@ -245,7 +249,13 @@ def _rim_of(m, f): lv, le, n, lf = _loops(m); on = np.zeros(len(n), bool); on[f]
 def _(delete_unused=True, use_existing_faces=True, make_holes=False, join_triangles=True, face_threshold=0.698132, shape_threshold=0.698132, topology_influence=0.0, uvs=False, vcols=False, seam=False, sharp=False, materials=False, **k):
     m = _mesh(); c = _chosen(m)
     if not len(c['verts']): return NO
-    v, e, f, _ = _do('convex_hull', m, **c, use_existing_faces=use_existing_faces, delete_unused=delete_unused, make_holes=make_holes); _pick_only(m, f=f)
+    if make_holes: raise RuntimeError('not supported by Xen3D: mesh.convex_hull with make_holes')
+    v, e, f, _ = _do('convex_hull', m, verts=c['verts']); _pick_only(m, v=v, f=f)
+    if delete_unused:  # what was chosen and the hull does not touch
+        s = _get(m, SELS[0]).astype(bool); gone = np.setdiff1d(c['verts'], np.flatnonzero(s)); X.mesh_add_attribute(m, '_xen:hull', 'BOOLEAN', 'FACE'); a = np.zeros(X.mesh_counts(m)[2], bool); a[np.asarray(f, 'i8')] = True; X.mesh_assign(m, 'a._xen:hull', a); o = np.zeros(len(a), bool); o[c['faces']] = True; o &= ~a
+        if o.any(): _do('delete', m, faces=np.flatnonzero(o), context='FACES_ONLY')
+        if len(gone): _do('delete', m, verts=gone, context='VERTS')
+        f = np.flatnonzero(X.mesh_array(m, 'a._xen:hull')); X.mesh_remove_attribute(m, '_xen:hull'); lv, le, _, lf = _loops(m); w = np.flatnonzero(_get(m, SELS[1]).astype(bool) & (_edge_faces(m) == 0)); len(w) and _do('delete', m, edges=w, context='EDGES')
     if join_triangles: X.mesh_edit(m, 'join_triangles', {'faces': np.asarray(f, 'i4'), 'angle_face_threshold': face_threshold, 'angle_shape_threshold': shape_threshold, 'cmp_uvs': uvs, 'cmp_vcols': vcols, 'cmp_seam': seam, 'cmp_sharp': sharp, 'cmp_materials': materials}); _step('flush')
 
 
@@ -260,19 +270,22 @@ def _(type='EDGE'):
     m = _mesh(); e = _picked(m, SELS[1])
     if type == 'VERT' and _low() == 0: _do('split_verts', m, verts=_picked(m, SELS[0]))
     elif not len(e): return NO
-    else: _do('split_edges', m, edges=e, use_verts=type == 'VERT', verts=_picked(m, SELS[0]) if type == 'VERT' else None)
-    _step('flush')
+    elif type == 'VERT': _do('split_verts', m, verts=_picked(m, SELS[0]))
+    else: _do('split_edges', m, edges=e)
+    _raise(m)
 @op('mesh.spin', 'EDIT_MESH')
 def _(steps=12, dupli=False, angle=math.pi / 2, use_auto_merge=True, use_normal_flip=False, center=(0, 0, 0), axis=(0, 0, 0)):
     m = _mesh(); c = _chosen(m); W = _active().matrix_world; ax = W.to_3x3().inverted_safe() @ Vector(axis)
     if not len(c['verts']): return NO
-    v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, angle=-angle, steps=steps, use_merge=use_auto_merge, use_duplicate=dupli, use_normal_flip=use_normal_flip); _pick_only(m, v, e, f if len(c['faces']) else ())
+    v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, angle=-angle, steps=steps, use_merge=use_auto_merge, use_duplicate=dupli, use_normal_flip=use_normal_flip)
+    if use_auto_merge and not dupli and abs(abs(angle) - math.tau) < 1e-4: v, e, f = c['verts'], c['edges'], c['faces']  # it came round to where it began
+    _pick_only(m, v, e, f if len(c['faces']) else ())
 @op('mesh.screw', 'EDIT_MESH')
 def _(steps=9, turns=1, center=(0, 0, 0), axis=(0, 0, 0)):
     """The chosen open line of edges wound round the axis; it climbs by the distance between its ends each turn."""
     m = _mesh(); c = _chosen(m); W = _active().matrix_world; ev = _ev(m)[c['edges']]; n = np.bincount(ev.ravel(), minlength=X.mesh_counts(m)[0]); ends = np.flatnonzero(n == 1)
     if len(ends) != 2 or (n > 2).any(): raise RuntimeError('Error: You have to select a string of connected vertices too')
-    ax = (W.to_3x3().inverted_safe() @ Vector(axis)).normalized(); p = _co(m); a, b = p[ends[0]], p[ends[1]]; d = Vector((b - a).tolist()); d = d if d.dot(ax) >= 0 else -d
+    ax = (W.to_3x3().inverted_safe() @ Vector(axis)).normalized(); p = _co(m); a, b = p[ends[0]], p[ends[1]]; d = Vector((b - a).tolist()); d = -d if d.dot(ax) >= 0 else d  # downwards, as Blender does
     v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, dvec=d / steps, angle=math.tau * turns, steps=turns * steps, use_merge=False, use_duplicate=False); _pick_only(m, v, e)
 @op('mesh.wireframe', 'EDIT_MESH')
 def _(use_boundary=True, use_even_offset=True, use_relative_offset=False, use_replace=True, thickness=0.01, offset=0.01, use_crease=False, crease_weight=0.01):
@@ -308,7 +321,7 @@ def _(type='VIEW_ZAXIS', elements={'VERT'}, reverse=False, seed=0):
         if type == 'SELECTED': order = np.r_[on, np.setdiff1d(np.arange(c), on)]; todo.append((d, order)); continue
         if not len(on): continue
         if type == 'MATERIAL':
-            if d != 2: continue
+            if d != 2: todo.append((d, np.arange(c))); continue
             key = _get(m, 'p.material_index')[on].astype('f8')
         elif type == 'CURSOR_DISTANCE': key = np.linalg.norm(p[on] @ W[:3, :3].T + W[:3, 3] - np.array(S.scene().cursor.location), axis=1)
         elif type == 'RANDOMIZE': key = X.random_units(len(on), seed).astype('f8')

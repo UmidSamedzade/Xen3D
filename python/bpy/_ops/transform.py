@@ -1,6 +1,7 @@
 """`transform.*` on whatever is being edited: objects, mesh elements, curve points, bones, poses. Without a view the pivot is the middle of the
 bounds, as in Blender's background mode; inside `temp_override(area=<a 3D view>)` the tool settings' pivot counts."""
 from .base import *
+from .select import _mode
 
 FALL = {'SMOOTH': lambda x: 3 * x * x - 2 * x ** 3, 'SPHERE': lambda x: np.sqrt(np.maximum(2 * x - x * x, 0)), 'ROOT': np.sqrt, 'INVERSE_SQUARE': lambda x: x * (2 - x), 'SHARP': lambda x: x * x, 'LINEAR': lambda x: x, 'CONSTANT': lambda x: (x > 0) * 1.0}
 def _m(m): return np.array(m, 'f8')
@@ -268,9 +269,18 @@ def _(value=0.0, **k):
 def _(value=0.0, **k):
     def go(j, p, w, c=None, q=None): c = j.c if c is None else c; d = p - c; n = np.linalg.norm(d, axis=-1, keepdims=True); r = np.linalg.norm((j.chosen if q is None else q) - c, axis=1).mean(); f = w * value; return c + d * ((1 - f) + f * r / np.maximum(n, 1e-30))
     return _go(k, lambda j, s, p, w: s.out(go(j, s.L, w, s.into(j.c), s.L[s.k > 0])), lambda j, t, m, w: (go(j, m[:3, 3][None], w)[0], None, None))
+def _shell(m, f):
+    """Vertex normals from the chosen faces alone, and how much further a vertex goes so that these keep their distance."""
+    n = X.mesh_array(m, 'p.loop_total').astype('i8'); st = np.cumsum(n) - n; face = np.repeat(np.arange(len(n)), n); i = np.arange(len(face)); on = f[face]; i = i[on]; face = face[on]; k = i - st[face]; lv = X.mesh_array(m, 'l.vertex_index'); co = X.mesh_array(m, 'v.co').reshape(-1, 3).astype('f8'); N = X.mesh_array(m, 'p.normal').reshape(-1, 3).astype('f8')[face]
+    p = co[lv[i]]; a = co[lv[st[face] + (k - 1) % n[face]]] - p; b = co[lv[st[face] + (k + 1) % n[face]]] - p; a /= np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-30); b /= np.maximum(np.linalg.norm(b, axis=1, keepdims=True), 1e-30); w = np.arccos(np.clip((a * b).sum(1), -1, 1)); v = lv[i]; c = len(co)
+    out = np.stack([np.bincount(v, N[:, x] * w, c) for x in range(3)], 1); out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-30); d = np.abs((out[v] * N).sum(1)); return out, np.bincount(v, w / np.where(d > 1e-6, d, 1), c) / np.maximum(np.bincount(v, w, c), 1e-30)
 @op('transform.shrink_fatten', 'EDIT_MESH')
 def _(value=0.0, use_even_offset=False, **k):
-    def pts(j, s, p, w): n = X.mesh_array(s.o.data, 'v.normal').reshape(-1, 3); return s.out(s.L + w * value * n * (X.shell_factors(s.o.data, np.eye(4))[:, None] if use_even_offset else 1.0))
+    def pts(j, s, p, w):
+        m = s.o.data; f = X.mesh_array(m, 'p.select').astype(bool)
+        if _mode() == (False, False, True) and f.any(): n, k = _shell(m, f)
+        else: n = X.mesh_array(m, 'v.normal').reshape(-1, 3); k = X.shell_factors(m, np.eye(4)) if use_even_offset else None
+        return s.out(s.L + w * value * n * (k[:, None] if use_even_offset else 1.0))
     return _go(k, pts)
 @op('transform.transform', 'SOME')
 def _(mode='TRANSLATION', value=(0, 0, 0, 0), orient_axis='Z', **k):

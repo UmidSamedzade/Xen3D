@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use xen_core::*;
 
 fn gone() -> PyErr { PyReferenceError::new_err("this data has been removed") }
-fn read<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let st = s.doc.get().read(); s.check(&st)?; f(&st.doc, s.id, &s.location()) }
-fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); let mut st = s.doc.get().write(); s.check(&st)?; f(&mut st.doc, s.id, &loc) }
+pub fn read<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let st = s.doc.get().read(); s.check(&st)?; f(&st.doc, s.id, &s.location()) }
+pub fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Document, Option<DataRef>, &Loc) -> PyResult<T>) -> PyResult<T> { let s = s.get(); let loc = s.location(); let mut st = s.doc.get().write(); s.check(&st)?; f(&mut st.doc, s.id, &loc) }
 fn object(d: &Document, id: Option<DataRef>) -> PyResult<&Object> { match id { Some(DataRef::Object(i)) => d.objects.get(i).ok_or_else(gone), _ => Err(PyTypeError::new_err("expected an object")) } }
 fn object_mut(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Object> { match id { Some(DataRef::Object(i)) => d.objects.get_mut(i).ok_or_else(gone), _ => Err(PyTypeError::new_err("expected an object")) } }
 

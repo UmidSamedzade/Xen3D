@@ -164,4 +164,36 @@ def subdivide(mesh: Mesh, levels: int = 1, simple: bool = False) -> Mesh: "Catmu
 def solidify(mesh: Mesh, thickness: float, offset: float = -1.0) -> Mesh: "A wall from a surface; `offset` -1 grows inward, 1 outward."; return modify(mesh, 'SOLIDIFY', thickness=thickness, offset=offset)
 def decimate(mesh: Mesh, ratio: float) -> Mesh: "Fewer triangles, to about `ratio` of the count."; return modify(mesh, 'DECIMATE', ratio=ratio)
 def nearest(mesh: Mesh, points: Points) -> list[tuple[float, tuple, int]]: "For each point the distance to the surface, the place and the face."; t = X.BVHTree._of(mesh); return [(d, tuple(c), f) for c, _, f, d in (t.find_nearest(p) for p in points)]
+def _which(w): a = np.asarray(w); return (np.flatnonzero(a) if a.dtype == bool else a.astype(int)).tolist()
+def _made(mesh, name, **k):
+    """Runs an edit; gives the mesh and the faces that it made."""
+    b = X.BMeshCore(mesh); r = b.op(name, k); m, _ = b.finish(); return m, np.array(r[3], int)
+def edge_loop(mesh: Mesh, edge: int) -> np.ndarray:
+    """The edges that go on from `edge` across every four-way vertex, as Alt-click selects them in Blender."""
+    return _run(mesh, 'loops', edge)
+def edge_ring(mesh: Mesh, edge: int) -> np.ndarray:
+    """The edges that face `edge` across quads, one after the other: where a loop cut runs."""
+    return _run(mesh, 'rings', edge)
+def _run(mesh, what, edge):
+    m = copy(mesh); n = X.mesh_counts(m); [X.mesh_assign(m, k, np.zeros(c, bool)) for k, c in zip(('v.select', 'e.select', 'p.select'), n)]; a = np.zeros(n[1], bool); a[int(edge)] = True; X.mesh_assign(m, 'e.select', a); X.mesh_select(m, what, (False, True, False), {}); return np.flatnonzero(X.mesh_array(m, 'e.select'))
+def loop_cut(mesh: Mesh, edge: int, cuts: int = 1) -> Mesh:
+    """New edge loops across the ring of `edge`, evenly spaced."""
+    return _op(mesh, 'subdivide_edgering', edges=edge_ring(mesh, edge).tolist(), cuts=int(cuts), interp_mode='LINEAR')
+def slide(mesh: Mesh, which: Edges, amount: float) -> Mesh:
+    """Slides edge loops over the faces beside them by a share of the way, -1 to 1."""
+    return _op(mesh, 'edge_slide', edges=_edges(mesh, which).tolist(), value=float(amount))
+def extrude_faces(mesh: Mesh, which: Sequence[int] | np.ndarray, distance: float, *, individual: bool = False) -> Mesh:
+    """Faces pulled out along their normals with walls round them; `individual` moves each face by itself. Negative goes inwards."""
+    if individual: m, f = _made(mesh, 'extrude_discrete_faces', faces=_which(which))
+    else: m, f = _made(mesh, 'extrude_region', verts=[], edges=[], faces=_which(which))
+    n = X.mesh_array(m, 'p.loop_total').astype(int); on = np.zeros(len(n), bool); on[f] = True; lv = X.mesh_array(m, 'l.vertex_index')[np.repeat(on, n)]; face = np.repeat(np.arange(len(n)), n)[np.repeat(on, n)]; N = normals(m)[face]; p = np.array(X.mesh_array(m, 'v.co')).reshape(-1, 3); d = np.stack([np.bincount(lv, N[:, i], len(p)) for i in range(3)], 1); l = np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30); d /= l
+    far = np.bincount(lv, 1 / np.maximum((d[lv] * N).sum(1), .2), len(p)) / np.maximum(np.bincount(lv, minlength=len(p)), 1); p += (d * far[:, None] * distance).astype('f4'); X.mesh_assign(m, 'v.co', p.ravel()); return m
+def inset(mesh: Mesh, which: Sequence[int] | np.ndarray, thickness: float, depth: float = 0.0, *, individual: bool = False) -> Mesh:
+    """A border of even width inside the faces, as one region or each by itself; `depth` pushes the inner part along the normal."""
+    return _op(mesh, 'inset_individual' if individual else 'inset_region', faces=_which(which), thickness=float(thickness), depth=float(depth), use_even_offset=True, use_interpolate=True, **({} if individual else {'use_boundary': True}))
+def dissolve_edges(mesh: Mesh, which: Edges) -> Mesh: "Faces beside the edges joined, and vertices left on a straight run removed."; return _op(mesh, 'dissolve_edges', edges=_edges(mesh, which).tolist(), use_verts=True)
+def split_edges(mesh: Mesh, which: Edges) -> Mesh: "The surface cut open along the edges."; return _op(mesh, 'split_edges', edges=_edges(mesh, which).tolist())
+def bridge(mesh: Mesh, which: Edges) -> Mesh: "Faces between open edge loops."; return _op(mesh, 'bridge_loops', edges=_edges(mesh, which).tolist())
+def grid_fill(mesh: Mesh, which: Edges) -> Mesh: "A closed loop of edges, or two facing lines of them, filled with a grid of quads."; return _op(mesh, 'grid_fill_span', edges=_edges(mesh, which).tolist())
+def symmetrize(mesh: Mesh, direction: str = '-X', distance: float = 1e-5) -> Mesh: "The half on one side ('-X': the negative one) mirrored over the other."; return _op(mesh, 'symmetrize', direction=direction, dist=float(distance))
 def to_json(mesh: Mesh) -> str: "Vertices, faces and UVs as JSON."; return json.dumps({'verts': verts(mesh).tolist(), 'faces': faces(mesh), **({'uvs': uvs(mesh).tolist()} if X.mesh_uvs(mesh)[0] else {})})

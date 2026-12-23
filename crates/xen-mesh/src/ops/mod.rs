@@ -50,7 +50,10 @@ pub struct BridgeOptions { /// Pair loops 0-1, 2-3 ... instead of a chain 0-1-2.
 pub struct SubdivideOptions { pub cuts: u32, /// Fill fully selected quads and triangles with a grid (Blender's use_grid_fill).
     pub grid_fill: bool, pub smooth: f32, /// Only divide quads and triangles; the rest keep their shape and get the new vertices.
     pub only_quads: bool, /// Cut faces that have one selected edge as well.
-    pub single_edge: bool }
+    pub single_edge: bool, /// How a quad with two divided sides that meet is cut.
+    pub corner: QuadCorner }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuadCorner { #[default] Straight, Inner, Path, Fan }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PokeCenter { #[default] MeanWeighted, Mean, Bounds }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

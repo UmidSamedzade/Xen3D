@@ -12,6 +12,7 @@ mod make;
 mod mesh;
 mod mu;
 mod parts;
+mod splines;
 mod prop;
 mod refs;
 /// The evaluation of ramps and curves is private to xen-shade; this compiles the same file here.
@@ -23,7 +24,7 @@ mod rig;
 fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     mu::register(m)?;
     mesh::register(m)?;
-    parts::register(m)?;
+    parts::register(m)?; splines::register(m)?;
     bridge::register(m)?;
     files::register(m)?;
     refs::register(m)?;

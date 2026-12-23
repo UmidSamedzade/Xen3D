@@ -9,6 +9,7 @@
 mod common;
 mod flatten;
 mod geom;
+pub mod layout;
 mod pack;
 mod project;
 mod raster;
