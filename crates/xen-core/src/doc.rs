@@ -296,7 +296,7 @@ pub struct Scene {
     pub anim: AnimData,
     pub custom: CustomProps,
 }
-pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
+pub const SCENE_SETTINGS: [&str; 14] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading", "ViewLayer", "CyclesRenderLayerSettings", "CyclesCurveRenderSettings"];
 impl Scene {
     /// `kind` is one of SCENE_SETTINGS.
     pub fn get(&self, kind: &str) -> &PropBag {
@@ -342,7 +342,8 @@ impl Document {
     /// Adds the object under a unique name and links it to the scene's root collection.
     pub fn add_object(&mut self, name: &str, data: ObjectData) -> Id<Object> {
         let name = unique_name(name, |s| self.objects.iter().any(|x| x.1.name == s));
-        let id = self.objects.insert(Object::new(&name, data));
+        let mut o = Object::new(&name, data); if matches!(data, ObjectData::Light(_)) { o.props.set_raw("visible_camera", false); o.props.set_raw("is_shadow_catcher", true); } // as Blender makes them
+        let id = self.objects.insert(o);
         if let Some(c) = self.collections.get_mut(self.scene.root) { c.objects.push(id); }
         id
     }

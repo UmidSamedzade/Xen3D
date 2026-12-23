@@ -86,6 +86,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
                 if !i.tri_slot.is_empty() { g.tri_slot = w.u(i.tri_slot.chunks(2).map(|c| c[0] as u32 | (*c.get(1).unwrap_or(&0) as u32) << 16)); }
                 debug_assert_eq!(q.count as usize, m.tris.len());
             }
+            Body::Balls(_) => return Err(XenError::unsupported("point clouds on the GPU")),
             Body::Hair(h) => {
                 g.flags |= 4; g.tris = w.f(bytemuck::cast_slice(&h.segs.iter().flat_map(|s| s.0).map(|v| v.to_array()).collect::<Vec<[f32; 4]>>())); let st = i.strands.as_ref().ok_or_else(|| XenError::invalid("hair without strands"))?;
                 if s.shaders.iter().any(|h| h.flat_hair()) { g.normals = w.f(&h.place.iter().flat_map(|&(k, n)| { let a = (st.offsets[k as usize] + n) as usize; [h.across[a], h.across[a + 1]] }).flat_map(|v| v.to_array()).collect::<Vec<f32>>()); }
@@ -102,7 +103,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
         let mut source = |src: &Source, w: &mut Pool| -> [u32; 12] {
             let mut r = [0u32; 12]; let v4 = |r: &mut [u32; 12], at: usize, v: Vec4| for (k, x) in v.to_array().iter().enumerate() { r[at + k] = x.to_bits(); };
             match src {
-                Source::Const(v) => v4(&mut r, 4, *v), Source::Hair => r[0] = 5, Source::RootUv => r[0] = 6,
+                Source::Const(v) => v4(&mut r, 4, *v), Source::Hair => r[0] = 5, Source::Ball | Source::BallRandom => {} Source::RootUv => r[0] = 6,
                 Source::Uv(k) => { let (at, n) = *attrs.entry((mesh, *k, false)).or_insert_with(|| { let d = &m.attributes[*k].data; numbers(d, 0..d.len(), w) }); r[..3].copy_from_slice(&[1, n, at]); }
                 Source::Mesh(k, d) => {
                     let edge = *d == Domain::Edge; let (at, n) = *attrs.entry((mesh, *k, edge)).or_insert_with(|| { let a = &m.attributes[*k].data; if edge { numbers(a, (0..m.corner_vert.len()).map(|c| element(m, Domain::Edge, c as u32, 0)), w) } else { numbers(a, 0..a.len(), w) } });

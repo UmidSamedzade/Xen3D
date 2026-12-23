@@ -49,7 +49,8 @@ pub enum Loc {
     FCurve(usize), Key(usize, usize), Driver(usize), DriverVar(usize, usize), DriverTarget(usize, usize, usize),
     Spline(usize), Point(usize, usize), ShapeKey(String), Target(String, usize), PoseTarget(String, String, usize),
     /// Settings groups of an object or the scene, and of a modifier, by the property that leads to them.
-    Nested(String), ModNested(String, String), Particles(usize),
+    Nested(String), ModNested(String, String), Particles(usize), /// Settings that Cycles hangs on a datablock: kept among its own as "cycles.name".
+    Side(String),
     /// Not part of the document: the Struct keeps its own values.
     Free,
 }
@@ -60,7 +61,7 @@ fn loc_of(t: &Bound<'_, PyTuple>) -> PyResult<Loc> {
         "settings" => Loc::Settings(s(1)?), "dof" => Loc::Dof, "mod" => Loc::Modifier(s(1)?), "con" => Loc::Constraint(s(1)?), "pb" => Loc::PoseBone(s(1)?), "pbcon" => Loc::PoseConstraint(s(1)?, s(2)?), "bone" => Loc::Bone(s(1)?),
         "node" => Loc::Node(s(1)?), "in" => Loc::Input(s(1)?, n(2)?), "out" => Loc::Output(s(1)?, n(2)?), "gin" => Loc::GroupInput(n(1)?), "gout" => Loc::GroupOutput(n(1)?),
         "fc" => Loc::FCurve(n(1)?), "kp" => Loc::Key(n(1)?, n(2)?), "drv" => Loc::Driver(n(1)?), "dvar" => Loc::DriverVar(n(1)?, n(2)?), "dtgt" => Loc::DriverTarget(n(1)?, n(2)?, n(3)?),
-        "spl" => Loc::Spline(n(1)?), "pt" => Loc::Point(n(1)?, n(2)?), "key" => Loc::ShapeKey(s(1)?), "tgt" => Loc::Target(s(1)?, n(2)?), "pbtgt" => Loc::PoseTarget(s(1)?, s(2)?, n(3)?), "nested" => Loc::Nested(s(1)?), "modnested" => Loc::ModNested(s(1)?, s(2)?), "psys" => Loc::Particles(n(1)?), "free" => Loc::Free,
+        "spl" => Loc::Spline(n(1)?), "pt" => Loc::Point(n(1)?, n(2)?), "key" => Loc::ShapeKey(s(1)?), "tgt" => Loc::Target(s(1)?, n(2)?), "pbtgt" => Loc::PoseTarget(s(1)?, s(2)?, n(3)?), "nested" => Loc::Nested(s(1)?), "modnested" => Loc::ModNested(s(1)?, s(2)?), "psys" => Loc::Particles(n(1)?), "side" => Loc::Side(s(1)?), "free" => Loc::Free,
         _ => return Err(PyValueError::new_err(format!("unknown location '{k}'"))),
     })
 }
@@ -378,7 +379,7 @@ impl Struct {
     pub fn location(&self) -> Loc { lock(&self.loc).clone() }
     pub fn check(&self, st: &State) -> PyResult<()> { if self.epoch == st.epoch && self.id.is_none_or(|i| alive(&st.doc, i)) { Ok(()) } else { Err(PyReferenceError::new_err("StructRNA has been removed: this datablock no longer exists")) } }
     pub fn read_value(&self, name: &str) -> PyResult<Option<PropValue>> {
-        let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).get(name).cloned()); }
+        let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).get(name).cloned()); } let joined; let (loc, name) = if let Loc::Side(k) = &loc { joined = format!("{k}.{name}"); (Loc::Id, joined.as_str()) } else { (loc, name) };
         let st = self.doc.get().read(); self.check(&st)?;
         if let Some(v) = field(&st, self.id, &loc, name) { return Ok(Some(v)); }
         if let Some(b) = bag(&st.doc, self.id, &loc) { return Ok(match b.get(name) { Some(PropValue::Ref(r)) if !alive(&st.doc, *r) => Some(PropValue::None), v => v.cloned() }); }
@@ -386,7 +387,7 @@ impl Struct {
     }
     /// False: there is nowhere to keep this value.
     pub fn write_value(&self, name: &str, v: PropValue) -> PyResult<bool> {
-        let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); }
+        let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); } let joined; let (loc, name) = if let Loc::Side(k) = &loc { joined = format!("{k}.{name}"); (Loc::Id, joined.as_str()) } else { (loc, name) };
         let mut st = self.doc.get().write(); self.check(&st)?;
         if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
         if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
@@ -465,7 +466,7 @@ impl Doc {
         Ok(handle(match kind {
             "Object" => {
                 let data = match data.map(data_ref).transpose()? { None => ObjectData::Empty, Some(DataRef::Mesh(i)) => ObjectData::Mesh(i), Some(DataRef::Curve(i)) => ObjectData::Curve(i), Some(DataRef::Light(i)) => ObjectData::Light(i), Some(DataRef::Camera(i)) => ObjectData::Camera(i), Some(DataRef::Armature(i)) => ObjectData::Armature(i), Some(DataRef::Block(i)) if d.blocks.get(i).is_some_and(|b| !matches!(b.kind.as_str(), "Texture" | "ParticleSettings")) => ObjectData::Block(i), _ => return Err(PyTypeError::new_err("object data must be a mesh, curve, light, camera, armature, lattice, metaball, volume, point cloud or None")) };
-                let n = uniq!(d.objects); let mut o = Object::new(&n, data); if matches!(data, ObjectData::Empty) { o.props.set_raw("empty_display_type", "PLAIN_AXES"); } DataRef::Object(d.objects.insert(o))
+                let n = uniq!(d.objects); let mut o = Object::new(&n, data); if matches!(data, ObjectData::Empty) { o.props.set_raw("empty_display_type", "PLAIN_AXES"); } if matches!(data, ObjectData::Light(_)) { o.props.set_raw("visible_camera", false); o.props.set_raw("is_shadow_catcher", true); } DataRef::Object(d.objects.insert(o))
             }
             "Mesh" => DataRef::Mesh(d.add_mesh(Mesh { name, face_offsets: vec![0], ..Default::default() })), "Material" => DataRef::Material(d.new_material(&name)), "World" => DataRef::World(d.new_world(&name)), "Camera" => DataRef::Camera(d.new_camera(&name)),
             "Light" => DataRef::Light(d.new_light(&name, sub).map_err(err)?),

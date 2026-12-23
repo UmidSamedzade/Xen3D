@@ -11,6 +11,7 @@ mod make;
 mod mesh;
 mod mu;
 mod parts;
+mod passes;
 mod prop;
 mod refs;
 /// The evaluation of ramps and curves is private to xen-shade; this compiles the same file here.
@@ -25,6 +26,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     parts::register(m)?;
     bridge::register(m)?;
     files::register(m)?;
+    passes::register(m)?;
     refs::register(m)?;
     make::register(m)?;
     m.add_class::<bm::BMeshCore>()?;

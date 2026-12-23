@@ -1468,6 +1468,7 @@ class Pixels:
 # ---- collections ----
 @impl('Collection')
 class Collection:
+    collection_objects = property(lambda self: _members(self, 'objects')); collection_children = property(lambda self: _members(self, 'children'))
     objects = property(lambda self: CollObjects(self)); children = property(lambda self: CollChildren(self))
     all_objects = property(lambda self: ObjectList(self._doc, self._doc.collection_all(self._h), 'Collection.all_objects'))
     @property
@@ -1478,6 +1479,7 @@ class Collection:
     def __repr__(self): return "bpy.data.scenes['Scene'].collection" if self._h == S.scene()._get('collection').h else f"bpy.data.collections['{self.name}']"
 
 
+def _members(c, of): from ._passes import Members; return Members(c, of)
 class ObjectList(bpy_prop_collection):
     def __init__(self, doc, hs, what): self._doc, self._hs, self._what = doc, hs, what
     def __len__(self): return len(self._hs)

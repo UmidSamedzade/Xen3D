@@ -5,6 +5,9 @@
 mod cache;
 mod joints;
 mod kept;
+mod links;
+mod dice;
+mod motion;
 mod nodes;
 mod world;
 
@@ -32,7 +35,7 @@ pub fn evaluate_noted(doc: &Document, opt: &EvalOptions) -> Result<(EvalScene, R
 /// As `evaluate`, but leaves out what cannot be evaluated and says what that was.
 pub fn evaluate_report(doc: &Document, opt: &EvalOptions) -> Result<(EvalScene, Report)> { whole(doc, opt, true) }
 fn whole(doc: &Document, opt: &EvalOptions, lenient: bool) -> Result<(EvalScene, Report)> {
-    if let Some(r) = kept::scene(doc, opt, lenient) { return Ok(r); } let r = scene(Frame::new(doc, opt, lenient)?)?; kept::put_scene(doc, opt, lenient, &r); Ok(r)
+    if let Some(r) = kept::scene(doc, opt, lenient) { return Ok(r); } let own = dice::refine(doc, opt)?; let doc = own.as_ref().unwrap_or(doc); let f = Frame::new(doc, opt, lenient)?; let mut r = scene(f.clone())?; motion::fill(doc, opt, lenient, &mut r.0)?; links::fill(&mut r.0); motion::again(doc, opt, lenient, &f); kept::put_scene(doc, opt, lenient, &r); Ok(r)
 }
 
 /// One object with its modifiers, whatever its visibility.
@@ -93,15 +96,16 @@ fn unfold(f: &mut Frame, id: Id<Object>, at: Mat4, hidden: bool, inside: &mut Ve
 }
 
 fn instance(f: &Frame, id: Id<Object>, made_all: &std::collections::HashMap<Id<Object>, Made>, matrix: Mat4, hidden: bool, random: f32) -> Result<Option<EvalInstance>> {
-    let o = f.object(id)?; let made = made_all.get(&id).cloned(); let mut strands = None;
+    let o = f.object(id)?; let made = made_all.get(&id).cloned(); let mut strands = None; let mut more = block::More::default();
     let mesh = match (made, o.data) {
         (Some(m), _) => m.mesh,
         (None, ObjectData::Curve(c)) => { let Some(c) = f.doc.curves.get(c) else { return Ok(None) }; if c.kind != "HAIR" { return Ok(None); } strands = Some(f.strands(id, c, made_all)?); Arc::new(Mesh { name: c.name.clone(), materials: c.materials.clone(), ..Default::default() }) }
+        (None, ObjectData::Block(b)) => { let Some(b) = f.doc.blocks.get(b) else { return Ok(None) }; match &b.data { block::BlockData::Volume(g) if !g.is_empty() => more.volumes = Some(Arc::new(g.clone())), block::BlockData::Points(p) => more.points = Some(p.clone().into()), _ => return Ok(None) } Arc::new(Mesh { name: b.name.clone(), materials: b.materials.clone(), ..Default::default() }) }
         _ => return Ok(None),
     };
     let slots = mesh.materials.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1)); let materials: Vec<_> = (0..slots).map(|s| f.doc.slot_material(o, &mesh, s)).collect();
     if let Some(s) = &mut strands { let m = materials.first().copied().flatten(); if s.material != m { Arc::make_mut(s).material = m; } }
-    Ok(Some(EvalInstance { object: id, mesh, strands, matrix, materials, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), random, more: Default::default() }))
+    Ok(Some(EvalInstance { object: id, mesh, strands, matrix, materials, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), random, more }))
 }
 fn visibility(o: &Object) -> Visibility { let on = |k: &str| o.props.bool(k); Visibility { camera: on("visible_camera"), diffuse: on("visible_diffuse"), glossy: on("visible_glossy"), transmission: on("visible_transmission"), shadow: on("visible_shadow"), volume: on("visible_volume_scatter"), holdout: on("is_holdout"), shadow_catcher: on("is_shadow_catcher") } }
 fn camera(f: &Frame, id: Id<Object>, c: &Camera) -> EvalCamera {

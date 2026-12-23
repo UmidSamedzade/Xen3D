@@ -40,8 +40,15 @@ struct Tri4 { v: [[[f32; 4]; 3]; 3], id: [u32; 4] }
 /// One Catmull-Rom hair segment: positions and radius of its four keys.
 #[derive(Clone, Copy, Debug)]
 pub struct Segment(pub [Vec4; 4]);
+impl Segment {
+    /// The Bezier hull of the Catmull-Rom segment holds the curve.
+    pub fn bounds(&self) -> Aabb {
+        let [a, b, c, d] = self.0; let h = [b, b + (c - a) / 6.0, c - (d - b) / 6.0, c]; let r = h.iter().fold(0.0f32, |m, p| m.max(p.w.abs()));
+        let mut x = Aabb::EMPTY; for p in h { x.grow(p.truncate() - r); x.grow(p.truncate() + r); } if (a + b + c + d).is_finite() { x } else { Aabb { lo: Vec3::NAN, hi: Vec3::NAN } }
+    }
+}
 
-enum Prims { Tris(Vec<Tri4>), Curves(Vec<(u32, Segment)>), Boxes(Vec<u32>) }
+enum Prims { Tris(Vec<Tri4>), Curves(Vec<(u32, Segment)>, bool), Boxes(Vec<u32>) }
 pub struct Bvh { nodes: Vec<Node>, prims: Prims, pub bounds: Aabb }
 
 #[derive(Clone, Copy)]
@@ -119,26 +126,23 @@ impl Bvh {
         }
         Self { nodes, prims: Prims::Tris(packs), bounds }
     }
-    pub fn curves(segs: &[Segment]) -> Self {
-        let bound = |s: &Segment| {
-            // The Bezier hull of the Catmull-Rom segment holds the curve.
-            let [a, b, c, d] = s.0; let h = [b, b + (c - a) / 6.0, c - (d - b) / 6.0, c]; let r = h.iter().fold(0.0f32, |m, p| m.max(p.w.abs()));
-            let mut x = Aabb::EMPTY; for p in h { x.grow(p.truncate() - r); x.grow(p.truncate() + r); } if (a + b + c + d).is_finite() { x } else { Aabb { lo: Vec3::NAN, hi: Vec3::NAN } }
-        };
-        let (refs, root, bounds) = tree(segs.par_iter().map(bound), 2); let mut nodes = vec![];
+    /// `round`: with a round section instead of ribbons that face the ray.
+    pub fn curves(segs: &[Segment], round: bool) -> Self {
+        let (refs, root, bounds) = tree(segs.par_iter().map(Segment::bounds), 2); let mut nodes = vec![];
         if let Some(r) = root { flatten(r, &mut nodes, &mut |first, count| LEAF | count << 28 | first); }
-        Self { nodes, prims: Prims::Curves(refs.iter().map(|r| (r.id, segs[r.id as usize])).collect()), bounds }
+        Self { nodes, prims: Prims::Curves(refs.iter().map(|r| (r.id, segs[r.id as usize])).collect(), round), bounds }
     }
     pub fn boxes(b: &[Aabb]) -> Self {
         let (refs, root, bounds) = tree(b.par_iter().map(|b| if b.is_empty() { Aabb { lo: Vec3::NAN, hi: Vec3::NAN } } else { *b }), 1); let mut nodes = vec![];
         if let Some(r) = root { flatten(r, &mut nodes, &mut |first, count| LEAF | count << 28 | first); }
         Self { nodes, prims: Prims::Boxes(refs.iter().map(|r| r.id).collect()), bounds }
     }
-    pub fn bytes(&self) -> usize { self.nodes.len() * size_of::<Node>() + match &self.prims { Prims::Tris(t) => t.len() * size_of::<Tri4>(), Prims::Curves(c) => c.len() * size_of::<(u32, Segment)>(), Prims::Boxes(b) => b.len() * 4 } }
+    pub fn bytes(&self) -> usize { self.nodes.len() * size_of::<Node>() + match &self.prims { Prims::Tris(t) => t.len() * size_of::<Tri4>(), Prims::Curves(c, _) => c.len() * size_of::<(u32, Segment)>(), Prims::Boxes(b) => b.len() * 4 } }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Ray { pub o: Vec3, pub d: Vec3, pub tmin: f32, pub tmax: f32 }
+pub struct Ray { pub o: Vec3, pub d: Vec3, pub tmin: f32, pub tmax: f32, /// Frames from the scene's, for what moves.
+    pub time: f32 }
 #[derive(Clone, Copy, Debug)]
 pub struct RawHit { pub t: f32, pub u: f32, pub v: f32, pub prim: u32 }
 pub enum Reply { /// Not a hit: look on.
@@ -285,7 +289,7 @@ unsafe fn blas<S: Simd>(bvh: &Bvh, r: &Ray, tmax: &mut f32, f: &mut impl FnMut(R
                 let q = &t[first]; let mut m = S::tri4(q, r, &shear, *tmax, &mut out);
                 while m != 0 { let i = m.trailing_zeros() as usize; m &= m - 1; let h = RawHit { t: out[0][i], u: out[1][i], v: out[2][i], prim: q.id[i] }; if h.t > *tmax { continue; } match f(h) { Reply::Ignore => {} Reply::Keep => *tmax = h.t, Reply::Stop => return true } }
             }
-            Prims::Curves(c) => for (id, s) in &c[first..first + count] { if let Some((t, u, v)) = ribbon(r, *tmax, s) { match f(RawHit { t, u, v, prim: *id }) { Reply::Ignore => {} Reply::Keep => *tmax = t, Reply::Stop => return true } } },
+            Prims::Curves(c, round) => for (id, s) in &c[first..first + count] { if let Some((t, u, v)) = if *round { crate::round::thick(r, *tmax, s) } else { ribbon(r, *tmax, s) } { match f(RawHit { t, u, v, prim: *id }) { Reply::Ignore => {} Reply::Keep => *tmax = t, Reply::Stop => return true } } },
             Prims::Boxes(b) => for &id in &b[first..first + count] { if let Reply::Stop = f(RawHit { t: 0.0, u: 0.0, v: 0.0, prim: id }) { return true; } },
         }
         false
@@ -309,14 +313,20 @@ pub fn intersect(bvh: &Bvh, r: &Ray, f: impl FnMut(RawHit) -> Reply) -> bool {
 }
 
 /// An object placed in the world.
-pub struct Placed<'a> { pub bvh: &'a Bvh, pub to_local: Affine3A }
+pub struct Placed<'a> { pub bvh: &'a Bvh, pub to_local: Affine3A, /// Its shape changes: `bvh` is the tree of the ray's time.
+    pub bend: Option<&'a crate::motion::Bend>, /// Spheres instead of triangles.
+    pub balls: Option<&'a crate::round::Balls> }
 #[inline(always)]
 unsafe fn two<'a, S: Simd>(top: &Bvh, inst: &impl Fn(u32) -> Option<Placed<'a>>, r: &Ray, mut f: impl FnMut(u32, RawHit) -> Reply) -> bool {
     let mut best = r.tmax;
     // SAFETY: as `walk`.
     unsafe { walk::<S>(top, r, &mut best, |leaf, tmax| {
         let Prims::Boxes(ids) = &top.prims else { return false }; let id = ids[(leaf & 0x0fff_ffff) as usize]; let Some(p) = inst(id) else { return false };
-        let l = Ray { o: p.to_local.transform_point3(r.o), d: p.to_local.transform_vector3(r.d), tmin: r.tmin, tmax: *tmax };
+        let l = Ray { o: p.to_local.transform_point3(r.o), d: p.to_local.transform_vector3(r.d), tmin: r.tmin, tmax: *tmax, time: r.time };
+        if p.bend.is_some() || p.balls.is_some() { return walk::<S>(p.bvh, &l, tmax, |leaf, tmax| {
+            let Prims::Boxes(ids) = &p.bvh.prims else { return false }; let first = (leaf & 0x0fff_ffff) as usize;
+            for &i in &ids[first..first + (leaf >> 28 & 7) as usize] { if let Some(h) = match (p.bend, p.balls) { (Some(b), _) => b.test(i, &l, *tmax), (_, Some(b)) => b.test(i, &l, *tmax), _ => None } { match f(id, h) { Reply::Ignore => {} Reply::Keep => *tmax = h.t, Reply::Stop => return true } } } false
+        }); }
         blas::<S>(p.bvh, &l, tmax, &mut |h| f(id, h))
     }) }
 }
@@ -335,7 +345,7 @@ pub fn intersect_all<'a>(top: &Bvh, inst: &impl Fn(u32) -> Option<Placed<'a>>, r
 #[inline] pub fn catmull(c: &[Vec4; 4], t: f32) -> Vec4 { let s = 1.0 - t; 0.5 * (c[0] * (-t * s * s) + c[1] * (2.0 + t * t * (3.0 * t - 5.0)) + c[2] * (2.0 + s * s * (3.0 * s - 5.0)) + c[3] * (-s * t * t)) }
 #[inline] pub fn catmull_d(c: &[Vec4; 4], t: f32) -> Vec4 { let s = 1.0 - t; 0.5 * (c[0] * (-s * s + 2.0 * s * t) + c[1] * (2.0 * t * (3.0 * t - 5.0) + 3.0 * t * t) + c[2] * (2.0 * s * (3.0 * t + 2.0) - 3.0 * s * s) + c[3] * (-2.0 * s * t + t * t)) }
 /// Ray-facing ribbon, in four straight pieces: Blender's "Rounded Ribbons" with its default subdivisions. u runs along, v is -1..1 across.
-fn ribbon(r: &Ray, tmax: f32, s: &Segment) -> Option<(f32, f32, f32)> {
+pub fn ribbon(r: &Ray, tmax: f32, s: &Segment) -> Option<(f32, f32, f32)> {
     let il = 1.0 / r.d.length(); let d = r.d * il;
     let (dx0, dx1) = (Vec3::new(0.0, d.z, -d.y), Vec3::new(-d.z, 0.0, d.x)); let x = if dx0.length_squared() > dx1.length_squared() { dx0 } else { dx1 }.normalize(); let y = d.cross(x).normalize(); let z = d * il;
     let c = s.0.map(|p| { let q = p.truncate() - r.o; Vec4::new(x.dot(q), y.dot(q), z.dot(q), p.w) });
@@ -367,7 +377,7 @@ mod tests {
     use super::*;
     use crate::rng::Rng;
     fn soup(n: u32, size: f32) -> Vec<[Vec3; 3]> { (0..n).map(|i| { let r = Rng::from_seed(9, i); let c = r.get3(0) * 2.0 - 1.0; [0, 1, 2].map(|k| c + (r.get3(k + 1) - 0.5) * size) }).collect() }
-    fn ray(i: u32) -> Ray { let r = Rng::from_seed(77, i); Ray { o: r.get3(0) * 4.0 - 2.0, d: crate::math::uniform_sphere(r.get2(1)), tmin: 0.0, tmax: f32::INFINITY } }
+    fn ray(i: u32) -> Ray { let r = Rng::from_seed(77, i); Ray { o: r.get3(0) * 4.0 - 2.0, d: crate::math::uniform_sphere(r.get2(1)), tmin: 0.0, tmax: f32::INFINITY, time: 0.0 } }
     fn closest(b: &Bvh, r: &Ray) -> Option<RawHit> { let mut h = None; intersect(b, r, |x| { h = Some(x); Reply::Keep }); h }
     #[test]
     fn finds_what_brute_force_finds() {
@@ -391,7 +401,7 @@ mod tests {
         let mut t = vec![]; for j in 0..nv { for i in 0..nu { if j > 0 { t.push([p(i, j), p(i, j + 1), p(i + 1, j)]); } if j + 1 < nv { t.push([p(i + 1, j), p(i, j + 1), p(i + 1, j + 1)]); } } }
         for off in [Vec3::ZERO, Vec3::new(100.0, -37.0, 5.0)] {
             let t: Vec<_> = t.iter().map(|t| t.map(|v| v + off)).collect(); let b = Bvh::triangles(&t); let o = off + Vec3::new(0.1, 0.03, -0.2);
-            for q in &t { for d in [q[0], q[1], q[2], (q[0] + q[1]) * 0.5, (q[1] + q[2]) * 0.5, (q[0] + q[1] + q[2]) / 3.0] { assert!(closest(&b, &Ray { o, d: (d - o).normalize(), tmin: 0.0, tmax: f32::INFINITY }).is_some()); } }
+            for q in &t { for d in [q[0], q[1], q[2], (q[0] + q[1]) * 0.5, (q[1] + q[2]) * 0.5, (q[0] + q[1] + q[2]) / 3.0] { assert!(closest(&b, &Ray { o, d: (d - o).normalize(), tmin: 0.0, tmax: f32::INFINITY, time: 0.0 }).is_some()); } }
             for i in 0..100_000 { assert!(closest(&b, &Ray { o, ..ray(i) }).is_some(), "leak at {i}"); }
         }
     }
@@ -402,23 +412,23 @@ mod tests {
         let boxes: Vec<Aabb> = ms.iter().map(|m| b.bounds.transform(m)).collect(); let top = Bvh::boxes(&boxes); let inv: Vec<Affine3A> = ms.iter().map(|m| m.inverse()).collect();
         let flat = Bvh::triangles(&ms.iter().flat_map(|m| t.iter().map(|t| t.map(|v| m.transform_point3(v)))).collect::<Vec<_>>());
         let mut n = 0;
-        for i in 0..5000 { let r = ray(i); let mut h = None; intersect_all(&top, &|i| Some(Placed { bvh: &b, to_local: inv[i as usize] }), &r, |i, x| { h = Some((i, x)); Reply::Keep }); let f = closest(&flat, &r); match (h, f) { (Some(a), Some(b)) => { n += 1; assert!((a.1.t - b.t).abs() < 1e-4, "{a:?} {b:?}"); } (None, None) => {} (a, b) => { let t = a.map(|a| a.1).or(b).unwrap(); assert!(t.u < 1e-4 || t.v < 1e-4 || t.u + t.v > 0.9999, "{a:?} {b:?}"); } } }
+        for i in 0..5000 { let r = ray(i); let mut h = None; intersect_all(&top, &|i| Some(Placed { bvh: &b, to_local: inv[i as usize], bend: None, balls: None }), &r, |i, x| { h = Some((i, x)); Reply::Keep }); let f = closest(&flat, &r); match (h, f) { (Some(a), Some(b)) => { n += 1; assert!((a.1.t - b.t).abs() < 1e-4, "{a:?} {b:?}"); } (None, None) => {} (a, b) => { let t = a.map(|a| a.1).or(b).unwrap(); assert!(t.u < 1e-4 || t.v < 1e-4 || t.u + t.v > 0.9999, "{a:?} {b:?}"); } } }
         assert!(n > 1000);
     }
     #[test]
     fn degenerate_input_is_fine() {
         assert!(closest(&Bvh::triangles(&[]), &ray(0)).is_none());
-        let down = Ray { o: Vec3::new(0.2, 0.2, 1.0), d: -Vec3::Z, tmin: 0.0, tmax: 9.0 };
+        let down = Ray { o: Vec3::new(0.2, 0.2, 1.0), d: -Vec3::Z, tmin: 0.0, tmax: 9.0, time: 0.0 };
         let same = vec![[Vec3::ZERO, Vec3::X, Vec3::Y]; 5000]; let b = Bvh::triangles(&same); let mut n = 0; intersect(&b, &down, |_| { n += 1; Reply::Ignore }); assert_eq!(n, 5000);
         let b = Bvh::triangles(&[[Vec3::splat(f32::NAN); 3], [Vec3::ZERO, Vec3::X, Vec3::Y]]); assert_eq!(closest(&b, &down).unwrap().prim, 1);
         // Thin far-spread slivers force a deep tree.
-        let deep: Vec<_> = (0..20000).map(|i| { let x = (1.0f32 + i as f32 * 1e-3).powi(20); [Vec3::new(x, 0.0, 0.0), Vec3::new(x, 1.0, 0.0), Vec3::new(x, 0.0, 1.0)] }).collect(); let b = Bvh::triangles(&deep); assert!(closest(&b, &Ray { o: Vec3::new(0.0, 0.2, 0.2), d: Vec3::X, tmin: 0.0, tmax: f32::INFINITY }).is_some());
+        let deep: Vec<_> = (0..20000).map(|i| { let x = (1.0f32 + i as f32 * 1e-3).powi(20); [Vec3::new(x, 0.0, 0.0), Vec3::new(x, 1.0, 0.0), Vec3::new(x, 0.0, 1.0)] }).collect(); let b = Bvh::triangles(&deep); assert!(closest(&b, &Ray { o: Vec3::new(0.0, 0.2, 0.2), d: Vec3::X, tmin: 0.0, tmax: f32::INFINITY, time: 0.0 }).is_some());
     }
     #[test]
     fn hair_width_is_right() {
         // Seen from the side, a straight strand of radius 0.1 covers 0.2 across.
-        let k = |x: f32| Vec4::new(x, 0.0, 0.0, 0.1); let b = Bvh::curves(&[Segment([k(-1.0), k(0.0), k(1.0), k(2.0)])]); let mut n = 0i32;
-        for i in 0..1000 { let y = (i as f32 + 0.5) / 1000.0 - 0.5; if let Some(h) = closest(&b, &Ray { o: Vec3::new(0.3, y, 5.0), d: -Vec3::Z, tmin: 0.0, tmax: f32::INFINITY }) { n += 1; assert!((h.t - 5.0).abs() < 1e-4 && (h.u - 0.3).abs() < 1e-3 && (h.v.abs() - y.abs() * 10.0).abs() < 1e-3); } }
+        let k = |x: f32| Vec4::new(x, 0.0, 0.0, 0.1); let b = Bvh::curves(&[Segment([k(-1.0), k(0.0), k(1.0), k(2.0)])], false); let mut n = 0i32;
+        for i in 0..1000 { let y = (i as f32 + 0.5) / 1000.0 - 0.5; if let Some(h) = closest(&b, &Ray { o: Vec3::new(0.3, y, 5.0), d: -Vec3::Z, tmin: 0.0, tmax: f32::INFINITY, time: 0.0 }) { n += 1; assert!((h.t - 5.0).abs() < 1e-4 && (h.u - 0.3).abs() < 1e-3 && (h.v.abs() - y.abs() * 10.0).abs() < 1e-3); } }
         assert!((n - 200i32).abs() <= 2, "{n}");
     }
 }

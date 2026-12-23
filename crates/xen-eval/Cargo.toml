@@ -11,6 +11,4 @@ xen-modify.workspace = true
 xen-mesh.workspace = true
 xen-bool.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true

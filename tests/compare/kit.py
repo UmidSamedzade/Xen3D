@@ -148,6 +148,32 @@ def render(name, size=(192, 144), spp=None, engine='CYCLES', bounces=None, tol=.
     _put(f'image.{name}', done, kind='image', tol=tol, tiles=tiles)
 
 
+
+def layers(name, passes, size=(96, 72), bounces=None, tol=.03, noise=.01):
+    """Renders to a multilayer file and compares each pass as means over a grid of 8 x 6 (and what the names of its channels are)."""
+    import exr
+    sc = bpy.context.scene; v = sc.view_layers[0]; r = sc.render; r.engine = 'CYCLES'; r.resolution_x, r.resolution_y = size; cy = sc.cycles; cy.samples = SPP; cy.use_adaptive_sampling = False; cy.use_denoising = False; cy.device = 'CPU'
+    if bounces is not None: cy.max_bounces = cy.diffuse_bounces = cy.glossy_bounces = cy.transmission_bounces = bounces
+    for p in passes: setattr(v if hasattr(v, p) else v.cycles, p, True)
+    im = r.image_settings; im.media_type = 'MULTI_LAYER_IMAGE'; im.file_format = 'OPEN_EXR_MULTILAYER'; im.color_depth = '32'; im.exr_codec = 'ZIP'; path = os.path.join(OUT, f'{_now["__case__"]}.{name}.{"xen" if XEN else "ref"}.ml.exr').replace('\\', '/'); r.filepath = path; bpy.ops.render.render(write_still=True)
+    ch, texts = exr.parts(path); fact(f'{name}.channels', sorted(ch), 0); W, H = size[0] // 8, size[1] // 6
+    for n, a in ch.items():
+        if 'Crypto' in n: continue  # names and weights are compared below
+        if n.endswith('Depth.Z'): a = 1 / (1 + a)  # where an edge crosses a pixel, one sample decides
+        if n.endswith('Index.X'): fact(f'{name}.{n}', [float(np.median(a[y - 2:y + 3, x - 2:x + 3])) for y in range(4, a.shape[0], 12) for x in range(4, a.shape[1], 12)], 0); continue
+        g = np.where(np.isfinite(a), np.minimum(a, 2) if 'irect' in n else a, 0).astype('f8').reshape(6, H, 8, W).mean((1, 3)); fact(f'{name}.{n}', [round(float(x), 5) for x in g.ravel()], noise + tol * float(np.abs(g).mean()), abs=True)
+    for kind in ('Object', 'Material', 'Asset'):
+        rows = sorted({n[:-2] for n in ch if f'Crypto{kind}' in n})
+        if not rows: continue
+        got = {}
+        for q in rows:
+            for i, w in (('r', 'g'), ('b', 'a')):
+                ids, ws = ch[f'{q}.{i}'].view(np.uint32), ch[f'{q}.{w}']
+                for u in np.unique(ids[ws > 0]): got[f'{u:08x}'] = got.get(f'{u:08x}', 0) + float(ws[ids == u].sum()) / ws.size
+        for u, s in sorted(got.items()): fact(f'{name}.{kind}.{u}', s, .004, abs=True)
+    fact(f'{name}.header', {k: v for k, v in sorted(texts.items()) if k.startswith('cryptomatte/') and not k.endswith('manifest')}, 0)
+
+
 def tiles(items, cols, size=48):
     """One ortho picture of many small squares. items: name -> f(node tree, output socket or None) returning the socket to show as emission."""
     names = list(items); rows = -(-len(names) // cols)

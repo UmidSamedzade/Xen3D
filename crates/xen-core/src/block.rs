@@ -72,6 +72,13 @@ pub enum InstanceRef { Object(Id<Object>), Collection(Id<Collection>), Geometry(
 /// Where something is over the open shutter. `times` rise within -1 .. 1 frames around the scene's frame; one matrix a time, and, for what deforms, one set of points a time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Motion { pub times: Vec<f32>, pub matrices: Vec<Mat4>, pub positions: Vec<Arc<Vec<Vec3>>> }
+impl Motion {
+    /// When the shutter opens and closes, in frames from the scene's; None without motion blur.
+    pub fn shutter(doc: &crate::Document) -> Option<[f32; 2]> {
+        let r = doc.scene.get("RenderSettings"); if !r.bool("use_motion_blur") { return None; } let s = r.f32("motion_blur_shutter"); if !(s > 0.0 && s.is_finite()) { return None; }
+        Some(match r.str("motion_blur_position") { "START" => [0.0, s], "END" => [-s, 0.0], _ => [-0.5 * s, 0.5 * s] })
+    }
+}
 
 /// What an instance or light has beside the common things.
 #[derive(Clone, Debug, Default)]

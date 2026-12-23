@@ -240,8 +240,17 @@ pub fn write_exr_layers(path: impl AsRef<Path>, width: u32, height: u32, layers:
     let path = path.as_ref();
     util::write_atomic(path, &exr_bytes(width, height, layers, depth, codec).map_err(|e| XenError::file(path, e))?)
 }
+/// The same with one part a layer, as Blender writes unless told to interleave, and `header` as text attributes of the first part.
+pub fn write_exr_parts(path: impl AsRef<Path>, layers: &[ExrLayer], size: [u32; 2], depth: u8, codec: &str, header: &[(String, String)], interleave: bool) -> Result<()> {
+    let path = path.as_ref(); let make = || -> Result<Vec<u8>> {
+        let mut out = if interleave { vec![exr_layer(size[0], size[1], layers, depth, codec)?] } else { layers.iter().map(|l| { let mut e = exr_layer(size[0], size[1], std::slice::from_ref(l), depth, codec)?; e.attributes.layer_name = ex::Text::new_or_none(&l.name); Ok(e) }).collect::<Result<Vec<_>>>()? };
+        if let Some(l) = out.first_mut() { for (k, v) in header { if let (Some(k), Some(v)) = (ex::Text::new_or_none(k), ex::Text::new_or_none(v)) { l.attributes.other.insert(k, exr::meta::attribute::AttributeValue::Text(v)); } } }
+        let attributes = ex::ImageAttributes::new(ex::IntegerBounds::from_dimensions((size[0] as usize, size[1] as usize))); let mut b = Cursor::new(vec![]); ex::Image::from_layers(attributes, out).write().to_buffered(&mut b).map_err(|e| XenError::invalid(e.to_string()))?; Ok(b.into_inner())
+    };
+    util::write_atomic(path, &make().map_err(|e| XenError::file(path, e))?)
+}
 
-fn exr_bytes(w: u32, h: u32, layers: &[ExrLayer], depth: u8, codec: &str) -> Result<Vec<u8>> {
+fn exr_layer(w: u32, h: u32, layers: &[ExrLayer], depth: u8, codec: &str) -> Result<ex::Layer<ex::AnyChannels<ex::FlatSamples>>> {
     if depth != 16 && depth != 32 { return Err(XenError::invalid(format!("EXR depth must be 16 or 32, not {depth}"))); }
     let compression = match codec {
         "NONE" => ex::Compression::Uncompressed, "ZIP" => ex::Compression::ZIP16, "ZIPS" => ex::Compression::ZIP1, "PIZ" => ex::Compression::PIZ,
@@ -262,8 +271,10 @@ fn exr_bytes(w: u32, h: u32, layers: &[ExrLayer], depth: u8, codec: &str) -> Res
         }
     }
     let encoding = ex::Encoding { compression, blocks: ex::Blocks::ScanLines, line_order: ex::LineOrder::Increasing };
-    let layer = ex::Layer::new((wu, hu), ex::LayerAttributes::default(), encoding, ex::AnyChannels::sort(channels));
-    let mut out = Cursor::new(vec![]);
+    Ok(ex::Layer::new((wu, hu), ex::LayerAttributes::default(), encoding, ex::AnyChannels::sort(channels)))
+}
+fn exr_bytes(w: u32, h: u32, layers: &[ExrLayer], depth: u8, codec: &str) -> Result<Vec<u8>> {
+    let layer = exr_layer(w, h, layers, depth, codec)?; let mut out = Cursor::new(vec![]);
     ex::Image::from_layer(layer).write().to_buffered(&mut out).map_err(|e| XenError::invalid(e.to_string()))?;
     Ok(out.into_inner())
 }
@@ -283,7 +294,7 @@ pub fn read_exr_layers(bytes: &[u8]) -> Result<(u32, u32, Vec<ExrLayer>)> {
         for c in &layer.channel_data.list {
             let full = c.name.to_string();
             let (prefix, letter) = full.rsplit_once('.').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((String::new(), full.clone()));
-            let prefix = match (part.is_empty(), prefix.is_empty()) { (true, _) => prefix, (false, true) => part.clone(), _ => format!("{part}.{prefix}") };
+            let prefix = match (part.is_empty(), prefix.is_empty()) { (true, _) => prefix, (false, true) => part.clone(), _ if prefix == part || prefix.starts_with(&format!("{part}.")) => prefix, _ => format!("{part}.{prefix}") };
             match groups.iter_mut().find(|g| g.0 == prefix) { Some(g) => g.1.push((letter, &c.sample_data)), None => groups.push((prefix, vec![(letter, &c.sample_data)])) }
         }
         for (name, mut chans) in groups {

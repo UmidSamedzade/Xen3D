@@ -66,5 +66,25 @@ def instances_and_nonuniform_scale():
     f, b, c = stage(); K.world((.1, .1, .1), 1); K.light('AREA', (3, -3, 4), 200, size=1.)
     for i in range(3): o = K.link(bpy.data.objects.new(f'i{i}', b.data)); o.location = (i - 1, -1.2, .3); o.scale = (.4, .4 + .3 * i, -.4 if i == 1 else .4); o.rotation_euler = (.5 * i, .3, 0)
     K.render('instances')
+@K.case
+def fast_gi():
+    """Few bounces, then light from the sky where nothing is near; or some light added everywhere."""
+    sc = bpy.context.scene; K.world((.5, .6, .8)); w = sc.world; w.light_settings.distance = 2; w.light_settings.ao_factor = .8; K.paint(K.box('floor', (6, 6, .1), (0, 0, -.05)), K.mat('f', Base_Color=(.7, .6, .5))); K.paint(K.box('wall', (.1, 4, 3), (-1.5, 0, 1.5)), K.mat('w', Base_Color=(.8, .2, .1))); K.paint(K.box('roof', (3, 4, .1), (0, 0, 3)), K.mat('r', Base_Color=(.7, .7, .7))); K.paint(K.uv_sphere('b', .5, 48, 24, (0, 0, .5)), K.mat('b', Base_Color=(.5, .5, .5), Roughness=.2)); K.light('SUN', (4, -4, 6), 2); K.cam((2, -5, 2), (0, 0, 1))
+    c = sc.cycles; c.use_fast_gi = True; c.ao_bounces_render = 1; K.render('one', (160, 120), bounces=4); c.ao_bounces_render = 2; K.render('two', (160, 120), bounces=4); c.fast_gi_method = 'ADD'; K.render('add', (160, 120), bounces=4)
+@K.case
+def a_thousand_lamps():
+    """Small lamps of many colours over a floor with blocks: noise shows how well they are chosen."""
+    import random; r = random.Random(4); K.world((0, 0, 0)); K.paint(K.box('floor', (20, 20, .1), (0, 0, -.05)), K.mat('f', Base_Color=(.7, .7, .7)))
+    m = K.mat('b', Base_Color=(.6, .6, .7), Roughness=.4)
+    for k in range(12): K.paint(K.box(f'b{k}', (.8, .8, 1 + k % 3), (r.uniform(-6, 6), r.uniform(-4, 6), .5 + (k % 3) / 2)), m)
+    for k in range(1000): K.light(('POINT', 'SPOT')[k % 5 == 0], (r.uniform(-9, 9), r.uniform(-9, 9), r.uniform(.3, 3)), r.uniform(.2, 3), color=(r.uniform(.3, 1), r.uniform(.3, 1), r.uniform(.3, 1)), shadow_soft_size=.03)
+    K.cam((0, -10, 6), (0, 0, 0)); K.render('a', (192, 144), bounces=2)
+@K.case
+def glowing_beads():
+    """Three hundred glowing balls: forty thousand glowing triangles."""
+    import random; r = random.Random(5); K.world((0, 0, 0)); K.paint(K.box('floor', (14, 14, .1), (0, 0, -.05)), K.mat('f', Base_Color=(.7, .7, .7), Roughness=.6)); m = [K.mat(f'g{k}', Base_Color=(0, 0, 0), Emission_Color=c, Emission_Strength=20.) for k, c in enumerate(((1, .5, .2), (.2, .6, 1), (.6, 1, .4)))]
+    b = [K.paint(K.uv_sphere(f'g{k}', .05, 12, 6, (0, 0, -5)), m[k]) for k in range(3)]
+    for k in range(300): o = b[k % 3].copy(); o.location = (r.uniform(-6, 6), r.uniform(-6, 6), r.uniform(.1, 2)); bpy.context.scene.collection.objects.link(o)
+    K.paint(K.box('c', (2, 2, 2), (0, 0, 1)), K.mat('c', Base_Color=(.8, .8, .8))); K.cam((0, -9, 5), (0, 0, .4)); K.render('a', (192, 144), bounces=2)
 
 K.main()

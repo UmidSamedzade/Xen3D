@@ -4,6 +4,7 @@ from .base import *
 # ---- rendering ----
 def _picture(path, rgba, lin):
     s = S.scene().render.image_settings; f = s.file_format; os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    if f == 'OPEN_EXR_MULTILAYER' and X.write_multilayer(S.doc, path, int(s.color_depth), s.exr_codec, bool(s._get('use_exr_interleave'))): return
     deep = f in ('PNG', 'TIFF') and s.color_depth == '16'
     if deep or f in ('OPEN_EXR', 'OPEN_EXR_MULTILAYER', 'HDR'): X.write_float_picture(S.doc, path, lin, f if f != 'OPEN_EXR_MULTILAYER' else 'OPEN_EXR', s.color_mode, int(s.color_depth), s.exr_codec)
     elif f == 'FFMPEG': raise RuntimeError('not supported by Xen3D: rendering to video; render PNG frames')

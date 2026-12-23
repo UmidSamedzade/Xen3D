@@ -258,8 +258,9 @@ def _func(cls_name, fname, f):
 UNREAD = set(json.load(open(os.path.join(os.path.dirname(__file__), '_unread.json'))))  # made by dev/unread.py
 def make_prop(cls_name, name, d):
     t = d['t']
-    if t == 'POINTER' and str(d.get('of')).startswith('Cycles'):
+    if t == 'POINTER' and (str(d.get('of')).startswith('Cycles') or d.get('of') in ('ObjectLightLinking', 'WorldMistSettings', 'WorldLighting')):
         def side(self):
+            if self._h is not None: return sub(cls(d['of']), self, ('side', name))
             c = self.__dict__.setdefault('_cycles', {})
             if name not in c: c[name] = free(d['of'], self._doc)
             return c[name]

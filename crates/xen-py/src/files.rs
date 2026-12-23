@@ -51,14 +51,14 @@ macro_rules! opts { ($kw:expr, $o:expr, axes: $($a:ident)*; $($f:ident)*) => { $
 fn render<'p>(d: &Bound<'p, Doc>, samples: Option<u32>, width: Option<u32>, height: Option<u32>, gpu: Option<bool>) -> PyResult<(Bound<'p, PyAny>, Bound<'p, PyAny>)> {
     crate::bridge::load_images(d); let doc = d.get().read().doc.clone(); let py = d.py(); let view = doc.scene.get("ColorManagedViewSettings").clone(); let dither = doc.scene.get("RenderSettings").f32("dither_intensity");
     let (f, px, notes) = py.detach(|| -> Result<_> {
-        let (e, notes) = xen_eval::evaluate_noted(&doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let mut o = xen_render::RenderOptions::from_scene(&e); if let Some(s) = samples { o.samples = s; } if let Some(w) = width { o.width = w; } if let Some(h) = height { o.height = h; }
+        let (e, notes) = xen_eval::evaluate_noted(&doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let (mut o, missing) = xen_render::RenderOptions::from_scene(&e).with_passes(&doc); for m in missing { eprintln!("xen3d: the {m} pass is not supported and is left out"); } if let Some(s) = samples { o.samples = s; } if let Some(w) = width { o.width = w; } if let Some(h) = height { o.height = h; }
         // Blender cuts the border's share of the pixels off, it does not round.
         let r = doc.scene.get("RenderSettings"); if o.crop.is_some() { let f = |k: &str, n: u32| (r.f32(k).clamp(0.0, 1.0) * n as f32) as u32; o.crop = Some([f("border_min_x", o.width), f("border_min_y", o.height), f("border_max_x", o.width), f("border_max_y", o.height)]); }
         // On the GPU when asked for and there is one; what it cannot do is said and done on the CPU, whose pictures agree.
         let mut gpu = gpu.unwrap_or_else(|| doc.scene.get("CyclesRenderSettings").str("device") == "GPU");
         if gpu && let Err(e) = xen_gpu::available() { eprintln!("xen3d: rendering on the CPU: {e}"); gpu = false; }
         let f = if gpu { match xen_gpu::render(&e, &o, &|_| true) { Err(XenError::Unsupported(w)) => { eprintln!("xen3d: rendering on the CPU, because the GPU does not support {w}"); xen_render::render(&e, &o, &|_| true)? } f => f? } } else { xen_render::render(&e, &o, &|_| true)? };
-        let px = xen_render::to_display(&f, &view, dither)?; Ok((f, px, notes))
+        let px = xen_render::to_display(&f, &view, dither)?; crate::passes::keep(&f, &o, &e); Ok((f, px, notes))
     }).map_err(err)?; crate::bridge::warn(py, &notes.problems)?;
     let shape = [f.height as usize, f.width as usize, 4]; let lin = f.passes.get(&xen_render::Pass::Combined).cloned().unwrap_or_default();
     Ok((lin.into_flattened().into_pyarray(py).reshape(shape)?.into_any(), px.into_flattened().into_pyarray(py).reshape(shape)?.into_any()))

@@ -81,7 +81,11 @@ class ImageFormatSettings:
     """Depth and channels follow the format: what it cannot hold becomes the most it can."""
     def _depths(self): return _DEPTHS.get(self.file_format, ('8',))
     def _modes(self): return ('BW', 'RGB') if self.file_format in ('JPEG', 'HDR', 'CINEON') else ('BW', 'RGB', 'RGBA')
-    file_format = property(lambda self: self._get('file_format'))
+    file_format = property(lambda self: self._get('file_format')); media_type = property(lambda self: 'MULTI_LAYER_IMAGE' if self.file_format == 'OPEN_EXR_MULTILAYER' else 'VIDEO' if self.file_format == 'FFMPEG' else 'IMAGE')
+    @media_type.setter
+    def media_type(self, v):
+        if v not in ('IMAGE', 'MULTI_LAYER_IMAGE', 'VIDEO'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in (\'IMAGE\', \'MULTI_LAYER_IMAGE\', \'VIDEO\')')
+        if v != self.media_type: self.file_format = {'IMAGE': 'PNG', 'MULTI_LAYER_IMAGE': 'OPEN_EXR_MULTILAYER', 'VIDEO': 'FFMPEG'}[v]
     @file_format.setter
     def file_format(self, v):
         self._set('file_format', v); d, m = self._depths(), self._modes()
@@ -122,13 +126,14 @@ class ViewLayers(bpy_prop_collection):
 
 
 def view_layer(): return settings('ViewLayer')
+def _passes(): from . import _passes as p; return p
 
 
 @impl('ViewLayer')
 class ViewLayer:
     name = property(lambda self: self._get('name') or 'ViewLayer', lambda self, v: self._set('name', v) and None); id_data = property(lambda self: S.scene())
     objects = property(lambda self: LayerObjects()); layer_collection = property(lambda self: LayerColl(S.scene().collection)); depsgraph = property(lambda self: depsgraph()); cycles = property(lambda self: settings('CyclesRenderLayerSettings', self._doc)); eevee = property(lambda self: settings('ViewLayerEEVEE', self._doc))
-    aovs = property(lambda self: EmptyCollection('ViewLayer.aovs')); lightgroups = property(lambda self: EmptyCollection('ViewLayer.lightgroups')); material_override = world_override = None
+    aovs = property(lambda self: _passes().AOVs(self)); lightgroups = property(lambda self: _passes().Lightgroups(self)); material_override = world_override = None
     def update(self): S.touch()
     @property
     def active_layer_collection(self): return LayerColl(active_collection())
