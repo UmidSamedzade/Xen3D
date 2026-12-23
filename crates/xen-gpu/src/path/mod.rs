@@ -41,7 +41,7 @@ fn prelude(t: Traits) -> String {
 
 /// Node programs as WGSL, from `xen_shade`.
 /// `pending`: numbers to keep for the Principled BSDFs of one point, see principled.rs.
-pub struct Programs { pub nodes: String, /// Volume programs and phase functions.
+pub struct Programs { pub nodes: String, /// Volume programs and phase functions, and what kinds of volumes there are.
     pub fog: String, pub bsdf: String, pub principled: String, pub pending: u32, pub entries: Vec<Entry>, pub data: Vec<f32> }
 
 macro_rules! kernels { ($($n:ident)*) => { #[allow(non_camel_case_types)] #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum K { $($n),* } impl K { const ALL: &[K] = &[$(K::$n),*]; fn name(self) -> &'static str { match self { $(K::$n => stringify!($n)),* } } } } }

@@ -32,7 +32,7 @@ fn split() -> Result<&'static Split> {
 /// Closures are written straight to the storage buffer instead of a local array, and only when `closure_keep` is on.
 fn to_buffer(code: &str) -> String { code.replace("(*out).list[i] = c;", "if (closure_keep) { lobes[closure_at + (i) * P.slots] = c; }").replace("let n = min((*out).count, XEN_MAX_CLOSURES);", "let n = select(0u, min((*out).count, XEN_MAX_CLOSURES), closure_keep);").replace("(*out).list[", "lobes[closure_at + P.slots * ").replace("XEN_MAX_CLOSURES", "P.lobes") }
 /// The same for volume programs: phase functions go behind those of other volumes at the same point, and what they scatter is summed.
-pub fn phases(code: &str) -> String { code.replace("(*out).list[i] = c;", "fog_sum += c.weight; if (closure_keep && fog_count + i < P.lobes) { lobes[closure_at + (i) * P.slots] = c; }").replace("(*out).list[", "lobes[closure_at + P.slots * ").replace("XEN_MAX_CLOSURES", &format!("{}u", xen_shade::MAX_CLOSURES)) }
+pub fn phases(code: &str) -> String { if code.is_empty() { return String::new(); } code.replace("(*out).list[i] = c;", "fog_sum += c.weight; if (closure_keep && fog_count + i < P.lobes) { lobes[closure_at + (i) * P.slots] = c; }").replace("(*out).list[", "lobes[closure_at + P.slots * ").replace("XEN_MAX_CLOSURES", &format!("{}u", xen_shade::MAX_CLOSURES)) }
 
 /// The scene's node code without Principled BSDFs, the longest record list of a program, and the tables, which go behind the `tables`
 /// numbers of constants the kernels have already.
