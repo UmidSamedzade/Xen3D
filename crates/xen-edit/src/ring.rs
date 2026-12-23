@@ -6,13 +6,13 @@ use xen_mesh::{edit::NONE, ops::Geom};
 /// A face, its corners with what they become, and its number.
 type Turn = (u32, Vec<(u32, u32)>, u32);
 
-/// Cuts every edge `cuts` times and joins the cuts across faces with two of the edges. `place(edge, first end, last end, i, cuts)`: the i-th new
-/// vertex counted from the first end; none: evenly on the edge. Returns the pieces of the edges, the faces and the new vertices.
-pub fn cut_ring(l: &mut Live, edges: &[u32], cuts: u32, place: impl Fn(&Live, u32, u32) -> Option<Vec<DVec3>>) -> Geom {
+/// Cuts every edge `cuts` times and joins the cuts across faces with two of the edges. `how`: where the new
+/// vertices go; none: evenly on the edge. Returns the pieces of the edges, the faces and the new vertices.
+pub fn cut_ring(l: &mut Live, edges: &[u32], cuts: u32, how: Option<&crate::loft::Loft>) -> Geom {
     let mut out = Geom::default(); if cuts == 0 { return out; } let mut rows: HashMap<u32, (u32, Vec<u32>)> = HashMap::new(); let mut faces: Vec<u32> = edges.iter().flat_map(|&e| l.ef[e as usize].iter().copied()).collect(); faces.sort_unstable(); faces.dedup(); let on: HashSet<u32> = edges.iter().copied().collect();
     let plan: Vec<(u32, SmallVec<[usize; 4]>)> = faces.iter().map(|&f| (f, l.faces[f as usize].iter().enumerate().filter(|(_, c)| on.contains(&c.e)).map(|x| x.0).collect())).collect(); let kept: Vec<Vec<Cor>> = plan.iter().map(|(f, _)| l.faces[*f as usize].to_vec()).collect();
-    let spots: Vec<Option<Vec<DVec3>>> = edges.iter().map(|&e| { let [a, b] = l.ends[e as usize]; place(l, a, b) }).collect();
-    for (&e, spot) in edges.iter().zip(spots) { let [a, _] = l.ends[e as usize]; let mut row = vec![]; let (mut cur, mut from) = (e, a); out.edges.push(e); for i in 0..cuts { let (v, g) = l.split_edge(cur, from, 1.0 / (cuts + 1 - i) as f64); row.push(v); out.edges.push(g); cur = g; from = v; } out.verts.extend(&row); if let Some(s) = spot { for (v, p) in row.iter().zip(s) { l.co[*v as usize] = p.as_vec3(); } } rows.insert(e, (a, row)); }
+    let mut spots = how.map(|o| crate::loft::places(l, edges, cuts, o)).unwrap_or_default();
+    for &e in edges { let spot = spots.remove(&e); let [a, _] = l.ends[e as usize]; let mut row = vec![]; let (mut cur, mut from) = (e, a); out.edges.push(e); for i in 0..cuts { let (v, g) = l.split_edge(cur, from, 1.0 / (cuts + 1 - i) as f64); row.push(v); out.edges.push(g); cur = g; from = v; } out.verts.extend(&row); if let Some(s) = spot { for (v, p) in row.iter().zip(s) { l.co[*v as usize] = p.as_vec3(); } } rows.insert(e, (a, row)); }
     for ((f, at), old) in plan.into_iter().zip(kept) {
         let &[i, j] = &at[..] else { out.faces.push(f); continue }; let side = |i: usize| { let (a, r) = &rows[&old[i].e]; let mut r = r.clone(); if *a != old[i].v { r.reverse(); } r }; let (p, mut q) = (side(i), side(j)); q.reverse(); let mut rest = f; out.faces.push(f);
         for (a, b) in p.into_iter().zip(q) { let (Some(x), Some(y)) = (l.at(rest, a), l.at(rest, b)) else { break }; let (g, _) = l.split_face(rest, y, x); /* the kept side runs on to what is still whole */ if l.faces[g as usize].iter().any(|c| c.v == old[(i + 1) % old.len()].v) { rest = g; } out.faces.push(g); }

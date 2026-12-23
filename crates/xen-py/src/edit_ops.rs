@@ -2,7 +2,7 @@
 use crate::{doc::err, edit::{Args, Run}, mesh::*};
 use pyo3::{exceptions::*, prelude::*, types::*};
 use xen_core::*;
-use xen_edit::{fill, misc, region, ring, shape, topo};
+use xen_edit::{fill, loft, misc, region, ring, shape, topo};
 use xen_mesh::ops::*;
 
 /// None: not one of them.
@@ -25,8 +25,10 @@ pub fn plan(name: &str, kw: &Bound<'_, PyDict>, g: &Geom, all: bool) -> PyResult
         "flatten" => { let (k, l, n) = (num("factor", 0.0)?, lock()?, match a.text("method", "BEST_FIT")?.as_str() { "VIEW" => Some(a.vec3("view_normal", Vec3::Z)?), _ => None }); Box::new(move |m| done(shape::flatten(m, &g, k, n, l))) }
         "circularize" => { for k in ["mirror_x", "mirror_y", "mirror_z"] { if a.on(k)? { return Err(no(k)); } } let o = shape::Circle { factor: num("factor", 0.0)?, radius: num("custom_radius", 0.0)?, angle: num("angle", 0.0)?, contract: a.text("fit_method", "LEAST_SQUARE")? == "CONTRACT", flatten: num("flatten", 0.0)?, regular: a.on("regular")?, lock: lock()? }; Box::new(move |m| done(shape::circularize(m, &g, &o))) }
         "space_edge_loops_evenly" => { let (k, c, l) = (num("factor", 0.0)?, a.text("interpolation", "CUBIC")? == "CUBIC", lock()?); Box::new(move |m| done(shape::space_evenly(m, &g, c, k, l))) }
-        "subdivide_edgering" => { let (n, i, k) = (int("cuts", 0)?.max(0) as u32, a.text("interp_mode", "LINEAR")?, num("profile_shape_factor", 0.0)?); if i != "LINEAR" { return Err(no(&format!("interpolation {i}"))); }
-        if k != 0.0 { return Err(no("a profile")); } live(Box::new(move |l| Ok(ring::cut_ring(l, &e, n, |_, _, _| None)))) }
+        "subdivide_edgering" => {
+            let n = int("cuts", 0)?.max(0) as u32; let o = loft::Loft { route: match a.text("interp_mode", "LINEAR")?.as_str() { "PATH" => loft::Route::Path, "SURFACE" => loft::Route::Surface, _ => loft::Route::Linear }, smooth: num("smooth", 0.0)? as f64, bulge: num("profile_shape_factor", 0.0)? as f64, falloff: Falloff::from_name(&a.text("profile_shape", "SMOOTH")?).unwrap_or_default() };
+            live(Box::new(move |l| Ok(ring::cut_ring(l, &e, n, (o.route != loft::Route::Linear || o.bulge != 0.0).then_some(&o)))))
+        }
         "offset_edgeloops" => { let c = a.on("use_cap_endpoint")?; live(Box::new(move |l| Ok(Geom::edges(ring::offset_loops(l, &e, c))))) }
         "grid_fill" | "grid_fill_span" => { let (s, o, p) = (kw.get_item("span")?.map(|x| x.extract::<u32>()).transpose()?, int("offset", 0)?, a.on("use_interp_simple")?); let act = kw.get_item("active")?.filter(|x| !x.is_none()).map(|x| x.extract::<u32>()).transpose()?; live(Box::new(move |l| ring::grid_fill(l, &e, act, s, o, p))) }
         "contextual_create" => Box::new(move |m| with(fill::contextual_create(m, &g))), "edgenet_fill" => { let n = int("sides", 0)?.max(0) as u32; Box::new(move |m| with(fill::edgenet_fill(m, &e, n))) } "edgenet_prepare" => Box::new(move |m| with(fill::edgenet_prepare(m, &e))),
