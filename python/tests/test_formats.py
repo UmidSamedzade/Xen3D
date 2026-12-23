@@ -74,6 +74,23 @@ def test_blend():
     assert len(b.meshes[0].vertices) == 8
 
 
+def test_blend_keeps_scenes():
+    clean(); D = bpy.data; sc = bpy.context.scene; bpy.ops.mesh.primitive_cube_add(); cube = bpy.context.object; import xen3d
+    m = sc.timeline_markers.new('Cut', frame=12); m.select = False; vl = sc.view_layers[0]; vl.name = 'First'; vl.use_pass_z = True; vl.aovs.add().name = 'Glow'; v2 = sc.view_layers.new('Second'); v2.use_pass_normal = True; v2.use = False; v2.cycles.use_denoising = False
+    s2 = D.scenes.new('Other'); s2.render.resolution_x = 333; lone = D.objects.new('Lonely', None); s2.collection.objects.link(lone); s2.timeline_markers.new('Beat', frame=5)
+    bpy.ops.surface.primitive_nurbs_surface_surface_add(); n = [(tuple(q.co), q.select) for q in bpy.context.object.data.splines[0].points]
+    a = D.actions.new('Idle'); a.slots.new('OBJECT', 'Nobody'); a.use_cyclic = True; a.use_fake_user = True; a.pose_markers.new('Pose').frame = 4
+    d = cube.driver_add('scale', 2).driver; d.use_self = True; d.expression = 'self.location.x + 2'
+    ar = D.armatures.new('Rig'); o = D.objects.new('Rig', ar); sc.collection.objects.link(o); c = ar.collections.new('Outer'); ar.collections.new('Inner', parent=c).is_visible = False
+    p = tmp('s.blend'); xen3d.save_blend(p); clean(); bpy.ops.wm.open_mainfile(filepath=p); D = bpy.data; sc = bpy.context.scene
+    assert [(m.name, m.frame, m.select) for m in sc.timeline_markers] == [('Cut', 12, False)]; assert [(v.name, v.use, v.use_pass_z, v.use_pass_normal, v.cycles.use_denoising) for v in sc.view_layers] == [('First', True, True, False, True), ('Second', False, False, True, False)]; assert [v.name for v in sc.view_layers[0].aovs] == ['Glow']
+    s2 = D.scenes['Other']; assert len(D.scenes) == 2 and s2.render.resolution_x == 333 and [o.name for o in s2.objects] == ['Lonely'] and s2.timeline_markers[0].name == 'Beat' and 'Lonely' not in sc.objects
+    q = next(c for c in D.curves if c.splines).splines[0]; assert (q.point_count_u, q.point_count_v) == (4, 4) and [(tuple(x.co), x.select) for x in q.points] == n
+    a = D.actions['Idle']; assert a.use_cyclic and [s.identifier for s in a.slots] == ['OBNobody'] and [(m.name, m.frame) for m in a.pose_markers] == [('Pose', 4)]
+    d = D.objects['Cube'].animation_data.drivers[0].driver; assert d.use_self and d.expression == 'self.location.x + 2'
+    ar = D.armatures['Rig']; assert sorted((c.name, c.parent.name if c.parent else None, c.is_visible) for c in ar.collections_all) == [('Inner', 'Outer', False), ('Outer', None, True)]
+
+
 if __name__ == '__main__':
     bad = 0
     for n, f in list(globals().items()):
