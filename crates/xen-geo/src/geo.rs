@@ -1,5 +1,5 @@
 //! Geometry as nodes hold it: shared parts, curves in columns, and what connects a mesh's elements.
-use crate::value::{Bundle, Col, Ty};
+use crate::value::{log, unlog, Bundle, Col, Ty};
 use rayon::prelude::*;
 use std::sync::{Arc, OnceLock};
 use xen_core::{glam::{IVec3, Vec4}, *};
@@ -178,7 +178,7 @@ pub fn mix(c: &Col, n: usize, all: bool, row: impl Fn(usize, &mut dyn FnMut(u32)
         Col::F(v) => Col::F(avg(n, v, || 0.0f32, |s, x| *s += x, |s, k| s * inv(k), &row)), Col::V(v) => Col::V(avg(n, v, || Vec3::ZERO, |s, x| *s += *x, |s, k| s * inv(k), &row)), Col::C(v) => Col::C(avg(n, v, || Vec4::ZERO, |s, x| *s += *x, |s, k| s * inv(k), &row)),
         Col::I(v) => Col::I(avg(n, v, || 0f64, |s, x| *s += *x as f64, |s, k| (s as f32 * inv(k)).round() as i32, &row)), Col::I3(v) => Col::I3(avg(n, v, || Vec3::ZERO, |s, x| *s += x.as_vec3(), |s, k| (s * inv(k)).round().as_ivec3(), &row)),
         Col::B(v) => Col::B((0..n).into_par_iter().with_min_len(2048).map(|i| { let (mut a, mut o, mut k) = (true, false, 0); row(i, &mut |j| { a &= v[j as usize]; o |= v[j as usize]; k += 1; }); if all { a && k > 0 } else { o } }).collect()),
-        Col::Q(v) => Col::Q(avg(n, v, || Vec4::ZERO, |s, x| *s += Vec4::from(*x), |s, _| { let q = Quat::from_vec4(s); if s.length_squared() > 0.0 { q.normalize() } else { Quat::IDENTITY } }, &row)),
+        Col::Q(v) => Col::Q(avg(n, v, || Vec3::ZERO, |s, x| *s += log(*x), |s, k| unlog(s * inv(k)), &row)),
         Col::M(v) => Col::M(avg(n, v, || Mat4::ZERO, |s, x| *s += *x, |s, k| if k > 0.0 { s * inv(k) } else { Mat4::IDENTITY }, &row)), Col::S(_) => Col::zeros(Ty::S, n),
     }
 }

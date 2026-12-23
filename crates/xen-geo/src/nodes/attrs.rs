@@ -60,9 +60,9 @@ fn setter(id: &str) -> Option<(&'static str, &'static str, Dom, &'static [Comp])
 
 pub fn run(n: &mut N, id: &str) -> Result<bool> {
     if let Some((input, name, dom, comps)) = setter(id) {
-        let g = Arc::new(n.geo(&n.node.inputs[0].identifier.clone())?); let (sel, v) = (n.fld("Selection")?, n.fld(input)?);
-        let v = match input { "Radius" => map1(v, |r: f32| r.max(0.0)), "Resolution" => map1(v, |r: i32| r.max(1)), "Order" => map1(v, |r: i32| r.clamp(2, 127)), _ => v };
-        let g = g.each_real(&mut |g| { for c in comps { let d = match (c, dom) { (Comp::Curves, Dom::Face) => Dom::Curve, (Comp::Inst, _) => Dom::Instance, (_, d) => d }; let rest = match name { "radius" => Some(Col::F(vec![0.01])), "resolution" => Some(Col::I(vec![12])), "nurbs_order" => Some(Col::I(vec![4])), "nurbs_weight" => Some(Col::F(vec![1.0])), _ => None }; write(g, *c, d, name, "", &sel, &v, rest)?; } Ok(()) })?;
+        let g = Arc::new(n.geo(&n.node.inputs[0].identifier.clone())?); let (mut sel, v) = (n.fld("Selection")?, n.fld(input)?); if name.starts_with("nurbs_") { sel = map2(sel, attr("curve_type", Ty::I), |s: bool, t: i32| s && t == 3); }
+        let v = match input { "Resolution" => map1(v, |r: i32| r.max(1)), "Order" => map1(v, |r: i32| r.clamp(2, 127)), "Material Index" => map1(v, |r: i32| r.max(0)), _ => v };
+        let g = g.each_real(&mut |g| { for c in comps { let nurbs = name.starts_with("nurbs_"); if nurbs && !g.curves.as_ref().is_some_and(|c| c.types().contains(&3)) { continue; } let d = match (c, dom) { (Comp::Curves, Dom::Face) => Dom::Curve, (Comp::Inst, _) => Dom::Instance, (_, d) => d }; let rest = match name { "radius" => Some(Col::F(vec![0.01])), "resolution" => Some(Col::I(vec![12])), "nurbs_order" => Some(Col::I(vec![4])), "nurbs_weight" => Some(Col::F(vec![1.0])), _ => None }; write(g, *c, d, name, "", &sel, &v, rest)?; } Ok(()) })?;
         n.out_at(0, Val::Geo(g))?; return Ok(true);
     }
     let geo: Val = match id {

@@ -55,6 +55,9 @@ pub fn srt(m: &Mat4) -> (Vec3, Quat, Vec3) {
     let a = Mat3::from_mat4(*m); let mut s = Vec3::new(a.x_axis.length(), a.y_axis.length(), a.z_axis.length()); if a.determinant() < 0.0 { s = -s; }
     let d = |v: Vec3, l: f32, e: Vec3| if l != 0.0 { v / l } else { e }; let r = Mat3::from_cols(d(a.x_axis, s.x, Vec3::X), d(a.y_axis, s.y, Vec3::Y), d(a.z_axis, s.z, Vec3::Z)); (s, Quat::from_mat3(&r).normalize(), m.w_axis.truncate())
 }
+/// A turn as an axis as long as its angle (up to a whole turn), and back: turns are averaged that way.
+pub fn log(q: Quat) -> Vec3 { let v = Vec3::new(q.x, q.y, q.z); let s = v.length(); if s > 1e-9 { v * (2.0 * s.atan2(q.w) / s) } else { Vec3::ZERO } }
+pub fn unlog(v: Vec3) -> Quat { Quat::from_scaled_axis(v) }
 pub fn luma(c: Vec4) -> f32 { c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
 fn each<A, B>(v: &[A], f: impl Fn(&A) -> B) -> Vec<B> { v.iter().map(f).collect() }
 /// Implicit conversion. A pair that Blender does not convert gives the wanted type's zero.

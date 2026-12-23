@@ -14,6 +14,18 @@ fn each<const F: usize, const V: usize>(outs: &'static [Ty], fl: Vec<Fld>, ve: V
         let (mut of, mut ov) = (of.into_iter(), ov.into_iter()); outs.iter().map(|t| match t { Ty::F => Col::F(of.next().unwrap_or_default()), Ty::C => Col::C(ov.next().unwrap_or_default().into_iter().map(|c: Vec3| c.extend(1.0)).collect()), _ => Col::V(ov.next().unwrap_or_default()) }).collect()
     })
 }
+fn alpha(c: Fld) -> Fld { map1(c, |c: Vec4| Vec3::splat(c.w)) }
+/// Cells in layers. Shaders keep detail and roughness in range; these nodes do not, so what is outside is added up here.
+#[allow(clippy::too_many_arguments)]
+fn voronoi(v: Vec3, w: f32, scale: f32, detail: f32, rough: f32, lac: f32, smooth: f32, expo: f32, random: f32, dim: u32, feature: u32, metric: u32, norm: bool) -> g::VoronoiOut {
+    if feature > 2 || (detail >= 0.0 && (0.0..=1.0).contains(&rough)) { return g::n_voronoi(v, w, scale, detail, rough, lac, smooth, expo, random, dim, feature, metric, norm); }
+    let detail = detail.min(15.0); let one = |sc: f32| g::n_voronoi(v, w, scale * sc, 0.0, 0.0, 0.0, smooth, expo, random, dim, feature, metric, false); if detail == 0.0 || rough == 0.0 { return g::n_voronoi(v, w, scale, 0.0, 0.0, lac, smooth, expo, random, dim, feature, metric, norm); }
+    let (mut amp, mut sc, mut most) = (1.0f32, 1.0f32, 0.0f32); let mut o = g::VoronoiOut { distance: 0.0, color: Vec3::ZERO, position: Vec3::ZERO, w: 0.0, radius: 0.0 }; let part = detail - detail.floor(); let last = detail.ceil() as i32;
+    for i in 0..=last { let q = one(sc); let whole = i as f32 <= detail; if !whole && part == 0.0 { break; } let (k, t) = if whole { (1.0, amp) } else { (part, amp) };
+        let t = if i == 0 { k } else { k * t }; if whole { most += amp; o.distance += q.distance * amp; o.color += q.color * amp; } else { most += amp * part; o.distance += q.distance * amp * part; o.color += q.color * amp * part; } o.position = o.position.lerp(q.position, t); o.w += (q.w - o.w) * t; amp *= rough; sc *= lac; }
+    if norm { let unit = g::n_voronoi(v, w, scale, 0.0, 0.0, 0.0, smooth, expo, random, dim, feature, metric, true).distance; let d = one(1.0).distance; let top = if unit != 0.0 { most * d / unit } else { 0.0 }; if top != 0.0 { o.distance /= top; o.color /= most; } }
+    o
+}
 const DIMS: [&str; 4] = ["1D", "2D", "3D", "4D"];
 fn flds(n: &mut N, keys: &[&str]) -> Result<Vec<Fld>> { keys.iter().map(|k| n.fld(k)).collect() }
 
@@ -28,7 +40,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "ShaderNodeTexVoronoi" => {
             let d = pick(&DIMS, n.prop("voronoi_dimensions"), "dimensions")? + 1; let ft = pick(&["F1", "F2", "SMOOTH_F1", "DISTANCE_TO_EDGE", "N_SPHERE_RADIUS"], n.prop("feature"), "feature")?; let m = pick(&["EUCLIDEAN", "MANHATTAN", "CHEBYCHEV", "MINKOWSKI"], n.prop("distance"), "distance")?; let norm = n.flag("normalize");
             let f = flds(n, &["W", "Scale", "Detail", "Roughness", "Lacunarity", "Smoothness", "Exponent", "Randomness"])?; let v = n.fld("Vector")?;
-            let r = each::<8, 1>(&[Ty::F, Ty::C, Ty::V, Ty::F, Ty::F], f, vec![v], move |a, v, f, c| { let r = g::n_voronoi(v[0], a[0], a[1], if ft == 4 { 0.0 } else { a[2] }, a[3], a[4], a[5], a[6], a[7], d, ft, m, norm); f[0].push(r.distance); c[0].push(r.color); c[1].push(r.position); f[1].push(r.w); f[2].push(r.radius); });
+            let r = each::<8, 1>(&[Ty::F, Ty::C, Ty::V, Ty::F, Ty::F], f, vec![v], move |a, v, f, c| { let r = voronoi(v[0], a[0], a[1], if ft == 4 { 0.0 } else { a[2] }, a[3], a[4], a[5], a[6], a[7], d, ft, m, norm); f[0].push(r.distance); c[0].push(r.color); c[1].push(r.position); f[1].push(r.w); f[2].push(r.radius); });
             for (key, v) in ["Distance", "Color", "Position", "W", "Radius"].iter().zip(r) { n.out(key, v)?; } return Ok(true);
         }
         "ShaderNodeTexGabor" => { let three = n.prop("gabor_type") == "3D"; let f = flds(n, &["Scale", "Frequency", "Anisotropy", "Orientation 2D"])?; let v = vec![n.fld("Vector")?, n.fld("Orientation 3D")?]; each::<4, 2>(&[Ty::F, Ty::F, Ty::F], f, v, move |a, v, f, _| { let r = g::n_gabor(v[0], a[0], a[1], a[2], a[3], v[1], three); f[0].push(r.value); f[1].push(r.phase); f[2].push(r.intensity); }) }
@@ -40,12 +52,12 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "ShaderNodeTexGradient" => { let t = pick(&["LINEAR", "QUADRATIC", "EASING", "DIAGONAL", "RADIAL", "QUADRATIC_SPHERE", "SPHERICAL"], n.prop("gradient_type"), "gradient")?; let v = n.fld("Vector")?; let r = each::<0, 1>(&[Ty::F, Ty::C], vec![], vec![v], move |_, v, f, c| { let r = g::n_gradient(v[0], t); f[0].push(r); c[0].push(Vec3::splat(r)); }); n.out("Fac", r[0].clone())?; n.out("Color", r[1].clone())?; return Ok(true); }
         "ShaderNodeTexChecker" => { let (v, s, a, b) = (n.fld("Vector")?, n.fld("Scale")?, n.fld("Color1")?, n.fld("Color2")?); let f = map2(v, s, g::n_checker); let c = map3(f.clone(), a, b, |f: f32, a: Vec4, b: Vec4| if f > 0.0 { a } else { b }); n.out("Fac", f)?; n.out("Color", c)?; return Ok(true); }
         "ShaderNodeTexBrick" => {
-            let f = flds(n, &["Scale", "Mortar Size", "Mortar Smooth", "Bias", "Brick Width", "Row Height"])?; let v = vec![n.fld("Vector")?, n.fld("Color1")?, n.fld("Color2")?, n.fld("Mortar")?]; let p = &n.node.props; let (o, of, s, sf) = (p.f32("offset"), p.i32("offset_frequency"), p.f32("squash"), p.i32("squash_frequency"));
-            let r = each::<6, 4>(&[Ty::F, Ty::C], f, v, move |a, v, f, c| { let r = g::n_brick(v[0], a[0], a[1], a[2], a[3], a[4], a[5], o, of, s, sf); f[0].push(r.y); c[0].push(g::n_brick_color(r, v[1], v[2], v[3])); }); n.out("Fac", r[0].clone())?; n.out("Color", r[1].clone())?; return Ok(true);
+            let f = flds(n, &["Scale", "Mortar Size", "Mortar Smooth", "Bias", "Brick Width", "Row Height"])?; let v = vec![n.fld("Vector")?, n.fld("Color1")?, n.fld("Color2")?, n.fld("Mortar")?, alpha(n.fld("Color1")?), alpha(n.fld("Color2")?), alpha(n.fld("Mortar")?)]; let p = &n.node.props; let (o, of, s, sf) = (p.f32("offset"), p.i32("offset_frequency"), p.f32("squash"), p.i32("squash_frequency"));
+            let r = each::<6, 7>(&[Ty::F, Ty::C, Ty::F], f, v, move |a, v, f, c| { let r = g::n_brick(v[0], a[0], a[1], a[2], a[3], a[4], a[5], o, of, s, sf); f[0].push(r.y); c[0].push(g::n_brick_color(r, v[1], v[2], v[3])); f[1].push(g::n_brick_color(r, v[4], v[5], v[6]).x); }); n.out("Fac", r[0].clone())?; n.out("Color", map2(r[1].clone(), r[2].clone(), |c: Vec4, a: f32| c.truncate().extend(a)))?; return Ok(true);
         }
         "ShaderNodeValToRGB" => { let f = n.fld("Fac")?; let r = match n.node.props.get("color_ramp") { Some(PropValue::Ramp(r)) => r.clone(), _ => ColorRamp::default() }; let c = map1(f, move |x: f32| Vec4::from_array(ramp::color(&r, x))); n.out("Alpha", map1(c.clone(), |c: Vec4| c.w))?; n.out("Color", c)?; return Ok(true); }
-        "ShaderNodeFloatCurve" => { let (f, v) = (n.fld("Factor")?, n.fld("Value")?); let c = curves(n, 1); vec![map2(f, v, move |f: f32, v: f32| (1.0 - f) * v + f * c[0].at(v))] }
-        "ShaderNodeRGBCurve" => { let (f, v) = (n.fld("Fac")?, n.fld("Color")?); let c = curves(n, 4); vec![map2(f, v, move |f: f32, v: Vec4| { let r = Vec3::new(c[0].at(c[3].at(v.x)), c[1].at(c[3].at(v.y)), c[2].at(c[3].at(v.z))); v.truncate().lerp(r, f).extend(v.w) })] }
+        "ShaderNodeFloatCurve" => { let (f, v) = (n.fld("Factor")?, n.fld("Value")?); let c = curves(n, 1); vec![map2(f, v, move |f: f32, v: f32| (1.0 - f) * v + f * c[0].at(v.clamp(0.0, 1.0)))] }
+        "ShaderNodeRGBCurve" => { let (f, v) = (n.fld("Fac")?, n.fld("Color")?); let c = curves(n, 4); vec![map2(f, v, move |f: f32, v: Vec4| { let r = Vec3::new(c[0].at(c[3].at(v.x)), c[1].at(c[3].at(v.y)), c[2].at(c[3].at(v.z))); v.truncate().lerp(r, f).extend(1.0) })] }
         "ShaderNodeVectorCurve" => { let (f, v) = (n.fld("Fac")?, n.fld("Vector")?); let c = curves(n, 3); vec![map2(f, v, move |f: f32, v: Vec3| v.lerp(Vec3::new(c[0].at(v.x), c[1].at(v.y), c[2].at(v.z)), f))] }
         "GeometryNodeImageTexture" => {
             let img = match n.val("Image")? { Val::Ref(DataRef::Image(i)) => Some(i), _ => None }; let v = n.fld("Vector")?; let Some(image) = img else { n.out("Color", k(Vec4::ZERO))?; n.out("Alpha", k(0f32))?; return Ok(true) };

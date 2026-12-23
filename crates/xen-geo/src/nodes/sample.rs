@@ -23,7 +23,7 @@ impl At {
         let l = match self { At::One(ix) => return c.take_or_zero(ix), At::Mix(l) => l }; let n = l.len(); let miss = |i: usize| l[i].1 == [0.0; 3];
         match c {
             Col::F(v) => Col::F(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] * w[k]).sum() })), Col::V(v) => Col::V(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] * w[k]).sum() })), Col::C(v) => Col::C(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] * w[k]).sum::<Vec4>() })), Col::I(v) => Col::I(par(n, |i| { let (c, w) = &l[i]; (0..3).map(|k| v[c[k] as usize] as f32 * w[k]).sum::<f32>().round() as i32 })),
-            Col::B(v) => Col::B(par(n, |i| { let (c, w) = &l[i]; !miss(i) && (0..3).map(|k| v[c[k] as usize] as u8 as f32 * w[k]).sum::<f32>() >= 0.5 })), Col::Q(v) => Col::Q(par(n, |i| { if miss(i) { return Quat::IDENTITY; } let (c, w) = &l[i]; let a = v[c[0] as usize]; let s: Vec4 = (0..3).map(|k| { let q = v[c[k] as usize]; Vec4::from(q) * if q.dot(a) < 0.0 { -w[k] } else { w[k] } }).sum(); Quat::from_vec4(s.normalize_or(Vec4::W)) })),
+            Col::B(v) => Col::B(par(n, |i| { let (c, w) = &l[i]; !miss(i) && (0..3).map(|k| v[c[k] as usize] as u8 as f32 * w[k]).sum::<f32>() >= 0.5 })), Col::Q(v) => Col::Q(par(n, |i| { if miss(i) { return Quat::IDENTITY; } let (c, w) = &l[i]; unlog((0..3).map(|k| log(v[c[k] as usize]) * w[k]).sum()) })),
             o => { let ix: Vec<i32> = l.iter().map(|(c, w)| if *w == [0.0; 3] { -1 } else { c[(0..3).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0)] as i32 }).collect(); o.take_or_zero(&ix) }
         }
     }
@@ -42,7 +42,7 @@ fn grouped(m: &Mesh, g: &[i32]) -> HashMap<i32, (Target, Vec<u32>)> {
 }
 /// Values on the surface: which domain to read, then how.
 fn on_surface(m: &Arc<Mesh>, v: &Fld, hit: Vec<HitRow>) -> Result<Col> {
-    let mv = MeshV::new(m); let p = Part::Mesh(&mv); let e = Eval::new(&p, Dom::Point); let d = home(&e, v).unwrap_or(Dom::Point); if d == Dom::Face { let c = e.on(d).full(v)?; return Ok(At::One(hit.iter().map(|h| h.map_or(-1, |h| h.0 as i32)).collect()).pull(&c)); }
+    let mv = MeshV::new(m); let p = Part::Mesh(&mv); let e = Eval::new(&p, Dom::Point); let d = home(&e, v).unwrap_or(Dom::Corner); if d == Dom::Face { let c = e.on(d).full(v)?; return Ok(At::One(hit.iter().map(|h| h.map_or(-1, |h| h.0 as i32)).collect()).pull(&c)); }
     let d2 = if d == Dom::Corner { d } else { Dom::Point }; let c = e.on(d2).full(v)?; if c.is_empty() { return Ok(Col::zeros(v.ty, 1)); } let l = hit.into_iter().map(|h| match h { Some((_, c, w)) => (if d2 == Dom::Point { c.map(|c| m.corner_vert[c as usize]) } else { c }, w), None => ([0; 3], [0.0; 3]) }).collect(); Ok(At::Mix(l).pull(&c))
 }
 fn by_id(pos: &[Vec3], g: &[i32]) -> HashMap<i32, (KdTree, Vec<Vec3>)> { let mut by: HashMap<i32, Vec<Vec3>> = HashMap::new(); for (p, g) in pos.iter().zip(g) { by.entry(*g).or_default().push(*p); } by.into_iter().map(|(k, v)| (k, (KdTree::new(&v), v))).collect() }
@@ -90,9 +90,9 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeRaycast" => {
             let g = n.geo("Target Geometry")?; let (v, near, p, d, l) = (n.fld("Attribute")?, &*n.text("Interpolation")? == "Nearest", n.fld("Source Position")?, n.fld("Ray Direction")?, n.fld("Ray Length")?); let ty = v.ty; let Some(m) = g.mesh.filter(|m| m.faces_len() > 0) else { return nothing(n) }; let t = Target::new(m);
             let f = whole(&[Ty::B, Ty::V, Ty::V, Ty::F, ty], move |e| {
-                let (p, d, l) = (e.get(&p)?, e.get(&d)?, e.get(&l)?); let (p, d, l) = (Vec3::get(&p), Vec3::get(&d), f32::get(&l)); let w = if p.len() == 1 && d.len() == 1 && l.len() == 1 { 1 } else { e.n }; let h: Vec<Option<Hit>> = par(w, |i| { let d = at(d, i).normalize_or_zero(); if d == Vec3::ZERO { return None; } t.b.ray_cast(at(p, i), d, at(l, i).max(0.0)) });
+                let (p, d, l) = (e.get(&p)?, e.get(&d)?, e.get(&l)?); let (p, d, l) = (Vec3::get(&p), Vec3::get(&d), f32::get(&l)); let w = if p.len() == 1 && d.len() == 1 && l.len() == 1 { 1 } else { e.n }; let h: Vec<Option<Hit>> = par(w, |i| { let d = at(d, i).normalize_or_zero(); let l = at(l, i); if d == Vec3::ZERO || l < 0.0 { return None; } t.b.ray_cast(at(p, i), d, l) });
                 let s = h.iter().map(|h| h.as_ref().map(|h| { let (c, w) = t.weights(h.tri, h.position); if near { let k = (0..3).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0); let mut o = [0.0; 3]; o[k] = 1.0; (h.face, c, o) } else { (h.face, c, w) } })).collect(); let g = |f: &dyn Fn(&Hit) -> Vec3| h.iter().map(|h| h.as_ref().map_or(Vec3::ZERO, f)).collect::<Vec<_>>();
-                Ok(vec![Col::B(h.iter().map(|h| h.is_some()).collect()), Col::V(g(&|h| h.position)), Col::V(g(&|h| t.m.face_normal(h.face as usize))), Col::F(h.iter().map(|h| h.as_ref().map_or(0.0, |h| h.distance)).collect()), on_surface(&t.m, &v, s)?])
+                Ok(vec![Col::B(h.iter().map(|h| h.is_some()).collect()), Col::V(g(&|h| h.position)), Col::V(g(&|h| { let q = t.tris[h.tri as usize].corners.map(|c| t.m.positions[t.m.corner_vert[c as usize] as usize]); (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero() })), Col::F(h.iter().map(|h| h.as_ref().map_or(0.0, |h| h.distance)).enumerate().map(|(i, d)| if h[i].is_some() { d } else { at(l, i) }).collect()), on_surface(&t.m, &v, s)?])
             }); outs(n, f)
         }
         "GeometryNodeSampleUVSurface" => {
@@ -119,7 +119,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
             let (p, g) = (n.fld("Position")?, n.fld("Group ID")?);
             let f = whole(&[Ty::I, Ty::B], move |e| { let (p, g) = (e.vecs(&p)?, e.ints(&g)?); let mut by: BTreeMap<i32, Vec<u32>> = BTreeMap::new(); for (i, g) in g.iter().enumerate() { by.entry(*g).or_default().push(i as u32); } let mut r = vec![-1i32; p.len()];
                 for l in by.values() { let q = gather(&p, l); let t = KdTree::new(&q); let near = par(l.len(), |i| t.nearest_n(q[i], 2).into_iter().find(|x| x.0 != i as u32).map(|x| l[x.0 as usize] as i32)); for (i, x) in l.iter().zip(near) { if let Some(x) = x { r[*i as usize] = x; } } }
-                Ok(vec![Col::I(r.iter().enumerate().map(|(i, x)| if *x < 0 { i as i32 } else { *x }).collect()), Col::B(r.iter().map(|x| *x >= 0).collect())]) }); outs(n, f)
+                Ok(vec![Col::I(r.clone()), Col::B(r.iter().map(|x| *x >= 0).collect())]) }); outs(n, f)
         }
         "GeometryNodeSampleCurve" => {
             let g = n.geo("Curves")?; let len_mode = n.prop("mode") == "LENGTH"; let all = n.flag("use_all_curves"); let (v, l, ci) = (n.fld("Value")?, n.fld(if len_mode { "Length" } else { "Factor" })?, n.fld("Curve Index")?); let ty = v.ty; let Some(c) = g.curves.filter(|c| !c.is_empty()) else { return nothing(n) };

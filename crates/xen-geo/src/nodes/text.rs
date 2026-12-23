@@ -7,7 +7,7 @@ fn t(c: &Col, i: usize) -> T { at(<T>::get(c), i) }
 fn n_(c: &Col, i: usize) -> i32 { at(i32::get(c), i) }
 
 fn digits(v: i32, base: i32, pad: i32) -> String {
-    let base = base.clamp(2, 36) as u32; let mut x = v.unsigned_abs(); let mut s = vec![]; loop { s.push(char::from_digit(x % base, base).unwrap_or('0').to_ascii_uppercase()); x /= base; if x == 0 { break; } } while (s.len() as i32) < pad { s.push('0'); } if v < 0 { s.push('-'); } s.iter().rev().collect()
+    if !(2..=36).contains(&base) { return String::new(); } let base = base as u32; let pad = pad - (v < 0) as i32; let mut x = v.unsigned_abs(); let mut s = vec![]; loop { s.push(char::from_digit(x % base, base).unwrap_or('0').to_ascii_uppercase()); x /= base; if x == 0 { break; } } while (s.len() as i32) < pad { s.push('0'); } if v < 0 { s.push('-'); } s.iter().rev().collect()
 }
 /// A number at the start of a text and how many characters it takes.
 fn number(s: &str) -> (f32, i32) {

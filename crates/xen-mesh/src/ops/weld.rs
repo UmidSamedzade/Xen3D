@@ -42,6 +42,8 @@ pub fn weld(m: &mut Mesh, target: &[u32]) -> Result<()> {
     if t.iter().enumerate().all(|(i, t)| i == *t as usize) { return Ok(()); }
     reweave(m, &t, &HashMap::new(), &HashMap::new(), false); Ok(())
 }
+/// [`weld`]; corners that fall together get the mean of their values.
+pub fn weld_mean(m: &mut Mesh, target: &[u32]) -> Result<()> { let n = m.verts_len(); if target.len() != n || target.iter().any(|t| *t as usize >= n || target[*t as usize] != *t) { return Err(XenError::invalid("weld needs one target for each vertex, and targets that stay")); } reweave(m, target, &HashMap::new(), &HashMap::new(), true); Ok(()) }
 /// Collapses edges into their middle, connected groups into one vertex.
 pub fn collapse(m: &mut Mesh, edges: &[u32]) -> Result<()> {
     let sel = flags(m.edges_len(), edges, "edge")?; let mut t: Vec<u32> = (0..m.verts_len() as u32).collect();

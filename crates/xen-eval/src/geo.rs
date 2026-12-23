@@ -108,7 +108,7 @@ impl Draw<'_> {
         let mut out = vec![]; let mats = |m: &[Option<Id<Material>>]| -> Vec<Option<Id<Material>>> { let shell = Mesh { materials: m.to_vec(), ..Default::default() }; (0..m.len().max(o.material_overrides.keys().next_back().map_or(0, |k| *k as usize + 1))).map(|s| self.f.doc.slot_material(o, &shell, s)).collect() };
         if let Some(c) = &g.curves && !c.is_empty() { let m = mats(&c.materials); for s in strands(c, &m) { let mut i = self.base(id, o, Arc::new(Mesh { materials: vec![s.material], ..Default::default() }), matrix, random, vec![s.material]); i.strands = Some(Arc::new(s)); out.push(i); } }
         if let Some(p) = &g.points && p.verts_len() > 0 { let mut i = self.base(id, o, Arc::new(Mesh { materials: p.materials.clone(), ..Default::default() }), matrix, random, mats(&p.materials)); i.more.points = Some(p.clone()); out.push(i); }
-        if let Some(v) = &g.volumes && !v.is_empty() { let mut i = self.base(id, o, Arc::new(Mesh::default()), matrix, random, mats(&[])); i.more.volumes = Some(v.clone()); out.push(i); } out
+        if let Some(v) = &g.volumes && !v.is_empty() { let mut i = self.base(id, o, Arc::new(Mesh::default()), matrix, random, mats(&[])); i.more.volumes = Some(Arc::new(v.iter().map(|(n, g)| g.to_core(n)).collect())); out.push(i); } out
     }
     fn copies(&mut self, id: Id<Object>, g: &Geo, matrix: Mat4, random: u32) -> Result<()> {
         let Some(n) = &g.inst else { return Ok(()) }; if self.depth > 64 { return Err(XenError::invalid("instances are nested too deeply")); } self.depth += 1; self.out.reserve(n.len());

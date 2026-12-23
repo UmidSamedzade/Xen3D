@@ -47,7 +47,7 @@ fn duplicate(n: &mut N) -> Result<()> {
         match d {
             Dom::Point => { let mut parts = vec![]; for c in [Comp::Mesh, Comp::Points, Comp::Curves] { let Some((_, from, copy)) = on(g, c, d, |e| runs(e, &sel, &amount))? else { continue };
                 let mut m = match c { Comp::Mesh => match &g.mesh { Some(m) => { let v = MeshV::new(m); let p = point_attributes(&Part::Mesh(&v), &from); Mesh { positions: gather(&m.positions, &from), attributes: p, ..Default::default() } } None => continue }, Comp::Points => match &g.points { Some(m) => take_points(m, &from), None => continue }, _ => match &g.curves { Some(m) => Mesh { positions: gather(&m.positions, &from), attributes: point_attributes(&Part::Curves(m), &from), ..Default::default() }, None => continue } };
-                copy_ids(&mut m.attributes, Domain::Point, &copy); mark(&mut m.attributes, Domain::Point, copy); if !from.is_empty() { parts.push(Geo::of_points(m)); } }
+                copy_ids(&mut m.attributes, Domain::Point, &copy); mark(&mut m.attributes, Domain::Point, copy); if from.is_empty() { continue; } if c == Comp::Mesh { o.mesh = Some(Arc::new(m)); } else { parts.push(Geo::of_points(m)); } }
                 o.points = crate::join::join(parts.into_iter().map(|g| crate::join::Piece { g: Arc::new(g), m: Mat4::IDENTITY, from: None }).collect(), &vec![])?.points; }
             Dom::Edge => if let (Some(m), Some((_, from, copy))) = (&g.mesh, on(g, Comp::Mesh, d, |e| runs(e, &sel, &amount))?) {
                 let vs: Vec<u32> = from.iter().flat_map(|e| m.edges[*e as usize]).collect(); let mut r = Mesh { name: m.name.clone(), positions: gather(&m.positions, &vs), edges: (0..from.len() as u32).map(|i| [2 * i, 2 * i + 1]).collect(), materials: m.materials.clone(), ..Default::default() };
@@ -116,8 +116,10 @@ fn split_mesh(m: &Mesh, d: Dom, parts: &[(i32, Vec<u32>)]) -> Vec<(i32, Geo)> {
     }).collect()
 }
 
-fn merge_points(m: &Mesh, to: &[u32], n: usize) -> Mesh {
-    let mut num = vec![u32::MAX; n]; let mut lists: Vec<Vec<u32>> = vec![]; for i in 0..n { let r = to[i] as usize; if num[r] == u32::MAX { num[r] = lists.len() as u32; lists.push(vec![]); } lists[num[r] as usize].push(i as u32); }
+/// Points `on` are those that may merge: they come after the others.
+fn merge_points(m: &Mesh, to: &[u32], on: &[bool]) -> Mesh {
+    let n = to.len();
+    let mut num = vec![u32::MAX; n]; let mut lists: Vec<Vec<u32>> = vec![]; for i in (0..n).filter(|i| !on[*i]).chain((0..n).filter(|i| on[*i])) { let r = to[i] as usize; if num[r] == u32::MAX { num[r] = lists.len() as u32; lists.push(vec![]); } lists[num[r] as usize].push(i as u32); }
     let mix = |c: &Col| crate::geo::mix(c, lists.len(), false, |i, f| for x in &lists[i] { f(*x); }); let v3 = |c: Col| if let Col::V(v) = c { v } else { vec![] };
     Mesh { positions: v3(mix(&Col::V(m.positions.clone()))), attributes: m.attributes.iter().map(|(k, a)| (k.clone(), Attribute { domain: a.domain, data: if k == "id" { a.data.gather(&lists.iter().map(|l| l[0]).collect::<Vec<_>>()) } else { data_of(mix(&col_of(&a.data)), kind_of(&a.data)) } })).collect(), materials: m.materials.clone(), ..Default::default() }
 }
@@ -130,19 +132,19 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeMergeByDistance" => {
             let g = Arc::new(n.geo("Geometry")?); let (sel, all, d) = (n.fld("Selection")?, &*n.text("Mode")? == "All", n.f32("Distance")?.max(0.0));
             let g = g.each_real(&mut |g| { if let Some(m) = &g.mesh { let s = on(g, Comp::Mesh, Dom::Point, |e| e.picked(&sel))?.unwrap_or_default(); let to = if all { super::mesh_ops::clusters(&m.positions, &s, d, None) } else { super::mesh_ops::connected(m, &m.positions, &s, d) }; if let Some(r) = super::mesh_ops::weld(m, &to)? { g.mesh = Some(Arc::new(r)); } }
-                if let Some(m) = &g.points { let s = on(g, Comp::Points, Dom::Point, |e| e.picked(&sel))?.unwrap_or_default(); let to = super::mesh_ops::clusters(&m.positions, &s, d, None); if to.iter().enumerate().any(|(i, t)| i as u32 != *t) { g.points = Some(Arc::new(merge_points(m, &to, m.verts_len()))); } } Ok(()) })?; n.out_at(0, Val::Geo(g))?;
+                if let Some(m) = &g.points { let s = on(g, Comp::Points, Dom::Point, |e| e.picked(&sel))?.unwrap_or_default(); let to = super::mesh_ops::clusters(&m.positions, &s, d, None); let mut sel = vec![false; to.len()]; for i in s { sel[i as usize] = true; } g.points = Some(Arc::new(merge_points(m, &to, &sel))); } Ok(()) })?; n.out_at(0, Val::Geo(g))?;
         }
         "GeometryNodeMergePoints" => {
             let g = Arc::new(n.geo("Geometry")?); let (sel, mid) = (n.fld("Selection")?, n.fld("Merge ID")?);
             let by = |e: &Eval| -> Result<Vec<u32>> { let (s, i) = (e.picked(&sel)?, e.ints(&mid)?); let mut to: Vec<u32> = (0..e.n as u32).collect(); let mut first = std::collections::HashMap::new(); for x in s { to[x as usize] = *first.entry(i[x as usize]).or_insert(x); } Ok(to) };
-            let g = g.each_real(&mut |g| { if let (Some(m), Some(to)) = (&g.mesh, on(g, Comp::Mesh, Dom::Point, by)?) { if let Some(r) = super::mesh_ops::weld(m, &to)? { g.mesh = Some(Arc::new(r)); } } if let (Some(m), Some(to)) = (&g.points, on(g, Comp::Points, Dom::Point, by)?) { g.points = Some(Arc::new(merge_points(m, &to, m.verts_len()))); } Ok(()) })?; n.out_at(0, Val::Geo(g))?;
+            let g = g.each_real(&mut |g| { if let (Some(m), Some(to)) = (&g.mesh, on(g, Comp::Mesh, Dom::Point, by)?) { if let Some(r) = super::mesh_ops::weld(m, &to)? { g.mesh = Some(Arc::new(r)); } } if let (Some(m), Some(to)) = (&g.points, on(g, Comp::Points, Dom::Point, by)?) { let s = on(g, Comp::Points, Dom::Point, |e| e.bools(&sel))?.unwrap_or_default(); g.points = Some(Arc::new(merge_points(m, &to, &s))); } Ok(()) })?; n.out_at(0, Val::Geo(g))?;
         }
         "GeometryNodeMeshToPoints" => {
             let g = Arc::new(n.geo("Mesh")?); let (sel, p, r) = (n.fld("Selection")?, n.fld("Position")?, n.fld("Radius")?); let d = match n.prop("mode") { "VERTICES" => Dom::Point, "EDGES" => Dom::Edge, "FACES" => Dom::Face, _ => Dom::Corner };
             let g = g.each_real(&mut |g| { let r = on(g, Comp::Mesh, d, |e| { let ix = e.picked(&sel)?; let v = e.many(&[&p, &r])?; let mut a = of_domain(e.part, d, &ix); a.shift_remove("radius"); a.insert("radius".into(), Attribute { domain: Domain::Point, data: AttrData::Float(f32::get(&v[1].take(&ix)).iter().map(|r| r.max(0.0)).collect()) }); Ok(Mesh { positions: Vec3::get(&v[0].take(&ix)).to_vec(), attributes: a, materials: g.mesh.as_ref().map(|m| m.materials.clone()).unwrap_or_default(), ..Default::default() }) })?; *g = Geo { name: g.name.clone(), points: r.filter(|m| m.verts_len() > 0).map(Arc::new), inst: g.inst.clone(), ..Default::default() }; Ok(()) })?; n.out_at(0, Val::Geo(g))?;
         }
         "GeometryNodePointsToVertices" => {
-            let g = Arc::new(n.geo("Points")?); let sel = n.fld("Selection")?; let g = g.each_real(&mut |g| { let r = match (&g.points, on(g, Comp::Points, Dom::Point, |e| e.picked(&sel))?) { (Some(p), Some(ix)) if !ix.is_empty() => Some(Arc::new(take_points(p, &ix))), _ => None }; *g = Geo { name: g.name.clone(), mesh: r, inst: g.inst.clone(), ..Default::default() }; Ok(()) })?; n.out_at(0, Val::Geo(g))?;
+            let g = Arc::new(n.geo("Points")?); let sel = n.fld("Selection")?; let g = g.each_real(&mut |g| { let r = match (&g.points, on(g, Comp::Points, Dom::Point, |e| e.picked(&sel))?) { (Some(p), Some(ix)) if !ix.is_empty() => { let mut m = take_points(p, &ix); m.attributes.shift_remove("radius"); Some(Arc::new(m)) }, _ => None }; *g = Geo { name: g.name.clone(), mesh: r, inst: g.inst.clone(), ..Default::default() }; Ok(()) })?; n.out_at(0, Val::Geo(g))?;
         }
         "GeometryNodePoints" => { let c = n.i32("Count")?; let (p, r) = (n.fld("Position")?, n.fld("Radius")?); if c <= 0 { n.out_at(0, Geo::default())?; return Ok(true); } let part = Part::Plain; let e = Eval::plain(&part, c as usize); n.out_at(0, Geo::of_points(build::points(e.vecs(&p)?, e.floats(&r)?)))?; }
         _ => return Ok(false),

@@ -76,8 +76,8 @@ impl GeoSet {
     fn materials(&self, part: &str) -> Vec<Option<i64>> { let g = &self.g; match part { "points" => g.points.as_ref().map(|p| &p.materials), "curves" => g.curves.as_ref().map(|p| &p.materials), _ => g.mesh.as_ref().map(|p| &p.materials) }.into_iter().flatten().map(|m| m.map(|m| handle(DataRef::Material(m)))).collect() }
     /// Volume grids: name, size, channels, background, matrix by rows.
     #[allow(clippy::type_complexity)]
-    fn grids(&self) -> Vec<(String, [u32; 3], u32, f32, Vec<f32>)> { self.g.volumes.iter().flat_map(|v| v.iter()).map(|g| (g.name.clone(), g.dims, g.channels as u32, g.background, g.matrix.transpose().to_cols_array().to_vec())).collect() }
-    fn grid_values<'p>(&self, py: Python<'p>, i: usize) -> PyResult<Bound<'p, PyBytes>> { let g = self.g.volumes.as_ref().and_then(|v| v.get(i)).ok_or_else(|| PyIndexError::new_err("no such grid"))?; Ok(PyBytes::new(py, bytes(&g.values))) }
+    fn grids(&self) -> Vec<(String, [u32; 3], u32, f32, Vec<f32>)> { self.g.volumes.iter().flat_map(|v| v.iter()).map(|(n, g)| { let g = g.to_core(n); (g.name, g.dims, g.channels as u32, g.background, g.matrix.transpose().to_cols_array().to_vec()) }).collect() }
+    fn grid_values<'p>(&self, py: Python<'p>, i: usize) -> PyResult<Bound<'p, PyBytes>> { let g = self.g.volumes.as_ref().and_then(|v| v.get(i)).map(|(n, g)| g.to_core(n)).ok_or_else(|| PyIndexError::new_err("no such grid"))?; Ok(PyBytes::new(py, bytes(&g.values))) }
 }
 fn srgb(c: u8) -> f32 { let c = c as f32 / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
 fn bytes(v: &[f32]) -> &[u8] { bytemuck::cast_slice(v) }
