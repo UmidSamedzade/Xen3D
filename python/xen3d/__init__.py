@@ -19,9 +19,9 @@ def check(what, **options):
 
 
 def __getattr__(n):
-    if n in ('rig', 'sim'):
+    if n == 'sim':
         import _xen3d
-        if _xen3d.LITE: raise Error(f'xen3d.{n} is not part of Xen3D Lite, which has modelling, materials and textures')
+        if _xen3d.LITE: raise Error(f'xen3d.{n} is not part of Xen3D Lite, which has everything but physics')
     if n in _MODULES or n == 'checks': import importlib; return importlib.import_module('.' + n, __name__)
     if n in _SHORT: import importlib; return getattr(importlib.import_module('.' + _SHORT[n], __name__), n)
     raise AttributeError(f"module 'xen3d' has no attribute '{n}'; it has: {', '.join(__all__)}")

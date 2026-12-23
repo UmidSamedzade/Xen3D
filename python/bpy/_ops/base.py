@@ -67,7 +67,7 @@ class _Op:
         kw = _check(self._n, args or {}, kw); f = _impl.get(self._n)
         if f is None:
             if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows
-            raise RuntimeError(f'bpy.ops.{self._n}() is not part of Xen3D Lite, which has modelling, materials and textures' if X.LITE and self._n in _INDEX else f'not supported by Xen3D: bpy.ops.{self._n}()')
+            raise RuntimeError(f'bpy.ops.{self._n}() is not part of Xen3D Lite, which has everything but physics' if X.LITE and self._n in _INDEX else f'not supported by Xen3D: bpy.ops.{self._n}()')
         why = _poll(f)
         if why: raise RuntimeError(f'Operator bpy.ops.{self._n}.poll() failed, {why}')
         S.fresh()

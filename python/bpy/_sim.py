@@ -3,7 +3,7 @@ import _xen3d as X
 from . import _data, _scene, _state as S
 from ._rna import cls, impl, sub, wrap, forget, bpy_prop_collection
 if X.LITE:
-    def _left_out(*_a, **_k): raise X.Error('physics and particles are not part of Xen3D Lite, which has modelling, materials and textures')
+    def _left_out(*_a, **_k): raise X.Error('physics and particles are not part of Xen3D Lite, which has everything but physics')
     for _n in ('fluid_cells', 'fluid_grid', 'sim_info', 'hairs', 'particles'): setattr(X, _n, _left_out)
 
 _FORCE = {'FORCE', 'WIND', 'VORTEX', 'MAGNET', 'HARMONIC', 'CHARGE', 'LENNARDJ', 'TEXTURE', 'GUIDE', 'BOID', 'TURBULENCE', 'DRAG', 'FLUID_FLOW'}
@@ -90,7 +90,7 @@ def _scene_data(): from ._blenddata import data; return data
 _M = _data.Modifiers; _new, _remove, _clear = _M.new, _M.remove, _M.clear
 def _m_new(self, name, type):
     if type == 'SOFT_BODY' and _with(type)(self._o): raise RuntimeError('Error: Only one modifier of this type is allowed')
-    if X.LITE and type in ('CLOTH', 'SOFT_BODY', 'FLUID', 'DYNAMIC_PAINT', 'PARTICLE_SYSTEM', 'PARTICLE_INSTANCE', 'EXPLODE', 'COLLISION'): raise X.Error(f'the {type} modifier is not part of Xen3D Lite, which has modelling, materials and textures')
+    if X.LITE and type in ('CLOTH', 'SOFT_BODY', 'FLUID', 'DYNAMIC_PAINT', 'PARTICLE_SYSTEM', 'PARTICLE_INSTANCE', 'EXPLODE', 'COLLISION'): raise X.Error(f'the {type} modifier is not part of Xen3D Lite, which has everything but physics')
     m = _new(self, name, type)
     if m is not None: _added(self._o, m.name, type)
     return m

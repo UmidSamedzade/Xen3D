@@ -6,8 +6,8 @@ Run it with the Python that is to go in (python.org's, 3.11 or newer, with numpy
 module. Nothing is downloaded."""
 import argparse, os, shutil, subprocess, sys, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FULL_OPS = ('poses', 'slide', 'armature', 'constraints', 'keys', 'nla', 'animate', 'physics'); FULL_API = ('rig.py', 'sim.py')
-# What of Python nobody modelling needs: tests, windows, the build tools.
+FULL_OPS = ('physics',); FULL_API = ('sim.py',)
+# What of Python nobody here needs: tests, windows, the build tools.
 STDLIB_OUT = {'test', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', 'site-packages', '__pycache__', 'lib2to3', 'venv', 'pydoc_data', '__phello__'}
 DLLS_OUT = ('_test', '_ctypes_test', 'tcl', 'tk', '_tkinter', 'xxlimited', '_xx'); NUMPY_OUT = {'tests', '__pycache__', 'f2py', 'distutils', 'include', '_pyinstaller'}
 

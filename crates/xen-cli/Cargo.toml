@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [features]
 default = ["sim"]
-# Without it the program is Xen3D Lite: modelling, materials and textures.
+# Without it the program is Xen3D Lite: everything but physics.
 sim = ["xen-eval/sim"]
 
 [dependencies]

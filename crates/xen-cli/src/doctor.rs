@@ -39,7 +39,7 @@ pub fn doctor(a: Args) -> Res {
     if !a.finish()?.is_empty() { return Err(Fail::usage("usage: xen doctor")); }
     let mut bad = false;
     println!("xen {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
-    println!("edition: {}", if cfg!(feature = "sim") { "full" } else { "Lite: modelling, materials and textures; no rigging, animation or physics" });
+    println!("edition: {}", if cfg!(feature = "sim") { "full" } else { "Lite: modelling, materials, textures, rigging and animation; no physics" });
     println!("CPU threads: {}", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
     match xen_gpu::available() {
         Ok(g) => println!("GPU: {} ({}, driver {}), hardware ray queries: {}, {:.1} GB free", g.name, g.backend, g.driver, if g.ray_query { "yes" } else { "no" }, g.memory_free as f64 / 1e9),
