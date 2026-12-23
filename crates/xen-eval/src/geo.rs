@@ -16,30 +16,40 @@ type Kept = (Key, Arc<Geo>, Notes);
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(vec![]);
 fn kept(k: Key) -> Option<(Arc<Geo>, Notes)> { let mut s = KEPT.lock().unwrap_or_else(|e| e.into_inner()); let i = s.iter().position(|e| e.0 == k)?; let e = s.remove(i); let r = (e.1.clone(), e.2.clone()); s.push(e); Some(r) }
 fn keep(k: Key, g: &Arc<Geo>, n: &Notes) { let mut s = KEPT.lock().unwrap_or_else(|e| e.into_inner()); s.push((k, g.clone(), n.clone())); if s.len() > 64 { s.remove(0); } }
-pub fn clear() { KEPT.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+pub fn clear() { sims(|s| s.by.clear()); KEPT.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
 
 /// Hair without a mesh of its own.
 pub fn hair(c: &Curve) -> Made { let mut h = Hash::new("hair"); h.curve(c); Made { mesh: Arc::new(Mesh { name: c.name.clone(), materials: c.materials.clone(), ..Default::default() }), key: h.end() } }
 
 /// Every datablock a modifier's nodes may look at, those inside groups included.
 struct Reads { objects: Vec<Id<Object>>, collections: Vec<Id<Collection>>, images: Vec<Id<Image>>, groups: Vec<Id<NodeGroup>>, /// Looks at where things are.
-    place: bool, time: bool, camera: bool }
+    place: bool, time: bool, camera: bool, sim: bool }
 fn reads(f: &Frame, m: &Modifier) -> Reads {
-    let mut r = Reads { objects: vec![], collections: vec![], images: vec![], groups: vec![], place: false, time: false, camera: false }; let mut left: Vec<Id<NodeGroup>> = m.node_group.into_iter().collect(); let mut seen = HashSet::new();
+    let mut r = Reads { objects: vec![], collections: vec![], images: vec![], groups: vec![], place: false, time: false, camera: false, sim: false }; let mut left: Vec<Id<NodeGroup>> = m.node_group.into_iter().collect(); let mut seen = HashSet::new();
     let see = |r: &mut Reads, v: &PropValue| match v { PropValue::Ref(DataRef::Object(o)) => r.objects.push(*o), PropValue::Ref(DataRef::Collection(c)) => r.collections.push(*c), PropValue::Ref(DataRef::Image(i)) => r.images.push(*i), _ => {} };
     for v in m.props.values.values() { see(&mut r, v); }
     while let Some(g) = left.pop() { if !seen.insert(g) { continue; } r.groups.push(g); let Some(g) = f.doc.node_groups.get(g) else { continue }; for s in &g.inputs { see(&mut r, &s.default); }
-        for n in g.tree.nodes.values() { left.extend(n.group); for s in &n.inputs { see(&mut r, &s.default); } for v in n.props.values.values() { see(&mut r, v); } match n.idname.as_str() { "GeometryNodeObjectInfo" | "GeometryNodeCollectionInfo" | "GeometryNodeBoneInfo" | "GeometryNodeSelfObject" => r.place = true, "GeometryNodeInputSceneTime" | "GeometryNodeSimulationInput" => r.time = true, "GeometryNodeInputActiveCamera" | "GeometryNodeCameraInfo" => r.camera = true, _ => {} } } }
+        for n in g.tree.nodes.values() { left.extend(n.group); for s in &n.inputs { see(&mut r, &s.default); } for v in n.props.values.values() { see(&mut r, v); } match n.idname.as_str() { "GeometryNodeObjectInfo" | "GeometryNodeCollectionInfo" | "GeometryNodeBoneInfo" | "GeometryNodeSelfObject" => r.place = true, "GeometryNodeInputSceneTime" => r.time = true, "GeometryNodeSimulationInput" => { r.time = true; r.sim = true; }, "GeometryNodeInputActiveCamera" | "GeometryNodeCameraInfo" => r.camera = true, _ => {} } } }
     r.objects.sort_unstable(); r.objects.dedup(); r.collections.sort_unstable(); r.collections.dedup(); r
 }
 /// Objects that have to be finished before this one.
 pub fn needs(f: &Frame, own: Id<Object>, m: &Modifier) -> Vec<Id<Object>> { let r = reads(f, m); let mut o = r.objects; for c in r.collections { o.extend(f.members(c)); } o.retain(|o| *o != own && f.has_shape(*o)); o.sort_unstable(); o.dedup(); o }
 
-struct Here<'a> { f: &'a Frame, own: Id<Object>, done: &'a HashMap<Id<Object>, Made> }
+/// What simulation zones held, by object, modifier and place in the tree, with a number that grows at every change.
+#[derive(Default)]
+struct Sims { by: HashMap<(Id<Object>, String, String), BTreeMap<i32, Vec<Val>>>, turn: u64 }
+static SIMS: Mutex<Option<Sims>> = Mutex::new(None);
+fn sims<T>(f: impl FnOnce(&mut Sims) -> T) -> T { f(SIMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default)) }
+
+struct Here<'a> { f: &'a Frame, own: Id<Object>, modifier: &'a str, done: &'a HashMap<Id<Object>, Made> }
 impl Host for Here<'_> {
     fn doc(&self) -> &Document { &self.f.doc }
     fn render(&self) -> bool { self.f.render }
     fn frame(&self) -> f32 { self.f.doc.scene.frame }
+    fn sim_state(&self, path: &str) -> run::Sim { let now = self.frame().floor() as i32; sims(|s| { let k = (self.own, self.modifier.to_string(), path.to_string()); let Some(h) = s.by.get_mut(&k) else { return run::Sim::First };
+        // Coming back to where it began starts it again, so that edits show.
+        if h.first_key_value().is_none_or(|x| *x.0 >= now) { s.by.remove(&k); return run::Sim::First; } match h.range(..=now).next_back() { Some((f, v)) if *f == now => run::Sim::Done(v.clone()), Some((_, v)) => run::Sim::Before(v.clone()), None => run::Sim::First } }) }
+    fn keep_sim(&self, path: &str, v: Vec<Val>) { let now = self.frame().floor() as i32; sims(|s| { s.turn += 1; s.by.entry((self.own, self.modifier.to_string(), path.to_string())).or_default().insert(now, v); }) }
     fn own(&self) -> Option<Id<Object>> { Some(self.own) }
     fn matrix(&self, o: Id<Object>) -> Mat4 { self.f.matrix(o) }
     fn geometry(&self, o: Id<Object>) -> Result<Geo> { if !self.f.has_shape(o) { return Ok(Geo::default()); } let Some(d) = self.done.get(&o) else { return Err(XenError::invalid(format!("'{}' depends on this object", self.f.object(o)?.name))) }; Ok(whole(self.f, o, d)) }
@@ -58,7 +68,9 @@ pub fn step(f: &Frame, id: Id<Object>, m: &Modifier, now: &Made, done: &HashMap<
     let object = |h: &mut Hash, o: Id<Object>| { h.mat(&f.matrix(o)); if let Some(d) = done.get(&o) { h.key(d.key); } if let Some(p) = f.pose(o) { for b in p.bones.values() { h.mat(b); } } if let Some(ObjectData::Camera(c)) = f.doc.objects.get(o).map(|o| o.data) { h.add(&f.doc.cameras.get(c)); } };
     for o in &r.objects { object(&mut h, *o); } for c in &r.collections { h.add(&f.doc.collections.get(*c)); for o in f.members(*c) { object(&mut h, o); } } if r.camera && let Some(c) = f.doc.scene.camera { object(&mut h, c); }
     for i in &r.images { if let Some(i) = f.doc.images.get(*i) { h.add(&(&i.name, &i.filepath, i.width, i.height, &i.colorspace)).add(&match &i.pixels { Some(Pixels::U8(p)) => Arc::as_ptr(p) as usize, Some(Pixels::F32(p)) => Arc::as_ptr(p) as usize, None => 0 }); } }
-    let key = h.end(); let (out, notes) = match kept(key) { Some(k) => k, None => { let host = Here { f, own: id, done }; let (g, n) = modifier(g, &m.props, start(), &host)?; let g = g.strip(); let n: Notes = Arc::new(n.into_iter().map(|t| (0, t)).collect()); keep(key, &g, &n); (g, n) } };
+    let key = h.end(); let (out, notes) = match kept(key).filter(|_| !r.sim) { Some(k) => k, None => { let host = Here { f, own: id, modifier: &m.name, done }; let (g, n) = modifier(g, &m.props, start(), &host)?; let g = g.strip(); let n: Notes = Arc::new(n.into_iter().map(|t| (0, t)).collect()); if !r.sim { keep(key, &g, &n); } (g, n) } };
+    // What comes of a simulation depends on the frames before as well.
+    let key = if r.sim { let mut h = Hash::new("sim"); h.key(key).add(&sims(|s| s.turn)); h.end() } else { key };
     let mesh = out.mesh.clone().unwrap_or_else(|| Arc::new(Mesh { name: now.mesh.name.clone(), materials: now.mesh.materials.clone(), ..Default::default() })); f.rests.put(id, out); Ok(Some((Made { mesh, key }, notes)))
 }
 

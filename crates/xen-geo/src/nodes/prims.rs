@@ -9,6 +9,11 @@ fn give(n: &mut N, mut m: Mesh, uv: Vec<Vec2>, flags: &[(&str, std::ops::Range<u
     // Blender gives them one empty slot.
     if m.materials.is_empty() { m.materials.push(None); } n.out("Mesh", Geo::of_mesh(m))
 }
+/// Edges in the order and direction in which faces come upon them, each face beginning with its last.
+fn walk_edges(m: &mut Mesh) {
+    let mut new: Vec<u32> = vec![u32::MAX; m.edges_len()]; let mut l = Vec::with_capacity(new.len()); for f in 0..m.faces_len() { let r = m.face(f); for c in std::iter::once(r.end - 1).chain(r.start..r.end - 1) { let e = m.corner_edge[c] as usize; if new[e] == u32::MAX { new[e] = l.len() as u32; let d = if c + 1 == r.end { r.start } else { c + 1 }; l.push([m.corner_vert[c], m.corner_vert[d]]); } } }
+    if l.len() == new.len() { m.edges = l; for e in &mut m.corner_edge { *e = new[*e as usize]; } }
+}
 pub fn line(count: usize, start: Vec3, step: Vec3) -> Mesh { Mesh { positions: (0..count).map(|i| start + step * i as f32).collect(), edges: (1..count as u32).map(|i| [i - 1, i]).collect(), ..Default::default() } }
 pub fn grid(nx: usize, ny: usize, sx: f32, sy: f32) -> (Mesh, Vec<Vec2>) {
     let (ex, ey) = (nx - 1, ny - 1); let (dx, dy) = (if ex == 0 { 0.0 } else { sx / ex as f32 }, if ey == 0 { 0.0 } else { sy / ey as f32 }); let (ox, oy) = (if ex == 0 { 0.0 } else { sx * 0.5 }, if ey == 0 { 0.0 } else { sy * 0.5 });
@@ -89,10 +94,13 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeMeshCircle" => { let (v, r) = (n.i32("Vertices")?, n.f32("Radius")?); if v < 3 { return empty(n, "vertices must be at least 3"); } let m = circle(limit(v), r, n.prop("fill_type")); give(n, m, vec![], &[])?; }
         "GeometryNodeMeshCylinder" | "GeometryNodeMeshCone" => {
             let cyl = id == "GeometryNodeMeshCylinder"; let (v, s, f) = (n.i32("Vertices")?, n.i32("Side Segments")?, n.i32("Fill Segments")?); if v < 3 || s < 1 { return empty(n, "vertices must be at least 3, side segments at least 1"); } let kind = n.prop("fill_type"); if kind != "NONE" && f < 1 { return empty(n, "fill segments must be at least 1"); }
-            let d = n.f32("Depth")?; let (a, b) = if cyl { let r = n.f32("Radius")?; (r, r) } else { (n.f32("Radius Top")?, n.f32("Radius Bottom")?) }; let (m, uv, c) = cone(limit(v), limit(s), limit(f), a, b, d, kind, if cyl { -0.5 * d } else { 0.0 }); give(n, m, uv, &[("Top", 0..c[0]), ("Side", c[0]..c[0] + c[1]), ("Bottom", c[0] + c[1]..c[0] + c[1] + c[2])])?;
+            let d = n.f32("Depth")?; let (a, b) = if cyl { let r = n.f32("Radius")?; (r, r) } else { (n.f32("Radius Top")?, n.f32("Radius Bottom")?) }; let (mut m, uv, c) = cone(limit(v), limit(s), limit(f), a, b, d, kind, if cyl { -0.5 * d } else { 0.0 });
+            // Without caps the ends are their rings of points.
+            if kind == "NONE" { let nv = m.verts_len(); let ring = |r: f32| if r == 0.0 { 1 } else { limit(v) }; let (top, low) = (ring(a), nv - ring(b)); let side = c[0]..c[0] + c[1]; for (key, r) in [("Top", 0..top), ("Bottom", low..nv)] { if n.used(key) { let name = anonymous(); m.attributes.insert(name.clone(), Attribute { domain: Domain::Point, data: AttrData::Bool((0..nv).map(|i| r.contains(&i)).collect()) }); n.out(key, attr(&name, Ty::B))?; } } give(n, m, uv, &[("Side", side)])?; return Ok(true); }
+            give(n, m, uv, &[("Top", 0..c[0]), ("Side", c[0]..c[0] + c[1]), ("Bottom", c[0] + c[1]..c[0] + c[1] + c[2])])?;
         }
         "GeometryNodeMeshUVSphere" => { let (s, r, k) = (n.i32("Segments")?, n.i32("Rings")?, n.f32("Radius")?); if s < 3 || r < 2 { return empty(n, "segments must be at least 3, rings at least 2"); } let (m, uv) = uv_sphere(limit(s), limit(r), k); give(n, m, uv, &[])?; }
-        "GeometryNodeMeshIcoSphere" => { let (s, r) = (n.i32("Subdivisions")?.clamp(1, 11), n.f32("Radius")?); let mut m = xen_mesh::prim::ico_sphere(s as u32, r)?; let uv = m.uv_maps.first().and_then(|u| m.uv(u)).map(<[Vec2]>::to_vec).unwrap_or_default(); m.attributes.clear(); m.uv_maps.clear(); m.materials.clear(); m.name.clear(); flat(&mut m); give(n, m, uv, &[])?; }
+        "GeometryNodeMeshIcoSphere" => { let (s, r) = (n.i32("Subdivisions")?.clamp(1, 11), n.f32("Radius")?); let mut m = xen_mesh::prim::ico_sphere(s as u32, r)?; let uv = m.uv_maps.first().and_then(|u| m.uv(u)).map(<[Vec2]>::to_vec).unwrap_or_default(); m.attributes.clear(); m.uv_maps.clear(); m.materials.clear(); m.name.clear(); flat(&mut m); walk_edges(&mut m); give(n, m, uv, &[])?; }
         _ => return Ok(false),
     }
     Ok(true)

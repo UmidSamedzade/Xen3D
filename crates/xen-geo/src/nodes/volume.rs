@@ -15,7 +15,7 @@ fn band(m: &Mesh, voxel: f32, out: f32, inn: f32) -> Result<Option<Grid>> {
 }
 /// Density from the outline inwards, full `width` below it.
 fn fog(m: &Mesh, voxel: f32, density: f32, width: f32) -> Result<Option<Grid>> {
-    let w = width.max(1e-6); let Some(mut g) = band(m, voxel, 0.0, w.max(voxel) * 1.0001)? else { return Ok(None) }; let Col::F(v) = &mut g.values else { return Ok(None) }; g.active = v.par_iter().map(|d| *d <= 0.0).collect(); v.par_iter_mut().for_each(|d| *d = if *d <= 0.0 { density * (-*d / w).min(1.0) } else { 0.0 }); g.background = Col::F(vec![0.0]); g.level_set = false; Ok(Some(g.cropped()))
+    let w = width.max(1e-6).max(voxel); let edge = voxel * 1e-4; let Some(mut g) = band(m, voxel, 0.0, w.max(voxel) * 1.0001)? else { return Ok(None) }; let Col::F(v) = &mut g.values else { return Ok(None) }; g.active = v.par_iter().map(|d| *d <= edge).collect(); v.par_iter_mut().for_each(|d| *d = if *d <= edge { density * (-*d / w).clamp(0.0, 1.0) } else { 0.0 }); g.background = Col::F(vec![0.0]); g.level_set = false; Ok(Some(g.cropped()))
 }
 /// Distance to balls, set within `reach`.
 fn balls(p: &[Vec3], r: &[f32], voxel: f32, reach: f32) -> Result<Option<Grid>> {

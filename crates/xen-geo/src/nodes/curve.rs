@@ -157,7 +157,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeCurvePrimitiveLine" => { let a = n.vec("Start")?; let b = if n.prop("mode") == "DIRECTION" { a + n.vec("Direction")?.normalize_or_zero() * n.f32("Length")? } else { n.vec("End")? }; made(vec![a, b], POLY, false) }
         "GeometryNodeCurvePrimitiveCircle" => {
             let k = n.i32("Resolution")?.max(3) as usize; if n.prop("mode") == "RADIUS" { let r = n.f32("Radius")?; made((0..k).map(|i| { let (s, c) = (TAU * i as f32 / k as f32).sin_cos(); Vec3::new(r * c, r * s, 0.0) }).collect(), POLY, true) }
-            else { let (a, b, c) = (n.vec("Point 1")?, n.vec("Point 2")?, n.vec("Point 3")?); let Some((m, r, _, x, y)) = circle3(a, b, c) else { n.out("Curve", Geo::default())?; n.out("Center", self::k(Vec3::ZERO))?; return Ok(true) }; n.out("Center", self::k(m))?; made((0..k).map(|i| { let (s, c) = (TAU * i as f32 / k as f32).sin_cos(); m + (x * c + y * s) * r }).collect(), POLY, true) }
+            else { let (a, b, c) = (n.vec("Point 1")?, n.vec("Point 2")?, n.vec("Point 3")?); let Some((m, r, _, x, y)) = circle3(a, b, c) else { n.out("Curve", Geo::default())?; n.out("Center", self::k(Vec3::ZERO))?; return Ok(true) }; n.out("Center", self::k(m))?; made((0..k).map(|i| { let (s, c) = (TAU * i as f32 / k as f32).sin_cos(); m + (y * s - x * c) * r }).collect(), POLY, true) }
         }
         "GeometryNodeCurveArc" => {
             let k = n.i32("Resolution")?.max(2) as usize; let (inv, join) = (n.bool("Invert Arc")?, n.bool("Connect Center")?); let (mid, r, x, y, from, mut by) = if n.prop("mode") == "RADIUS" { let (r, a, s) = (n.f32("Radius")?, n.f32("Start Angle")?, n.f32("Sweep Angle")?); (Vec3::ZERO, r, Vec3::X, Vec3::Y, a, s) }

@@ -18,8 +18,13 @@ fn alpha(c: Fld) -> Fld { map1(c, |c: Vec4| Vec3::splat(c.w)) }
 /// Cells in layers. Shaders keep detail and roughness in range; these nodes do not, so what is outside is added up here.
 #[allow(clippy::too_many_arguments)]
 fn voronoi(v: Vec3, w: f32, scale: f32, detail: f32, rough: f32, lac: f32, smooth: f32, expo: f32, random: f32, dim: u32, feature: u32, metric: u32, norm: bool) -> g::VoronoiOut {
-    if feature > 2 || (detail >= 0.0 && (0.0..=1.0).contains(&rough)) { return g::n_voronoi(v, w, scale, detail, rough, lac, smooth, expo, random, dim, feature, metric, norm); }
+    if feature > 3 || (detail >= 0.0 && (0.0..=1.0).contains(&rough)) { return g::n_voronoi(v, w, scale, detail, rough, lac, smooth, expo, random, dim, feature, metric, norm); }
     let detail = detail.min(15.0); let one = |sc: f32| g::n_voronoi(v, w, scale * sc, 0.0, 0.0, 0.0, smooth, expo, random, dim, feature, metric, false); if detail == 0.0 || rough == 0.0 { return g::n_voronoi(v, w, scale, 0.0, 0.0, lac, smooth, expo, random, dim, feature, metric, norm); }
+    if feature == 3 {
+        let reach = 0.5 + 0.5 * random.clamp(0.0, 1.0); let part = detail - detail.floor(); let mix = |a: f32, b: f32, t: f32| a + (b - a) * t; let (mut amp, mut sc, mut most, mut near) = (1.0f32, 1.0f32, reach, 8.0f32);
+        for i in 0..=detail.ceil() as i32 { let q = one(sc).distance; if i as f32 <= detail { most = mix(most, reach / sc, amp); near = mix(near, near.min(q / sc), amp); sc *= lac; amp *= rough; } else if part != 0.0 { most = mix(most, mix(most, reach / sc, amp), part); near = mix(near, mix(near, near.min(q / sc), amp), part); } }
+        return g::VoronoiOut { distance: if norm { near / most } else { near }, color: Vec3::ZERO, position: Vec3::ZERO, w: 0.0, radius: 0.0 };
+    }
     let (mut amp, mut sc, mut most) = (1.0f32, 1.0f32, 0.0f32); let mut o = g::VoronoiOut { distance: 0.0, color: Vec3::ZERO, position: Vec3::ZERO, w: 0.0, radius: 0.0 }; let part = detail - detail.floor(); let last = detail.ceil() as i32;
     for i in 0..=last { let q = one(sc); let whole = i as f32 <= detail; if !whole && part == 0.0 { break; } let (k, t) = if whole { (1.0, amp) } else { (part, amp) };
         let t = if i == 0 { k } else { k * t }; if whole { most += amp; o.distance += q.distance * amp; o.color += q.color * amp; } else { most += amp * part; o.distance += q.distance * amp * part; o.color += q.color * amp * part; } o.position = o.position.lerp(q.position, t); o.w += (q.w - o.w) * t; amp *= rough; sc *= lac; }

@@ -76,7 +76,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeSampleNearest" => {
             let g = n.geo("Geometry")?; let (p, d) = (n.fld("Sample Position")?, n.dom()?); let mesh = g.mesh.filter(|m| m.verts_len() > 0);
             let f = match (mesh, d) {
-                (m, Dom::Point) => { let pos = m.map(|m| m.positions.clone()).or_else(|| g.points.filter(|p| p.verts_len() > 0).map(|m| m.positions.clone())).or_else(|| g.curves.map(|c| c.positions.clone())); let Some(pos) = pos.filter(|p| !p.is_empty()) else { return nothing(n) }; let t = KdTree::new(&pos); map1(p, move |p: Vec3| t.nearest(p).map_or(0, |x| x.0 as i32)) }
+                (m, Dom::Point) => { let pos = m.map(|m| m.positions.clone()).or_else(|| g.points.filter(|p| p.verts_len() > 0).map(|m| m.positions.clone())); let Some(pos) = pos.filter(|p| !p.is_empty()) else { return nothing(n) }; let t = KdTree::new(&pos); map1(p, move |p: Vec3| t.nearest(p).map_or(0, |x| x.0 as i32)) }
                 (Some(m), Dom::Edge) if !m.edges.is_empty() => { let t = Edges::new(&m.positions, &m.edges); map1(p, move |p: Vec3| t.nearest(p).map_or(0, |x| x.0 as i32)) }
                 (Some(m), Dom::Face | Dom::Corner) if m.faces_len() > 0 => { let t = Target::new(m); let corner = d == Dom::Corner; map1(p, move |p: Vec3| { let Some(h) = t.b.nearest(p, f32::INFINITY) else { return 0 }; if !corner { return h.face as i32; } let mut b = (f32::MAX, 0); for c in t.m.face(h.face as usize) { let d = t.m.positions[t.m.corner_vert[c] as usize].distance_squared(p); if d < b.0 { b = (d, c as i32); } } b.1 }) }
                 _ => return nothing(n),

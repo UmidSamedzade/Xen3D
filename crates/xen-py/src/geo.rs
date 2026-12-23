@@ -48,7 +48,7 @@ pub struct GeoSet { g: Arc<Geo> }
 fn kind_of(d: &AttrData) -> &'static str { match d { AttrData::Bool(_) => "BOOLEAN", AttrData::Int(_) => "INT", AttrData::Float(_) => "FLOAT", AttrData::Float2(_) => "FLOAT2", AttrData::Float3(_) => "FLOAT_VECTOR", AttrData::Color(_) => "FLOAT_COLOR", AttrData::ByteColor(_) => "BYTE_COLOR", AttrData::Quat(_) => "QUATERNION", AttrData::Str(_) => "STRING" } }
 impl GeoSet {
     fn attrs(&self, part: &str) -> Option<&IndexMap<String, Attribute>> { let g = &self.g; match part { "mesh" => g.mesh.as_ref().map(|p| &p.attributes), "points" => g.points.as_ref().map(|p| &p.attributes), "curves" => g.curves.as_ref().map(|p| &p.attributes), _ => g.inst.as_ref().map(|p| &p.attributes) } }
-    fn dom(&self, part: &str, d: Domain) -> &'static str { match (part, d) { ("instances", _) => "INSTANCE", ("curves", Domain::Face) => "CURVE", (_, Domain::Point) => "POINT", (_, Domain::Edge) => "EDGE", (_, Domain::Face) => "FACE", _ => "CORNER" } }
+    fn dom(&self, part: &str, d: Domain) -> &'static str { match (part, d) { ("curves", Domain::Face) => "CURVE", (_, Domain::Point) => "POINT", (_, Domain::Edge) => "EDGE", (_, Domain::Face) => "FACE", _ => "CORNER" } }
 }
 #[pymethods]
 impl GeoSet {
@@ -60,7 +60,7 @@ impl GeoSet {
     fn put_mesh(&self, d: &Bound<'_, Doc>) -> Option<i64> { self.g.mesh.as_ref().map(|m| handle(DataRef::Mesh(d.get().write().doc.meshes.insert(m.clone())))) }
     fn curve_offsets(&self) -> Vec<u32> { self.g.curves.as_ref().map(|c| c.offsets.clone()).unwrap_or_default() }
     fn names(&self, part: &str) -> Vec<(String, String, String)> {
-        let mut o = vec![if part == "instances" { ("instance_transform".to_string(), "FLOAT4X4".to_string(), "INSTANCE".to_string()) } else { ("position".into(), "FLOAT_VECTOR".into(), "POINT".into()) }];
+        let mut o = vec![if part == "instances" { ("instance_transform".to_string(), "FLOAT4X4".to_string(), "POINT".to_string()) } else { ("position".into(), "FLOAT_VECTOR".into(), "POINT".into()) }];
         for (k, v) in self.attrs(part).into_iter().flatten() { let d = self.dom(part, v.domain).to_string(); match k.split_once('\0') { None => o.push((k.clone(), if part == "curves" && matches!(k.as_str(), "curve_type" | "handle_type_left" | "handle_type_right" | "nurbs_order" | "knots_mode" | "normal_mode") { "INT8" } else { kind_of(&v.data) }.into(), d)), Some((n, "m0")) if !n.is_empty() => o.push((n.into(), "FLOAT4X4".into(), d)), _ => {} } } o
     }
     /// Values of an attribute: numbers of one kind in one buffer (4 bytes each, but one for truth values), or a list of texts.

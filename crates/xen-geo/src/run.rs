@@ -3,6 +3,9 @@ use crate::{field::*, geo::*, grid::Grid, nodes, value::*};
 use std::{collections::HashMap, rc::Rc, sync::{atomic::{AtomicU64, Ordering}, Arc}};
 use xen_core::{geonodes::ZONE_INPUTS, *};
 
+/// The past of a simulation zone: none, what it held before this frame, or what it already is.
+pub enum Sim { First, Before(Vec<Val>), Done(Vec<Val>) }
+
 /// What a tree may ask of the scene around it.
 pub trait Host {
     fn doc(&self) -> &Document;
@@ -18,8 +21,8 @@ pub trait Host {
     fn bone(&self, _: Id<Object>, _: &str) -> Option<(Mat4, Mat4, f32)> { None }
     /// The bytes of a font datablock.
     fn font(&self, name: &str) -> Result<Arc<Vec<u8>>> { Err(XenError::not_found(format!("font '{name}'"))) }
-    /// The state a simulation zone had one frame ago; None at its first frame.
-    fn sim_state(&self, _: &str) -> Option<Vec<Val>> { None }
+    /// What is known of a simulation zone at this frame.
+    fn sim_state(&self, _: &str) -> Sim { Sim::First }
     fn keep_sim(&self, _: &str, _: Vec<Val>) {}
 }
 
@@ -124,7 +127,7 @@ impl<'a> N<'_, 'a> {
     pub fn field_of(&mut self, v: Val, ty: Ty) -> Fld {
         match v {
             Val::Fld(f) => f,
-            Val::List(l) => { let n = l.len(); self.lift = match self.lift.take() { Some(Lift::List(m)) => Some(Lift::List(m.max(n))), x @ Some(_) => x, None => Some(Lift::List(n)) }; whole1(ty, move |e| Ok(match &*l { List::Col(c) if !c.is_empty() => c.take(&(0..e.n as u32).map(|i| i.min(c.len() as u32 - 1)).collect::<Vec<_>>()), _ => Col::zeros(ty, 1) })) }
+            Val::List(l) => { let n = l.len(); self.lift = match self.lift.take() { Some(Lift::List(m)) => Some(Lift::List(m.max(n))), x @ Some(_) => x, None => Some(Lift::List(n)) }; whole1(ty, move |e| Ok(match &*l { List::Col(c) if !c.is_empty() => c.take(&(0..e.n as u32).map(|i| i % c.len() as u32).collect::<Vec<_>>()), _ => Col::zeros(ty, 1) })) }
             Val::Grid(g) => { self.lift = Some(Lift::Grid(match self.lift.take() { Some(Lift::Grid(a)) => Arc::new(a.union(&g)), _ => g.clone() })); whole1(ty, move |e| Ok(match e.part { Part::Voxels(v) => g.at_voxels(v), _ => Col::zeros(ty, 1) })) }
             _ => konst(Col::zeros(ty, 1)),
         }

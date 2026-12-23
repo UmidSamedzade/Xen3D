@@ -56,7 +56,7 @@ fn statistic(n: &mut N) -> Result<()> {
 /// A setter that writes one attribute: input, name, domain, component.
 fn setter(id: &str) -> Option<(&'static str, &'static str, Dom, &'static [Comp])> { use Comp::*; Some(match id {
     "GeometryNodeSetCurveRadius" => ("Radius", "radius", Dom::Point, &[Curves]), "GeometryNodeSetPointRadius" => ("Radius", "radius", Dom::Point, &[Points]), "GeometryNodeSetCurveTilt" => ("Tilt", "tilt", Dom::Point, &[Curves]), "GeometryNodeSetSplineCyclic" => ("Cyclic", "cyclic", Dom::Curve, &[Curves]), "GeometryNodeSetSplineResolution" => ("Resolution", "resolution", Dom::Curve, &[Curves]),
-    "GeometryNodeSetMaterialIndex" => ("Material Index", "material_index", Dom::Face, &[Mesh, Curves]), "GeometryNodeSetNURBSOrder" => ("Order", "nurbs_order", Dom::Curve, &[Curves]), "GeometryNodeSetNURBSWeight" => ("Weight", "nurbs_weight", Dom::Point, &[Curves]), "GeometryNodeSetID" => ("ID", "id", Dom::Point, &[Mesh, Curves, Points, Inst]), _ => return None }) }
+    "GeometryNodeSetMaterialIndex" => ("Material Index", "material_index", Dom::Face, &[Mesh]), "GeometryNodeSetNURBSOrder" => ("Order", "nurbs_order", Dom::Curve, &[Curves]), "GeometryNodeSetNURBSWeight" => ("Weight", "nurbs_weight", Dom::Point, &[Curves]), "GeometryNodeSetID" => ("ID", "id", Dom::Point, &[Mesh, Curves, Points, Inst]), _ => return None }) }
 
 pub fn run(n: &mut N, id: &str) -> Result<bool> {
     if let Some((input, name, dom, comps)) = setter(id) {

@@ -9,6 +9,10 @@ use xen_mesh::edit::Csr;
 pub fn id() -> Fld { whole1(Ty::I, |e| Ok(match e.stored("id") { Some(c) => cast(&c, Ty::I), None => Col::I((0..e.n as i32).collect()) })) }
 /// Values worked out on one domain of a mesh, seen from the one that asks.
 pub fn on_mesh(ty: Ty, dom: Dom, f: impl Fn(&MeshV) -> Col + Send + Sync + 'static) -> Fld { whole1(ty, move |e| Ok(match e.mesh() { Some(m) => e.adapt(&f(m), dom, e.dom), None => Col::zeros(ty, 1) })) }
+/// Where a copy stands; nothing on anything else.
+fn placed() -> Fld { whole1(Ty::M, |e| Ok(match e.part { Part::Inst(..) => e.full(&attr("instance_transform", Ty::M))?, _ => Col::M(vec![Mat4::ZERO]) })) }
+/// Frames a second.
+pub fn rate(host: &dyn Host) -> f32 { host.doc().scene.settings.get("RenderSettings").map_or(24.0, |s| s.f32("fps") / s.f32("fps_base").max(1e-6)) }
 /// What only means something on its own domain: nothing elsewhere.
 pub fn at_home(ty: Ty, dom: Dom, f: impl Fn(&MeshV) -> Col + Send + Sync + 'static) -> Fld { whole1(ty, move |e| Ok(match e.mesh() { Some(m) if e.dom == dom => f(m), _ => Col::zeros(ty, 1) })) }
 /// Smooth unless marked sharp, also where there is nothing to mark.
@@ -73,7 +77,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         }
         "GeometryNodeCurveEndpointSelection" => { let (a, b) = (n.fld("Start Size")?, n.fld("End Size")?); whole1(Ty::B, move |e| { let Some(c) = e.curves() else { return Ok(Col::B(vec![false])) }; let ec = e.on(Dom::Curve); let (a, b) = (ec.ints(&a)?, ec.ints(&b)?); let mut o = vec![false; c.positions.len()]; for i in 0..c.len() { let r = c.span(i); let len = r.len(); for k in 0..len { o[r.start + k] = (k as i32) < a[i] || (len - k) as i32 <= b[i]; } } Ok(e.adapt(&Col::B(o), Dom::Point, e.dom)) }) }
         "GeometryNodeCurveHandleTypeSelection" => { let t = ["FREE", "AUTO", "VECTOR", "ALIGN"].iter().position(|x| *x == n.prop("handle_type")).unwrap_or(1) as i32; let (l, r) = sides(n.node); on_curves(Ty::B, Dom::Point, move |c| { let (a, b) = (c.ints("handle_type_left", Domain::Point, 0), c.ints("handle_type_right", Domain::Point, 0)); let ty = c.types(); let own = c.owner(); Col::B((0..a.len()).map(|i| ty[own[i] as usize] == 2 && (l || r) && (!l || a[i] == t) && (!r || b[i] == t)).collect()) }) }
-        "GeometryNodeInputInstanceRotation" => map1(attr("instance_transform", Ty::M), |m: Mat4| mat_quat(&m)), "GeometryNodeInputInstanceScale" => map1(attr("instance_transform", Ty::M), |m: Mat4| if m == Mat4::IDENTITY { Vec3::ONE } else { srt(&m).0 }), "GeometryNodeInstanceTransform" => attr("instance_transform", Ty::M),
+        "GeometryNodeInputInstanceRotation" => map1(placed(), |m: Mat4| mat_quat(&m)), "GeometryNodeInputInstanceScale" => map1(placed(), |m: Mat4| if m == Mat4::ZERO { Vec3::ZERO } else { srt(&m).0 }), "GeometryNodeInstanceTransform" => placed(),
         "GeometryNodeInputInstanceReference" => whole1(Ty::I, |e| Ok(Col::I(match e.part { Part::Inst(i, _) => i.of.iter().map(|x| *x as i32).collect(), _ => vec![0] }))),
         "GeometryNodeInputInstanceBounds" => { let f = whole(&[Ty::V, Ty::V], |e| Ok(match e.part { Part::Inst(i, b) => { let of: Vec<(Vec3, Vec3)> = (0..i.refs.len()).map(|r| b(r).unwrap_or_default()).collect(); vec![Col::V(i.of.iter().map(|r| of[*r as usize].0).collect()), Col::V(i.of.iter().map(|r| of[*r as usize].1).collect())] } _ => vec![Col::V(vec![Vec3::ZERO]); 2] })); for (i, f) in f.into_iter().enumerate() { n.out_at(i, f)?; } return Ok(true); }
         "GeometryNodeMaterialSelection" => { let want = n.material("Material")?; whole1(Ty::B, move |e| { let sel = |mats: &[Option<Id<Material>>], ix: Option<Vec<i32>>, n: usize| -> Vec<bool> { match ix { Some(v) => v.iter().map(|i| mats.get((*i).max(0) as usize).copied().flatten() == want && (want.is_some() || !mats.is_empty())).collect(), None => vec![mats.first().copied().flatten() == want; n] } };
@@ -85,7 +89,7 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
         "GeometryNodeToolFaceSet" => { n.out_at(0, attr(".sculpt_face_set", Ty::I))?; n.out("Exists", whole1(Ty::B, |e| Ok(Col::B(vec![e.stored_raw(".sculpt_face_set").is_some()]))))?; return Ok(true); }
         "GeometryNodeTool3DCursor" => { let s = &host.doc().scene; let at = s.settings.get("Cursor").map(|c| c.floats::<3>("location")).unwrap_or_default(); n.out("Location", k(Vec3::from_array(at)))?; n.out("Rotation", k(Quat::IDENTITY))?; return Ok(true); }
         "GeometryNodeIsViewport" => k(!host.render()),
-        "GeometryNodeInputSceneTime" => { let f = host.frame(); let r = host.doc().scene.settings.get("RenderSettings").map_or(24.0, |s| s.f32("fps") / s.f32("fps_base").max(1e-6)); n.out("Seconds", k(f / r))?; n.out("Frame", k(f))?; return Ok(true); }
+        "GeometryNodeInputSceneTime" => { let f = host.frame(); let r = rate(host); n.out("Seconds", k(f / r))?; n.out("Frame", k(f))?; return Ok(true); }
         "GeometryNodeSelfObject" => { n.out_at(0, host.own().map_or(Val::None, |o| Val::Ref(DataRef::Object(o))))?; return Ok(true); } "GeometryNodeInputActiveCamera" => { n.out_at(0, host.doc().scene.camera.map_or(Val::None, |o| Val::Ref(DataRef::Object(o))))?; return Ok(true); }
         "GeometryNodeInputObject" | "GeometryNodeInputCollection" | "GeometryNodeInputImage" | "GeometryNodeInputMaterial" | "GeometryNodeInputFont" => { let key = ["object", "collection", "image", "material", "font"].into_iter().find(|k| n.node.props.get(k).is_some()).unwrap_or(""); let v = value_of(&n.node.props.get(key).cloned().unwrap_or_default(), "OBJECT"); n.out_at(0, v)?; return Ok(true); }
         "GeometryNodeCameraInfo" => {
