@@ -101,11 +101,11 @@ def test_build_leaves_nothing_old():
 
 
 if __name__ == '__main__':
-    bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names
+    bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
     for n, f in list(globals().items()):
-        if n.startswith('test_') and (not names or any(w in n for w in names)):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):  # names, or parts of names, choose tests
             ran += 1
             try: f(); print('ok  ', n)
-            except Exception: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-900:])
+            except Exception as e: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-700:])
     if not ran: print('FAIL no test has such a name:', *names)
     sys.exit(bool(bad or not ran))

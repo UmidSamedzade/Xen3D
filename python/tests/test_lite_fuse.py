@@ -60,8 +60,11 @@ def test_refusals_name_what_to_use():
 
 
 if __name__ == '__main__':
-    T = {k: v for k, v in list(globals().items()) if k.startswith('test_') and (len(sys.argv) < 2 or k in sys.argv[1:])}; bad = 0
-    for k, v in T.items():
-        try: v(); print('ok  ', k)
-        except Exception as e: import traceback; traceback.print_exc(); print('FAIL', k); bad += 1
-    print(f'{len(T) - bad} of {len(T)} passed'); sys.exit(1 if bad or not T else 0)
+    bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
+    for n, f in list(globals().items()):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):  # names, or parts of names, choose tests
+            ran += 1
+            try: f(); print('ok  ', n)
+            except Exception as e: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-700:])
+    if not ran: print('FAIL no test has such a name:', *names)
+    sys.exit(bool(bad or not ran))
