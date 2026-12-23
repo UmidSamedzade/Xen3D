@@ -106,4 +106,5 @@ def main(argv: list[str]) -> int:
         return 1
     if r['said'].strip(): print(r['said'].rstrip())
     print('OK: ready' if r and not r.warnings else 'OK, but read the warnings' if r else f"NOT OK: {len(r.problems)} problem{'s' if len(r.problems) > 1 else ''}"); tell(r); print('\n'.join(r['notes'])) if r['notes'] else None
-    print('look at', r['files'][2]); print('files:', ' '.join(r['files']), f'({time.perf_counter() - start:.1f} s)'); return 0 if r else 1
+    near = [os.path.relpath(f) if os.path.abspath(f).startswith(os.getcwd() + os.sep) else f for f in r['files']]
+    print('look at', near[2]); print('files:', ' '.join(near), f'({time.perf_counter() - start:.1f} s)'); return 0 if r else 1
