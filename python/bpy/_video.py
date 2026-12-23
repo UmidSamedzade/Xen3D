@@ -58,7 +58,7 @@ class Film:
         f = self.f; alpha = self.alpha and self.codec in _ALPHA; yuv = _CODEC[self.codec][1]; layout = _ALPHA[self.codec] if alpha else yuv
         if '420p' in layout and (w % 2 or h % 2): raise RuntimeError(f"Error: {'width' if w % 2 else 'height'} not divisible by 2 ({w}x{h})")
         a = ['-c:v', self.name, '-pix_fmt', layout, '-g', str(f.gopsize)]; n = self.name
-        if f.use_max_b_frames: a += ['-bf', str(f.max_b_frames)]
+        if f.use_max_b_frames or self.codec in ('H264', 'H265'): a += ['-bf', str(f.max_b_frames if f.use_max_b_frames else 0)]
         crf = {'CUSTOM': f.custom_constant_rate_factor}.get(f.constant_rate_factor, _CRF.get(f.constant_rate_factor)); lossless = f.use_lossless_output or crf == 0
         if n in ('libx264', 'libx265', 'libaom-av1', 'libsvtav1', 'libvpx-vp9', 'librav1e') and (crf is not None or lossless):
             if n == 'libvpx-vp9': a += ['-lossless', '1'] if lossless else ['-crf', str(crf), '-b:v', '0']
@@ -72,7 +72,7 @@ class Film:
         elif n == 'libsvtav1': a += ['-preset', {'BEST': '3', 'GOOD': '6', 'REALTIME': '10'}[p]]
         elif n == 'prores_ks': a += ['-profile:v', '4' if alpha else {'422_PROXY': '0', '422_LT': '1', '422_STD': '2', '422_HQ': '3', '4444': '4', '4444_XQ': '5'}.get(f.ffmpeg_prores_profile, '2')]
         if n == 'libx265' and f.format in ('MPEG4', 'QUICKTIME'): a += ['-tag:v', 'hvc1']
-        if layout.startswith('yuv'): a = ['-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic'] + a + ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
+        if layout.startswith('yuv'): a = ['-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709'] + a + ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
         rate = f'{round(self.rate[0] * 1000)}/{round(self.rate[1] * 1000)}' if self.rate[1] != int(self.rate[1]) else f'{self.rate[0]}/{int(self.rate[1])}'
         self.log = __import__('tempfile').TemporaryFile()
         self.run = subprocess.Popen([program(), '-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{w}x{h}', '-r', rate, '-i', '-', '-an', *a, '-f', _MUXER[f.format], self.path], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.log, **_quiet())
@@ -89,7 +89,7 @@ class Film:
         run, self.run = self.run, None
         try: run.stdin.close()
         except OSError: pass
-        run.wait(); self.log.seek(0); raise RuntimeError(f'Error: ffmpeg could not write {self.path!r}: {self.log.read().decode(errors="replace").strip()}')
+        run.wait(); self.log.seek(0); lines = self.log.read().decode(errors='replace').strip().splitlines(); raise RuntimeError(f'Error: ffmpeg could not write {self.path!r}: ' + ' | '.join(lines[:3]))
     def close(self):
         if self.size is None: raise RuntimeError('Error: a video without frames')
         if self.plain: self._mov(); return self.path

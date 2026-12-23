@@ -88,7 +88,7 @@ impl Sampler<'_> {
     pub fn at(&self, p: Vec2, d: [Vec2; 2]) -> P {
         if !p.is_finite() || self.w == 0 || self.h == 0 { return [0.0; 4]; }
         match self.interp {
-            Interp::Nearest => self.px((p.x - 1e-3).floor() as i64, (p.y - 1e-3).floor() as i64),
+            Interp::Nearest => self.px((p.x - 1e-5).floor() as i64, (p.y - 1e-5).floor() as i64),
             Interp::Bilinear => self.bilinear(p),
             Interp::Bicubic => { let q = p - 0.5; let (x, y) = (q.x.floor(), q.y.floor()); let (a, b) = (cubic(q.x - x), cubic(q.y - y)); let mut o = [0.0; 4]; for (j, wy) in b.iter().enumerate() { for (i, wx) in a.iter().enumerate() { add(&mut o, self.px(x as i64 + i as i64 - 1, y as i64 + j as i64 - 1), wx * wy); } } o }
             Interp::Anisotropic => self.ewa(p, d),

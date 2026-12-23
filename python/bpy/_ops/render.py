@@ -35,9 +35,9 @@ def render_frame(sc, only=None):
     lin, px = _layers_drawn(sc, only)
     if tree is None or not len(tree.nodes): return (*_cropped(sc, lin, px), True)
     for s, n in _comp.needed(sc, tree):
-        old = S.doc.current_scene(); S.activate(s._scene)
+        old = S.doc.current_scene(); S.activate(s._scene); q = s.render; keep = q.resolution_x, q.resolution_y, q.resolution_percentage; q.resolution_x, q.resolution_y, q.resolution_percentage = lin.shape[1], lin.shape[0], 100
         try: l, _ = _draw(s, n); X.comp_layer(s._scene, n, l, s.render.engine != 'BLENDER_WORKBENCH')
-        finally: S.activate(old)
+        finally: q.resolution_x, q.resolution_y, q.resolution_percentage = keep; S.activate(old)
     out = _comp.run(sc, tree, (lin.shape[1], lin.shape[0]), lin)
     if out is None: return (*_cropped(sc, lin, px), True)
     return (*_cropped(sc, out), None, False)
@@ -78,7 +78,11 @@ def _(animation=False, write_still=False, frame_start=0, frame_end=0, scene='', 
     if p and r.use_file_extension and not p.lower().endswith(r.file_extension) and not (r.file_extension == '.jpg' and p.lower().endswith('.jpeg')): p += r.file_extension
     one(p)
 def _sequenced(sc): e = sc.sequence_editor; return sc.render.use_sequencer and e is not None and len(e.strips) > 0
-def _sequence(sc): from .._strips import render; return render(sc), None, False
+def _sequence(sc):
+    from .._strips import render
+    p = render(sc)
+    if sc.render.image_settings.color_mode != 'RGBA': p[..., :3] /= np.where(p[..., 3:] > 0, p[..., 3:], 1); p[..., 3] = 1  # strips are not multiplied by their alpha
+    return p, None, False
 def _say(text):
     if text not in _said: _said.add(text); print(f'xen3d: {text}', file=sys.stderr)
 _said = set()

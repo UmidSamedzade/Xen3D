@@ -36,7 +36,7 @@ def _outputs(node, rows):
     """Gives a node exactly these (name, kind) outputs, if it has others."""
     if [(s[0], s[2]) for s in X.node_sockets(node._tree, node.name, True)] != rows: X.node_set_outputs(node._tree, node.name, rows)
 def _kind(channels): return 'RGBA' if channels.startswith('RGB') else 'VALUE' if len(channels) == 1 else 'VECTOR'
-def _rows(passes): return [('Image', 'RGBA'), ('Alpha', 'VALUE')] + [(n, _kind(c)) for n, c in passes if n != 'Combined']
+def _rows(passes): return [('Image', 'RGBA'), ('Alpha', 'VALUE')] + [(n, 'RGBA' if n.startswith('Crypto') else _kind(c)) for n, c in passes if n != 'Combined']
 
 
 @impl('CompositorNodeRLayers')

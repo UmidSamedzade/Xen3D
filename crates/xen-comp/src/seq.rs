@@ -53,14 +53,16 @@ impl Picture {
     /// Gaussian blur; a size is three standard deviations.
     pub fn blur(self, sx: f32, sy: f32) -> Self {
         let kernel = |s: f32| -> Vec<f32> { let r = (s + 0.5) as isize; if r < 1 || s <= 0.0 { return vec![1.0]; } let k: Vec<f32> = (-r..=r).map(|i| (-0.5 * (3.0 * i as f32 / s).powi(2)).exp()).collect(); let t: f32 = k.iter().sum(); k.into_iter().map(|v| v / t).collect() };
-        let (kx, ky) = (kernel(sx), kernel(sy)); let (w, h) = (self.w, self.h); let src: Vec<P> = self.px.iter().map(|p| pre(*p)).collect(); let mut a = vec![[0f32; 4]; w * h]; let (rx, ry) = (kx.len() as isize / 2, ky.len() as isize / 2);
+        let (kx, ky) = (kernel(sx), kernel(sy)); let (w, h) = (self.w, self.h); let src = &self.px; let mut a = vec![[0f32; 4]; w * h]; let (rx, ry) = (kx.len() as isize / 2, ky.len() as isize / 2);
         a.par_chunks_mut(w).enumerate().for_each(|(y, o)| for (x, o) in o.iter_mut().enumerate() { for (i, k) in kx.iter().enumerate() { let q = src[y * w + (x as isize + i as isize - rx).clamp(0, w as isize - 1) as usize]; for c in 0..4 { o[c] += q[c] * k; } } });
-        let mut b = vec![[0f32; 4]; w * h]; b.par_chunks_mut(w).enumerate().for_each(|(y, o)| { for (i, k) in ky.iter().enumerate() { let r = (y as isize + i as isize - ry).clamp(0, h as isize - 1) as usize * w; for (o, q) in o.iter_mut().zip(&a[r..r + w]) { for c in 0..4 { o[c] += q[c] * k; } } } for p in o { *p = unpre(*p); if self.bytes { *p = round(*p); } } }); Self { w, h, px: b, bytes: self.bytes }
+        let mut b = vec![[0f32; 4]; w * h]; b.par_chunks_mut(w).enumerate().for_each(|(y, o)| { for (i, k) in ky.iter().enumerate() { let r = (y as isize + i as isize - ry).clamp(0, h as isize - 1) as usize * w; for (o, q) in o.iter_mut().zip(&a[r..r + w]) { for c in 0..4 { o[c] += q[c] * k; } } } if self.bytes { for p in o { *p = round(*p); } } }); Self { w, h, px: b, bytes: self.bytes }
     }
     /// Brightens around what is brighter than a threshold.
     pub fn glow(self, threshold: f32, clamp: f32, boost: f32, radius: f32, only: bool) -> Self {
-        let bytes = self.bytes; let src: Vec<P> = self.px.iter().map(|p| pre(*p)).collect(); let light: Vec<P> = src.iter().map(|p| { let i = (p[0] + p[1] + p[2]) / 3.0 - threshold; if i > 0.0 { [0, 1, 2, 3].map(|c| (p[c] * boost * i).min(clamp)) } else { [0.0; 4] } }).collect();
-        let l = Picture { w: self.w, h: self.h, px: light.into_iter().map(|p| [p[0], p[1], p[2], 1.0]).collect(), bytes: false }.blur(radius, radius); Self { px: src.iter().zip(&l.px).map(|(p, l)| { let v = if only { [l[0], l[1], l[2], l[0].max(l[1]).max(l[2]).max(p[3])] } else { [p[0] + l[0], p[1] + l[1], p[2] + l[2], p[3].max(0.0)] }; let v = unpre(v); if bytes { round(v) } else { v } }).collect(), ..self }
+        let bytes = self.bytes; let src: Vec<P> = self.px.iter().map(|p| pre(*p)).collect(); let light: Vec<P> = src.iter().map(|p| { let i = p[0] + p[1] + p[2] - 3.0 * threshold; if i > 0.0 { [0, 1, 2, 3].map(|c| (p[c] * boost * i).min(clamp)) } else { [0.0; 4] } }).collect();
+        // Nothing glows in from outside the picture.
+        let r = (radius + 0.5) as usize; let (w, h) = (self.w + 2 * r, self.h + 2 * r); let mut px = vec![[0.0; 4]; w * h]; for (y, row) in light.chunks(self.w.max(1)).enumerate() { let s = (y + r) * w + r; px[s..s + self.w].copy_from_slice(row); }
+        let l = Picture { w, h, px, bytes: false }.blur(radius, radius); let l = Picture { w: self.w, h: self.h, px: (0..self.h).flat_map(|y| l.px[(y + r) * w + r..][..self.w].to_vec()).collect(), bytes: false }; Self { px: src.iter().zip(&l.px).map(|(p, l)| { let v = if only { [l[0], l[1], l[2], l[0].max(l[1]).max(l[2]).max(p[3])] } else { [p[0] + l[0], p[1] + l[1], p[2] + l[2], p[3].max(0.0)] }; let v = unpre(v); if bytes { round(v) } else { v } }).collect(), ..self }
     }
 }
 fn same(a: &Picture, b: &Picture) -> Result<bool> { if (a.w, a.h) != (b.w, b.h) { return Err(XenError::invalid("the pictures of a strip and what is below it differ in size")); } Ok(a.bytes && b.bytes) }

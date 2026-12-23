@@ -9,7 +9,7 @@ _editors = {}   # scene number -> SequenceEditor
 _CLASS = {'IMAGE': 'ImageStrip', 'MOVIE': 'MovieStrip', 'SCENE': 'SceneStrip', 'META': 'MetaStrip', 'COLOR': 'ColorStrip', 'TEXT': 'TextStrip', 'CROSS': 'CrossStrip', 'GAMMA_CROSS': 'GammaCrossStrip', 'ADD': 'AddStrip', 'SUBTRACT': 'SubtractStrip', 'MULTIPLY': 'MultiplyStrip', 'ALPHA_OVER': 'AlphaOverStrip', 'ALPHA_UNDER': 'AlphaUnderStrip',
           'WIPE': 'WipeStrip', 'COLORMIX': 'ColorMixStrip', 'SPEED': 'SpeedControlStrip', 'GAUSSIAN_BLUR': 'GaussianBlurStrip', 'GLOW': 'GlowStrip', 'ADJUSTMENT': 'AdjustmentStrip'}
 _INPUTS = {**dict.fromkeys(('CROSS', 'GAMMA_CROSS', 'ADD', 'SUBTRACT', 'MULTIPLY', 'ALPHA_OVER', 'ALPHA_UNDER', 'WIPE', 'COLORMIX'), 2), **dict.fromkeys(('SPEED', 'GAUSSIAN_BLUR', 'GLOW'), 1)}
-_START = {'COLOR': {}, 'TEXT': {'font_size': 60.0, 'abs_space_line': 60.0, 'color': (1.0,) * 4, 'shadow_color': (0.0, 0.0, 0.0, .7), 'outline_color': (0.0, 0.0, 0.0, .7), 'box_color': (.2, .2, .2, .7), 'location': (.5, .5), 'wrap_width': 1.0, 'alignment_x': 'CENTER', 'anchor_x': 'CENTER', 'anchor_y': 'CENTER', 'text': 'Text'},
+_START = {'COLOR': {'color': (.5, .5, .5)}, 'ADJUSTMENT': {'blend_type': 'CROSS'}, 'TEXT': {'font_size': 60.0, 'abs_space_line': 60.0, 'color': (1.0,) * 4, 'shadow_color': (0.0, 0.0, 0.0, .7), 'outline_color': (0.0, 0.0, 0.0, .7), 'box_color': (.2, .2, .2, .7), 'location': (.5, .5), 'wrap_width': 1.0, 'alignment_x': 'CENTER', 'anchor_x': 'CENTER', 'anchor_y': 'CENTER', 'text': 'Text'},
           'SPEED': {'speed_factor': 1.0}, 'GLOW': {'threshold': .25, 'clamp': 1.0, 'boost_factor': .5, 'blur_radius': 3.0, 'quality': 3}, 'COLORMIX': {'blend_effect': 'OVERLAY', 'factor': 1.0}, 'GAUSSIAN_BLUR': {}}
 def _no(what): raise X.Error(f'not supported by Xen3D: {what}')
 
@@ -333,7 +333,7 @@ def _picture(s, f, ctx, below=None):
     if p is None: return None
     if s.use_deinterlace: _no('deinterlacing')
     r = s.transform; c = s.crop; own = k if t in ('IMAGE', 'MOVIE') else 1.0; q = (c.min_x, c.max_x, c.min_y, c.max_y); q = q if own == k and own != 1 else tuple(v * k for v in q) if own != k else q
-    p = p.place(w, h, (r.scale_x * own, r.scale_y * own), (r.offset_x * k, r.offset_y * k), r.rotation, tuple(r.origin), q, (s.use_flip_x, s.use_flip_y), r.filter)
+    p = p.place(w, h, (r.scale_x * own, r.scale_y * own), (r.offset_x * k, r.offset_y * k), r.rotation, tuple(r.origin), q, (s.use_flip_x, s.use_flip_y), 'NEAREST' if r.filter == 'AUTO' and r.scale_x == r.scale_y == 1 and r.rotation == 0 and (r.offset_x * k) % 1 == (r.offset_y * k) % 1 == 0 else r.filter)
     return p if s.color_saturation == 1 and s.color_multiply == 1 else p.adjust(s.color_saturation, s.color_multiply, s.multiply_alpha)
 def _speed(s, f, ctx):
     i = s._in[0]; t = f - s.frame_final_start; a = i.frame_final_start; first = a - i._span()[0]; n = i._span()[1]; m = s.speed_control

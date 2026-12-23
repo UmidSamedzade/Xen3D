@@ -90,15 +90,15 @@ class Scene:
 
 @impl('RenderSettings')
 class RenderSettings:
-    image_settings = property(lambda self: settings('ImageFormatSettings', self)); bake = property(lambda self: settings('BakeSettings', self)); ffmpeg = property(lambda self: settings('FFmpegSettings', self)); views = stereo_views = property(lambda self: EmptyCollection('RenderSettings.views')); has_multiple_engines = True; is_movie_format = property(lambda self: self.image_settings.file_format == 'FFMPEG')
+    image_settings = property(lambda self: settings('ImageFormatSettings', self)); bake = property(lambda self: settings('BakeSettings', self)); ffmpeg = property(lambda self: sub(cls('FFmpegSettings'), X.Struct(self._doc), ('scene', S.doc.current_scene() if self._scene is None else self._scene, 'nested', 'FFmpegSettings@render'))); views = stereo_views = property(lambda self: EmptyCollection('RenderSettings.views')); has_multiple_engines = True; is_movie_format = property(lambda self: self.image_settings.file_format == 'FFMPEG')
     file_extension = property(lambda self: {'JPEG': '.jpg', 'OPEN_EXR': '.exr', 'OPEN_EXR_MULTILAYER': '.exr', 'TARGA': '.tga', 'TIFF': '.tif', 'BMP': '.bmp', 'WEBP': '.webp', 'HDR': '.hdr'}.get(self.image_settings.file_format, '.png'))
     def frame_path(self, frame=-2147483648, preview=False, view=''):
         if self.is_movie_format:
             from . import _video
-            s = self.id_data; return _video.path_of(s, range(s.frame_start, s.frame_end + 1))
+            s = self.id_data or S.scene(); return _video.path_of(s, range(s.frame_start, s.frame_end + 1))
         from . import path, _comp
         import re
-        f = S.scene().frame_current if frame == -2147483648 else frame; p = path.abspath(_comp.expand(self.id_data, self.filepath)); d, b = p.replace('\\', '/').rpartition('/')[::2]; sep = p[:len(d) + 1] if d or p[:1] in '/\\' else ''
+        f = S.scene().frame_current if frame == -2147483648 else frame; p = path.abspath(_comp.expand(self.id_data or S.scene(), self.filepath)); d, b = p.replace('\\', '/').rpartition('/')[::2]; sep = p[:len(d) + 1] if d or p[:1] in '/\\' else ''
         b = re.sub('#+', lambda m: str(f).zfill(len(m[0])), b, 1) if '#' in b else f'{b}{f:04d}'; e = self.file_extension
         return sep + (b if not self.use_file_extension or b.lower().endswith(e) else b + e)
 _DEPTHS = {'PNG': ('8', '16'), 'TIFF': ('8', '16'), 'DPX': ('8', '10', '12', '16'), 'JPEG2000': ('8', '12', '16'), 'OPEN_EXR': ('16', '32'), 'OPEN_EXR_MULTILAYER': ('16', '32'), 'HDR': ('32',), 'CINEON': ('10',), 'AVIF': ('8', '10', '12')}
@@ -111,6 +111,7 @@ class ImageFormatSettings:
     @media_type.setter
     def media_type(self, v):
         if v not in ('IMAGE', 'MULTI_LAYER_IMAGE', 'VIDEO'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in (\'IMAGE\', \'MULTI_LAYER_IMAGE\', \'VIDEO\')')
+        if v != self.media_type and v == 'VIDEO': self._set('color_mode', 'RGB')
         if v != self.media_type: self.file_format = {'IMAGE': 'PNG', 'MULTI_LAYER_IMAGE': 'OPEN_EXR_MULTILAYER', 'VIDEO': 'FFMPEG'}[v]
     @file_format.setter
     def file_format(self, v):
