@@ -112,7 +112,7 @@ def ico(radius: float = 0.5, subdivisions: int = 3, center: Sequence[float] = (0
 def torus(major: float = 0.5, minor: float = 0.1, segments: int | None = None, sides: int | None = None, center: Sequence[float] = (0, 0, 0)) -> Mesh: "Ring about Z."; segments, sides = segments or _steps(major + minor), sides or _steps(minor); return _at(_round(X.primitive('torus', {'major_segments': segments, 'minor_segments': sides, 'major_radius': major, 'minor_radius': minor})), center)
 def loft(rings: Sequence[Points], *, closed: bool = True, cyclic: bool = False, caps: bool | tuple[bool, bool] = True, chart_angle: float = 35.0, align: bool = True) -> Mesh:
     """Skin through rings of equal point count, each point (x, y, z). `closed`: each ring is a loop; `cyclic`: the last joins the first. A ring whose points
-    coincide becomes a tip. Where a loop starts and which way it runs does not matter: one that stands turned by more than 40 degrees against the one before
+    coincide becomes a tip. Where a loop starts and which way it runs does not matter: one that stands turned by more than 40 degrees (a circle: a step) against the one before
     is joined at the points that lie across from each other (`align=False`: always point i to point i). UVs come out in metres, one chart a side; the face
     attribute "chart" numbers them."""
     a, b = (caps, caps) if isinstance(caps, bool) else caps; rings = [np.asarray(q, 'f8') for q in rings]
@@ -129,7 +129,8 @@ def _aligned(rings, cyclic):
         if back: m = -m; k = k[::-1]
         u = np.cross(n, (1, 0, 0) if abs(n[0]) < .8 else (0, 1, 0)); u /= np.linalg.norm(u); v = np.cross(n, u); t = n + m; go = lambda x: x - t * (x @ t) / (1 + n @ m) + 2 * m * (x @ n)  # turns n into m the shortest way
         f, g = even(p, u, v), even(q, go(u), go(v))[k]; fit = np.fft.ifft(np.fft.fft(f).conj() * np.fft.fft(g)) / len(k); now = fit[0]; s = int(np.argmax(fit.real))
-        if abs(np.angle(now)) < math.radians(40) and abs(now) > 1e-9 or fit[s].real < now.real + .02: s = 0
+        round_ = all(np.ptp(x) < .01 * x.mean() for x in (np.linalg.norm(p, axis=1), np.linalg.norm(q, axis=1)))  # on circles any start is as good as another
+        if abs(np.angle(now)) < (3.8 / len(k) if round_ else math.radians(40)) and abs(now) > 1e-9 or fit[s].real < now.real + .02: s = 0
         return np.roll(k, -s) if s or back else None
     out = [rings[0]]; last = shape(rings[0])
     for q in rings[1:]:
@@ -167,9 +168,9 @@ def _hollow(p, w, rim):
     for i, j in ((-1, -2), (0, 1))[:1 if on[0] else 2]:
         t = p[i] - p[j]; l = float(np.linalg.norm(t))
         if l > tip * 1.05: p[i] = p[i] - t / l * tip
-    a, b = _shift(p, w), _shift(p, -w); q, side = (a, 1) if a[:, 0].mean() <= b[:, 0].mean() + eps else (b, -1)
+    a, b = _shift(p, w), _shift(p, -w); q = _beside(p, w if a[:, 0].mean() <= b[:, 0].mean() + eps else -w)
     if on[0]: q[0, 0] = 0.0
-    e = np.diff(p, axis=0); d = np.array([min(np.linalg.norm(np.clip(((x - p[:-1]) * e).sum(1) / (e * e).sum(1), 0, 1)[:, None] * e + p[:-1] - x, axis=1)) for x in q]); keep = d > w * .995; keep[[0, -1]] = True; q = q[keep & (q[:, 0] > -eps)]; q[:, 0] = np.maximum(q[:, 0], 0); k = [0]
+    e = np.diff(p, axis=0); d = np.array([min(np.linalg.norm(np.clip(((x - p[:-1]) * e).sum(1) / (e * e).sum(1), 0, 1)[:, None] * e + p[:-1] - x, axis=1)) for x in q]); keep = d > w * .97; keep[[0, -1]] = True; q = q[keep & (q[:, 0] > -eps)]; q[:, 0] = np.maximum(q[:, 0], 0); k = [0]
     for i in range(1, len(q)):  # a corner as tight as the wall leaves its points in one place
         if np.linalg.norm(q[i] - q[k[-1]]) > w * .02: k.append(i)
     if k[-1] != len(q) - 1: k[-1] = len(q) - 1
@@ -180,6 +181,17 @@ def _hollow(p, w, rim):
     t = p[-1] - p[-2]; out = [p, end(p[-1], q[-1], t / np.linalg.norm(t)), q[::-1]]
     if not on[0]: t = p[0] - p[1]; out += [end(q[0], p[0], t / np.linalg.norm(t)), p[:1]]
     return np.concatenate(out)
+def _beside(p, w):
+    "The open line at the distance w to the left of p. Sides that a corner tighter than that uses up go, and their neighbours meet."
+    e = np.diff(p, axis=0); e = e / np.linalg.norm(e, axis=1)[:, None]; n = np.c_[-e[:, 1], e[:, 0]]; keep = np.arange(len(e))
+    def corners(k, d):
+        a, b = k[:-1], k[1:]; x = e[a, 0] * e[b, 1] - e[a, 1] * e[b, 0]; u = p[b] + n[b] * d - p[a] - n[a] * d; near = np.abs(x) < 1e-7; t = np.where(near, 0, (u[:, 0] * e[b, 1] - u[:, 1] * e[b, 0]) / np.where(near, 1, x)); q = np.where(near[:, None], p[b] + n[b] * d, p[a] + n[a] * d + e[a] * t[:, None])
+        return np.concatenate([[p[0] + n[k[0]] * d], q, [p[-1] + n[k[-1]] * d]])
+    while len(keep) > 2:
+        l0, l1 = ((np.diff(corners(keep, d), axis=0) * e[keep]).sum(1) for d in (0, w)); when = np.where(l1 <= 0, l0 / np.maximum(l0 - l1, 1e-30), np.inf); when[[0, -1]] = np.inf; i = int(np.argmin(when))
+        if when[i] == np.inf: break
+        keep = np.delete(keep, i)
+    return corners(keep, w)
 def sweep(profile: Points, path: Points, *, closed: bool = True, cyclic: bool = False, caps: bool = True, up: Sequence[float] | None = None, twist: float = 0.0, scale: float | Sequence[float] | None = None, chart_angle: float = 35.0) -> Mesh:
     """A 2D profile drawn along 3D points without twisting; `twist` degrees over the length, `scale` one number or one a path point. A path whose last point
     is its first again is closed, as with `cyclic`. Give bends beyond 150 degrees a radius: see `path`."""
@@ -693,6 +705,8 @@ def _eased(p, need, far):
             j = (i + 1) % len(p); a, d = b[i], e[j]; x = a[0] * d[1] - a[1] * d[0]; w = p[j] - p[i]
             if abs(x) < 1e-3: q = (p[i] + p[j]) / 2; h = l[i] / 2
             else: q = p[i] + a * ((w[0] * d[1] - w[1] * d[0]) / x); u = q - p[i]; along = min(max(float(u @ e[i]), 0), l[i]); h = float(np.linalg.norm(u - e[i] * along))
+            m = (p[i] + p[j]) / 2; far_ = lambda x, y, z: abs((y[0] - x[0]) * (z[1] - x[1]) - (y[1] - x[1]) * (z[0] - x[0])) / max(float(np.linalg.norm(y - x)), 1e-30); g = max(far_(p[i - 1], m, p[i]), far_(p[(j + 1) % len(p)], m, p[j]))
+            if g < h: q, h = m, g
             h += max(off[i], off[j])
             if h <= lim: hit = i, j, q, h; break
         if hit is None: break
@@ -813,21 +827,41 @@ def sheet(outline: Sequence[Sequence[Any]], thickness: float, *, holes: Sequence
     of the pattern (90 degrees: 1.57 times that). Holes and thickness stay as drawn. `segments` divides each bend. Closed, facing out, shaded, its UVs the
     flat pattern in metres. Warns where bent parts go through each other."""
     from ._sheet import sheet as make; return make(outline, thickness, holes, edge, bends, segments)
-def shell(outline: Points, height: float, wall: float, *, radius: float = 0.0, rim: float | None = None, side: Sequence[Sequence[Any]] | None = None, grid: int | None = None) -> Mesh:
+def shell(outline: Points, height: float | Callable[[float, float], float], wall: float, *, radius: float = 0.0, rim: float | None = None, side: Sequence[Sequence[Any]] | None = None, dome: float = 0.0, grid: int | None = None) -> Mesh:
     """A thin-walled body over any outline, open at the top: a tray, a tin, a housing, a lid (turn it over). It stands on z = 0; `radius` rounds its bottom edge
     outside, and the inside follows at the distance `wall`. The rim comes out round; `rim` above half the wall rolls it to a bead of that radius.
     `side` replaces the straight wall by a line from the bottom up of (outwards from the outline, height) points, written as in `line`: slanted walls, a flange, a step.
-    Closed, facing out, shaded. Round the outline's corners by more than `radius` and the wall."""
+    `height` may be a function of the outline's (x, y) for a rim that rises and falls. `dome` bulges the bottom outwards by that much in its middle (negative:
+    inwards), as pressed sheet; it then reaches below z = 0. Closed, facing out, shaded. Round the outline's corners by more than `radius` and the wall."""
     p = np.asarray(outline, 'f8').reshape(-1, 2); far = float(np.ptp(p, 0).max()); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]; p = p if (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() > 0 else p[::-1]
     if len(p) < 3 or not _simple(p): raise Error('shell: the outline crosses itself or has no area')
-    n = math.sqrt(8 * far * _DETAIL[0] * _DETAIL[1]); cell = far / (grid or min(max(int(round(far / n)), 2), 16)); base = side[0] if side else (0, 0)
-    prof = line([(base[0] - max(cell, radius * 2, wall * 3), base[1]), (base[0], base[1], radius), *(side[1:] if side else [(0, height)])]); far_in = prof[0, 0]; prof = _hollow(prof - [far_in, 0], float(wall), rim); prof = prof[prof[:, 0] > far * 1e-6] + [far_in, 0]; p = _eased(p, -float(prof[:, 0].min()) * 1.05, far)
+    narrow = float(_corners4(p)[1][0]); bow = min(far, narrow * narrow / 8 / abs(dome)) if dome else far
+    if abs(dome) > narrow / 2: raise Error(f'shell: a dome of {dome:g} is more than half the width {narrow:.4g}; it can be {narrow / 2:.4g} at most')
+    n = math.sqrt(8 * bow * _DETAIL[0] * _DETAIL[1]); cell = far / (grid or min(max(int(round(far / n)), 6 if dome else 2), 24 if dome else 16)); tall = None
+    if callable(height):
+        q, d = p, np.roll(p, -1, 0) - p; k = np.maximum(np.ceil(np.linalg.norm(d, axis=1) / cell - 1e-6), 1).astype(int); p = np.concatenate([a + b * (np.arange(c)[:, None] / c) for a, b, c in zip(q, d, k)]); of = height; tall = np.array([float(of(float(x), float(y))) for x, y in p]); height = float(tall.min())
+        if side: raise Error('shell: give a height function or a side line, not both')
+        if not np.isfinite(tall).all() or height <= max(radius, wall) + max(rim or 0, wall / 2) * 2: raise Error(f'shell: the height function gives {height:.4g} at its lowest, which leaves no wall above the bottom')
+    base = side[0] if side else (0, 0)
+    prof = line([(base[0] - max(cell, radius * 2, wall * 3), base[1]), (base[0], base[1], radius), *(side[1:] if side else [(0, height)])]); far_in = prof[0, 0]; prof = _hollow(prof - [far_in, 0], float(wall), rim); prof = prof[prof[:, 0] > far * 1e-6] + [far_in, 0]; p = p if tall is not None else _eased(p, -float(prof[:, 0].min()) * 1.05, far)
     e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); m = e / np.maximum(l, 1e-30)[:, None]; nn = np.c_[-m[:, 1], m[:, 0]]; o = nn + np.roll(nn, 1, 0); o /= np.maximum((o * nn).sum(1), .05)[:, None]; most = -(((np.roll(o, -1, 0) - o) * m).sum(1)) / l; at = int(np.argmax(most)); most = 1 / most[at] if most[at] > 0 else np.inf; need = -float(prof[:, 0].min())
     if need > most * .97: raise Error(f'shell: wall and bottom radius reach {need:.4g} in from the outline, but its tightest corner, near ({p[at, 0]:.4f}, {p[at, 1]:.4f}), allows {most * .95:.4g}; round that corner more or take smaller numbers')
-    N = len(p); V = [np.c_[p - o * x, np.full(N, z)] for x, z in prof]; i = np.arange(N); j = (i + 1) % N; F = [f for a in range(len(prof) - 1) for f in np.c_[a * N + i, a * N + j, (a + 1) * N + j, (a + 1) * N + i].tolist()]; top = len(V) * N
+    N = len(p); low = max(radius, wall); up_ = lambda z: np.full(N, z) if tall is None else z + (tall - height) * min(max((z - low) / max(height - 2 * max(rim or 0, wall / 2) - low, 1e-12), 0), 1); V = [np.c_[p - o * x, up_(z)] for x, z in prof]; i = np.arange(N); skin = None; j = (i + 1) % N; F = [f for a in range(len(prof) - 1) for f in np.c_[a * N + i, a * N + j, (a + 1) * N + j, (a + 1) * N + i].tolist()]; top = len(V) * N
     for ring, up in ((0, False), (len(prof) - 1, True)):
-        q, faces_ = _lattice(V[ring][:, :2], cell); to = np.r_[np.arange(N) + ring * N, np.arange(len(q) - N) + top]; V.append(np.c_[q[N:], np.full(len(q) - N, prof[ring, 1])]); top += len(q) - N; F += [[int(to[x]) for x in (f if up else f[::-1])] for f in faces_]
+        q, faces_ = _lattice(V[ring][:, :2], cell); to = np.r_[np.arange(N) + ring * N, np.arange(len(q) - N) + top]; z = np.full(len(q), prof[ring, 1])
+        if dome: skin = skin or _bulge(q, faces_, N); z -= dome * _over(q, *skin); V[ring][:, 2] = z[:N]
+        V.append(np.c_[q[N:], z[N:]]); top += len(q) - N; F += [[int(to[x]) for x in (f if up else f[::-1])] for f in faces_]
     out = from_arrays(np.concatenate(V), F); return smooth(out, 35)
+def _bulge(q, faces_, n):
+    "A flat mesh as an evenly pressed skin held at its first n points: its triangles, and how high each point rises, 1 at most (linear finite elements)."
+    T = np.array([(f[0], f[i], f[i + 1]) for f in faces_ for i in range(1, len(f) - 1)]); A = np.zeros((len(q), len(q))); b = np.zeros(len(q)); P = q[T]; g = np.roll(P, -1, 1) - np.roll(P, -2, 1); a = np.abs(g[:, 0, 0] * g[:, 1, 1] - g[:, 0, 1] * g[:, 1, 0]) / 2
+    for i in range(3):
+        np.add.at(b, T[:, i], a / 3)
+        for j in range(3): np.add.at(A, (T[:, i], T[:, j]), (g[:, i] * g[:, j]).sum(1) / np.maximum(4 * a, 1e-30))
+    h = np.zeros(len(q)); h[n:] = np.linalg.solve(A[n:, n:], b[n:]) if len(q) > n else 0; return q, T, h / max(h.max(), 1e-30)
+def _over(x, q, T, h):
+    "The height of such a skin at other points."
+    a, b, c = (q[T[:, i]] for i in range(3)); w = lambda u, v, p: (v[:, 0] - u[:, 0]) * (p[:, None, 1] - u[:, 1]) - (v[:, 1] - u[:, 1]) * (p[:, None, 0] - u[:, 0]); k = np.stack([w(b, c, x), w(c, a, x), w(a, b, x)], -1); k = k / np.maximum(np.abs(k.sum(-1, keepdims=True)), 1e-30); i = k.min(-1).argmax(1); k = np.clip(k[np.arange(len(x)), i], 0, 1); return (h[T[i]] * k).sum(1) / k.sum(1)
 def _socket(mesh, origin, d, radius, depth, which, drawn, skip):
     "How far from `origin`, the bar's other point, along `d` its end lies when it stops inside `mesh`, with its whole rim covered. `drawn`: where its own point is; `skip`: walls before this do not count unless that lies in them."
     t = X.BVHTree._of(mesh); u = np.cross(d, (0, 1, 0) if abs(d[1]) < .9 else (1, 0, 0)); u /= np.linalg.norm(u); v = np.cross(d, u); far = float(np.linalg.norm(np.ptp(verts(mesh), 0)))

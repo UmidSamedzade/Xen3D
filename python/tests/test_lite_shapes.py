@@ -1,0 +1,208 @@
+"""Shapes from few numbers: sheet metal, bars, lofts, sweeps, plates, thin walls, distance fields. Run: python python/tests/test_lite_shapes.py [name ...]"""
+import math, os, sys, warnings
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from xen3d import Error, check, mesh as M, sdf, uv  # noqa: E402
+near = lambda a, b, tol=1e-5: np.testing.assert_allclose(a, b, atol=tol, rtol=0)
+vol = lambda m: M.facts(m)['volume']
+at = lambda ring, z: np.c_[ring, np.full(len(ring), z)]
+Y, H = (0, 1), (1, 0)
+
+
+def heard(f):
+    "What a call gives, and its warnings."
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter('always'); r = f()
+    return r, ' | '.join(str(i.message) for i in w if issubclass(i.category, UserWarning))
+def sound(m, **k): r = check(m, closed=True, uv=False, **k); assert r and not r['open_edges'], r.problems; return m
+def refuses(*l):
+    "Each call must fail with an error that says why."
+    for f, *words in l:
+        try: f()
+        except Error as e: assert all(w in str(e) for w in words), e
+        else: raise AssertionError('no error: ' + words[0])
+
+
+# ---- sheet metal ----
+def rect(w, d, r=0.0): return [(-w / 2, -d / 2, r), (w / 2, -d / 2, r), (w / 2, d / 2, r), (-w / 2, d / 2, r)]
+def spine(t, bends, u):
+    "The middle line of a sheet bent across x only, walked from x = 0: place (x, z) and direction at u of the pattern."
+    way = 1 if u >= 0 else -1; x, z, h, here = 0.0, t / 2, 0.0, 0.0
+    for c, a, R in sorted(((p[0], math.radians(a), r + t / 2) for p, _, a, r in bends), reverse=way < 0):
+        if c * way < 0: continue
+        w = R * abs(a); lo = abs(c) - w / 2; k = max(min(abs(u), lo) - here, 0); x += k * math.cos(h); z += k * math.sin(h); here += k
+        if abs(u) <= lo: break
+        k = min(abs(u) - lo, w); g = math.copysign(1, a); f = k / R; x += R * g * (math.sin(h + g * f) - math.sin(h)); z += R * g * (math.cos(h) - math.cos(h + g * f)); h += g * f; here = lo + k
+    k = max(abs(u) - here, 0); return np.array([(x + k * math.cos(h)) * way, z + k * math.sin(h)]), h * way
+
+
+def test_sheet_follows_the_bent_line():
+    cases = {'flat': ((.08, .04, .005), .002, []), 'L': ((.1, .04, .004), .002, [((.02, 0), Y, 90, .002)]), 'down': ((.1, .04, .004), .002, [((.02, 0), Y, -90, .002)]), 'U': ((.12, .06, .005), .002, [((-.025, 0), Y, 90, .002), ((.025, 0), Y, 90, .002)]), 'Z': ((.12, .06, .005), .002, [((-.025, 0), Y, 90, .002), ((.025, 0), Y, -90, .002)]),
+             'hat': ((.2, .04, .004), .0015, [((-.06, 0), Y, -90, .002), ((-.025, 0), Y, 90, .002), ((.025, 0), Y, 90, .002), ((.06, 0), Y, -90, .002)]), 'curl': ((.1, .05, .003), .002, [((.0405, 0), Y, 270, .003)]), 'clip': ((.14, .02, .006), .001, [((.03, 0), Y, 180, .008)]), 'tight': ((.08, .04, .004), .005, [((.02, 0), Y, 90, .001)]), 'panel': ((1, .6, .01), .001, [((-.47, 0), Y, 90, .0015), ((.47, 0), Y, 90, .0015)])}
+    for n, ((w, d, r), t, bends) in cases.items():
+        for edge in (0, .25 * t, .5 * t):
+            holes = [(-.012, 0, .003)] if n != 'panel' else [(-.3, 0, .01)]; m, said = heard(lambda: M.sheet(rect(w, d, r), t, holes=holes, edge=edge, bends=bends)); sound(m); assert not said, (n, said)
+            u = np.linspace(-w / 2, w / 2, 3000); mid = np.array([spine(t, bends, x)[0] for x in u]); q = M.verts(m).astype('f8')[:, [0, 2]]; off = np.array([np.linalg.norm(mid - p, axis=1).min() for p in q]); assert off.max() < t / 2 + (w / 3000) + t * .003, (n, edge, off.max() / t)
+            o = M.outline(rect(w, d, r)); full = (abs((o[:, 0] * np.roll(o[:, 1], -1) - np.roll(o[:, 0], -1) * o[:, 1]).sum()) / 2 - math.pi * holes[0][2] ** 2) * t; assert .93 * full < vol(m) < 1.002 * full, (n, edge, vol(m) / full)
+            (x, y, rad), = holes; (px, pz), g = spine(t, bends, x); ax = np.array([-math.sin(g), 0, math.cos(g)]); v = M.verts(m) - [px, y, pz]; z = v @ ax; gap = np.linalg.norm(v - z[:, None] * ax, axis=1)[abs(z) < t * .51].min(); assert abs(gap / rad - 1) < .01, (n, gap / rad)
+            s = uv.stats(m); assert s['overlapping_pairs'] == 0, (n, s)
+
+
+def test_sheet_flat_faces_stay_flat_in_shading():
+    import _xen3d as X
+    m = M.sheet(rect(.1, .04, .004), .002, edge=.0005, bends=[((.02, 0), Y, 90, .002)]); n = np.asarray(X.mesh_array(m, 'l.normal')).reshape(-1, 3); size = np.array([len(f) for f in M.faces(m)]); f = np.repeat(M.normals(m), size, 0); big = np.repeat(np.asarray(X.mesh_array(m, 'a.' + M._STRENGTH)) == 16384, size)
+    assert big.sum() > 100 and (n[big] * f[big]).sum(1).min() > math.cos(math.radians(.3)) and (n * f).sum(1).min() > .6
+
+
+def test_sheet_other_patterns():
+    r = M.sheet([(-.05, -.03, .002), (-.012, -.03, .001), (-.012, -.05, .002), (.012, -.05, .002), (.012, -.03, .001), (.05, -.03, .002), (.05, .03, .002), (0, .035, '~'), (-.05, .03, .002)], .0015, edge=.0004, holes=[[(-.03, 0, .002), (-.01, 0, .002), (-.01, .01, .002), (-.03, .01, .002)]], bends=[((.03, 0), (.25, 1), 60, .002), ((0, -.036), H, 90, .0015, .04)]); sound(r); assert M.bounds(r)[1][2] > .013
+    box = M.sheet([(-.03, -.05), (.03, -.05), (.03, -.03), (.05, -.03), (.05, .03), (.03, .03), (.03, .05), (-.03, .05), (-.03, .03), (-.05, .03), (-.05, -.03), (-.03, -.03)], .001, bends=[((-.032, 0), Y, 90, .001), ((.032, 0), Y, 90, .001), ((0, -.032), H, 90, .001), ((0, .032), H, 90, .001)]); sound(box); assert .018 < M.bounds(box)[1][2] < .02
+    near(M.bounds(M.sheet(M.circle(.03, 64), .002))[1], [.03, .03, .002], 1e-6); sound(M.smooth(M.cut(M.sheet(rect(.1, .04), .002, edge=.0005, bends=[((.02, 0), Y, 90, .002)]), M.cylinder(.004, .1, center=(-.03, 0, 0)))))
+    for x in (.02, .015, .014, .012, .02 - .0047):  # a hole in the bend, beside it, touching its first row
+        sound(M.sheet(rect(.1, .04, .004), .002, edge=.0005, holes=[(x, 0, .003)], bends=[((.02, 0), Y, 90, .002)]))
+    rng = np.random.default_rng(7); made = 0
+    for _ in range(80):  # any outline, holes and bends: a sound solid or a clear error
+        k = int(rng.integers(3, 9)); a = np.sort(rng.uniform(0, math.tau, k)); w = rng.uniform(.025, .06, k); t = float(rng.uniform(.0005, .004)); f = rng.uniform(0, math.pi); d = (math.cos(f), math.sin(f)); q = np.array([-d[1], d[0]])
+        o = [(c * math.cos(b), c * math.sin(b), float(rng.choice([0, .002]))) for b, c in zip(a, w)]; hs = [(*rng.uniform(-.014, .014, 2), float(rng.uniform(.0015, .006))) for _ in range(rng.integers(0, 3))]; B = [(tuple(q * c), d, float(rng.uniform(5, 95)) * s, float(rng.uniform(.0005, .004))) for c, s in zip((-.018, .015)[:rng.integers(1, 3)], rng.choice([-1, 1], 2))]
+        try: m, said = heard(lambda: M.sheet(o, t, holes=hs, edge=float(rng.choice([0, .2, .5]) * t), bends=B))
+        except Error: continue
+        made += 1; c = check(m, closed=True, uv=False); assert c or 'through each other' in said and all('cross' in p for p in c.problems), (o, c.problems)
+    assert made > 25, made
+
+
+def test_sheet_says_what_is_wrong():
+    b = rect(.08, .04, .004); s = lambda *a, **k: lambda: M.sheet(*a, **k)
+    refuses((s(b, .002, edge=.0011), 'edge', '0.001'), (s(b, .002, holes=[(.038, 0, .005)]), 'hole 1', 'crosses'), (s(b, .002, holes=[(0, 0, .005), (.09, 0, .005)]), 'hole 2', 'outside'), (s(b, .002, holes=[(0, 0, .008), (.001, 0, .003)]), 'inside'), (s(b, .002, edge=.001, holes=[(.034, 0, .005)]), 'hole 1', 'narrow'), (s(b, .002, holes=[(0, 0, -1)]), 'hole 1', 'above 0'), (s(b, .002, holes=(0, 0, .005)), 'round hole'),
+            (s(b, .002, bends=[((0, 0), Y, 90, 0)]), 'bend 1', 'folds'), (s(b, .002, bends=[((0, 0), Y, 90, .002), ((0, 0), H, 90, .002)]), 'bend 2', 'bend 1'), (s(b, .002, bends=[((0, 0), Y, 90, .002), ((.003, 0), Y, -90, .002)]), 'bend 2', 'bend 1'), (s(b, .002, bends=[((.06, 0), Y, 90, .002)]), 'bend 1', 'cross'), (s(b, .002, bends=[((0, 0), Y, 90, .002, .01)]), 'length'), (s(b, .002, bends=[((0, 0), 90, .002)]), 'bend 1'), (s([(0, 0), (1, 1), (1, 0), (0, 1.2)], .01), 'itself'), (s(rect(.08, .04, .03), .002), 'outline', 'fit'))
+    m, said = heard(s(rect(.2, .04), .002, bends=[((-.03, 0), Y, 120, .002), ((.03, 0), Y, 120, .002)])); assert 'through each other, near' in said
+
+
+def test_sheet_keeps_to_the_triangle_limit():
+    f = lambda: M.sheet(rect(.12, .06, .005), .002, edge=.0005, holes=[(a, b, .003) for a in (-.045, .045) for b in (-.02, .02)], bends=[((-.025, 0), Y, 90, .002), ((.025, 0), Y, 90, .002)]).tris; old = list(M._DETAIL)
+    try:
+        a = f(); M._DETAIL[1] = 4.0; b = f(); M._DETAIL[1] = 20.0; c = f(); assert a > 2 * b > 2.5 * c, (a, b, c)
+    finally: M._DETAIL[:] = old
+
+
+# ---- bars ----
+def test_bar_ends_in_the_wall_it_meets():
+    mug = M.revolve([(0, 0), (.04, 0), (.04, .1), (.037, .1), (.037, .004), (0, .004)]); z = .05; x = lambda m: (float(M.bounds(m)[0][0]), float(M.bounds(m)[1][0])); wall = lambda v: .037 < abs(v) < .04
+    for s in (.12, .075, .07, .06, .05, .041):
+        assert wall(x(M.bar((s, 0, z), (0, 0, z), .004, end_in=mug))[0]) and wall(x(M.bar((0, 0, z), (s, 0, z), .004, start_in=mug))[0]), s
+    a, b = x(M.bar((0, 0, z), (.08, 0, z), .003, end_in=mug)); assert abs(a) < 1e-9 and wall(b); a, b = x(M.bar((-.08, 0, z), (.0385, 0, z), .003, end_in=mug)); assert a < -.079 and b > .037  # from inside; its point lies in the far wall
+    for e in (.0385, .06): a, b = x(M.bar((-e, 0, z), (e, 0, z), .003, start_in=mug, end_in=mug)); assert a < 0 < b and wall(a) and wall(b)
+    slab = M.box((.4, .4, .03)); near([M.bounds(M.bar((0, 0, a), (0, 0, b), .004, end_in=slab))[1][2] for a, b in ((-.035, .045), (-.2, .25))], [0, 0], 1e-6); near(M.bounds(M.bar((0, 0, -.1), (0, 0, 1), .004, end_in=slab, depth=.005))[1][2], -.01, 1e-6)
+    refuses((lambda: M.bar((.1, 0, z), (.2, 0, z), .003, end_in=mug), 'misses', 'behind'), (lambda: M.bar((0, 0, 0), (0, 0, 1), .003, end_in=slab), 'start point lies inside'), (lambda: M.bar((0, 0, 1), (0, 0, 0), .003, end_in=M.plane(1)), 'not closed'), (lambda: M.bar((0, 0, 1), (.2, 0, 0), .05, end_in=M.box(.05, (.2, 0, 0))), 'grazes'))
+
+
+def test_bar_rounding_keeps_the_radius():
+    for l, r in ((.02, (.04, .005)), (.03, (.02, .008)), (.1, (.005, .02)), (.5, (.02, .02, .01))): m = sound(M.bar((0, 0, 0), (0, 0, l), r, rounding=.003, segments=64)); near(np.hypot(*M.verts(m)[:, :2].T).max(), max(r), 1e-6); near(M.facts(m)['size'][2], l, 1e-6)
+
+
+# ---- lofts and sweeps ----
+def test_loft_joins_what_lies_across():
+    c = M.circle(.02, 32); straight = vol(M.loft([at(c, 0), at(c, .1)]))
+    for k in range(4, 32, 5): near(vol(M.loft([at(c, 0), at(np.roll(c, k, 0), .1)])), straight, 1e-9); near(vol(sound(M.loft([at(c, 0), at(np.roll(c[::-1], k, 0), .1), at(c, .2)]))), 2 * straight, 1e-9)
+    for w, d, r in ((.04, .04, .008), (.2, .04, .01), (.04, .2, .01), (.3, .02, .009)):  # as good as the best of all ways to number the ring
+        q = M.rounded_rect(w, d, r); o = M.circle(.03, len(q)); best = max(vol(M.loft([at(q, 0), at(np.roll(o, k, 0), .1)], align=False)) for k in range(len(q))); near(vol(sound(M.loft([at(q, 0), at(o, .1)]))) / best, 1, 1e-3); near(vol(sound(M.loft([at(o, 0), at(q, .1)]))) / best, 1, 1e-3)
+    # What is meant stays: wide against tall is no turn, and a blade that turns little from ring to ring keeps its points.
+    wide, tall = c * [2.5, .5], c * [.5, 2.5]; turned = lambda a: c * [2, .3] @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
+    for rings in ([at(wide, 0), at(tall, .1)], [at(turned(math.radians(10 * i)), .01 * i) for i in range(10)], [at(c * 0, 0), at(c, .05), at(c * 0, .1)]): assert (M.verts(M.loft(rings)) == M.verts(M.loft(rings, align=False))).all()
+    refuses((lambda: M.loft([M.circle(.02), M.circle(.03)]), 'x, y, z', 'height'))
+
+
+def test_sweeps_that_close_and_turn_back():
+    t = np.linspace(0, math.tau, 65); ring = np.c_[.05 * np.cos(t), .05 * np.sin(t), 0 * t]; p = M.circle(.005, 16); a = M.sweep(p, ring[:-1], cyclic=True)
+    for m in (M.sweep(p, ring, cyclic=True), M.sweep(p, ring), M.sweep(p, ring, scale=np.ones(65)), M.tube(ring, .005, segments=16)): sound(m); assert len(M.verts(m)) == len(M.verts(a)); near(vol(m), vol(a), 1e-10)
+    sq = [(0, 0, 0, .02), (.1, 0, 0, .02), (.1, .1, 0, .02), (0, .1, 0, .02)]; near(vol(sound(M.tube(sq + sq[:1], .005, closed=True))), vol(M.tube(sq, .005, closed=True)), 1e-12); near(M.outline([(0, 0, .1), (1, 0, .1), (1, 1, .1), (0, 1, .1), (0, 0, .1)]), M.outline([(0, 0, .1), (1, 0, .1), (1, 1, .1), (0, 1, .1)]))
+    hair = lambda a: [(0, 0, 0), (.1, 0, 0), (.1 + .1 * math.cos(math.radians(a)), 0, .1 * math.sin(math.radians(a)))]; sound(M.sweep(M.circle(.005), hair(149))); near(M.facts(M.sweep(M.circle(.01), [(0, 0, 0), (1, 0, 0)], scale=.5))['size'][1], .01, 1e-6)
+    refuses((lambda: M.sweep(M.circle(.005), hair(155)), '155 degrees', 'radius'), (lambda: M.sweep(M.circle(.005), hair(180)), 'turns back'), (lambda: M.sweep(p, ring, twist=90), 'twist'), (lambda: M.sweep(p, ring, scale=np.linspace(1, 2, 65)), 'scale'), (lambda: M.sweep(p, [(0, 0), (1, 0)]), 'x, y, z'))
+
+
+# ---- plates, outlines, extrusions ----
+def test_plates_with_points_nearly_in_one_place():
+    for o in ([(0, 0), (.1, 0), (.1, .1), (2e-5, .1), (0, .1)], [(0, 0), (.1, 0), (.1, .1), (.001, .1), (0, .1)]): m = sound(M.plate(o, .01, .002)); near(M.facts(m)['size'], [.1, .1, .01], 1e-6); near(vol(m), vol(M.plate([(0, 0), (.1, 0), (.1, .1), (0, .1)], .01, .002)), 1e-7)
+    for r in (.0199, .01995, .01999, .02): o = M.rounded_rect(.1, .04, r); near(M.facts(sound(M.plate(o, .01, .004)))['size'], [.1, .04, .01], 1e-5); sound(M.shell(o, .02, .002, radius=.004))
+    refuses((lambda: M.plate([(0, 0), (.1, 0), (.1, .099), (.099, .1), (0, .1)], .01, .004), 'too large'), (lambda: M.plate(M.rounded_rect(.1, .04, .002), .01, .004), 'too large'))
+
+
+def test_rounding_says_when_it_is_less():
+    for f in (lambda: M.round_corners([(0, 0), (.4, 0), (.4, .05), (0, .05)], .04), lambda: M.rounded_rect(.4, .05, .04)): _, said = heard(f); assert '0.04 does not fit' in said and '0.025' in said, said
+    for f in (lambda: M.rounded_rect(.4, .05, .025), lambda: M.round_corners([(0, 0), (1, 0), (1, .6), (0, .6)], [.02, .2, .02, 0])): assert not heard(f)[1]
+
+
+def test_extrude_with_a_hole_beside_an_edge():
+    rng = np.random.default_rng(0)
+    for k in range(40):
+        n = int(rng.integers(8, 64)); w = 10 ** rng.uniform(-5, -2); x = rng.uniform(-.3, .3); h = M.circle(.1, n) + (x, .1 + w); m = M.extrude([(-.5, 0), (.5, 0), (.5, .6), (-.5, .6)], .02, [h]); true = (.6 - n / 2 * math.sin(math.tau / n) * .01) * .02
+        near(vol(m) / true, 1, 1e-4); assert not check(m, uv=False)['open_edges'] and uv.stats(m)['overlapping_pairs'] == 0, k; near(uv.stats(m)['uv_area'] / M.facts(m)['area'], 1, 1e-3)
+
+
+def test_stand_bends_evenly():
+    for w, h, b, g in ((.14, .6, .12, 6), (.14, .6, .12, None), (.25, .6, .3, 6), (.14, .6, -.12, 6)):
+        t = .012; m = sound(M.stand(M.plate(M.outline(rect(w, h, .02)), t, .003, grid=g), bend=b)); assert not check(m, uv=False).warnings; e = M.edges(m); p = M.verts(m).astype('f8'); r = abs(b); c = np.array([0, -b]); mid = (p[e[:, 0]] + p[e[:, 1]])[:, :2] / 2; d = np.linalg.norm(mid - c, axis=1); assert r - t / 2 - .0015 < d.min() and d.max() < r + t / 2 + 1e-5, (w, b, d.min(), d.max())
+    refuses((lambda: M.stand(M.plate(M.rounded_rect(.08, .1, .01), .05, .005), bend=.02), 'folds', '0.025'))
+
+
+def test_stand_finds_points_in_a_leaning_plate():
+    for t, l in ((.02, 10), (.02, 25), (.03, 25), (.03, 0)):
+        l_ = math.radians(l); tall = .08; flat = M.plate([(-.2, 0), (.2, 0), (.2, tall), (-.2, tall)], t); s = M.verts(M.stand(flat, lean=l)).astype('f8'); h = np.array([.003, .02, .04, .077]); q = M.stand(np.c_[0 * h, h], lean=l, of=flat); up, n = np.array([0, math.sin(l_), math.cos(l_)]), np.array([0, math.cos(l_), -math.sin(l_)]); a, b = s @ up, s @ n
+        near(q @ up, a.min() + h / tall * np.ptp(a), 1e-6); near(q @ n, (b.min() + b.max()) / 2, 1e-6); assert ('of=' in heard(lambda: M.stand(np.c_[0 * h, h], lean=l))[1]) == (l > 0)
+    assert M.stand((.1, .03), lean=5, of=flat).shape == (3,)
+
+
+# ---- turned bodies and thin walls ----
+def test_revolve_says_when_it_stays_open():
+    r = [(.02, 0), (.03, 0), (.03, .01), (.02, .01)]; m, said = heard(lambda: M.revolve(r)); assert 'open' in said and 'repeat the first point' in said; m, said = heard(lambda: M.revolve(r + r[:1])); assert not said; sound(m)
+    p = [(0, 0), (1, 0), (1, 1), (0, 1)]; m, said = heard(lambda: M.revolve(p, angle=180, segments=64)); assert not said; near(vol(sound(m)), vol(M.revolve(p, segments=128)) / 2, 1e-4)
+    for a, k in (('X', 0), ('y', 1), ('Z', 2), ((1, 0, 0), 0)): near(M.facts(M.revolve([(0, 0), (.1, 0), (0, .5)], axis=a))['size'][k], .5, 1e-6)
+    refuses((lambda: M.revolve(p, axis='W'), 'axis'))
+
+
+def test_walls_thicker_than_the_corner():
+    for r in (0, .001, .002, .0039, .004, .0041, .008): near(vol(sound(M.revolve([(0, 0), (.05, 0, r), (.05, .08)], wall=.004))) / (math.pi * (.05 ** 2 * .08 - .046 ** 2 * .076)), 1, .04)
+    for r in (0, .001, .002, .004, .006): assert 1.45e-4 < vol(sound(M.shell(M.rounded_rect(.2, .12, .02), .03, .004, radius=r))) < 1.6e-4, r
+    rng = np.random.default_rng(1)
+    for _ in range(80):
+        p = [(0, 0), (.05, 0, float(rng.uniform(0, .01))), (float(rng.uniform(.03, .08)), .04, float(rng.uniform(0, .01))), (float(rng.uniform(.03, .08)), .08)]; w = float(rng.uniform(.001, .008))
+        try: m = M.revolve(p, wall=w)
+        except Error: continue
+        q = M.line(p); skin = math.pi * (np.linalg.norm(np.diff(q, axis=0), axis=1) * (q[1:, 0] + q[:-1, 0])).sum(); assert .75 < vol(sound(m)) / (skin * w) < 1.05, (p, w)
+
+
+def test_shell_with_a_dome_or_a_curved_rim():
+    o = M.rounded_rect(.2, .12, .02)
+    for wall, r, d in ((.0015, .006, .012), (.004, .002, -.012), (.002, 0, .02)):
+        a, b = sound(M.shell(o, .03, wall, radius=r)), sound(M.shell(o, .03, wall, radius=r, dome=d)); lo, hi = M.bounds(b); near(lo[2], min(-d, 0), 1e-4); near(hi[2], .03, 2e-4); near(vol(b) / vol(a), 1, .09)
+        p = M.verts(b); c = p[np.hypot(p[:, 0], p[:, 1]) < .012][:, 2]; near(np.ptp(c), wall, .15 * abs(d))
+    f = lambda x, y: .03 + .03 * math.cos(x / .1); m = sound(M.shell(o, f, .002, radius=.005, rim=.002)); p = M.verts(m); near(M.bounds(m)[1][2], .06, 2e-4)
+    for x in (-.08, 0, .05): q = p[abs(p[:, 0] - x) < .008]; k = q[q[:, 2].argmax()]; near(k[2], f(k[0], 0), 6e-4)
+    refuses((lambda: M.shell(o, .03, .002, dome=.1), 'dome'), (lambda: M.shell(o, lambda x, y: x, .002), 'height function'), (lambda: M.shell(o, f, .002, side=[(0, 0), (0, 1)]), 'not both'))
+
+
+def test_solids_take_a_center():
+    c = (.1, -.2, .3)
+    for m in (M.box(.1, c), M.cylinder(.05, .1, center=c), M.sphere(.05, center=c), M.ico(.05, center=c), M.torus(.05, .01, center=c), *(s.mesh(.01) for s in (sdf.box(.1, center=c), sdf.sphere(.05, c), sdf.cylinder(.05, .1, center=c), sdf.torus(.05, .02, center=c), sdf.ellipsoid((.05, .04, .03), center=c), sdf.cone(.05, .03, .1, center=c)))): lo, hi = M.bounds(m); near((lo + hi) / 2, c, .003)
+
+
+# ---- distance fields ----
+def test_sdf_finds_its_own_voxel():
+    rod = sdf.sphere(.05) | sdf.capsule((0, 0, 0), (.15, .04, .03), .002); hole = sdf.box((.1, .1, .02)) - sdf.cylinder(.0015, .1, center=(.0211, .0133, 0)); wall = sdf.box((.1, .1, .05)) - sdf.box((.097, .097, .05), center=(0, 0, .002)); smooth = sdf.sphere(.05).blend(sdf.capsule((0, 0, 0), (.15, .04, .03), .02), .02)
+    m, said = heard(rod.mesh); assert not said and sound(m) and check(m, uv=False)['islands'] == 1; m, said = heard(hole.mesh); assert not said; near(.0002 - vol(sound(m)), math.pi * .0015 ** 2 * .02, 1e-8); m, said = heard(wall.mesh); assert not said; near(vol(sound(m)) / (.1 * .1 * .05 - .097 * .097 * .048), 1, .02)
+    for s, v in ((rod, .004), (rod, .006), (hole, .004), (wall, .0025)): _, said = heard(lambda: s.mesh(v)); assert 'too coarse' in said and 'voxel=' in said, (v, said)
+    for s in (smooth, sdf.box((.1, .08, .05)), sdf.box((.1, .08, .05)).rotate((20, 30, 10)), sdf.torus(.05, .01), sdf.sphere(.05).rough(.004, .01), sdf.cone(.05, 0, .1), sdf.box((.02, .02, .1)).twist(20), sdf.sphere(.01).repeat((.03, .03, .03), (3, 3, 1))):
+        for v in (None, .003): assert not heard(lambda: s.mesh(v))[1], (s._kind, v)
+    a = np.abs(M.edge_angles(smooth.mesh())); assert a.max() < 25, a.max(); assert np.abs(M.edge_angles(sdf.box(.1).mesh())).max() > 80  # smooth where all is smooth, crisp where it has edges
+    old = list(M._DETAIL)
+    try: a = smooth.mesh().tris; M._DETAIL[1] = 4.0; b = smooth.mesh().tris; M._DETAIL[1] = 16.0; c = smooth.mesh().tris; assert a > 3 * b > 9 * c, (a, b, c); assert not heard(rod.mesh)[1]
+    finally: M._DETAIL[:] = old
+    refuses((sdf.half_space((0, 0, 1), 0).mesh, 'unbounded'))
+
+
+if __name__ == '__main__':
+    bad = 0; names = sys.argv[1:]
+    for n, f in list(globals().items()):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):
+            try: f(); print('ok  ', n)
+            except Exception: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-900:])
+    sys.exit(bool(bad))
