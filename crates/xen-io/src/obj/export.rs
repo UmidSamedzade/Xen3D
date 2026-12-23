@@ -90,7 +90,7 @@ fn clean(name: &str) -> String { name.split_whitespace().collect::<Vec<_>>().joi
 
 /// Writes the listed objects (those of them that are meshes) as an OBJ, with an MTL beside it.
 pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &ObjExport) -> Result<()> {
-    let path = path.as_ref();
+    let path = path.as_ref(); eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let axis: Mat3 = util::axis_matrix(opt.forward_axis, opt.up_axis)?.transpose();
     let doc = &*eval.doc;
     let decimals = opt.decimals.min(12) as usize;

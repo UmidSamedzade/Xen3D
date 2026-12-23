@@ -375,6 +375,16 @@ impl Document {
     /// Shape-key values of a mesh, animated ones first. None: it has no keys.
     pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }
     pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
+    /// Whether the meshes, of these objects or all, are fit for a file; the error names the object and the vertex.
+    pub fn sound(&self, objects: Option<&[Id<Object>]>) -> Result<()> {
+        let mut done = std::collections::HashSet::new(); let mut look = |i: Id<Arc<Mesh>>, name: &str| -> Result<()> { if done.insert(i) && let Some(m) = self.meshes.get(i) { m.sound().map_err(|e| damaged(name, &e))?; } Ok(()) };
+        for (id, o) in self.objects.iter() {
+            if objects.is_some_and(|l| !l.contains(&id)) { continue; }
+            if !(o.trs.location.is_finite() && o.trs.scale.is_finite() && o.trs.euler.is_finite() && o.trs.quat.is_finite()) { return Err(damaged(&o.name, "its location, rotation or scale is not finite")); }
+            if let ObjectData::Mesh(m) = o.data { look(m, &o.name)?; }
+        }
+        if objects.is_none() { for (id, m) in self.meshes.iter() { look(id, &m.name)?; } } Ok(())
+    }
     /// Copy on write: evaluated scenes that share the mesh are not disturbed.
     pub fn mesh_mut(&mut self, id: Id<Arc<Mesh>>) -> Option<&mut Mesh> { self.meshes.get_mut(id).map(Arc::make_mut) }
     pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_among(&m.name, || self.meshes.iter().map(|x| x.1.name.as_str())); self.meshes.insert(Arc::new(m)) }
@@ -437,3 +447,5 @@ pub fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     let stem = match base.rsplit_once('.') { Some((a, n)) if n.len() >= 3 && n.bytes().all(|c| c.is_ascii_digit()) => a, _ => base };
     (1u32..).map(|i| format!("{stem}.{i:03}")).find(|s| !taken(s)).unwrap_or_else(|| base.into())
 }
+/// The error for a mesh that must not go into a file.
+pub(crate) fn damaged(name: &str, what: &str) -> XenError { XenError::invalid(format!("'{name}' is damaged: {what}; nothing was written. Look for a division by zero or a bad index where it is made (xen3d.check finds it early)")) }

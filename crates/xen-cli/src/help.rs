@@ -30,12 +30,15 @@ A .blend is never written: saving x.blend writes x.xen beside it.
 
 Environment: XEN_PYTHON (interpreter), XEN_PYTHONPATH (the python/ folder).",
         "render" => "xen render FILE [--view LIST] [--engine auto|gpu|cpu|preview] [--size WxH] [--spp N] [--out PNG]
-  [--frame N] [--objects A,B] [--ortho] [--ruler] [--style NAME] [--zoom Z] [--wire] [--dimensions] [--names]
+  [--frame N] [--objects A,B] [--ortho] [--zoom Z] [--backdrop light|grey|dark|0..1]
+  preview engine only: [--ruler] [--style NAME] [--wire] [--dimensions] [--names]
 
 Views: front back left right top bottom left34 right34 rear34 iso camera orbit:AZIMUTH:ELEVATION.
-The default engine is auto: the GPU path tracer once its kernels are compiled, else the CPU one. With several views the names get the view appended. A file without lights is lit by a studio setup (and says so).
+The default engine is auto: the GPU path tracer once its kernels are compiled, else the CPU one. With several views the names get the view appended. A file without lights is lit by a studio setup (and says so): objects without
+materials look like light clay on a grey floor. For a darker or lighter surrounding use --backdrop: dark suits light objects, light suits dark ones.
 
   xen render chair.blend --out chair.png
+  xen render dark_lamp.xen --backdrop light --out lamp.png
   xen render chair.xen --view front,left34 --size 1200x900 --spp 64 --out out/chair.png",
         "sheet" => "xen sheet FILE [AFTER_FILE] [--views LIST] [--out PNG] [--size WxH a view] [--columns N]
   [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
@@ -52,7 +55,8 @@ One picture with many views. With two files each view shows before and after sid
         "check" => "xen check FILE [--object NAMES] [--allow-open] [--no-uv] [--raw] [--frame N] [--json]
 
 Lints the evaluated meshes in world space: open and non-manifold edges, winding, inverted parts, zero area, duplicates,
-self intersections, loose geometry, collapsed UVs; reports volume, area and UV coverage and stretch.
+self intersections, loose geometry, collapsed UVs. Warns of sliver triangles (under 1 degree, in flat faces or with a
+blunt corner; the long strips of a round rod do not count), which does not fail the check. Reports volume, area and UV coverage and stretch.
 --raw checks the mesh before modifiers. Exit code 1 when there is a problem.
 
   xen check part.xen
