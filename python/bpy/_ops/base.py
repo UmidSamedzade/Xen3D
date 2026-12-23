@@ -1,14 +1,35 @@
 """What every operator file uses: `op` registers an implementation, `_Op` checks the call and runs it."""
-import json, math, os, sys, time
+import math, os, sys, time
+from _xen3d_lazy import json
 import _xen3d as X
 from _xen3d_lazy import np
 from mathutils import Matrix, Vector, Euler
 from .. import _state as S
 from .._rna import wrap, cls, nearest
+from importlib import import_module
+from . import FILES as _FILES
+try: from ._index import INDEX as _INDEX
+except ImportError: _INDEX = {}
 
 _ARGS = None
 _user = {}     # operators scripts registered
-_impl = {}
+class _Impl(dict):
+    """Implementations by operator name. A file is imported when one of its operators is first asked for: `_index.py`, written by
+    python/dev/index_ops.py, says which files have a hand in each. Without the index every file is imported at once."""
+    def _load(self, n):
+        for f in _INDEX.get(n, ()):
+            if f in _FILES: import_module('bpy._ops.' + f)
+    def __missing__(self, n):
+        self._load(n)
+        if dict.__contains__(self, n): return dict.__getitem__(self, n)
+        raise KeyError(n)
+    def get(self, n, d=None):
+        try: return self[n]
+        except KeyError: return d
+    def __contains__(self, n): return dict.__contains__(self, n) or any(f in _FILES for f in _INDEX.get(n, ()))
+_impl = _Impl(); _of = {}
+def _load_all():
+    for f in _FILES: import_module('bpy._ops.' + f)
 DONE, NO = {'FINISHED'}, {'CANCELLED'}
 
 
@@ -20,7 +41,10 @@ def _table():
 
 def op(name, mode=None):
     """Registers an implementation; `mode` names what must be active for the operator's poll to pass."""
-    def deco(f): _impl[name] = f; f._mode = mode; return f
+    def deco(f):
+        f._mode = mode; m = f.__module__.rpartition('.')[2]; k = _FILES.index(m) if m in _FILES else 0
+        if _of.get(name, 0) <= k: _of[name] = k; _impl[name] = f  # a later file of FILES has the last word, whichever is imported first
+        return f
     return deco
 
 
@@ -42,7 +66,7 @@ class _Op:
         kw = _check(self._n, args or {}, kw); f = _impl.get(self._n)
         if f is None:
             if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows
-            raise RuntimeError(f'not supported by Xen3D: bpy.ops.{self._n}()')
+            raise RuntimeError(f'bpy.ops.{self._n}() is not part of Xen3D Lite, which has modelling, materials and textures' if X.LITE else f'not supported by Xen3D: bpy.ops.{self._n}()')
         why = _poll(f)
         if why: raise RuntimeError(f'Operator bpy.ops.{self._n}.poll() failed, {why}')
         S.fresh()

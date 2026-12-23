@@ -1,5 +1,6 @@
 """Builds the classes of `bpy.types` on demand from Blender's public type table (_rna.jsonl), with hand-written behaviour from _data.py mixed in."""
-import json, os, sys, weakref
+import os, sys, weakref
+from _xen3d_lazy import json
 import _xen3d as X
 from mathutils import Matrix
 

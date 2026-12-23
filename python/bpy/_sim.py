@@ -87,6 +87,7 @@ def _scene_data(): from ._blenddata import data; return data
 _M = _data.Modifiers; _new, _remove, _clear = _M.new, _M.remove, _M.clear
 def _m_new(self, name, type):
     if type == 'SOFT_BODY' and _with(type)(self._o): raise RuntimeError('Error: Only one modifier of this type is allowed')
+    if X.LITE and type in ('CLOTH', 'SOFT_BODY', 'FLUID', 'DYNAMIC_PAINT', 'PARTICLE_SYSTEM', 'PARTICLE_INSTANCE', 'EXPLODE', 'COLLISION'): raise X.Error(f'the {type} modifier is not part of Xen3D Lite, which has modelling, materials and textures')
     m = _new(self, name, type)
     if m is not None: _added(self._o, m.name, type)
     return m

@@ -1,5 +1,6 @@
 """Behaviour of Blender's data types over the native document: datablocks, meshes, materials, armatures, curves, images."""
-import json, math, os
+import math, os
+from _xen3d_lazy import json
 import _xen3d as X
 from mathutils import Vector, Matrix, Euler, Quaternion, Color
 from . import _state as S

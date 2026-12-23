@@ -1,6 +1,7 @@
 """`mathutils.noise`. The functions, arguments and ranges are Blender's, the numbers are not: they come from Xen3D's own
 generator (gradient noise after Cycles, Apache-2.0), because Blender's lookup tables are under the GPL. A note says so once."""
-import math, random as _r, sys
+import math, sys
+from _xen3d_lazy import random as _r
 import _xen3d as _X
 from . import Vector, Matrix
 

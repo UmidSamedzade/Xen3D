@@ -25,6 +25,8 @@ use xen_shade::generated;
 #[path = "../../xen-shade/src/ramp.rs"] #[allow(dead_code)] mod ramp;
 mod rig;
 mod sim;
+#[cfg(feature = "sim")]
+mod sim_run;
 
 #[pymodule]
 fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -38,6 +40,9 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     refs::register(m)?;
     make::register(m)?;
     sim::register(m)?;
+    #[cfg(feature = "sim")]
+    sim_run::register(m)?;
+    m.add("LITE", cfg!(not(feature = "sim")))?;
     anim::register(m)?;
     held::register(m)?;
     objects::register(m)?;
