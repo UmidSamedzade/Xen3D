@@ -28,7 +28,7 @@ def detail(tolerance: float | None = None) -> float:
     return _DETAIL[0]
 def _steps(r, angle=2 * math.pi, rough=.02):
     "Into how many steps an arc is divided: as the tolerance asks, but no facet further off than the share `rough` of the radius."
-    t, k = _DETAIL; s = min(t * k / max(abs(r), 1e-12), rough * k, .5); n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
+    t, k = _DETAIL; s = min(t / max(abs(r), 1e-12), rough * k, .5); n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
     return max(int(math.ceil(n / 4 - 1e-6)) * 4, 6 if k > 3 else 8) if abs(angle) > 6.28 else max(int(math.ceil(n - 1e-6)), 1)
 
 
@@ -203,7 +203,7 @@ def _through(p, closed, seg):
     if seg is None:
         q = _through(p, closed, 8); k = len(p) if closed else len(p) - 1; off = 0.0; q = np.concatenate([q, q[:1]]) if closed else q
         for i in range(k): s = q[i * 8:i * 8 + 9]; d = s[-1] - s[0]; l = max(float(np.linalg.norm(d)), 1e-30); d = d / l; e = s - s[0]; off = max(off, float(np.linalg.norm(e - np.outer(e @ d, d), axis=1).max()) / l * l)
-        seg = min(max(int(math.ceil(math.sqrt(off / (_DETAIL[0] * _DETAIL[1])))), 2 if _DETAIL[1] > 2 else 3), 32)
+        seg = min(max(int(math.ceil(math.sqrt(off / _DETAIL[0]))), 2), 32)
     n = len(p); g = np.concatenate([p[-1:], p, p[:2]]) if closed else np.concatenate([2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]]); out = []
     for i in range(n if closed else n - 1):
         a, b, c, d = g[i:i + 4]; k = np.cumsum([0, *[max(np.linalg.norm(y - x), 1e-12) ** .5 for x, y in ((a, b), (b, c), (c, d))]]); t = (k[1] + (k[2] - k[1]) * np.arange(seg) / seg)[:, None]; L = lambda x, y, i, j: (x * (k[j] - t) + y * (t - k[i])) / (k[j] - k[i])

@@ -276,6 +276,27 @@ def test_guide_matches():
         with contextlib.redirect_stdout(o): assert build.main([p, '--no-render', '--max-tris', '30000']) == 0, o.getvalue()
 
 
+def test_triangle_limit():
+    "Close under the limit, small things coarser before the outlines of large ones, and never a failure because of a facet size the build chose itself."
+    from xen3d import build
+    import contextlib, io as txt
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'many.py'); body = """import xen3d as x
+from xen3d import mesh as m
+s = x.Scene(); s.add('Big', m.revolve([(0, 0), (.1, 0, .02), (.08, .1, '~'), (.1, .2)], wall=.004))
+s.add('Small', m.join([m.transform(m.sphere(.004), move=(.12 + .01 * i, 0, 0)) for i in range(20)]))
+"""
+    def made(text, *a):
+        open(p, 'w').write(text); o, e = txt.StringIO(), txt.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): c = build.main([p, '--no-render', *a])
+        s = scene.Scene.open(os.path.join(d, 'many.glb')) if c == 0 else None; return c, [s.mesh(n).tris for n in ('Big', 'Small')] if s else [], o.getvalue() + e.getvalue()
+    c, full, o = made(body); assert c == 0, o; n = sum(full)
+    for share in (.8, .5, .3):
+        c, t, o = made(body, '--max-tris', str(int(n * share))); assert c == 0 and .7 * n * share <= sum(t) <= n * share, (share, t, n, o)
+        assert t[1] / full[1] <= t[0] / full[0] + .02, (share, t, full)
+    c, t, o = made(body + "if m._DETAIL[1] > 1.2 and m._DETAIL[1] < 2.2: raise x.Error('only this facet size fails')\n", '--max-tris', str(n // 2)); assert c == 0 and sum(t) <= n // 2 and 'left out' in o, o
+    c, t, o = made(body, '--max-tris', '200'); assert c == 1 and 'over the limit' in o, o
+
+
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
     for n, f in list(globals().items()):
