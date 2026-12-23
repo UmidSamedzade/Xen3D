@@ -1,5 +1,5 @@
 from .base import *
-from .files import _KEEP
+from .files import _KEEP, _pick
 from .files import _read as _files_read
 
 # USD, Alembic, OpenVDB, SVG; and 3MF and DXF, which Blender leaves to add-ons.
@@ -12,12 +12,7 @@ def _write(kind, filepath, objects, **k):
 def _refuse(op, k, *names):
     for n in names:
         if k.pop(n, None): raise RuntimeError(f'not supported by Xen3D: {op} {n}')
-def _which(selected, collection):
-    if collection:
-        c = _data().collections.get(collection)
-        if c is None: raise RuntimeError(f"Error: Unable to find collection '{collection}'")
-        return list(c.all_objects)
-    return _sel() if selected else list(S.scene().objects)
+def _which(selected, collection): return _pick('', selected, collection)
 
 
 @op('wm.usd_import')

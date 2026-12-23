@@ -43,6 +43,24 @@ def test_openvdb():
     clean(); bpy.ops.object.volume_import(filepath=p); o = bpy.context.object; assert o.type == 'VOLUME'
 
 
+def test_options():
+    clean(); d = os.path.dirname(tmp('x')); bpy.ops.mesh.primitive_cube_add(); o = bpy.context.object; o.name = 'Sec ond.1'
+    bpy.ops.wm.stl_export(filepath=d + '/file.stl', use_batch=True); assert os.listdir(d) == ['fileSec_ond.1.stl']
+    # Sizes and properties as Blender 5.2.1 writes them.
+    m = o.modifiers.new('s', 'SUBSURF'); m.levels = 1; m.render_levels = 2; size = lambda: (os.path.getsize(d + '/a.stl') - 84) // 50
+    bpy.ops.wm.stl_export(filepath=d + '/a.stl'); assert size() == 192; bpy.ops.wm.stl_export(filepath=d + '/a.stl', evaluation_mode='DAG_EVAL_VIEWPORT'); assert size() == 48
+    o.modifiers.clear(); a = o.data.attributes.new('foo', 'FLOAT', 'POINT'); o.data.attributes.new('vec', 'FLOAT_VECTOR', 'POINT')
+    def ply(**k): bpy.ops.wm.ply_export(filepath=d + '/a.ply', ascii_format=True, **k); return [l.split()[-1] for l in open(d + '/a.ply').read().split('end_header')[0].splitlines() if l.startswith('property float')]
+    assert ply() == ['x', 'y', 'z', 's', 't', 'foo', 'vec_x', 'vec_y', 'vec_z'] and ply(export_attributes=False) == ['x', 'y', 'z', 's', 't']
+    # The filters of the scene exporters.
+    c = bpy.data.collections.new('C'); bpy.context.scene.collection.children.link(c); e = bpy.data.objects.new('Em', None); c.objects.link(e); e.hide_render = True
+    def names(**k): import json; bpy.ops.export_scene.gltf(filepath=d + '/g.gltf', export_format='GLTF_SEPARATE', **k); return sorted(n['name'] for n in json.load(open(d + '/g.gltf')).get('nodes', []))
+    assert names() == ['Em', 'Sec ond.1'] and names(use_renderable=True) == ['Sec ond.1'] and names(collection='C') == ['Em']
+    try: bpy.ops.wm.obj_export(filepath=d + '/a.obj', export_animation=True)
+    except RuntimeError as x: assert 'export_animation' in str(x)
+    else: raise AssertionError('no error')
+
+
 def test_blend():
     clean(); bpy.ops.mesh.primitive_cube_add(size=2, location=(1, 2, 3)); p = tmp('c.blend'); import xen3d; xen3d.save_blend(p); assert open(p, 'rb').read(4) in (b'BLEN', b'\x28\xb5\x2f\xfd')
     try: xen3d.save_blend(p)

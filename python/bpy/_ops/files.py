@@ -71,15 +71,32 @@ def _read(kind, filepath, files=(), directory='', _by=None, **k):
         from .._scene import active_collection
         c = active_collection()._h
         for h in new:
-            if h not in inside: S.doc.link(c, h)
+            if h not in inside and (kind != 'usd' or not wrap(S.doc, h).users_collection): S.doc.link(c, h)  # USD prototypes stay out of the scene
             S.selected[h] = True
         if new: S.active = new[0] if kind != 'obj' else new[-1]
     S.touch()
+def _pick(op, selected, collection='', use_visible=False, use_renderable=False, use_active_collection=False, nested=True):
+    """The objects an exporter's filters leave."""
+    l = _sel() if selected else list(S.scene().objects)
+    if collection:
+        c = _data().collections.get(collection)
+        if c is None: raise RuntimeError(f"Error: Unable to find collection '{collection}'")
+        l = list(c.all_objects)
+    if use_active_collection:
+        from .._scene import active_collection
+        c = active_collection(); n = {o._h for o in (c.all_objects if nested else c.objects)}; l = [o for o in l if o._h in n]
+    if use_visible: l = [o for o in l if o.visible_get()]
+    if use_renderable: l = [o for o in l if not o.hide_render]
+    return l
 def _write(kind, filepath, picked, **k):
     from ..path import abspath
-    o = [x._h for x in (_sel() if picked else S.scene().objects)]; p = abspath(filepath); os.makedirs(os.path.dirname(p) or '.', exist_ok=True); X.export_file(S.doc, kind, p, o, {a: v for a, v in k.items() if a not in _KEEP and not a.startswith('filter_')})
+    o = [x._h for x in (picked if isinstance(picked, list) else _pick(kind, picked, k.pop('collection', '')))]; p = abspath(filepath); os.makedirs(os.path.dirname(p) or '.', exist_ok=True); X.export_file(S.doc, kind, p, o, {a: v for a, v in k.items() if a not in _KEEP and not a.startswith('filter_')})
+def _only(op, k, **known):
+    """Options that work with one value only."""
+    for n, v in known.items():
+        if k.pop(n, v) != v: raise RuntimeError(f'not supported by Xen3D: {op} {n} other than {v!r}')
 @op('wm.obj_import')
-def _(filepath='', **k): _read('obj', filepath, **k)
+def _(filepath='', **k): _only('wm.obj_import', k, close_spline_loops=True, collection_separator=''); _read('obj', filepath, **k)
 @op('wm.ply_import')
 def _(filepath='', **k): _read('ply', filepath, **k)
 @op('wm.stl_import')
@@ -90,20 +107,24 @@ def _(filepath='', **k): _read('gltf', filepath, **k)
 @op('wm.fbx_import')
 def _(filepath='', **k): _read('fbx', filepath, **k)
 @op('wm.obj_export')
-def _(filepath='', export_selected_objects=False, **k): _write('obj', filepath, export_selected_objects, **k)
+def _(filepath='', export_selected_objects=False, export_eval_mode='DAG_EVAL_VIEWPORT', **k): _only('wm.obj_export', k, export_animation=False, export_curves_as_nurbs=False, apply_transform=True); _write('obj', filepath, export_selected_objects, render=export_eval_mode == 'DAG_EVAL_RENDER', **k)
 @op('wm.ply_export')
 def _(filepath='', export_selected_objects=False, **k): _write('ply', filepath, export_selected_objects, **k)
 @op('wm.stl_export')
-def _(filepath='', export_selected_objects=False, **k): _write('stl', filepath, export_selected_objects, **k)
-_GLTF = ('export_yup', 'export_apply', 'export_texcoords', 'export_normals', 'export_tangents', 'export_materials', 'export_all_vertex_colors', 'export_skins', 'export_def_bones', 'export_all_influences', 'export_influence_nb', 'export_morph', 'export_morph_normal', 'export_animations', 'export_lights', 'export_cameras', 'export_extras', 'export_image_format', 'export_jpeg_quality')
+def _(filepath='', export_selected_objects=False, collection='', use_batch=False, evaluation_mode='DAG_EVAL_RENDER', **k):
+    l = _pick('stl', export_selected_objects, collection); k['render'] = evaluation_mode == 'DAG_EVAL_RENDER'
+    if not use_batch: return _write('stl', filepath, l, **k)
+    for o in l:
+        if o.type in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): _write('stl', os.path.splitext(filepath)[0] + o.name.replace(' ', '_') + '.stl', [o], **k)
+_GLTF = ('export_yup', 'export_apply', 'export_texcoords', 'export_normals', 'export_tangents', 'export_materials', 'export_all_vertex_colors', 'export_skins', 'export_def_bones', 'export_all_influences', 'export_influence_nb', 'export_morph', 'export_morph_normal', 'export_animations', 'export_lights', 'export_cameras', 'export_extras', 'export_image_format', 'export_jpeg_quality', 'export_gpu_instances')
 @op('export_scene.gltf')
-def _(filepath='', use_selection=False, export_format='GLB', **k):
-    for x in ('export_draco_mesh_compression_enable', 'export_gpu_instances', 'use_visible', 'use_renderable', 'use_active_collection', 'collection'):
+def _(filepath='', use_selection=False, export_format='GLB', collection='', use_visible=False, use_renderable=False, use_active_collection=False, use_active_collection_with_nested=True, **k):
+    for x in ('export_draco_mesh_compression_enable',):
         if k.pop(x, None): raise RuntimeError(f'not supported by Xen3D: export_scene.gltf {x}')
     rest = [x for x in k if x not in _GLTF and not x.startswith(('gltf', 'ui_', 'will_', 'check_', 'filter_'))]
     if rest: import sys; print(f"xen3d: export_scene.gltf ignores {', '.join(sorted(rest))}", file=sys.stderr)
     e = os.path.splitext(filepath)[1].lower(); w = '.glb' if export_format == 'GLB' else '.gltf'
-    _write('gltf', filepath if e == w else (os.path.splitext(filepath)[0] if e in ('.glb', '.gltf') else filepath) + w, use_selection, export_format=export_format, **{x: v for x, v in k.items() if x in _GLTF})
+    _write('gltf', filepath if e == w else (os.path.splitext(filepath)[0] if e in ('.glb', '.gltf') else filepath) + w, _pick('gltf', use_selection, collection, use_visible, use_renderable, use_active_collection, use_active_collection_with_nested), export_format=export_format, **{x: v for x, v in k.items() if x in _GLTF})
 @op('object.shape_key_add', 'ACTIVE')
 def _(from_mix=True): o = _active(); k = o.shape_key_add(from_mix=from_mix); o.active_shape_key_index = o.data.shape_keys.key_blocks.find(k.name)
 @op('object.shape_key_remove', 'ACTIVE')
@@ -115,8 +136,7 @@ def _(all=False, apply_mix=False):
         o.shape_key_clear(); apply_mix and X.mesh_assign(o.data, 'v.co', X.mesh_array(m, 'v.co'))
     elif o.active_shape_key: o.shape_key_remove(o.active_shape_key)
 @op('export_scene.fbx')
-def _(filepath='', use_selection=False, object_types=None, **k):
+def _(filepath='', use_selection=False, object_types=None, collection='', use_visible=False, use_active_collection=False, **k):
     for x in ('use_metadata', 'path_mode', 'batch_mode', 'use_batch_own_dir', 'bake_anim_use_all_bones', 'bake_anim_force_startend_keying', 'bake_anim_use_nla_strips', 'use_mesh_modifiers_render', 'prioritize_active_color') : x != 'path_mode' and k.pop(x, None)
-    if k.pop('use_visible', False) or k.pop('use_active_collection', False) or k.pop('collection', ''): raise RuntimeError('not supported by Xen3D: export_scene.fbx use_visible / use_active_collection / collection; select the objects and use use_selection=True')
     if object_types is not None: k['object_types'] = sorted(object_types)
-    _write('fbx', filepath, use_selection, **k)
+    _write('fbx', filepath, _pick('fbx', use_selection, collection, use_visible, False, use_active_collection), **k)
