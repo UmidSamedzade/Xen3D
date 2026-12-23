@@ -1027,7 +1027,14 @@ def smooth(mesh: Mesh, angle: float | None = 35.0, weighted: bool = True) -> Mes
     if angle is not None and angle < 50 and _marked(o) and any(a == 'sharp_edge' for a, _, _ in X.mesh_attributes(o)):  # the steps of a round edge stay smooth, also where bending made them steeper
         g = np.abs(edge_angles(o)); f = np.asarray(X.mesh_array(o, 'a.' + _STRENGTH)) < 0; k = np.zeros(len(g), bool); k[np.asarray(X.mesh_array(o, 'l.edge_index')).astype(int)[np.repeat(f, np.diff(_off(o)))]] = True
         a = np.array(X.mesh_array(o, 'a.sharp_edge')).astype(bool); a[k & (g < 50)] = False; X.mesh_assign(o, 'a.sharp_edge', a)
-    return _weigh(o) if weighted else o
+    return _righted(_weigh(o)) if weighted else o
+def _righted(m):
+    "Corners whose weighted normal points into the surface, as a needle beside a cut can leave one, get that of their face."
+    if not X.mesh_counts(m)[2]: return m
+    N, F = np.asarray(X.mesh_array(m, 'l.normal'), 'f8').reshape(-1, 3), normals(m).astype('f8'); f = np.repeat(np.arange(len(F)), np.diff(_off(m))); k = (N * F[f]).sum(1) < -.1
+    if k.any() and (r := json.loads(X.lint(m)))['inward_normals']:
+        k &= np.isin(f, r['inward_normals_at']); N[k] = F[f[k]]; m = copy(m); X.set_custom_normals(m, N.tolist(), False)
+    return m
 _STRENGTH = '__mod_weightednormals_faceweight'  # Blender's name: faces of 16384 set the normals, those of -16384 (round edges) follow
 def _marked(m): return any(a == _STRENGTH for a, _, _ in X.mesh_attributes(m))
 def _weigh(m): return modify(m, 'WEIGHTED_NORMAL', keep_sharp=True, use_face_influence=_marked(m))

@@ -120,6 +120,10 @@ def test_folds_are_warned_of():
 def test_fixed_parts_over_the_limit_are_named():
     d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('Ball', m.sphere(.1, segments=128)); s.add('Leg', m.bar((0, 0, .5), (0, 0, .2), .02))\n")
     r = build.build(p, max_tris=4000, final=False); assert not r and any('Ball' in n and 'stay the same' in n for n in r['notes']), r['notes']
+def test_a_corner_turned_inward_is_righted():
+    m = M.smooth(M.cut(M.box((.1, .1, .02)), M.cylinder(.02, .1))); n = np.array(X.mesh_array(m, 'l.normal'), 'f8').reshape(-1, 3); good = n.copy(); n[7] = -n[7]; X.set_custom_normals(m, n.tolist(), False); assert check(m, closed=True)['inward_normals'] == 1
+    q = M._righted(m); assert check(q, closed=True); o = np.array(X.mesh_array(q, 'l.normal'), 'f8').reshape(-1, 3); assert np.abs(np.delete(o - good, 7, 0)).max() < 1e-3 and o[7] @ good[7] > .7
+
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
