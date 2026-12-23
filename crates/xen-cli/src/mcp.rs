@@ -131,7 +131,7 @@ impl Server {
                 text(if a["json"] == json!(true) { j.to_string() } else { info::scene_text(&j) })
             }
             "check_mesh" => {
-                let opt = info::CheckOptions { allow_open: a["allow_open"] == json!(true), skip_uv: false, raw: false, object: a["object"].as_str().map(String::from), frame: None, split: self.split };
+                let opt = info::CheckOptions { allow_open: a["allow_open"] == json!(true), skip_uv: false, uv: a["uv"] == json!(true), raw: false, object: a["object"].as_str().map(String::from), frame: None, split: self.split };
                 let (j, _) = info::check(&self.doc, &opt)?;
                 text(info::check_text(&j))
             }
@@ -280,8 +280,8 @@ fn tools() -> Value {
             json!({"code": s("Python source"), "timeout_seconds": n("Stop the script after this long (default 300)")}), &["code"]),
         tool("scene_info", "List objects with type, triangle counts, sizes and bounds in metres, modifiers, materials, bones, animation and images.",
             json!({"json": b("Return JSON instead of text"), "frame": n("Evaluate at this frame")}), &[]),
-        tool("check_mesh", "Lint meshes after modifiers, in world space: open or non-manifold edges, inconsistent or inward normals, zero-area or duplicate faces, self intersections, loose geometry, collapsed UVs; volume, area and UV coverage. Run it before calling a model finished.",
-            json!({"object": s("Only this object (default: all meshes)"), "allow_open": b("Do not report open edges, for surfaces that are meant to be open")}), &[]),
+        tool("check_mesh", "Lint meshes after modifiers, in world space: open or non-manifold edges, inconsistent or inward normals, zero-area or duplicate faces, crossing or overlapping pieces, loose geometry, empty meshes, missing or collapsed UVs; volume and area. Run it before calling a model finished.",
+            json!({"object": s("Only this object (default: all meshes)"), "allow_open": b("Do not report open edges, for surfaces that are meant to be open"), "uv": b("Judge every UV map as one for a texture of its own (overlap, corners outside, density); by default only maps that a picture uses are looked at")}), &[]),
         tool("render_views", "Pictures of the document, one image per view (up to 6), default one 'left34' 768x768. engine 'preview' (default, instant, no lights needed) for shape; 'cpu' path traces with materials and lights (slower). For an overview of many angles use contact_sheet.",
             json!({"views": list(&views), "engine": s("preview, cpu or gpu"), "backdrop": s("light, grey (default), dark or 0..1: behind a file without lights, path traced"), "width": n("Pixels, default 768"), "height": n("Pixels, default 768"), "samples": n("Path tracing samples per pixel"), "style": s(&style), "wire": b("Draw edges"), "ruler": b("Millimetre ruler; makes the views orthographic"), "dimensions": b("Bounding box with its size"), "names": b("Object names"), "objects": list("Show and frame only these objects"), "zoom": n("2 is twice as close"), "frame": n("Animation frame")}), &[]),
         tool("contact_sheet", "The best first look: many views of the model in one image (default front,right,back,left,top,left34,right34,rear34). compare_with puts the state before the last change ('undo') or another file beside the current one in every view.",

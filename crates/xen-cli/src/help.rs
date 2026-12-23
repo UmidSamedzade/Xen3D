@@ -80,15 +80,19 @@ by its silhouette, or given with --angle. Works on every format that xen reads; 
 
   xen info model.fbx
   xen info scene.blend --json",
-        "check" => "xen check FILE [--object NAMES] [--allow-open] [--no-uv] [--raw] [--frame N] [--json]
+        "check" => "xen check FILE [--object NAMES] [--open] [--uv | --no-uv] [--raw] [--frame N] [--json]
 
-Lints the evaluated meshes in world space: open and non-manifold edges, winding, inverted parts, zero area, duplicates,
-self intersections, loose geometry, collapsed UVs. Warns of sliver triangles (under 1 degree, in flat faces or with a
-blunt corner; the long strips of a round rod do not count), which does not fail the check. Reports volume, area and UV coverage and stretch.
+Lints the evaluated meshes in world space: open and non-manifold edges, winding, inverted parts, normals that point into the surface,
+zero area, duplicates, faces that cross or fold back, pieces that overlap, loose geometry, empty meshes. Warns of sliver triangles
+(under 1 degree, in flat faces or with a blunt corner; the long strips of a round rod do not count) and of solids inside solids, which
+does not fail the check. Reports volume and area.
+--open (or --allow-open): open surfaces are meant.
+UV maps are looked at where a picture in the material uses them: missing or collapsed is a problem. --uv judges every map as one for a
+texture of its own, where also overlap, corners outside the square and uneven density are problems; --no-uv looks at none.
 --raw checks the mesh before modifiers. Exit code 1 when there is a problem.
 
   xen check part.xen
-  xen check game.glb --allow-open --json",
+  xen check game.glb --open --json",
         "convert" => "xen convert INPUT OUTPUT [--force] [--objects A,B] [--frame N]
 
 Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .obj .ply .stl.
