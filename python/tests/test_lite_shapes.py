@@ -293,6 +293,26 @@ def test_a_curve_does_not_sink_below_its_points():
     q = M.line([(0, 0), (1, 0, '~'), (2, 0, '~'), (3, 1, '~'), (3, 2)]); assert abs(q[q[:, 0] <= 2, 1]).max() < 1e-9 and q[:, 1].min() > -1e-9  # three in a row are straight, up to the third
     d = np.diff(M.line([(0, 0), (1, 0, '~'), (2, 0, '~'), (3, 1, '~'), (3, 2)], segments=24), axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; assert np.degrees(np.arccos(np.clip((d[1:] * d[:-1]).sum(1), -1, 1))).max() < 9  # and no kink
     a = np.radians(np.arange(8) * 45); q = M.outline([(np.cos(t), np.sin(t), '~') for t in a]); assert abs(np.linalg.norm(q, axis=1) - 1).max() < .02  # a round one stays round
+def test_dense_outlines_cost_no_more():
+    a = np.linspace(0, 2 * np.pi, 240, endpoint=False); blob = lambda n: np.c_[.1 * np.cos(a[::n]), .07 * np.sin(a[::n])] * (1 + .08 * np.cos(3 * a[::n]))[:, None]; few = M.facts(M.plate(blob(6), .02, .004))['tris']
+    for n in (1, 2): q = M.plate(blob(n), .02, .004); assert check(q, closed=True, uv=False) and M.facts(q)['tris'] < 1.6 * few, (n, few, M.facts(q)['tris'])
+    q, p = M.plate(M.rounded_rect(.2, .12, .02, 64), .02, .004), M.plate(M.rounded_rect(.2, .12, .02), .02, .004); assert M.facts(q)['tris'] < 1.3 * M.facts(p)['tris'] and abs(M.facts(q)['volume'] / M.facts(p)['volume'] - 1) < .003
+    t, u = np.linspace(np.pi / 2, 3 * np.pi / 2, 28), .003; o = np.concatenate([[(.15, .015)], np.c_[np.cos(t) * .009, np.sin(t) * .015], [(.15, -.015), (.15, -.012)], np.c_[np.cos(t) * .006, np.sin(t) * .012][::-1], [(.15, .012)]]); kept = list(M._DETAIL)  # a book cover
+    try:
+        for d in (2e-4, 8e-4, 3.2e-3): M._DETAIL[:] = [d, 1]; q = M.plate(o, .22, .001); assert check(q, closed=True, uv=False) and M.facts(q)['tris'] < 900, d
+    finally: M._DETAIL[:] = kept
+def test_flat_bars_get_an_even_edge_at_their_ends():
+    import warnings
+    p = M.rounded_rect(.02, .005, .0015); m = M.tube([(0, 0, 0), (.05, 0, 0)], profile=p, rounding=.002); V = M.verts(m); assert np.allclose(np.ptp(V[V[:, 0] < 1e-7], 0), (0, .016, .001), atol=1e-6) and abs(np.ptp(V[:, 0]) - .05) < 1e-7 and check(m, closed=True, uv=False)
+    with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); m = M.tube([(0, 0, 0), (.05, 0, 0)], profile=p, rounding=.004); assert .0022 < float(str(w[0].message).split('came out as ')[1].split(',')[0]) < .0025 and check(m, closed=True, uv=False)  # half the height is .0025
+    r = np.random.default_rng(6)
+    for i in range(60):
+        w = r.uniform(.006, .02); h = w * r.uniform(.12, .5); e = h * r.uniform(.1, .48)
+        if i % 3 == 0: p = M.rounded_rect(w, h, h * r.uniform(.2, .45))
+        elif i % 3 == 1: p = M.outline([(-w / 2, -h / 2, h * .2), (w / 2, -h / 2, h * .2), (w / 2, h / 2, h * .2), (0, h * .1, '~'), (-w / 2, h / 2, h * .2)])
+        else: p = M.outline([(-w / 2, -h / 2, h * .1), (w / 2, -h / 2, h * .1), (w / 2, -h * .1, h * .1), (-w / 2 + h * .4, -h * .1, h * .05), (-w / 2 + h * .4, w * .4, h * .1), (-w / 2, w * .4, h * .1)])
+        with warnings.catch_warnings(): warnings.simplefilter('ignore'); m = M.tube([(0, 0, 0), (.05, 0, 0, .02), (.05, .04, .03, .015), (.1, .06, .03)], profile=p, rounding=e)
+        assert check(m, closed=True, uv=False) and M._turned_back(m) == 0, i
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

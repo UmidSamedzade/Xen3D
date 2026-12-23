@@ -1550,6 +1550,35 @@ def _rows(q, s, of, wide, rows=None):
         if b - a < L * 1e-6: continue
         u, v = np.interp([a, b], x, sum_); c = max(int(math.ceil(v - u - 1e-6)), 1); out.append(np.r_[np.interp(np.linspace(u, v, c + 1)[1:-1], sum_, x), b])
     return np.concatenate(out)
+def _shrunk(p, depths, close=.06):
+    """An outline moved inwards by each of these distances, its points kept in number and order: where a side has shrunk to nothing its two ends go on as one.
+    None from the distance on where it would fall apart or vanish."""
+    way = 1 if (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() > 0 else -1; q = p[::way].astype('f8').copy(); who = np.arange(len(q)); at = 0.0; out = []; todo = sorted(set(depths)); got = {}
+    size = float(np.ptp(q, 0).max())
+    for d in todo:
+        while q is not None and len(q) > 2:
+            e = np.roll(q, -1, 0) - q; l = np.linalg.norm(e, axis=1)
+            if d > 0 and l.min() < max(size * 1e-7, close * at):  # these two are one from here on
+                i = int(l.argmin()); j = (i + 1) % len(q); who = np.where(who == j, i, who); who = np.where(who > j, who - 1, who); q = np.delete(q, j, 0); continue
+            if at >= d - size * 1e-12: break
+            e = e / l[:, None]; b = np.roll(e, 1, 0); c = (b * e).sum(1)
+            if c.min() < -.98: q = None; break  # a spike: nothing is left of the width there
+            m = (np.c_[-e[:, 1], e[:, 0]] + np.c_[-b[:, 1], b[:, 0]]) / (1 + c)[:, None]; gone = -((np.roll(m, -1, 0) - m) * e).sum(1); step = min(float((l[gone > 1e-12] / gone[gone > 1e-12]).min()) if (gone > 1e-12).any() else np.inf, d - at); q = q + m * step; at += step
+        if q is None or len(q) < 3 or (q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]).sum() <= 0 or not _simple(q): break
+        g = np.linalg.norm(q[:, None] - q[None], axis=2); np.fill_diagonal(g, np.inf)
+        if d > 0 and g.min() < size * 1e-5: break  # two sides meet there
+        got[d] = q[who][::way], who[::way]
+    return [got.get(d) for d in depths]
+def _end_caps(m, prof, scale, rounding, w, count):
+    "The swept bar with its end rings moved inwards by the same distance all round, as a rounded edge has it; what came together there is one point."
+    n = len(prof); V = verts(m).astype('f8').copy(); join = np.arange(len(V)); A = np.c_[prof, np.ones(n)]
+    for end in (0, 1):
+        s = scale[end]; rings = _shrunk(prof * s, [rounding * (1 - math.sin(x)) for x in w])
+        for i, got in enumerate(rings):
+            r = i if end == 0 else count - 1 - i; ids = np.arange(n) + r * n; F = np.linalg.lstsq(A, V[ids], rcond=None)[0]; q, who = got; V[ids] = np.c_[q / s, np.ones(n)] @ F; first = {}
+            for a, b in zip(ids.tolist(), who.tolist()):
+                if first.setdefault(b, a) != a: join[a] = first[b]
+    m = move_verts(m, V); return _op(m, 'weld_verts', target=join.tolist()) if (join != np.arange(len(V))).any() else m
 def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None = None, *, profile: Points | None = None, rounding: float = 0.0, closed: bool = False, segments: int | None = None, rows: int | None = None, up: Sequence[float] | None = None) -> Mesh:
     """A bent bar, wire, pipe or strip along 3D points, written as in `path`: `(x, y, z)`, `(x, y, z, bend radius)`, `(x, y, z, '~')`. `radius` is one number, or
     several spread evenly over the length. `profile` takes the place of the circle: a closed 2D outline, written as in `outline`, for a strip of sheet or a square bar; `radius` then scales
@@ -1576,11 +1605,20 @@ def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None
         half = 1.0 if profile is None else float(np.abs(np.asarray(profile, 'f8')).min(0).max()) or 1.0; a, b = float(r[0]), float(r[-1])
         if rounding > min(a, b) * (1 if profile is None else half) * 1.0001 and profile is None: raise Error(f'tube: a rounding of {rounding:g} is more than the radius of its ends')
         if 2 * rounding >= L: raise Error('tube: the rounding is longer than the tube')
-        w = np.linspace(0, math.pi / 2, max(_steps(rounding, math.pi / 2, .04), 2) + 1); size = lambda e: e if profile is None else e * float(np.abs(np.asarray(profile, 'f8')).max(0).min()); f = lambda e: np.maximum(1 - rounding * (1 - np.sin(w)) / size(e), .02); keep = (t > rounding * 1.02) & (t < L - rounding * 1.02)
+        if profile is not None:
+            rungs = 1 - np.sin(np.linspace(0, math.pi / 2, max(_steps(rounding, math.pi / 2, .04), 2) + 1)); fits = lambda x: all(q is not None for s in (a, b) for q in _shrunk(np.asarray(profile, 'f8') * s, [x * float(k) for k in rungs])); asked = rounding
+            if not fits(rounding * 1.03):  # a hair of the flat end has to stay
+                lo, hi = 0.0, rounding
+                for _ in range(20): lo, hi = ((lo + hi) / 2, hi) if fits((lo + hi) / 2) else (lo, (lo + hi) / 2)
+                rounding = next((q for q in (lo * .97, lo * .95, lo * .9, lo * .8) if fits(q)), lo)
+                if rounding < asked * .9: _warn(f'tube: the ends are too narrow for a rounding of {asked:g}; it came out as {rounding:.3g}, the most that this profile takes')
+        w = np.linspace(0, math.pi / 2, max(_steps(rounding, math.pi / 2, .04), 2) + 1) if profile is None else np.arcsin(1 - rungs); size = lambda e: e; f = lambda e: np.maximum(1 - rounding * (1 - np.sin(w)) / size(e), .02) if profile is None else np.ones(len(w)); keep = (t > rounding * 1.02) & (t < L - rounding * 1.02)
         t, r = np.r_[rounding * (1 - np.cos(w)), t[keep], (L - rounding * (1 - np.cos(w)))[::-1]], np.r_[f(a) * of(rounding), r[keep], (f(b) * of(L - rounding))[::-1]]
     q = np.stack([np.interp(t, s, q[:, i]) for i in range(3)], 1)
     c = circle(1.0, segments or _steps(float(k.max()))) if profile is None else profile
-    return smooth(outward(sweep(c, q, cyclic=closed, scale=r, up=up)), 40)
+    m = sweep(c, q, cyclic=closed, scale=r, up=up)
+    if profile is not None and rounding > 0 and not closed: m = _end_caps(m, np.asarray(c, 'f8'), (float(r[0]), float(r[-1])), rounding, w, len(q))
+    return smooth(outward(m), 40)
 def sheet(outline: Sequence[Sequence[Any]], thickness: float, *, holes: Sequence[Any] = (), edge: float = 0.0, bends: Sequence[Sequence[Any]] = (), segments: int | None = None) -> Mesh:
     """Bent sheet metal from its flat pattern: a bracket, a fork, a clip, a hinge leaf, a cover. `outline` is written as in `outline`; each hole is a closed line of
     the same kind, or `(x, y, radius)` for a round one. `edge` rounds all rims on both faces, up to half the thickness. Each bend is `(point, direction, angle, radius)`:
