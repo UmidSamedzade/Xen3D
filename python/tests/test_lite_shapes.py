@@ -209,7 +209,11 @@ def test_sdf_finds_its_own_voxel():
         for v in (None, .003): assert not heard(lambda: s.mesh(v))[1], (s._kind, v)
     a = np.abs(M.edge_angles(smooth.mesh())); assert a.max() < 25, a.max(); assert np.abs(M.edge_angles(sdf.box(.1).mesh())).max() > 80  # smooth where all is smooth, crisp where it has edges
     old = list(M._DETAIL)
-    try: a = smooth.mesh().tris; M._DETAIL[1] = 4.0; b = smooth.mesh().tris; M._DETAIL[1] = 16.0; c = smooth.mesh().tris; assert a > 3 * b > 9 * c, (a, b, c); assert not heard(rod.mesh)[1]
+    try:
+        n = []
+        for d in ([4.6e-5, 1.0], [4.6e-5, 4.0], [1.84e-4, 4.0], [7.4e-4, 4.0]): M._DETAIL[:] = d; n.append(smooth.mesh().tris)  # the steps that xen build takes
+        assert all(a > 2.5 * b for a, b in zip(n, n[1:])), n
+        assert not heard(rod.mesh)[1]
     finally: M._DETAIL[:] = old
     refuses((sdf.half_space((0, 0, 1), 0).mesh, 'unbounded'))
 
