@@ -34,12 +34,12 @@ Environment: XEN_PYTHON (interpreter), XEN_PYTHONPATH (the python/ folder).",
         "render" => "xen render FILE [--view LIST] [--engine auto|gpu|cpu|preview] [--size WxH] [--spp N] [--out PNG]
   [--frame N] [--objects A,B] [--ortho] [--zoom Z] [--lens MM] [--look \"X,Y,Z X,Y,Z DEGREES\"]
   [--backdrop light|grey|dark|0..1]
-  preview engine only: [--ruler] [--style NAME] [--wire] [--dimensions] [--names]
+  drawn by the preview engine, not path traced: [--ruler] [--style NAME] [--wire] [--dimensions] [--names]
 
 Views: front back left right top bottom left34 right34 rear34 hero hero2 low iso camera orbit:AZIMUTH:ELEVATION. Or --look \"EYE TARGET DEGREES\"
 with points as x,y,z (several apart by ;). --lens is in millimetres, 50 as a rule.
 The default engine is auto: the GPU path tracer once its kernels are compiled, else the CPU one. With several views the names get the view appended. A file without lights is lit by a studio setup (and says so): objects without
-materials look like light clay on a grey floor, dark ones stand on a light one. --backdrop changes that.
+materials look like light clay on a grey floor (grey clay when --backdrop is light), dark ones stand on a light one. --backdrop changes that.
 
   xen render chair.blend --out chair.png
   xen render dark_lamp.xen --backdrop light --out lamp.png
@@ -47,7 +47,8 @@ materials look like light clay on a grey floor, dark ones stand on a light one. 
         "sheet" => "xen sheet FILE [AFTER_FILE] [--views LIST] [--out PNG] [--size WxH a view] [--columns N]
   [--look \"[NAME=]X,Y,Z X,Y,Z DEGREES\"] (repeat it for more) [--lens MM] [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
 
-One picture with many views. With two files each view shows before and after side by side, framed alike.
+One picture with many views. --style material shows colours, colour pictures and emission; normal maps, bump, roughness and metal
+pictures and coat only `xen render` shows. With two files each view shows before and after side by side, framed alike.
 
   xen sheet part.xen --out sheet.png
   xen sheet part.xen --views front,right,top --ruler --dimensions
@@ -91,7 +92,9 @@ blunt corner; the long strips of a round rod do not count), which does not fail 
   xen check game.glb --allow-open --json",
         "convert" => "xen convert INPUT OUTPUT [--force] [--objects A,B] [--frame N]
 
-Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .obj .ply .stl.
+Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .glb .gltf .obj .ply .stl.
+The file holds what the scene shows: modifiers applied, hidden objects left out (--objects writes those named, hidden or not).
+What a format cannot hold is said.
 Writing .blend drives an installed Blender in the background (meshes, materials with nodes, armatures, poses, actions,
 constraints, modifiers, lights, cameras). An existing .blend is never overwritten without --force.
 

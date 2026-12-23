@@ -46,6 +46,7 @@ def _main():
     norm = lambda p: os.path.normcase(os.path.abspath(p))
     if sys.path and norm(sys.path[0]) == norm(here): del sys.path[0]  # Python puts the script's folder first, unless it is the packaged one
     old = {norm(p) for p in sys.path}; sys.path[:0] = [p for i, p in enumerate(more) if norm(p) not in old and p not in more[:i]]
+    if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(line_buffering=True)  # what is printed shows at once, also in a pipe
     kind = sys.argv[1] if sys.argv[1:] else ''
     if kind in ('-c', '-file') and len(sys.argv) > 2:  # sys.argv is then as Python itself sets it
         text = sys.argv[2]; name = '<string>' if kind == '-c' else text; sys.argv[:3] = ['-c' if kind == '-c' else text]

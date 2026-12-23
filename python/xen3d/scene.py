@@ -58,7 +58,7 @@ class Scene:
         """Size, triangles and problems of every part and of the whole, which parts touch or enter each other and how deep, and which float free. Print it.
         More triangles than `max_tris` and, unless `closed=False`, open meshes are problems; it is false when there are any."""
         from .checks import report; return report(self, max_tris or self.max_tris, closed=closed, touch=touch)
-    def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; s = Scene(self.doc.snapshot()); s.split, s.max_tris = self.split, self.max_tris; return s
+    def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; s = Scene(self.doc.snapshot()); s.split, s.max_tris = self.split, self.max_tris; s._mats = {k: s._w(m._h) for k, m in getattr(self, '_mats', {}).items()}; return s
     def _w(self, h): from bpy._rna import wrap; return wrap(self.doc, h)
     @property
     def objects(self) -> dict[str, Any]: "All objects by name."; return {o.name: o for o in map(self._w, self.doc.list('Object'))}
@@ -97,10 +97,10 @@ class Scene:
         if h is None: raise Error(f"no material '{name}'; there are: {', '.join(self._w(i).name for i in self.doc.list('Material')) or 'none'}")
         return self._w(h)
     def material(self, m: Material) -> Any:
-        """Makes a material from a recipe and returns it (one with the same name and recipe is reused)."""
-        old = getattr(self, '_mats', {}); self._mats = old
-        if id(m) in old and old[id(m)][1]._alive(): return old[id(m)][1]
-        mat = self._w(self.doc.create('Material', m.name, '')); old[id(m)] = (m, mat); p = m.p; mat.use_nodes = True; t = mat.node_tree; b = t.nodes.get('Principled BSDF') or t.nodes.new('ShaderNodeBsdfPrincipled'); out = next((n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'), None) or t.nodes.new('ShaderNodeOutputMaterial')
+        """Makes a material from a recipe and returns it. One with the same name and recipe is reused; another recipe under the same name makes a second one, 'Name.001'."""
+        old = getattr(self, '_mats', {}); self._mats = old; p = m.p; key = (m.name, repr([(k, os.path.abspath(v) if v and k in ('texture', 'normal_map', 'orm') else color(v)[:4] if k == 'color' else {a: list(b) if hasattr(b, '__iter__') and not isinstance(b, str) else b for a, b in v.items()} if k == 'inputs' else v) for k, v in p.items()]))
+        if key in old and old[key]._alive(): return old[key]
+        mat = self._w(self.doc.create('Material', m.name, '')); old[key] = mat; mat.use_nodes = True; t = mat.node_tree; b = t.nodes.get('Principled BSDF') or t.nodes.new('ShaderNodeBsdfPrincipled'); out = next((n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'), None) or t.nodes.new('ShaderNodeOutputMaterial')
         if not out.inputs['Surface'].is_linked: t.links.new(b.outputs['BSDF'], out.inputs['Surface'])
         i = b.inputs; i['Base Color'].default_value = color(p['color']); i['Roughness'].default_value = p['roughness']; i['Metallic'].default_value = p['metallic']; i['Alpha'].default_value = p['alpha']; i['Transmission Weight'].default_value = p['transmission']; i['IOR'].default_value = p['ior']; i['Coat Weight'].default_value = p['coat']; mat.diffuse_color = color(p['color'])
         if p['emission'] is not None: i['Emission Color'].default_value = color(p['emission']); i['Emission Strength'].default_value = p['emission_strength']
@@ -111,12 +111,17 @@ class Scene:
             if data: n.image.colorspace_settings.name = 'Non-Color'
             return n.outputs['Color']
         if p['texture']: t.links.new(tex(p['texture'], False), i['Base Color'])
-        if p['orm']: s = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(tex(p['orm'], True), s.inputs[0]); t.links.new(s.outputs['Green'], i['Roughness']); t.links.new(s.outputs['Blue'], i['Metallic'])
+        if p['orm']: s = t.nodes.new('ShaderNodeSeparateColor'); t.links.new(tex(p['orm'], True), s.inputs[0]); t.links.new(s.outputs['Green'], i['Roughness']); t.links.new(s.outputs['Blue'], i['Metallic']); g = t.nodes.new('ShaderNodeGroup'); g.node_tree = self._gltf(); t.links.new(s.outputs['Red'], g.inputs['Occlusion'])
         if p['normal_map']: n = t.nodes.new('ShaderNodeNormalMap'); t.links.new(tex(p['normal_map'], True), n.inputs['Color']); t.links.new(n.outputs['Normal'], i['Normal'])
         elif p['bump']: n, u = t.nodes.new('ShaderNodeTexNoise'), t.nodes.new('ShaderNodeBump'); n.inputs['Scale'].default_value = p['bump_scale']; u.inputs['Strength'].default_value = p['bump']; t.links.new(n.outputs[0], u.inputs['Height']); t.links.new(u.outputs['Normal'], i['Normal'])
         for k, v in p['inputs'].items(): i[k].default_value = v
         if p['nodes']: p['nodes'](t)
         return mat
+    def _gltf(self):
+        "The node group from which the .glb exporter takes ambient occlusion, as in Blender; it changes nothing in renders."
+        h = self.doc.find('NodeGroup', 'glTF Material Output')
+        if h is not None: return self._w(h)
+        g = self._w(self.doc.create('NodeGroup', 'glTF Material Output', 'ShaderNodeTree')); g.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat'); return g
     def light(self, name: str, kind: str = 'AREA', *, power: float = 100.0, location: Sequence[float] = (0, 0, 3), target: Sequence[float] = (0, 0, 0), size: float = 1.0, color: Any = 1.0) -> Any:
         """A lamp ('AREA', 'POINT', 'SPOT', 'SUN') aimed at `target`; `power` in watts (a sun: watts a square metre)."""
         d = self._w(self.doc.create('Light', name, kind, None)); d.energy = power; d.color = globals()['color'](color)[:3]

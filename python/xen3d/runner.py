@@ -21,6 +21,7 @@ def run_script(path, argv=(), blend=None):
 
 
 def _script(path):
+    if not os.path.isfile(path): raise SystemExit(f'xen: {path}: no such file')
     path = os.path.abspath(path)
     with open(path, 'rb') as f: code = compile(f.read(), path, 'exec')
     folder = os.path.dirname(path); added = folder not in sys.path
@@ -33,6 +34,11 @@ def _script(path):
         if added and folder in sys.path: sys.path.remove(folder)
 
 
+def live():
+    "Output appears line by line also in a file or a pipe, so that a stopped script leaves what it printed, before its error."
+    if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(line_buffering=True)
+
+
 def _frames(text, scene):
     out = []
     for p in text.split(','):
@@ -42,7 +48,7 @@ def _frames(text, scene):
 
 def main(argv=None):
     """Handles a whole command line; returns the exit code."""
-    argv = list(sys.argv[1:] if argv is None else argv); sys.argv = ['blender', *argv]; code = 1
+    live(); argv = list(sys.argv[1:] if argv is None else argv); sys.argv = ['blender', *argv]; code = 1
     own = argv[:argv.index('--')] if '--' in argv else argv; i = 0
     def value():
         nonlocal i
@@ -73,12 +79,14 @@ def main(argv=None):
                 for f in _frames(value(), scene()): bpy.ops.render.render(animation=True, frame_start=f, frame_end=f)
             elif a in ('-a', '--render-anim'): bpy.ops.render.render(animation=True)
             elif a[0] == '-': print(f'xen3d: unknown argument {a}', file=sys.stderr); return 2
-            else: session.open(a)
+            else:
+                try: session.open(a)
+                except (OSError, RuntimeError) as e: raise SystemExit(f'xen: {a}: {e if os.path.exists(a) else "no such file"}') from None
         except SystemExit as e:
             if e.code is None: return 0
             if isinstance(e.code, int): return e.code
             print(e.code, file=sys.stderr); return 1
-        except BaseException: import traceback; traceback.print_exc(); return code or 1
+        except BaseException: import traceback; sys.stdout.flush(); traceback.print_exc(); return code or 1
         i += 1
     for t in list(bpy.app.timers._l):
         try: t()

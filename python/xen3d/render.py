@@ -9,7 +9,7 @@ from _xen3d_lazy import np
 import _xen3d as X
 from . import Error
 from . import mesh as _m
-from .scene import Scene, look_at
+from .scene import Material, Scene, look_at
 
 View = Union[str, tuple, Mapping[str, Any]]
 AXES = ('front', 'back', 'right', 'left', 'top', 'bottom')
@@ -31,7 +31,7 @@ def _view(s, v):
     return {'camera': o._h}
 def _as_scene(x):
     if isinstance(x, Scene): return x
-    if isinstance(x, X.MeshData): s = Scene(); s.add(x._get_name() or 'Mesh', x); return s
+    if isinstance(x, X.MeshData): s = Scene(X.Doc()); s.add(x._get_name() or 'Mesh', x); return s
     raise Error(f'expected a Scene or a mesh, not {type(x).__name__}')
 def save(path: str, picture: np.ndarray, quality: int = 90) -> str:
     "Writes a picture by its file ending: png, jpg, webp, tga, bmp or tif."
@@ -43,7 +43,7 @@ def save(path: str, picture: np.ndarray, quality: int = 90) -> str:
 def preview(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), style: str = 'material', overlays: Sequence[str] = (), only: Iterable[Any] = (), frame: Iterable[Any] = (), zoom: float = 1.0, **options: Any) -> list[np.ndarray]:
     """One raster picture a view. Views: front back right left top bottom (orthographic), hero hero2 low iso, 'camera', a camera's name,
     (azimuth, elevation) in degrees, {'eye': point, 'target': point, 'fov': degrees} or {'matrix': 4 x 4, 'size': degrees}. Styles: material solid clay metal zebra wire normals orientation uv
-    albedo id material_id depth. Overlays: wire sharp seam open axes grid ruler bounds names. `only` draws just these objects, `frame` fills the
+    albedo id material_id depth; material shows colours, colour pictures and emission, and says which materials have more (normal maps, bump, roughness and metal pictures, coat: `render` shows them). Overlays: wire sharp seam open axes grid ruler bounds names. `only` draws just these objects, `frame` fills the
     picture with these. Options: supersample cavity outline xray background line_width show_hidden bounds."""
     s = _as_scene(scene); s.doc.update(); h = lambda l: [s._o(o)._h for o in l]; r = X.preview(s.doc, [_view(s, v) for v in views], dict(width=size[0], height=size[1], style=style, overlays=list(overlays), only=h(only), frame=h(frame), zoom=float(zoom), **options)); return [a[::-1] for a in r]
 def sheet(pictures: Sequence[np.ndarray], columns: int = 3, gap: int = 4, path: str | None = None) -> np.ndarray:
@@ -65,33 +65,42 @@ def compare(before: Scene | _m.Mesh, after: Scene | _m.Mesh, path: str | None = 
 def difference(a: np.ndarray, b: np.ndarray) -> dict[str, float]: "Mean and largest difference of two pictures (0 to 255) and the changed part."; d = np.abs(np.asarray(a, 'i2')[..., :3] - np.asarray(b, 'i2')[..., :3]); return {'mean': float(d.mean()), 'max': float(d.max()), 'changed': float((d.max(2) > 2).mean())}
 
 
-def _suited(s):
-    "As in crates/xen-cli/src/view_math.rs."
+def _brightness(s):
+    "Mean of the materials' colours; None when an object has none, or a picture. This and `studio` as in crates/xen-cli/src/view_math.rs."
     l = {}
     for o in s.objects.values():
         if o.type != 'MESH' or o.hide_render: continue
         m = [x.material for x in o.material_slots if x.material]
-        if not m: return .2
+        if not m: return None
         for x in m:
             b = next((n for n in x.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if x.node_tree else None
             if b is None: continue
-            if b.inputs['Base Color'].is_linked: return .2
+            if b.inputs['Base Color'].is_linked: return None
             c = b.inputs['Base Color'].default_value; l[x.name] = c[0] * .2126 + c[1] * .7152 + c[2] * .0722
-    return .75 if l and sum(l.values()) / len(l) < .35 else .2
+    return sum(l.values()) / len(l) if l else None
 BACKDROPS = {'light': 1.0, 'grey': 0.2, 'dark': 0.03}
 def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, backdrop: str | float | None = None) -> Scene:
     """A copy of the scene with studio lighting: a key, a fill and a rim sun, a soft sky and a floor that takes the shadow and runs into the backdrop
-    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1, by itself grey behind light objects and light behind dark ones; the light on the subject stays the same."""
-    if backdrop is None: backdrop = _suited(scene)
+    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1, by itself grey behind light objects and light behind dark ones; the light on the subject stays the same. Objects without a material are light clay, or grey clay before a light backdrop."""
+    bright = _brightness(scene); asked = backdrop is not None
+    if not asked: backdrop = .75 if bright is not None and bright < .35 else .2
     b = BACKDROPS.get(backdrop, backdrop) if isinstance(backdrop, str) else backdrop
     if isinstance(b, str) or not 0 <= b <= 1: raise Error(f"backdrop {backdrop!r} is not light, grey, dark or a number from 0 to 1")
+    if asked and bright is not None and (b > .6 and bright * 1.14 > b * .6 or b < .1 and bright < .06): import warnings; warnings.warn(f"the objects ({bright:.2f} bright) hardly stand out from a backdrop of {b:.2f}; backdrop={'grey' if b > .6 else 'light'!r} shows their outline", stacklevel=2)
     s = scene.copy(); lo, hi = s.bounds(); c = (lo + hi) / 2; r = max(float(np.linalg.norm(hi - lo)) / 2, 1e-6)
+    if b > .6:
+        clay = None
+        for o in s.objects.values():
+            if o.type != 'MESH' or any(x.material for x in o.material_slots): continue
+            clay = clay or s.material(Material('Studio Clay', (.25,) * 3, roughness=1.0, inputs={'Specular IOR Level': 0.0}))
+            if not len(o.data.materials): o.data.materials.append(clay)
+            for x in o.material_slots: x.material = clay
     for n, az, el, w, z in (('Key', -50, 45, 3.2, 12), ('Fill', 60, 20, .3, 40), ('Rim', 160, 40, 1.0, 14)):
         a, e = math.radians(az), math.radians(el); s.light('Studio ' + n, 'SUN', power=w * exposure, location=c + np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]) * r * 4, target=c, size=z)
     # The sky lights with 0.18 and shows the backdrop to the camera; the floor's colour makes it as bright as that under 1.14 of light.
     w = s._w(s.doc.create('World', 'Studio', '')); w.use_nodes = True; t = w.node_tree; g = next(n for n in t.nodes if n.type == 'BACKGROUND'); g.inputs['Color'].default_value = (1.0,) * 4; k = t.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY_ADD'
     k.inputs[1].default_value = (b - .18) * exposure; k.inputs[2].default_value = .18 * exposure; t.links.new(t.nodes.new('ShaderNodeLightPath').outputs['Is Camera Ray'], k.inputs[0]); t.links.new(k.outputs[0], g.inputs['Strength']); s.settings.world = w
-    if floor: from .scene import Material; s.add('Studio Floor', _m.transform(_m.plane(r * 400), move=(c[0], c[1], lo[2] - r * 1e-4)), materials=[Material('Studio Floor', (b / 1.14,) * 3, roughness=1.0, inputs={'Specular IOR Level': 0.0})])
+    if floor: s.add('Studio Floor', _m.transform(_m.plane(r * 400), move=(c[0], c[1], lo[2] - r * 1e-4)), materials=[Material('Studio Floor', (b / 1.14,) * 3, roughness=1.0, inputs={'Specular IOR Level': 0.0})])
     return s
 def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), samples: int = 128, lighting: str = 'studio', backdrop: str | float | None = None, path: str | None = None, lens: float = 50.0, device: str = 'auto') -> list[np.ndarray]:
     """Path-traced pictures, one a view, on the 'gpu', the 'cpu', or whichever is there ('auto'). `lighting` 'studio' adds ready-made lamps, a floor and a

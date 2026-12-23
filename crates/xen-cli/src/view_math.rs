@@ -137,20 +137,37 @@ pub fn backdrop(s: &str) -> Res<f32> {
     match s { "light" => Ok(1.0), "grey" | "gray" => Ok(GREY), "dark" => Ok(0.03), _ => s.parse().ok().filter(|b| (0.0..=1.0).contains(b)).ok_or_else(|| Fail::usage(format!("backdrop '{s}' is not light, grey, dark or a number from 0 to 1"))) }
 }
 pub const GREY: f32 = 0.2;
-/// Grey behind light objects, light behind dark and middling ones, by the mean colour of the materials that the scene's meshes use.
-fn suited(doc: &Document) -> f32 {
+/// The mean brightness of the materials that the scene's visible meshes use; None when one has no material, or a picture for its colour.
+fn brightness(doc: &Document) -> Option<f32> {
     let mut seen = std::collections::HashSet::new(); let mut l = vec![];
-    for (id, _) in doc.scene_objects() {
-        let Some(o) = doc.objects.get(id) else { continue }; let ObjectData::Mesh(m) = o.data else { continue }; let Some(m) = doc.mesh(m) else { continue };
-        if m.materials.iter().flatten().next().is_none() { return GREY; }
+    for (id, hidden) in doc.scene_objects() {
+        let Some(o) = doc.objects.get(id).filter(|o| !hidden && !o.props.bool("hide_render")) else { continue }; let ObjectData::Mesh(m) = o.data else { continue }; let Some(m) = doc.mesh(m) else { continue };
+        if m.materials.iter().flatten().next().is_none() { return None; }
         for i in m.materials.iter().flatten().filter(|i| seen.insert(**i)) {
             let Some(t) = doc.materials.get(*i) else { continue }; let Some((name, n)) = t.tree.nodes.iter().find(|n| n.1.idname == "ShaderNodeBsdfPrincipled") else { continue };
-            let Some(k) = n.input_index("Base Color") else { continue }; if t.tree.source(name, k).is_some() { return GREY; }
+            let Some(k) = n.input_index("Base Color") else { continue }; if t.tree.source(name, k).is_some() { return None; }
             if let Some(&[r, g, b, ..]) = n.inputs[k].default.as_floats() { l.push((r * 0.2126 + g * 0.7152 + b * 0.0722) as f32); }
         }
     }
-    if !l.is_empty() && l.iter().sum::<f32>() / (l.len() as f32) < 0.35 { 0.75 } else { GREY }
+    (!l.is_empty()).then(|| l.iter().sum::<f32>() / l.len() as f32)
 }
+/// Grey behind light objects, light behind dark and middling ones.
+fn suited(doc: &Document) -> f32 { if brightness(doc).is_some_and(|b| b < 0.35) { 0.75 } else { GREY } }
+/// What to say when painted objects are about as bright as the backdrop asked for, so that their outline is lost. As in python/xen3d/render.py.
+pub fn pale(doc: &Document, backdrop: f32) -> Option<String> {
+    let b = brightness(doc).filter(|b| (backdrop > 0.6 && b * 1.14 > backdrop * 0.6) || (backdrop < 0.1 && *b < 0.06))?;
+    Some(format!("the objects ({b:.2} bright) hardly stand out from a backdrop of {backdrop:.2}; {}", if backdrop > 0.6 { "--backdrop grey shows their outline" } else { "--backdrop light shows their outline" }))
+}
+/// Unpainted clay is light on a dark or grey backdrop and grey on a light one, so that it always stands out: the colour is no one's choice.
+fn paint_clay(doc: &mut Document, backdrop: f32) -> Res {
+    if backdrop <= 0.6 { return Ok(()); }
+    let bare: Vec<_> = doc.scene_objects().into_iter().filter_map(|(i, _)| match doc.objects.get(i)?.data { ObjectData::Mesh(m) if doc.mesh(m).is_some_and(|m| m.materials.iter().all(Option::is_none)) => Some(m), _ => None }).collect(); if bare.is_empty() { return Ok(()); }
+    let clay = doc.new_material("Studio Clay");
+    if let Some(m) = doc.materials.get_mut(clay) && let Some(n) = m.tree.nodes.values_mut().find(|n| n.idname == "ShaderNodeBsdfPrincipled") { n.set_input("Base Color", [CLAY, CLAY, CLAY, 1.0])?; n.set_input("Roughness", 1.0f32)?; n.set_input("Specular IOR Level", 0.0f32)?; }
+    for i in bare { if let Some(m) = doc.meshes.get_mut(i) { let m = std::sync::Arc::make_mut(m); m.materials = vec![Some(clay); m.materials.len().max(1)]; } }
+    Ok(())
+}
+const CLAY: f32 = 0.25;
 
 /// The floor of the studio, kept apart from the scene until a camera above it looks at it.
 pub struct Studio { floor: Option<EvalInstance>, height: f32 }
@@ -160,7 +177,7 @@ pub struct Studio { floor: Option<EvalInstance>, height: f32 }
 pub fn light_if_dark(doc: &mut Document, backdrop: Option<f32>) -> Res<Option<Id<Object>>> {
     let lit = !doc.lights.is_empty() || doc.scene.world.is_some() || doc.materials.iter().any(|m| m.1.tree.nodes.values().any(|n| n.idname == "ShaderNodeEmission"));
     if lit { return Ok(None); }
-    let backdrop = backdrop.unwrap_or_else(|| suited(doc));
+    let backdrop = backdrop.unwrap_or_else(|| suited(doc)); paint_clay(doc, backdrop)?;
     // The sky lights with 0.18 and shows the backdrop to the camera; the floor's colour makes it as bright as that under 1.14 of light.
     let world = doc.new_world("Studio");
     if let Some(w) = doc.worlds.get_mut(world) && let Some(name) = w.tree.nodes.iter().find(|n| n.1.idname == "ShaderNodeBackground").map(|n| n.0.clone()) {

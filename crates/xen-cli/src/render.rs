@@ -45,9 +45,15 @@ pub struct Look {
     pub backdrop: Option<f32>,
     /// Millimetres, on a sensor 36 mm wide.
     pub lens: f32,
+    /// What was asked for that only the preview engine draws.
+    pub drawn: Vec<&'static str>,
+}
+impl Look {
+    /// The path tracers show materials and light as they are: styles and overlays are refused there instead of dropped.
+    pub fn sure(&self) -> Res { if self.engine != Engine::Preview && let Some(x) = self.drawn.first() { return Err(Fail::usage(format!("{x} is drawn only by the preview engine; use engine preview, or leave {x} out"))); } Ok(()) }
 }
 impl Default for Look {
-    fn default() -> Self { Self { engine: Engine::Preview, width: 1600, height: 1152, samples: None, style: Style::Solid, wire: false, ruler: false, dimensions: false, names: false, objects: vec![], zoom: 1.0, backdrop: None, lens: 50.0 } }
+    fn default() -> Self { Self { engine: Engine::Preview, width: 1600, height: 1152, samples: None, style: Style::Solid, wire: false, ruler: false, dimensions: false, names: false, objects: vec![], zoom: 1.0, backdrop: None, lens: 50.0, drawn: vec![] } }
 }
 
 pub const STYLES: &str = "solid clay metal zebra wire material albedo normals faces uv id matid depth";
@@ -85,10 +91,12 @@ pub fn pictures(doc: &Document, frame: Option<f32>, views: &[(String, ViewSpec)]
         })).collect::<Res<_>>()?;
         let mut preview = Preview::new(&scene)?;
         let out = preview.render(&cameras, &preview_options(look, matcap))?;
+        if look.style == Style::Material { notes.extend(xen_eval::unshown(&scene)); }
         return Ok((out.iter().map(|p| Canvas::from_bottom_up(look.width, look.height, p)).collect(), notes));
     }
     let mut lit = doc.clone();
     let floor = vm::light_if_dark(&mut lit, look.backdrop)?;
+    if floor.is_some() && let Some(n) = look.backdrop.and_then(|b| vm::pale(doc, b)) { notes.push(n); }
     if floor.is_some() { notes.push("the file has no light and no world: lit by the studio setup (3 suns, a floor; --backdrop light|grey|dark|0..1)".into()); }
     else if look.backdrop.is_some() { notes.push("--backdrop has no effect: the file has its own light or world".into()); }
     let mut scene = load::evaluate(&lit, frame, true)?;
@@ -145,11 +153,12 @@ fn common(a: &mut Args, look: &mut Look) -> Res<Matcap> {
     if let Some(e) = a.value("--engine")? { look.engine = Engine::parse(&e)?; }
     look.samples = a.parsed("--spp")?.or(a.parsed("--samples")?);
     let mut matcap = Matcap::Clay;
-    if let Some(s) = a.value("--style")? { (look.style, matcap) = parse_style(&s)?; }
+    if let Some(s) = a.value("--style")? { (look.style, matcap) = parse_style(&s)?; if look.style != Style::Material { look.drawn.push("--style"); } }
     look.wire = a.flag("--wire");
     look.ruler = a.flag("--ruler");
     look.dimensions = a.flag("--dimensions");
     look.names = a.flag("--names");
+    for (on, x) in [(look.wire, "--wire"), (look.ruler, "--ruler"), (look.dimensions, "--dimensions"), (look.names, "--names")] { if on { look.drawn.push(x); } }
     look.backdrop = a.value("--backdrop")?.map(|s| vm::backdrop(&s)).transpose()?;
     if let Some(l) = a.parsed::<f32>("--lens")? { if !(1.0..=5000.0).contains(&l) { return Err(Fail::usage("--lens is in millimetres, 1 to 5000")); } look.lens = l; }
     look.zoom = a.parsed("--zoom")?.unwrap_or(1.0);
@@ -168,6 +177,9 @@ pub fn render(mut a: Args) -> Res {
     let objects = a.value("--objects")?;
     let looks = a.values("--look")?; let looks = if looks.is_empty() { None } else { Some(vm::parse_looks(&looks.join(";"))?) };
     let matcap = common(&mut a, &mut look)?;
+    if explicit.is_none() && let Some(x) = look.drawn.first() { eprintln!("xen: {x}: drawn by the preview engine, not path traced"); look.engine = Engine::Preview; }
+    look.sure()?;
+    let ortho = ortho || (look.ruler && look.engine == Engine::Preview);
     let files = a.finish()?;
     let [file] = files.as_slice() else { return Err(Fail::usage("usage: xen render FILE [--view front,left34] [--out picture.png]; see `xen render --help`")) };
     let doc = load::open(Path::new(file))?;
@@ -243,7 +255,7 @@ pub fn contact_sheet(docs: &[(&str, &Document)], frame: Option<f32>, views: &[(S
                     v => View::Camera(Box::new(vm::camera_for(&scene, *v, &look.objects, aspect, look.zoom, look.lens)?)),
                 })).collect::<Res<_>>()?;
                 let out = Preview::new(&scene)?.render(&cameras, &preview_options(look, matcap))?;
-                (out.iter().map(|p| Canvas::from_bottom_up(look.width, look.height, p)).collect(), vec![])
+                (out.iter().map(|p| Canvas::from_bottom_up(look.width, look.height, p)).collect(), if look.style == Style::Material { xen_eval::unshown(&scene).into_iter().collect() } else { vec![] })
             }
             _ => pictures(doc, frame, views, look, matcap, false)?,
         };
@@ -271,7 +283,7 @@ pub fn sheet(mut a: Args) -> Res {
     let columns: Option<usize> = a.parsed("--columns")?;
     let objects = a.value("--objects")?;
     let looks = a.values("--look")?; let looks = if looks.is_empty() { None } else { Some(vm::parse_looks(&looks.join(";"))?) };
-    let matcap = common(&mut a, &mut look)?;
+    let matcap = common(&mut a, &mut look)?; look.sure()?;
     let files = a.finish()?;
     if files.is_empty() || files.len() > 2 { return Err(Fail::usage("usage: xen sheet FILE [AFTER_FILE] [--views front,right,top,left34] [--ruler] --out sheet.png")); }
     (look.width, look.height) = size.unwrap_or((640, 640));
