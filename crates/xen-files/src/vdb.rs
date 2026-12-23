@@ -32,13 +32,13 @@ impl<'a> At<'a> {
 }
 /// Bytes of one value in the file's tree, and how they become floats.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind { F32, F64, I32, I64, V3s, V3d, V3i }
+enum Kind { Bit, F32, F64, I32, I64, V3s, V3d, V3i }
 impl Kind {
-    fn of(s: &str) -> Option<Self> { Some(match s { "float" => Self::F32, "double" => Self::F64, "int32" => Self::I32, "int64" => Self::I64, "vec3s" => Self::V3s, "vec3d" => Self::V3d, "vec3i" => Self::V3i, _ => return None }) }
+    fn of(s: &str) -> Option<Self> { Some(match s { "bool" => Self::Bit, "float" => Self::F32, "double" => Self::F64, "int32" => Self::I32, "int64" => Self::I64, "vec3s" => Self::V3s, "vec3d" => Self::V3d, "vec3i" => Self::V3i, _ => return None }) }
     fn n(self) -> usize { if matches!(self, Self::V3s | Self::V3d | Self::V3i) { 3 } else { 1 } }
-    fn part(self) -> usize { if matches!(self, Self::F64 | Self::I64 | Self::V3d) { 8 } else { 4 } }
-    fn read(self, d: &[u8]) -> Vec<f32> { match self { Self::F32 | Self::V3s => d.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect(), Self::F64 | Self::V3d => d.as_chunks::<8>().0.iter().map(|b| f64::from_le_bytes(*b) as f32).collect(), Self::I32 | Self::V3i => d.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b) as f32).collect(), Self::I64 => d.as_chunks::<8>().0.iter().map(|b| i64::from_le_bytes(*b) as f32).collect() } }
-    fn real(self) -> bool { !matches!(self, Self::I32 | Self::I64 | Self::V3i) }
+    fn part(self) -> usize { if self == Self::Bit { 1 } else if matches!(self, Self::F64 | Self::I64 | Self::V3d) { 8 } else { 4 } }
+    fn read(self, d: &[u8]) -> Vec<f32> { match self { Self::Bit => d.iter().map(|b| (*b != 0) as u8 as f32).collect(), Self::F32 | Self::V3s => d.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect(), Self::F64 | Self::V3d => d.as_chunks::<8>().0.iter().map(|b| f64::from_le_bytes(*b) as f32).collect(), Self::I32 | Self::V3i => d.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b) as f32).collect(), Self::I64 => d.as_chunks::<8>().0.iter().map(|b| i64::from_le_bytes(*b) as f32).collect() } }
+    fn real(self) -> bool { !matches!(self, Self::Bit | Self::I32 | Self::I64 | Self::V3i) }
 }
 struct Tree { kind: Kind, half: bool, flags: u32, back: Vec<f32>, version: u32 }
 fn count(m: &[u64]) -> usize { m.iter().map(|x| x.count_ones() as usize).sum() }
@@ -47,7 +47,7 @@ fn mask(c: &mut At, words: usize) -> R<Vec<u64>> { Ok(c.take(words * 8)?.as_chun
 impl Tree {
     fn data<'a>(&self, c: &mut At<'a>, n: usize) -> R<std::borrow::Cow<'a, [u8]>> {
         if self.flags & (BLOSC | ZIP) == 0 { return Ok(c.take(n)?.into()); }
-        let l = c.i64()?; if l <= 0 { let l = usize::try_from(-l).map_err(|_| bad("an impossible size"))?; if l != n { return Err(bad("a block has the wrong size")); } return Ok(c.take(n)?.into()); }
+        let l = c.i64()?; if n == 0 { c.take(usize::try_from(l.unsigned_abs()).map_err(|_| bad("an impossible size"))?)?; return Ok(vec![].into()); } if l <= 0 { let l = usize::try_from(-l).map_err(|_| bad("an impossible size"))?; if l != n { return Err(bad("a block has the wrong size")); } return Ok(c.take(n)?.into()); }
         let d = c.take(usize::try_from(l).map_err(|_| bad("an impossible size"))?)?; let o = if self.flags & BLOSC != 0 { unblosc(d, n)? } else { let mut o = Vec::with_capacity(n); flate2::read::ZlibDecoder::new(d).take(n as u64 + 1).read_to_end(&mut o).map_err(|e| bad(&e.to_string()))?; o };
         if o.len() != n { return Err(bad("a block has the wrong size")); } Ok(o.into())
     }
@@ -57,7 +57,8 @@ impl Tree {
         let w = self.kind.n(); let how = if self.version >= 222 { c.u8()? } else { 6 }; let minus: Vec<f32> = self.back.iter().map(|x| -x).collect(); let (mut zero, mut one) = (if how == 0 { self.back.clone() } else { minus }, self.back.clone());
         if matches!(how, 2 | 4 | 5) { zero = self.one(c)?; } if how == 5 { one = self.one(c)?; } let pick = if matches!(how, 3..=5) { Some(mask(c, on.len())?) } else { None };
         let few = self.flags & MASKED != 0 && how != 6; let m = if few { count(on) } else { n }; let half = self.half && self.kind.real();
-        let d = self.data(c, m * w * if half { 2 } else { self.kind.part() })?; let v = if half { d.as_chunks::<2>().0.iter().map(|b| crate::usd::half_to_f32(u16::from_le_bytes(*b))).collect() } else { self.kind.read(&d) }; if !few || m == n { return Ok(v); }
+        // With half floats an empty block has no size either.
+        let d = if half && m == 0 { vec![].into() } else { self.data(c, m * w * if half { 2 } else { self.kind.part() })? }; let v = if half { d.as_chunks::<2>().0.iter().map(|b| crate::usd::half_to_f32(u16::from_le_bytes(*b))).collect() } else { self.kind.read(&d) }; if !few || m == n { return Ok(v); }
         let mut o = Vec::with_capacity(n * w); let mut at = 0; for i in 0..n { if bit(on, i) { o.extend_from_slice(&v[at..at + w]); at += w; } else { o.extend_from_slice(if pick.as_ref().is_some_and(|p| bit(p, i)) { &one } else { &zero }); } } Ok(o)
     }
     /// Internal nodes with 2^log children a side, then theirs.
@@ -97,7 +98,7 @@ pub fn read(d: &[u8]) -> R<(Vec<Grid>, Vec<String>)> {
         for _ in 0..nt { let o = c.coord()?; let v = t.one(&mut c)?; let on = c.u8()? != 0; if on || v != t.back { tiles.push(Tile { origin: o, size: 4096, value: std::array::from_fn(|k| v[k % v.len()]), on }); } }
         for _ in 0..nk { let o = c.coord()?; t.node(&mut c, o, 5, &mut tiles, &mut leaves)?; }
         // Every leaf's own piece of the file can only be found one after another, its unpacking can not wait on that.
-        c.p = *block; for l in &mut leaves { let m = mask(&mut c, 8)?; l.on = m.try_into().expect("8 words"); l.values = t.values(&mut c, 512, &l.on)?; }
+        c.p = *block; for l in &mut leaves { let m = mask(&mut c, 8)?; l.on = m.try_into().expect("8 words"); l.values = if kind == Kind::Bit { c.take(12)?; let v = mask(&mut c, 8)?; (0..512).map(|i| bit(&v, i) as u8 as f32).collect() } else { t.values(&mut c, 512, &l.on)? }; }
         let bg = t.back.clone(); Ok(Ok(Grid { name: name.clone(), class: text("class").unwrap_or_default(), kind: base[5..base.len() - 6].into(), channels: kind.n(), background: std::array::from_fn(|k| bg[k % bg.len()]), matrix, leaves, tiles, meta: meta.iter().filter(|m| m.1 == "string").map(|m| (m.0.clone(), String::from_utf8_lossy(m.2).into_owned())).collect() }))
     }).collect();
     let mut o = vec![]; for g in grids { match g? { Ok(g) => o.push(g), Err(n) => notes.push(n) } } Ok((o, notes))
@@ -140,7 +141,7 @@ pub fn write(grids: &[Grid], opt: &WriteOptions) -> R<Vec<u8>> {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325; for g in grids { for b in g.name.bytes().chain((g.leaves.len() as u64).to_le_bytes()) { h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3); } } o.extend(format!("{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}", h as u32, (h >> 32) as u16, h >> 48 & 0xFFF, h & 0xFFF, h.rotate_left(17) & 0xFFFF_FFFF_FFFF).bytes());
     o.extend(1u32.to_le_bytes()); string(&mut o, "creator"); string(&mut o, "string"); string(&mut o, "Xen3D"); o.extend((grids.len() as u32).to_le_bytes()); let mut names = std::collections::HashMap::new();
     let raw = |v: &[f32], one: bool| -> Vec<u8> { if opt.half && !one { v.iter().flat_map(|x| crate::usd::f32_to_half(*x).to_le_bytes()).collect() } else { bytemuck::cast_slice(v).to_vec() } }; let size = if opt.half { 2 } else { 4 };
-    let data = |o: &mut Vec<u8>, v: &[f32], w: usize| { let d = raw(v, false); let size = size * w; match pack & !MASKED { 0 => o.extend(d), k => { let p = if d.is_empty() { vec![] } else if k == ZIP { let mut e = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default()); e.write_all(&d).and_then(|_| e.finish()).unwrap_or_default() } else { blosc(&d, size) }; if p.is_empty() || p.len() >= d.len() { o.extend((-(d.len() as i64)).to_le_bytes()); o.extend(d); } else { o.extend((p.len() as i64).to_le_bytes()); o.extend(p); } } } };
+    let data = |o: &mut Vec<u8>, v: &[f32], w: usize| { if opt.half && v.is_empty() { return; } let d = raw(v, false); let size = size * w; match pack & !MASKED { 0 => o.extend(d), k => { let p = if d.is_empty() { vec![] } else if k == ZIP { let mut e = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default()); e.write_all(&d).and_then(|_| e.finish()).unwrap_or_default() } else { blosc(&d, size) }; if p.is_empty() || p.len() >= d.len() { o.extend((-(d.len() as i64)).to_le_bytes()); o.extend(d); } else { o.extend((p.len() as i64).to_le_bytes()); o.extend(p); } } } };
     for g in grids {
         let w = g.channels; if !matches!(w, 1 | 3) { return Err(XenError::unsupported(format!("a VDB grid of {w} channels"))); } let count_name = names.entry(g.name.clone()).or_insert(0u32); let name = if *count_name > 0 { format!("{}\u{1e}{count_name}", g.name) } else { g.name.clone() }; *count_name += 1;
         string(&mut o, &name); string(&mut o, &format!("Tree_{}_5_4_3{}", if w == 3 { "vec3s" } else { "float" }, if opt.half { "_HalfFloat" } else { "" })); string(&mut o, ""); let spots = o.len(); o.extend([0; 24]); let grid_at = o.len() as i64; o.extend(pack.to_le_bytes());
@@ -156,7 +157,7 @@ pub fn write(grids: &[Grid], opt: &WriteOptions) -> R<Vec<u8>> {
         let node = |o: &mut Vec<u8>, n: usize, kids: &[usize], tiles: &[&Tile], at: &dyn Fn([i32; 3]) -> usize| { let (mut a, mut b) = (vec![0u64; n / 64], vec![0u64; n / 64]); let mut v: Vec<f32> = back.repeat(n); for k in kids { a[k / 64] |= 1 << (k % 64); } for t in tiles { let k = at(t.origin); if t.on { b[k / 64] |= 1 << (k % 64); } v[k * w..(k + 1) * w].copy_from_slice(&t.value[..w]); } for m in [&a, &b] { o.extend(m.iter().flat_map(|x| x.to_le_bytes())); } if tiles.iter().all(|t| t.on) { o.push(0); let on: Vec<f32> = (0..n).filter(|k| bit(&b, *k)).flat_map(|k| v[k * w..(k + 1) * w].to_vec()).collect(); data(o, &on, w); } else { o.push(6); data(o, &v, w); } };
         let mut order = vec![]; for (c, (lower, tiles)) in &top { o.extend(c.iter().flat_map(|x| x.to_le_bytes())); node(&mut o, 32768, &lower.keys().copied().collect::<Vec<_>>(), tiles, &i5); for (leaves, tiles) in lower.values() { node(&mut o, 4096, &leaves.keys().copied().collect::<Vec<_>>(), tiles, &i4); for (l, i) in leaves.values() { o.extend(l.on.iter().flat_map(|x| x.to_le_bytes())); order.push(*i); } } }
         let block_at = o.len() as i64; let parts: Vec<Vec<u8>> = order.par_iter().map(|i| { let l = &g.leaves[*i]; let mut o: Vec<u8> = l.on.iter().flat_map(|x| x.to_le_bytes()).collect(); let mut off: Option<&[f32]> = None; let mut same = true; for i in 0..512 { if !bit(&l.on, i) { let v = &l.values[i * w..(i + 1) * w]; match off { None => off = Some(v), Some(x) => if x != v { same = false; break; } } } }
-            if !same { o.push(6); data(&mut o, &l.values, w); return o; } match off { Some(v) if v != back => { o.push(2); o.extend(raw(v, true)); } _ => o.push(0) } let on: Vec<f32> = (0..512).filter(|i| bit(&l.on, *i)).flat_map(|i| &l.values[i * w..(i + 1) * w]).copied().collect(); data(&mut o, &on, w); o }).collect(); for p in parts { o.extend(p); }
+            let edge: Vec<f32> = back.iter().map(|x| -x).collect(); let mut in_or_out = !same; let mut pick = [0u64; 8]; if !same { for i in 0..512 { if !bit(&l.on, i) { let v = &l.values[i * w..(i + 1) * w]; if v == back { pick[i / 64] |= 1 << (i % 64); } else if v != edge { in_or_out = false; break; } } } } if !same && !in_or_out { o.push(6); data(&mut o, &l.values, w); return o; } if in_or_out { o.push(3); o.extend(pick.iter().flat_map(|x| x.to_le_bytes())); } else { match off { Some(v) if v != back => { o.push(2); o.extend(raw(v, true)); } _ => o.push(0) } } let on: Vec<f32> = (0..512).filter(|i| bit(&l.on, *i)).flat_map(|i| &l.values[i * w..(i + 1) * w]).copied().collect(); data(&mut o, &on, w); o }).collect(); for p in parts { o.extend(p); }
         let end = o.len() as i64; for (i, x) in [grid_at, block_at, end].into_iter().enumerate() { o[spots + i * 8..spots + i * 8 + 8].copy_from_slice(&x.to_le_bytes()); }
     }
     Ok(o)
@@ -165,4 +166,15 @@ pub fn write(grids: &[Grid], opt: &WriteOptions) -> R<Vec<u8>> {
 pub fn from_grids(v: &[VolumeGrid]) -> Vec<Grid> { v.iter().filter_map(|g| { let mut o = Grid::from_dense(&g.name, &g.values, [0; 3], g.dims, g.channels as usize, g.background, g.matrix.as_dmat4()).ok()?; if g.level_set { o.class = "level set".into(); } Some(o) }).collect() }
 pub fn to_grids(v: &[Grid]) -> R<Vec<VolumeGrid>> {
     v.iter().map(|g| { let (from, dims) = g.bounds().unwrap_or(([0; 3], [0; 3])); Ok(VolumeGrid { name: g.name.clone(), dims, matrix: (g.matrix * DMat4::from_translation(ivec3(from[0], from[1], from[2]).as_dvec3())).as_mat4(), channels: g.channels as u8, background: g.background[0], level_set: g.class == "level set", values: std::sync::Arc::new(g.dense(from, dims)?) }) }).collect()
+}
+/// The file a volume shows at a frame: its path, or that of the frame's file in a sequence.
+pub fn volume_file(doc: &Document, b: &Block, frame: i32) -> Option<std::path::PathBuf> {
+    let p = b.props.str("filepath"); if p.is_empty() { return None; } let p = p.to_string(); if !b.props.bool("is_sequence") { return Some(doc.abspath(&p)); } let (n, a) = (b.props.i32("frame_duration").max(1), b.props.i32("frame_start")); let mut k = frame - a;
+    match b.props.str("sequence_mode") { "CLIP" if k < 0 || k >= n => return None, "EXTEND" => k = k.clamp(0, n - 1), "REPEAT" => k = k.rem_euclid(n), "PING_PONG" if n > 1 => { k = k.rem_euclid(2 * n - 2); if k >= n { k = 2 * n - 2 - k; } } _ => {} } k += 1 + b.props.i32("frame_offset");
+    let e = p.rfind(|c: char| c.is_ascii_digit())? + 1; let s = p[..e].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + p[i..].chars().next().map_or(1, char::len_utf8)); Some(doc.abspath(&format!("{}{k:0w$}{}", &p[..s], &p[e..], w = e - s)))
+}
+/// Reads the grids of volumes that only have a path so far, at the scene's frame. Strings tell what could not be read.
+pub fn load_volumes(doc: &mut Document) -> Vec<String> {
+    let mut notes = vec![]; let l: Vec<_> = doc.blocks.iter().filter(|b| b.1.kind == "Volume" && matches!(&b.1.data, BlockData::Volume(g) if g.is_empty())).filter_map(|(i, b)| Some((i, b.name.clone(), volume_file(doc, b, doc.scene.frame.floor() as i32)?))).collect();
+    for (i, name, p) in l { match std::fs::read(&p).map_err(|e| XenError::file(&p, e)).and_then(|d| read(&d)).and_then(|(g, n)| { notes.extend(n); to_grids(&g) }) { Ok(g) => if let Some(b) = doc.blocks.get_mut(i) { b.data = BlockData::Volume(g); }, Err(e) => notes.push(format!("volume '{name}': {e}")) } } notes
 }
