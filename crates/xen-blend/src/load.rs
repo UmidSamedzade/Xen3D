@@ -339,7 +339,7 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     // Handles are handed out first (pools number items in insertion order), so datablocks can refer to each other in any order.
     let (ob, me, ma, im, la, ca, wo, ar, ac, gr) = (f.id_blocks(b"OB"), f.id_blocks(b"ME"), f.id_blocks(b"MA"), f.id_blocks(b"IM"), f.id_blocks(b"LA"), f.id_blocks(b"CA"), f.id_blocks(b"WO"), f.id_blocks(b"AR"), f.id_blocks(b"AC"), f.id_blocks(b"GR"));
     let mut cu = vec![];
-    for b in f.id_blocks(b"CU") { let v = f.view(b)?; if v.list("nurb")?.iter().any(|n| n.int("pntsv") > 1) { l.note(format!("surface '{}' is not imported", v.id_name())); } else { cu.push(b); } }
+    cu.extend(f.id_blocks(b"CU"));
     let hair = f.id_blocks(b"CV"); let curves: Vec<u32> = cu.iter().chain(&hair).copied().collect();
     let mut nt = vec![];
     for b in f.id_blocks(b"NT") { let v = f.view(b)?; let k = v.str("idname"); if k == "ShaderNodeTree" || k == "GeometryNodeTree" { nt.push(b); } else { l.note(format!("node group '{}' is a {k}: not imported", v.id_name())); } }

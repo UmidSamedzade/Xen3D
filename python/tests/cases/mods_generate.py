@@ -41,3 +41,8 @@ b = ball()
 def vol(**k): v = D.volumes.new('V'); V = D.objects.new('V', v); C.collection.objects.link(V); m = V.modifiers.new('a', 'MESH_TO_VOLUME'); m.object = b; [setattr(m, a, x) for a, x in k.items()]; return V
 def back(V, **k): q = D.meshes.new('t'); T = D.objects.new('T', q); C.collection.objects.link(T); m = T.modifiers.new('a', 'VOLUME_TO_MESH'); m.object = V; [setattr(m, a, x) for a, x in k.items()]; e = data(T); return [len(e.vertices), len(e.polygons), [round(max(v.co[i] for v in e.vertices), 3) if len(e.vertices) else 0 for i in range(3)]]
 fact('volume grid', back(vol(), resolution_mode='GRID')); fact('volume grid size', back(vol(resolution_mode='VOXEL_SIZE', voxel_size=.1), resolution_mode='GRID')); fact('volume by voxels', back(vol(), resolution_mode='VOXEL_AMOUNT', voxel_amount=16)); fact('volume threshold', back(vol(interior_band_width=.4), threshold=.5))
+for d in list(D.objects): D.objects.remove(d)
+O.mesh.primitive_grid_add(x_subdivisions=3, y_subdivisions=2); o = C.object
+for only in (False, True):
+    m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = .2; m.use_rim = True; m.use_rim_only = only; C.view_layer.update(); k = o.evaluated_get(C.evaluated_depsgraph_get()).data
+    fact(f'solidify corners, rim only {only}', [[sorted(k.edges[l.edge_index].vertices) for l in k.loops], [list(p.vertices) for p in k.polygons]]); fact(f'solidify corners fit {only}', all(sorted((k.loops[c].vertex_index, k.loops[p.loop_start + (i + 1) % p.loop_total].vertex_index)) == sorted(k.edges[k.loops[c].edge_index].vertices) for p in k.polygons for i, c in enumerate(p.loop_indices))); o.modifiers.clear()

@@ -9,3 +9,5 @@ for kind, data in (('MESH', D.meshes.new('m')), ('CURVE', D.curves.new('c', 'CUR
 c = D.curves.new('r', 'CURVE'); s = c.splines.new('NURBS'); c.resolution_u = 7; fact('resolution of splines', s.resolution_u)
 s = c.splines.new('NURBS'); t = c.splines.new('BEZIER'); c.resolution_v = 9; u = c.splines.new('POLY'); fact('resolution of a new spline', [[x.resolution_u, x.resolution_v] for x in (s, t, u)])
 c = D.curves.new('r', 'SURFACE'); c.resolution_u = 5; s = c.splines.new('NURBS'); fact('resolution of a new surface', [s.resolution_u, s.resolution_v])
+o = D.objects.new('m', None); bpy.context.collection.objects.link(o); R = ((1., 0., 0., 2.), (0., 0., -1., 1.), (0., 1., 0., 0.), (0., 0., 0., 1.))
+for a in ('matrix_parent_inverse', 'matrix_world', 'matrix_basis', 'matrix_local'): setattr(o, a, R); bpy.context.view_layer.update(); fact('rows set as ' + a, getattr(o, a))

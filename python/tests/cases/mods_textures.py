@@ -17,10 +17,10 @@ go('magic factors', T('MAGIC', factor_red=.5, factor_blue=1.5, saturation=.5)); 
 i = D.images.new('i', 8, 4, alpha=True); i.pixels = [random.random() for _ in range(128)]
 for k in (dict(), dict(use_interpolation=False), dict(extension='EXTEND'), dict(extension='CLIP'), dict(extension='CHECKER'), dict(repeat_x=3, repeat_y=2), dict(repeat_x=3, use_mirror_x=True), dict(use_flip_axis=True), dict(use_alpha=False), dict(crop_min_x=.2, crop_max_x=.7), dict(use_calculate_alpha=True), dict(invert_alpha=True)): t = T('IMAGE', **k); t.image = i; go(f'image {k}' + ' ~' * ('invert_alpha' in k), t)
 # Vertex parents and vertex_parent_set
-C, O = bpy.context, bpy.ops; O.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, location=(1, 0, 0), rotation=(.2, .1, 0)); s = C.object
+C, O = bpy.context, bpy.ops; O.mesh.primitive_grid_add(x_subdivisions=4, y_subdivisions=5, location=(1, 0, 0), rotation=(.2, .1, 0)); s = C.object
 for kind, v in (('VERTEX', (5, 0, 0)), ('VERTEX_3', (5, 12, 20))):
     e = D.objects.new('e', None); C.collection.objects.link(e); e.location = (.2, .1, 0); e.parent = s; e.parent_type = kind; e.parent_vertices = v; e.matrix_parent_inverse = ((1, 0, 0, 2), (0, 0, -1, 1), (0, 1, 0, 0), (0, 0, 0, 1)); C.view_layer.update(); fact('parent ' + kind, [e.matrix_world, list(e.parent_vertices)])
 for sel in ((5,), (5, 12, 20), (5, 12)):
-    O.object.select_all(action='DESELECT'); O.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, location=(1, 0, 0)); s = C.object; e = D.objects.new('e', None); C.collection.objects.link(e); e.location = (.2, .1, 0); C.view_layer.update(); O.object.mode_set(mode='EDIT'); O.mesh.select_mode(type='VERT'); O.mesh.select_all(action='DESELECT'); O.object.mode_set(mode='OBJECT')
+    O.object.select_all(action='DESELECT'); O.mesh.primitive_grid_add(x_subdivisions=4, y_subdivisions=5, location=(1, 0, 0)); s = C.object; e = D.objects.new('e', None); C.collection.objects.link(e); e.location = (.2, .1, 0); C.view_layer.update(); O.object.mode_set(mode='EDIT'); O.mesh.select_mode(type='VERT'); O.mesh.select_all(action='DESELECT'); O.object.mode_set(mode='OBJECT')
     for i in sel: s.data.vertices[i].select = True
     e.select_set(True); C.view_layer.objects.active = s; O.object.mode_set(mode='EDIT'); attempt(f'vertex_parent_set {len(sel)}', lambda: list(O.object.vertex_parent_set())); O.object.mode_set(mode='OBJECT'); C.view_layer.update(); fact(f'vertex parent {len(sel)}', [e.parent_type, list(e.parent_vertices), e.matrix_world, e.matrix_parent_inverse])
