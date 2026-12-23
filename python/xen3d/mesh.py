@@ -59,7 +59,7 @@ def bounds(mesh: Mesh) -> tuple[np.ndarray, np.ndarray]:
     if not b: raise Error('the mesh has no vertices')
     return np.array(b[0]), np.array(b[1])
 def move_verts(mesh: Mesh, positions: Points) -> Mesh: "The same mesh with new vertex positions."; m = copy(mesh); X.mesh_assign(m, 'v.co', _finite(positions, 'move_verts').ravel()); return _weigh(m) if _marked(m) else m
-def deform(mesh: Mesh, fn: Callable[[np.ndarray], np.ndarray]) -> Mesh: "Positions passed through `fn((n, 3) array) -> (n, 3) array`."; return move_verts(mesh, fn(verts(mesh)))
+def deform(mesh: Mesh, fn: Callable[[np.ndarray], np.ndarray]) -> Mesh: "Positions passed through `fn((n, 3) array) -> (n, 3) array`. It only moves the vertices there are: to fold a plate sharply use `sheet`, to curve one `stand`."; return move_verts(mesh, fn(verts(mesh)))
 def facts(mesh: Mesh) -> dict[str, Any]:
     """Counts, size, area, volume, UV maps, materials used and vertex groups: what to look at first."""
     v, e, f, c = X.mesh_counts(mesh); vol, area, box = X.mesh_measure(mesh); mi = X.mesh_array(mesh, 'p.material_index') if f else np.zeros(0, int); sizes = np.diff(_off(mesh)) if f else np.zeros(0, int)
@@ -105,21 +105,56 @@ def mirror(mesh: Mesh, axis: str = 'X', merge: float = 1e-5) -> Mesh:
 def box(size: float | Sequence[float] = 1.0, center: Sequence[float] = (0, 0, 0)) -> Mesh: "A box of the given full size."; s = [size] * 3 if not hasattr(size, '__iter__') else size; return transform(X.primitive('cube', {'size': 1.0}), move=center, scale=s)
 def plane(size: float | Sequence[float] = 1.0, cuts: int = 1) -> Mesh: "A flat square or rectangle in XY, facing up, in `cuts` x `cuts` faces."; s = [size] * 2 if not hasattr(size, '__iter__') else size; return transform(X.primitive('grid', {'x': cuts, 'y': cuts, 'size': 1.0}), scale=[*s, 1.0])
 def _round(m, angle=None): "Shades a round shape smooth, edges above `angle` degrees hard."; X.mesh_shade(m, True) if angle is None else X.shade_smooth_by_angle(m, math.radians(angle), False); return m
-def cylinder(radius: float = 0.5, height: float = 1.0, segments: int | None = None, radius_top: float | None = None, caps: bool = True) -> Mesh: "Upright cylinder or cone about Z, centred; `radius_top` 0 makes a point."; return _round(X.primitive('cone', {'vertices': segments or _steps(max(radius, radius_top or 0)), 'radius1': radius, 'radius2': radius if radius_top is None else radius_top, 'depth': height, 'cap': 'NGON' if caps else 'NOTHING'}), 35 if segments else 50)
-def sphere(radius: float = 0.5, segments: int | None = None, rings: int | None = None) -> Mesh: "Latitude and longitude sphere."; segments = segments or _steps(radius); rings = rings or max(segments // 2, 3); return _round(X.primitive('uv_sphere', {'segments': segments, 'rings': rings, 'radius': radius}))
-def ico(radius: float = 0.5, subdivisions: int = 3) -> Mesh: "Sphere of even triangles."; return _round(X.primitive('ico_sphere', {'subdivisions': subdivisions, 'radius': radius}))
-def torus(major: float = 0.5, minor: float = 0.1, segments: int | None = None, sides: int | None = None) -> Mesh: "Ring about Z."; segments, sides = segments or _steps(major + minor), sides or _steps(minor); return _round(X.primitive('torus', {'major_segments': segments, 'minor_segments': sides, 'major_radius': major, 'minor_radius': minor}))
-def loft(rings: Sequence[Points], *, closed: bool = True, cyclic: bool = False, caps: bool | tuple[bool, bool] = True, chart_angle: float = 35.0) -> Mesh:
-    """Skin through rings of equal point count. `closed`: each ring is a loop; `cyclic`: the last joins the first. A ring whose points coincide
-    becomes a tip. UVs come out in metres, one chart a side; the face attribute "chart" numbers them."""
-    a, b = (caps, caps) if isinstance(caps, bool) else caps; return X.loft(rings, closed, cyclic, a, b, math.radians(chart_angle))[0]
-def revolve(profile: Sequence[Sequence[Any]], *, wall: float | None = None, rim: float | None = None, segments: int | None = None, angle: float = 360.0, axis: Sequence[float] = (0, 0, 1)) -> Mesh:
-    """(radius, height) points turned about an axis through the origin; `angle` in degrees. Points may carry a third entry as in `outline`: a corner radius or '~'.
+def _at(m, c): "Moved from the origin to c."; return m if not np.any(c) else transform(m, move=c)
+def cylinder(radius: float = 0.5, height: float = 1.0, segments: int | None = None, radius_top: float | None = None, caps: bool = True, center: Sequence[float] = (0, 0, 0)) -> Mesh: "Upright cylinder or cone about Z, its middle at `center`; `radius_top` 0 makes a point."; return _at(_round(X.primitive('cone', {'vertices': segments or _steps(max(radius, radius_top or 0)), 'radius1': radius, 'radius2': radius if radius_top is None else radius_top, 'depth': height, 'cap': 'NGON' if caps else 'NOTHING'}), 35 if segments else 50), center)
+def sphere(radius: float = 0.5, segments: int | None = None, rings: int | None = None, center: Sequence[float] = (0, 0, 0)) -> Mesh: "Latitude and longitude sphere."; segments = segments or _steps(radius); rings = rings or max(segments // 2, 3); return _at(_round(X.primitive('uv_sphere', {'segments': segments, 'rings': rings, 'radius': radius})), center)
+def ico(radius: float = 0.5, subdivisions: int = 3, center: Sequence[float] = (0, 0, 0)) -> Mesh: "Sphere of even triangles."; return _at(_round(X.primitive('ico_sphere', {'subdivisions': subdivisions, 'radius': radius})), center)
+def torus(major: float = 0.5, minor: float = 0.1, segments: int | None = None, sides: int | None = None, center: Sequence[float] = (0, 0, 0)) -> Mesh: "Ring about Z."; segments, sides = segments or _steps(major + minor), sides or _steps(minor); return _at(_round(X.primitive('torus', {'major_segments': segments, 'minor_segments': sides, 'major_radius': major, 'minor_radius': minor})), center)
+def loft(rings: Sequence[Points], *, closed: bool = True, cyclic: bool = False, caps: bool | tuple[bool, bool] = True, chart_angle: float = 35.0, align: bool = True) -> Mesh:
+    """Skin through rings of equal point count, each point (x, y, z). `closed`: each ring is a loop; `cyclic`: the last joins the first. A ring whose points
+    coincide becomes a tip. Where a loop starts and which way it runs does not matter: one that stands turned by more than 40 degrees against the one before
+    is joined at the points that lie across from each other (`align=False`: always point i to point i). UVs come out in metres, one chart a side; the face
+    attribute "chart" numbers them."""
+    a, b = (caps, caps) if isinstance(caps, bool) else caps; rings = [np.asarray(q, 'f8') for q in rings]
+    for i, q in enumerate(rings):
+        if q.ndim != 2 or q.shape[1] != 3: raise Error(f'loft: ring {i} is not a list of (x, y, z) points but has the shape {q.shape}' + ('; give a 2D outline its height: np.c_[ring, np.full(len(ring), z)]' if q.ndim == 2 and q.shape[1] == 2 else ''))
+    return X.loft(_aligned(rings, cyclic) if align and closed and len({len(q) for q in rings}) == 1 and len(rings[0]) > 2 else rings, closed, cyclic, a, b, math.radians(chart_angle))[0]
+def _aligned(rings, cyclic):
+    "Loops started anew and turned round where point i of one does not lie across from point i of the one before."
+    def shape(q):  # its plane, and its points in the middle of it stretched to an even spread, so that wide against tall does not count as turned
+        q = q - q.mean(0); n = np.cross(q, np.roll(q, -1, 0)).sum(0); l = np.linalg.norm(n); return None if l < 1e-9 * max((q * q).sum(), 1e-300) else (n / l, q)
+    def even(q, u, v): p = np.c_[q @ u, q @ v]; w, e = np.linalg.eigh(p.T @ p); p = p @ (e / np.sqrt(np.maximum(w, w[1] * 1e-9))) @ e.T; return (p[:, 0] + 1j * p[:, 1]) / np.maximum(np.linalg.norm(p, axis=1), 1e-30)
+    def turned(a, b):  # how the second must be numbered: its points in the new order, or None
+        (n, p), (m, q) = a, b; k = np.arange(len(q)); back = float(n @ m) < -.7
+        if back: m = -m; k = k[::-1]
+        u = np.cross(n, (1, 0, 0) if abs(n[0]) < .8 else (0, 1, 0)); u /= np.linalg.norm(u); v = np.cross(n, u); t = n + m; go = lambda x: x - t * (x @ t) / (1 + n @ m) + 2 * m * (x @ n)  # turns n into m the shortest way
+        f, g = even(p, u, v), even(q, go(u), go(v))[k]; fit = np.fft.ifft(np.fft.fft(f).conj() * np.fft.fft(g)) / len(k); now = fit[0]; s = int(np.argmax(fit.real))
+        if abs(np.angle(now)) < math.radians(40) and abs(now) > 1e-9 or fit[s].real < now.real + .02: s = 0
+        return np.roll(k, -s) if s or back else None
+    out = [rings[0]]; last = shape(rings[0])
+    for q in rings[1:]:
+        h = shape(q)
+        if h and last and (k := turned(last, h)) is not None: q = q[k]; h = shape(q)
+        out.append(q); last = h or last
+    if cyclic and last and (h := shape(out[0])) and turned(last, h) is not None: import warnings; warnings.warn('loft: the last ring meets the first one turned; the skin twists there. Start all rings on the same side', stacklevel=3)
+    return out
+def _axis(axis, what):
+    "An axis given as a letter or a direction."
+    if not isinstance(axis, str): return axis
+    if axis.upper() not in ('X', 'Y', 'Z'): raise Error(f"{what}: the axis '{axis}' is not X, Y, Z or a direction such as (0, 0, 1)")
+    return tuple(float(axis.upper() == k) for k in 'XYZ')
+def revolve(profile: Sequence[Sequence[Any]], *, wall: float | None = None, rim: float | None = None, segments: int | None = None, angle: float = 360.0, axis: str | Sequence[float] = (0, 0, 1)) -> Mesh:
+    """(radius, height) points turned about an axis through the origin (a direction or 'X', 'Y', 'Z'); `angle` in degrees. Points may carry a third entry as in `outline`: a corner radius or '~'.
     `wall` makes a thin-walled vessel: the points are then its outside only, one open line from the middle of the bottom to the rim (or from rim to rim of
     a tube or shade), and the inside follows at that distance. Its rims come out round; `rim` above half the wall rolls them to a bead of that radius.
-    With `wall` it is closed, faces outward and is shaded; without, the line should start and end on the axis to give a closed solid."""
-    p = line(profile) if any(len(q) > 2 for q in profile) else np.asarray(profile, 'f8')
+    With `wall` it is closed, faces outward and is shaded; without, the line should start and end on the axis to give a closed solid, or repeat its first
+    point to give a ring; any other line gives an open surface, with a warning."""
+    axis = _axis(axis, 'revolve'); p = line(profile) if any(len(q) > 2 for q in profile) else np.asarray(profile, 'f8')
     if wall is not None: p = _hollow(p, float(wall), rim)
+    elif len(p) > 1 and np.linalg.norm(p[0] - p[-1]) > (eps := float(np.ptp(p, 0).max()) * 1e-6):
+        off = [i for i in (0, -1) if abs(p[i, 0]) > eps]
+        if off: import warnings; warnings.warn(f"revolve: the profile {'starts' if off[0] == 0 else 'ends'} off the axis at ({p[off[0], 0]:g}, {p[off[0], 1]:g}), so the surface is open there: repeat the first point at the end for a ring, start and end at radius 0 for a solid, or give wall= for a vessel", stacklevel=2)
+        elif abs(angle) < 360 - 1e-3: p = np.concatenate([p, p[:1]])  # a slice of a solid gets its two cut faces
     m = X.revolve(p, axis, math.radians(angle), segments or max(_steps(float(np.abs(p[:, 0]).max()), rough=.01), 12))[0]
     return smooth(outward(m), 35) if wall is not None else m
 def _hollow(p, w, rim):
@@ -145,10 +180,38 @@ def _hollow(p, w, rim):
     t = p[-1] - p[-2]; out = [p, end(p[-1], q[-1], t / np.linalg.norm(t)), q[::-1]]
     if not on[0]: t = p[0] - p[1]; out += [end(q[0], p[0], t / np.linalg.norm(t)), p[:1]]
     return np.concatenate(out)
-def sweep(profile: Points, path: Points, *, closed: bool = True, cyclic: bool = False, caps: bool = True, up: Sequence[float] | None = None, twist: float = 0.0, scale: Sequence[float] | None = None, chart_angle: float = 35.0) -> Mesh: "A 2D profile drawn along 3D points without twisting; `twist` degrees over the length, `scale` a number a path point."; return X.sweep(profile, path, closed, cyclic, caps, up, math.radians(twist), list(map(float, () if scale is None else scale)), math.radians(chart_angle))[0]
-def extrude(outline: Points, height: float, holes: Sequence[Points] = ()) -> Mesh: "A 2D outline, with holes, from z 0 to `height`."; return X.extrude_polygon(outline, holes, height)[0]
+def sweep(profile: Points, path: Points, *, closed: bool = True, cyclic: bool = False, caps: bool = True, up: Sequence[float] | None = None, twist: float = 0.0, scale: float | Sequence[float] | None = None, chart_angle: float = 35.0) -> Mesh:
+    """A 2D profile drawn along 3D points without twisting; `twist` degrees over the length, `scale` one number or one a path point. A path whose last point
+    is its first again is closed, as with `cyclic`. Give bends beyond 150 degrees a radius: see `path`."""
+    p = np.asarray(path, 'f8')
+    if p.ndim != 2 or p.shape[1] != 3 or not np.isfinite(p).all(): raise Error('sweep: the path must be a list of finite (x, y, z) points')
+    k = [] if scale is None else np.asarray(scale, 'f8').ravel().tolist(); k = k * len(p) if len(k) == 1 else k
+    if len(p) > 3 and _again(p):
+        if not cyclic and (abs(twist / 360 - round(twist / 360)) > 1e-6 or len(k) == len(p) and abs(k[0] - k[-1]) > 1e-6 * abs(k[0])): raise Error('sweep: the path ends where it starts, but twist or scale do not: make the twist whole turns and the first and last scale equal, or end the path a little earlier')
+        cyclic = True; k = k[:-1] if len(k) == len(p) else k; p = p[:-1]
+    q = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 0]]; d = np.diff(np.concatenate([q, q[:1]]) if cyclic else q, axis=0); d /= np.maximum(np.linalg.norm(d, axis=1), 1e-30)[:, None]; e = np.roll(d, -1, 0) if cyclic else d[1:]; c = (d[:len(e)] * e).sum(1)
+    if len(c) and c.min() < -.875:  # there the mitre would have to stick out by more than four times the profile
+        i = int(c.argmin()); raise Error(f'sweep: the path turns back by {math.degrees(math.acos(max(float(c[i]), -1))):.0f} degrees at {tuple(q[(i + 1) % len(q)].round(4).tolist())}, too sharp for a corner: give that point a bend radius, sweep(profile, path([(x, y, z), (x, y, z, radius), ...])), or two points beside each other')
+    return X.sweep(profile, p, closed, cyclic, caps, up, math.radians(twist), k, math.radians(chart_angle))[0]
+def _again(p): "Whether a line ends where it starts."; return bool(np.linalg.norm(p[0] - p[-1]) <= 1e-6 * np.ptp(p, 0).max())
+def extrude(outline: Points, height: float, holes: Sequence[Points] = ()) -> Mesh: "A 2D outline, with holes, from z 0 to `height`."; return _extruded(np.asarray(outline, 'f8'), [np.asarray(h, 'f8') for h in holes], height)
+def _extruded(o, holes, height):
+    try: return X.extrude_polygon(o, holes, height)[0]
+    except Error as e:
+        if 'degenerate' not in str(e): raise
+    # The native fill can fail where a hole comes very near a side that runs along x or y (its outer triangle's corners are searched one way only): turned, it does not.
+    c, k = math.cos(.7), math.sin(.7); R = np.array([[c, k], [-k, c]]); m = X.extrude_polygon(o @ R, [h @ R for h in holes], height)[0]; v = verts(m).astype('f8'); v[:, :2] = v[:, :2] @ R.T; P = np.concatenate([o, *holes]); near_ = np.array([int(((P - q) ** 2).sum(1).argmin()) for q in v[:, :2]]); v[:, :2] = P[near_]; m = move_verts(m, v)
+    at = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); face = np.repeat(np.arange(X.mesh_counts(m)[2]), np.diff(_off(m))); n = normals(m)[face][:, 2]; u = uvs(m); left = float(u[abs(n) < .5, 0].max())
+    for up in (-1, 1): f = n * up > .5; q = v[at[f], :2] * [up, 1]; q -= q.min(0); left += float(np.ptp(q[:, 0])) * .02; u[f] = q + [left, 0]; left += float(np.ptp(q[:, 0]))
+    X.mesh_assign(m, 'a.' + X.mesh_uvs(m)[0][0], u.astype('f4').ravel()); return m
 def charts(mesh: Mesh) -> np.ndarray: "The chart number of each face of a loft, revolve, sweep or extrusion."; return np.array(X.mesh_array(mesh, 'a.chart'))
-def round_corners(points: Points, radius: float | Sequence[float], segments: int | None = None) -> np.ndarray: "A closed 2D outline with its corners rounded; one radius, or one a corner."; n = len(points); segments = segments or max(_steps(float(np.max(radius)), math.pi / 2), 2); return np.array(X.round_corners(points, [float(radius)] * n if not hasattr(radius, '__iter__') else list(map(float, radius)), segments))
+def round_corners(points: Points, radius: float | Sequence[float], segments: int | None = None) -> np.ndarray:
+    "A closed 2D outline with its corners rounded; one radius, or one a corner. One that does not fit its sides comes out smaller, with a warning."
+    n = len(points); segments = segments or max(_steps(float(np.max(radius)), math.pi / 2), 2); R = [float(radius)] * n if not hasattr(radius, '__iter__') else list(map(float, radius)); out = np.array(X.round_corners(points, R, segments)); P = np.asarray(points, 'f8')[:, :2]
+    a, b = np.roll(P, 1, 0) - P, np.roll(P, -1, 0) - P; la, lb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1); g = np.arctan2(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]), (a * b).sum(1)); on = (np.array(R) > 0) & (g > 1e-6) & (g < math.pi - 1e-4); want = np.where(on, np.array(R) / np.tan(np.where(on, g, 1) / 2), 0)
+    fit = np.minimum(la / np.maximum(want + np.roll(want, 1), 1e-30), lb / np.maximum(want + np.roll(want, -1), 1e-30)); i = int(np.argmin(np.where(on, fit, 9)))
+    if on[i] and fit[i] < .999: import sys, warnings; warnings.warn(f"round_corners: a radius of {R[i]:g} does not fit at corner {i} {tuple(P[i].round(4).tolist())}: its sides are too short, and it came out as {R[i] * fit[i]:.4g}", stacklevel=3 if sys._getframe(1).f_code.co_name == 'rounded_rect' else 2)
+    return out
 def rounded_rect(width: float, height: float, radius: float, segments: int | None = None) -> np.ndarray: "Outline of a rounded rectangle about the origin."; w, h = width / 2, height / 2; return round_corners([(-w, -h), (w, -h), (w, h), (-w, h)], radius, segments)
 def outline(points: Sequence[Sequence[Any]], *, size: Sequence[float] | None = None, segments: int | None = None, step: float | None = None) -> np.ndarray:
     """A closed 2D outline from few points, for `plate`, `extrude` and `sweep`. Each point is `(x, y)`, a sharp corner; `(x, y, radius)`, a corner rounded by that
@@ -158,6 +221,7 @@ def outline(points: Sequence[Sequence[Any]], *, size: Sequence[float] | None = N
     P = [(float(q[0]), float(q[1])) for q in points]; K = [q[2] if len(q) > 2 else 0.0 for q in points]; n = len(P)
     if n < 3: raise Error('outline: it needs 3 points or more')
     if any(isinstance(k, str) and k != '~' for k in K): raise Error("outline: the third number of a point is a radius or '~' for a smooth point")
+    if n > 3 and _again(np.array(P)): K[0] = K[0] or K[-1]; P, K, n = P[:-1], K[:-1], n - 1  # the first point again
     P = np.array(P); mid = (P.min(0) + P.max(0)) / 2; q = P
     for _ in range(8 if size is not None else 1):
         o = _outline(q, K, segments and max(int(segments), 1))
@@ -179,6 +243,7 @@ def path(points: Sequence[Sequence[Any]], *, closed: bool = False, segments: int
     P = np.array([[float(v) for v in q[:3]] for q in points]); K = [q[3] if len(q) > 3 else 0.0 for q in points]; n = len(P)
     if n < 2 or P.shape[1] != 3: raise Error('path: it needs 2 points or more of x, y, z')
     if any(isinstance(k, str) and k != '~' for k in K): raise Error("path: the fourth entry of a point is a bend radius or '~' for a smooth point")
+    if closed and n > 3 and _again(P): K[0] = K[0] or K[-1]; P, K, n = P[:-1], K[:-1], n - 1
     if closed and not any(isinstance(k, str) for k in K): Q = np.concatenate([P[-1:], P, P[:1]]); R = [0, *K, 0]
     elif closed:
         if not all(isinstance(k, str) for k in K): raise Error("path: a closed one has bends with radii only, or '~' at every point")
@@ -549,6 +614,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     if area < 0: p = p[::-1]
     if not _simple(p): raise Error('plate: the outline crosses itself')
     if thickness <= 0 or min(top_radius, bottom_radius) < 0 or top_radius + bottom_radius > thickness * (1 + 1e-6): raise Error(f'plate: the radii {top_radius} and {bottom_radius} do not fit a thickness of {thickness}')
+    p = _eased(p, max(top_radius, bottom_radius) * 1.05, far)
     # The outline as nodes, one a point or one a tight round corner, whose centre stands for it: a corner of many points would make as many hair-thin rows.
     box = _corners4(p)[1]; cell = box[1] / max(int(grid), 1); cell = min(cell, max(box[0], box[1] / 60)); nodes = _nodes(p, cell); tight = any(len(x) > 1 for x, *_ in nodes)
     while len(nodes) < 4:  # a triangle of round corners: the grid needs a fourth
@@ -566,7 +632,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     # Inwards along the mitre of the two edges at each point.
     e = np.roll(loop, -1, 0) - loop; l = np.linalg.norm(e, axis=1); e /= l[:, None]; nn = np.c_[-e[:, 1], e[:, 0]]; m = nn + np.roll(nn, 1, 0); m /= np.maximum((m * nn).sum(1), .05)[:, None]; most = -(((np.roll(m, -1, 0) - m) * e).sum(1)) / l; tight_at = loop[int(np.argmax(most))]; most = 1 / most.max() if most.max() > 0 else np.inf
     if max(top_radius, bottom_radius) <= most * 1.05: top_radius, bottom_radius = min(top_radius, most * .97), min(bottom_radius, most * .97)  # as round as the corner: a ball there
-    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}. Round the corners more (round_corners) or take a smaller radius')
+    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}{_close(p, tight_at, max(top_radius, bottom_radius))}. Round the corners more (round_corners) or take a smaller radius')
     turn = np.linspace(0, np.pi / 2, max(int(segments), 1) + 1); rise = lambda r: [(r * (1 - math.sin(t)), r * (1 - math.cos(t))) for t in turn] if r > 0 else [(0.0, 0.0)]
     rim = [(i, h) for i, h in rise(bottom_radius)] + [(i, thickness - h) for i, h in rise(top_radius)[::-1]]
     if bottom_radius + top_radius >= thickness * (1 - 1e-6) and top_radius > 0 and bottom_radius > 0: rim.pop(len(turn))
@@ -616,6 +682,25 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     if int(segments) > 1 and max(top_radius, bottom_radius) > 0: X.mesh_add_attribute(out, _STRENGTH, 'INT', 'FACE', True); X.mesh_assign(out, 'a.' + _STRENGTH, np.array(mark))
     if np.asarray(X.mesh_array(out, 'p.area')).min() < cell * cell * 1e-8: out = _op(out, 'dissolve_degenerate', dist=cell * 1e-4, edges=list(range(X.mesh_counts(out)[1])))
     return smooth(out, 35)
+def _eased(p, need, far):
+    """An outline without the short sides that would leave no room for an edge of radius `need` although the line hardly turns there: two points in nearly one
+    place, a point beside a corner, the gap between two round corners. The sides beside it are made longer until they meet, if that moves the line by next to nothing."""
+    off = np.zeros(len(p)); lim = min(far * 5e-4, need * .05)
+    while len(p) > 4 and need > 0:
+        e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); e = e / l[:, None]; b = np.roll(e, 1, 0); t = np.tan(np.arctan2(b[:, 0] * e[:, 1] - b[:, 1] * e[:, 0], (b * e).sum(1)) / 2); room = l / np.maximum(t + np.roll(t, -1), 1e-30); hit = None
+        for i in np.argsort(room).tolist():
+            if room[i] >= need: break
+            j = (i + 1) % len(p); a, d = b[i], e[j]; x = a[0] * d[1] - a[1] * d[0]; w = p[j] - p[i]
+            if abs(x) < 1e-3: q = (p[i] + p[j]) / 2; h = l[i] / 2
+            else: q = p[i] + a * ((w[0] * d[1] - w[1] * d[0]) / x); u = q - p[i]; along = min(max(float(u @ e[i]), 0), l[i]); h = float(np.linalg.norm(u - e[i] * along))
+            h += max(off[i], off[j])
+            if h <= lim: hit = i, j, q, h; break
+        if hit is None: break
+        i, j, q, h = hit; p, off = p.copy(), off.copy(); p[i] = q; off[i] = h; p, off = np.delete(p, j, 0), np.delete(off, j)
+    return p
+def _close(p, at, r):
+    "What to say about a tight place whose cause is two points close together."
+    d = np.linalg.norm(np.roll(p, -1, 0) - p, axis=1); i = int(np.argmin(np.linalg.norm(p - at, axis=1))); l = float(d[i]); return f' because two of its points lie only {l:.3g} apart there' if l < r / 4 and l < min(d[i - 1], d[(i + 1) % len(p)]) / 2 else ''
 def _lattice(edge, cell):
     """Points and faces that fill a loop: a square lattice inside, and along the edge a Delaunay triangulation (Lawson's flips) paired into quads where they are good."""
     n = len(edge); lo, hi = edge.min(0), edge.max(0); k = np.maximum(np.floor((hi - lo) / cell), 0).astype(int); x, y = ((lo[i] + hi[i]) / 2 + (np.arange(k[i] + 1) - k[i] / 2) * cell for i in (0, 1)); q = np.stack(np.meshgrid(x, y), -1).reshape(-1, 2)
@@ -664,16 +749,18 @@ def bar(start: Sequence[float], end: Sequence[float], radius: float | Sequence[f
     """A round bar between two points: a leg, a rung, a spindle, a handle. `radius` is one number, several spread evenly from start to end (a taper is
     `(.012, .018)`), or a function of 0..1; a smooth curve runs through three or more. `rounding` rounds the rims of both ends by that radius.
     `start_plane` and `end_plane` cut an end along a plane with this normal instead of square: `start_plane=(0, 0, 1)` lets a splayed leg stand flat on the floor.
-    `start_in` and `end_in` name the mesh that an end goes into: the points then give the direction only, and the end stops inside that mesh, `depth` below its
-    surface (or half-way through it), with its whole rim covered. An error says so if it would miss, or come out on the other side."""
+    `start_in` and `end_in` name the mesh that an end goes into: that end then stops inside it, `depth` below its surface (or half-way through), with its whole
+    rim covered. It goes into the first wall that the bar meets on its way from the other end; if its own point lies in a wall further on, into that one. An
+    error says so if it would miss, or come out on the other side."""
     a, b = np.asarray(start, 'f8'), np.asarray(end, 'f8'); d = b - a; length = float(np.linalg.norm(d))
     if not length > 0 or not math.isfinite(length): raise Error(f'bar: it needs two different points; got {tuple(a.tolist())} and {tuple(b.tolist())}')
     d /= length
     if start_in is not None or end_in is not None:
-        rad = [float(radius(t)) for t in (0.0, 1.0)] if callable(radius) else [float(np.atleast_1d(radius)[i]) for i in (0, -1)]; c = (a + b) / 2
-        if end_in is not None: b = c + d * _socket(end_in, c, d, rad[1], depth, 'end')
-        if start_in is not None: a = c - d * _socket(start_in, c, -d, rad[0], depth, 'start')
+        rad = [float(radius(t)) for t in (0.0, 1.0)] if callable(radius) else [float(np.atleast_1d(radius)[i]) for i in (0, -1)]; both = start_in is end_in; p, q = a, b
+        if end_in is not None: b = p + d * _socket(end_in, p, d, rad[1], depth, 'end', length, length / 2 if both else 0)
+        if start_in is not None: a = q - d * _socket(start_in, q, -d, rad[0], depth, 'start', length, length / 2 if both else 0)
         length = float((b - a) @ d)
+        if not length > 0: raise Error('bar: nothing is left between its two ends: the meshes that they go into lie in each other there')
     if callable(radius): n = 12 if rings is None else rings; t = np.linspace(0, 1, max(n, 1) + 1); r = np.array([float(radius(float(x))) for x in t])
     else:
         k = np.atleast_1d(np.asarray(radius, 'f8')); k = np.repeat(k, 2) if len(k) == 1 else k; at = np.linspace(0, 1, len(k)); n = (1 if len(k) == 2 else 4 * (len(k) - 1)) if rings is None else rings; t = np.linspace(0, 1, max(n, 1) + 1); r = np.interp(t, at, k) if len(k) == 2 else _curve(at, k, t)
@@ -682,7 +769,7 @@ def bar(start: Sequence[float], end: Sequence[float], radius: float | Sequence[f
     if rounding < 0 or rounding > min(r[0], r[-1]) * .999 or 2 * rounding >= length: raise Error(f'bar: a rounding of {rounding} does not fit ends of radius {r[0]:g} and {r[-1]:g} and a length of {length:g}')
     s, w = t * length, r
     if rounding > 0:
-        q = np.linspace(0, np.pi / 2, 5); R = lambda x: float(np.interp(x, s, r)); keep = (s > rounding * 1.5) & (s < length - rounding * 1.5); r0, r1 = R(rounding), R(length - rounding)
+        q = np.linspace(0, np.pi / 2, 5); R = lambda x: float(np.interp(x, s, r)); keep = (s > rounding * 1.5) & (s < length - rounding * 1.5); r0, r1 = float(r[0]), float(r[-1])
         s = np.r_[rounding * (1 - np.cos(q)), s[keep], length - rounding * (1 - np.cos(q[::-1]))]; w = np.r_[r0 - rounding + rounding * np.sin(q), r[keep], r1 - rounding + rounding * np.sin(q[::-1])]
     u = np.cross(d, (0, 1, 0) if abs(d[1]) < .9 else (1, 0, 0)); u /= np.linalg.norm(u); v = np.cross(d, u); c = np.arange(segments) * 2 * np.pi / segments; c = np.outer(np.cos(c), u) + np.outer(np.sin(c), v); out = []
     cut = [None if x is None else np.asarray(x, 'f8') / np.linalg.norm(x) for x in (start_plane, end_plane)]
@@ -699,7 +786,9 @@ def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None
     """A bent bar, wire, pipe or strip along 3D points, written as in `path`: `(x, y, z)`, `(x, y, z, bend radius)`, `(x, y, z, '~')`. `radius` is one number, or
     several spread evenly over the length. `profile` takes the place of the circle: a closed 2D outline, for a strip of sheet or a square bar; `radius` then scales
     it (1 when left out), and `up` is the direction that its y axis keeps to. `rounding` rounds the ends, up to a half ball. `closed` joins the end to the start."""
-    q = path(points, closed=closed, segments=None); k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8')); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; L = float(s[-1])
+    q = path(points, closed=closed, segments=None); k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8'))
+    if not closed and len(q) > 3 and _again(q) and k[0] == k[-1]: closed = True; q = q[:-1]
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; L = float(s[-1])
     if radius is None and profile is None: raise Error('tube: give a radius or a profile')
     if not (k > 0).all(): raise Error('tube: every radius must be above 0')
     of = (lambda x: np.full(np.shape(x), k[0])) if len(k) == 1 else (lambda x: np.interp(x, np.linspace(0, L, len(k)), k) if len(k) == 2 else _curve(np.linspace(0, L, len(k)), k, np.asarray(x)))
@@ -715,6 +804,15 @@ def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None
     q = np.stack([np.interp(t, s, q[:, i]) for i in range(3)], 1)
     c = circle(1.0, segments or _steps(float(k.max()))) if profile is None else np.asarray(profile, 'f8')
     return smooth(outward(sweep(c, q, cyclic=closed, scale=r, up=up)), 40)
+def sheet(outline: Sequence[Sequence[Any]], thickness: float, *, holes: Sequence[Any] = (), edge: float = 0.0, bends: Sequence[Sequence[Any]] = (), segments: int | None = None) -> Mesh:
+    """Bent sheet metal from its flat pattern: a bracket, a fork, a clip, a hinge leaf, a cover. `outline` is written as in `outline`; each hole is a closed line of
+    the same kind, or `(x, y, radius)` for a round one. `edge` rounds all rims on both faces, up to half the thickness. Each bend is `(point, direction, angle, radius)`:
+    the line on the pattern that it follows, in the middle of the bend; degrees, positive folds up (+z), negative down, whichever way the line runs; the radius of
+    the inside. A line bends all that it crosses; a fifth number, its length centred on the point, keeps it to one tab. The part nearest the origin of the pattern
+    stays where it is, z = 0..thickness, the others move with their bends. Lengths are those of the middle of the sheet: a bend takes angle * (radius + thickness / 2)
+    of the pattern (90 degrees: 1.57 times that). Holes and thickness stay as drawn. `segments` divides each bend. Closed, facing out, shaded, its UVs the
+    flat pattern in metres. Warns where bent parts go through each other."""
+    from ._sheet import sheet as make; return make(outline, thickness, holes, edge, bends, segments)
 def shell(outline: Points, height: float, wall: float, *, radius: float = 0.0, rim: float | None = None, side: Sequence[Sequence[Any]] | None = None, grid: int | None = None) -> Mesh:
     """A thin-walled body over any outline, open at the top: a tray, a tin, a housing, a lid (turn it over). It stands on z = 0; `radius` rounds its bottom edge
     outside, and the inside follows at the distance `wall`. The rim comes out round; `rim` above half the wall rolls it to a bead of that radius.
@@ -723,24 +821,38 @@ def shell(outline: Points, height: float, wall: float, *, radius: float = 0.0, r
     p = np.asarray(outline, 'f8').reshape(-1, 2); far = float(np.ptp(p, 0).max()); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]; p = p if (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() > 0 else p[::-1]
     if len(p) < 3 or not _simple(p): raise Error('shell: the outline crosses itself or has no area')
     n = math.sqrt(8 * far * _DETAIL[0] * _DETAIL[1]); cell = far / (grid or min(max(int(round(far / n)), 2), 16)); base = side[0] if side else (0, 0)
-    prof = line([(base[0] - max(cell, radius * 2, wall * 3), base[1]), (base[0], base[1], radius), *(side[1:] if side else [(0, height)])]); far_in = prof[0, 0]; prof = _hollow(prof - [far_in, 0], float(wall), rim); prof = prof[prof[:, 0] > far * 1e-6] + [far_in, 0]
+    prof = line([(base[0] - max(cell, radius * 2, wall * 3), base[1]), (base[0], base[1], radius), *(side[1:] if side else [(0, height)])]); far_in = prof[0, 0]; prof = _hollow(prof - [far_in, 0], float(wall), rim); prof = prof[prof[:, 0] > far * 1e-6] + [far_in, 0]; p = _eased(p, -float(prof[:, 0].min()) * 1.05, far)
     e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); m = e / np.maximum(l, 1e-30)[:, None]; nn = np.c_[-m[:, 1], m[:, 0]]; o = nn + np.roll(nn, 1, 0); o /= np.maximum((o * nn).sum(1), .05)[:, None]; most = -(((np.roll(o, -1, 0) - o) * m).sum(1)) / l; at = int(np.argmax(most)); most = 1 / most[at] if most[at] > 0 else np.inf; need = -float(prof[:, 0].min())
     if need > most * .97: raise Error(f'shell: wall and bottom radius reach {need:.4g} in from the outline, but its tightest corner, near ({p[at, 0]:.4f}, {p[at, 1]:.4f}), allows {most * .95:.4g}; round that corner more or take smaller numbers')
     N = len(p); V = [np.c_[p - o * x, np.full(N, z)] for x, z in prof]; i = np.arange(N); j = (i + 1) % N; F = [f for a in range(len(prof) - 1) for f in np.c_[a * N + i, a * N + j, (a + 1) * N + j, (a + 1) * N + i].tolist()]; top = len(V) * N
     for ring, up in ((0, False), (len(prof) - 1, True)):
         q, faces_ = _lattice(V[ring][:, :2], cell); to = np.r_[np.arange(N) + ring * N, np.arange(len(q) - N) + top]; V.append(np.c_[q[N:], np.full(len(q) - N, prof[ring, 1])]); top += len(q) - N; F += [[int(to[x]) for x in (f if up else f[::-1])] for f in faces_]
     out = from_arrays(np.concatenate(V), F); return smooth(out, 35)
-def _socket(mesh, origin, d, radius, depth, which):
-    "How far from `origin` along `d` a bar's end lies when it stops inside `mesh`, with its whole rim covered."
-    t = X.BVHTree._of(mesh); u = np.cross(d, (0, 1, 0) if abs(d[1]) < .9 else (1, 0, 0)); u /= np.linalg.norm(u); v = np.cross(d, u); into, out = [], []
-    for x, y in [(0, 0)] + [(math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)) for k in range(8)]:
-        o = origin + (u * x + v * y) * radius; h = t.ray_cast(o, d)
-        if h[0] is None: continue
-        e = 1e-6 + h[3] * 1e-6; k = t.ray_cast(np.asarray(h[0]) + d * e, d)
-        if k[0] is not None: into.append(h[3]); out.append(h[3] + e + k[3])
-    if len(into) < 9:
-        n = t.find_nearest(origin + d * max((np.asarray(_mid(mesh)) - origin) @ d, 0)); raise Error(f"bar: its {which} {'only grazes' if into else 'misses'} the mesh it should go into" + ('' if n[0] is None else f'; the nearest point of that mesh to its axis is {tuple(round(float(q), 4) for q in n[0])}, aim there'))
-    lo, hi = max(into), min(out)
+def _socket(mesh, origin, d, radius, depth, which, drawn, skip):
+    "How far from `origin`, the bar's other point, along `d` its end lies when it stops inside `mesh`, with its whole rim covered. `drawn`: where its own point is; `skip`: walls before this do not count unless that lies in them."
+    t = X.BVHTree._of(mesh); u = np.cross(d, (0, 1, 0) if abs(d[1]) < .9 else (1, 0, 0)); u /= np.linalg.norm(u); v = np.cross(d, u); far = float(np.linalg.norm(np.ptp(verts(mesh), 0)))
+    def walls(o):  # the stretches of the line from o that lie inside: (in, out)
+        hits, at = [], 0.0
+        while len(hits) < 200:
+            h = t.ray_cast(o + d * at, d)
+            if h[0] is None: break
+            hits.append((at + h[3], 1 if np.asarray(h[1]) @ d < 0 else -1)); at = hits[-1][0] + 1e-6 * far
+        k = -sum(s for _, s in hits); out, begin = [], 0.0
+        for x, s in hits:
+            if k <= 0 < k + s: begin = x
+            if k > 0 >= k + s: out.append((begin, x))
+            k += s
+        return out, bool(hits)
+    axis, met = walls(origin); rim = [walls(origin + (u * math.cos(k * math.pi / 4) + v * math.sin(k * math.pi / 4)) * radius)[0] for k in range(8)]; ahead = [w for w in axis if w[0] > 0]; own = [w for w in ahead if w[0] <= drawn <= w[1]]; pick = own or [w for w in ahead if w[0] > skip] or ahead; other = 'start' if which == 'end' else 'end'
+    if not pick:
+        if axis: raise Error(f'bar: its {other} point lies inside the mesh that its {which} should go into; put that point outside')
+        if any(rim): raise Error(f'bar: its {which} only grazes the mesh it should go into; aim nearer to its middle, {tuple(_mid(mesh).round(4).tolist())}')
+        if met: raise Error(f'bar: its {which} meets a mesh that is not closed there, so it has no inside to stop in')
+        n = t.find_nearest(origin + d * max((np.asarray(_mid(mesh)) - origin) @ d, 0)); behind = t.ray_cast(origin, -d)[0] is not None
+        raise Error(f'bar: its {which} misses the mesh it should go into' + (f': that lies behind its {other} point' if behind else '' if n[0] is None else f'; the nearest point of that mesh to its axis is {tuple(round(float(q), 4) for q in n[0])}, aim there'))
+    x, y = pick[0]; rim = [next((w for w in l if w[0] < y and w[1] > x), None) for l in rim]
+    if None in rim: raise Error(f'bar: its {which} only grazes the mesh it should go into; aim nearer to its middle, {tuple(_mid(mesh).round(4).tolist())}')
+    lo, hi = max(x, *(w[0] for w in rim)), min(y, *(w[1] for w in rim))
     if hi <= lo: raise Error(f'bar: the mesh at its {which} is too thin or too slanted there to cover a rim of radius {radius:g}')
     if depth is None: return lo + min((hi - lo) / 2, 4 * radius)
     if depth <= 0 or lo + depth > hi: raise Error(f'bar: a depth of {depth:g} would let its {which} come out again; there is room for {hi - lo:.4g}')
@@ -759,14 +871,23 @@ def _curve(x, y, t):
     "A smooth line through points that does not swing beyond them (Fritsch and Carlson 1980)."
     h = np.diff(x); s = np.diff(y) / h; g = np.r_[s[0], np.where(s[:-1] * s[1:] > 0, 2 * s[:-1] * s[1:] / np.where(s[:-1] + s[1:] == 0, 1, s[:-1] + s[1:]), 0), s[-1]]; i = np.clip(np.searchsorted(x, t, 'right') - 1, 0, len(h) - 1); u = (t - x[i]) / h[i]
     return (1 + 2 * u) * (1 - u) ** 2 * y[i] + u * (1 - u) ** 2 * h[i] * g[i] + u * u * (3 - 2 * u) * y[i + 1] + u * u * (u - 1) * h[i] * g[i + 1]
-def stand(what: Mesh | Points, *, bend: float | None = None, lean: float = 0.0) -> Any:
+def stand(what: Mesh | Points, *, bend: float | None = None, lean: float = 0.0, of: Mesh | None = None) -> Any:
     """Puts a flat plate upright: its x stays, its y becomes the height, its top face looks to the front (-Y), and the middle of its thickness stands on y = 0.
     `bend` is the radius it is curved with as seen from above (the ends come forward; negative: they go back), about x = 0; `lean` tips the top backwards, in
     degrees. The thickness stays square to the surface; width and height come out as drawn. Move it afterwards with `transform`.
-    An array of (x, height) points instead of a mesh gives the places of these points in the middle of the thickness: where to aim a `bar`."""
+    An array of (x, height) points instead of a mesh gives the places of these points in the middle of the thickness: where to aim a `bar`; with `lean`,
+    give the flat plate as `of` too, for its thickness and height count. A plate too coarse for its bend is divided further. To fold sheet along a line use `sheet`."""
     k = math.tan(math.radians(lean)); is_mesh = isinstance(what, X.MeshData)
     if bend is not None and abs(bend) < 1e-9: raise Error('stand: the bend radius cannot be 0')
-    p = verts(what).astype('f8') if is_mesh else np.asarray(what, 'f8'); flat = p.ndim == 1; p = np.atleast_2d(p); u, v, w = p[:, 0], p[:, 1], (p[:, 2] - (p[:, 2].min() + p[:, 2].max()) / 2 if is_mesh else np.zeros(len(p)))
+    base = what if is_mesh else of
+    if base is not None and bend is not None:
+        t = float(np.ptp(verts(base)[:, 2]))
+        if abs(bend) < t * .51: raise Error(f'stand: a bend radius of {abs(bend):g} to the middle of a plate {t:g} thick folds its inner side; take more than {t / 2:g}')
+        if is_mesh: what = _finer(what, abs(bend))
+    if not is_mesh and lean and of is None: import warnings; warnings.warn('stand: how high points come to lie in a leaning plate depends on its thickness and height; give it too: stand(points, lean=, of=flat_plate)', stacklevel=2)
+    p = verts(what).astype('f8') if is_mesh else np.asarray(what, 'f8'); flat = p.ndim == 1; p = np.atleast_2d(p); own = len(p)
+    if not is_mesh and of is not None: q = verts(of).astype('f8'); mid = (q[:, 2].min() + q[:, 2].max()) / 2; p = np.concatenate([q, np.c_[p[:, :2], np.full(own, mid)]]); is_mesh = True  # they go where the plate's own points go
+    u, v, w = p[:, 0], p[:, 1], (p[:, 2] - (p[:, 2].min() + p[:, 2].max()) / 2 if is_mesh else np.zeros(len(p)))
     if bend is not None and np.abs(u).max() > abs(bend) * math.pi: raise Error(f'stand: the plate is longer than a full circle of radius {abs(bend):g}')
     near = bend is not None and np.abs(u).max() < abs(bend) * .95  # then x stays x, else it is the length along the curve
     def lay(u):
@@ -775,10 +896,21 @@ def stand(what: Mesh | Points, *, bend: float | None = None, lean: float = 0.0) 
     def put(h): return np.stack([bend * np.sin(a) if bend is not None else u, k * h - (bend * (1 - np.cos(a)) if bend is not None else 0), h], 1) - side * w[:, None]
     h = v
     if is_mesh:
-        lo, tall = v.min(), np.ptp(v)
+        body = slice(None) if of is None or isinstance(what, X.MeshData) else slice(len(p) - own); lo, tall = v[body].min(), np.ptp(v[body])
         if near:
-            wide, mid, k0 = np.ptp(u), (u.max() + u.min()) / 2, 1.0
-            for _ in range(5): k0 *= wide / np.ptp(put(h)[:, 0]); a, side = lay(mid + (u - mid) * k0)
-        for _ in range(4): z = put(h)[:, 2]; h = (h - z.min()) * (tall / max(np.ptp(z), 1e-30)) + lo
-        h = h + lo - put(h)[:, 2].min()
-    q = put(h); return move_verts(what, q) if is_mesh else q[0] if flat else q
+            wide, mid, k0 = np.ptp(u[body]), (u[body].max() + u[body].min()) / 2, 1.0
+            for _ in range(5): k0 *= wide / np.ptp(put(h)[body, 0]); a, side = lay(mid + (u - mid) * k0)
+        for _ in range(4): z = put(h)[body, 2]; h = (h - z.min()) * (tall / max(np.ptp(z), 1e-30)) + lo
+        h = h + lo - put(h)[body, 2].min()
+    q = put(h)
+    if isinstance(what, X.MeshData): return move_verts(what, q)
+    q = q[-own:]; return q[0] if flat else q
+def _finer(mesh, r):
+    "Cut across x where faces are too wide for a bend of radius r."
+    P = verts(mesh).astype('f8'); x = P[:, 0]; whole = float(np.ptp(x)); step = whole / max(_steps(r, min(whole / r, 6.2)), 1); e = edges(mesh); a, b = np.sort(x[e], 1).T; long = b - a > step * 1.3
+    if not long.any(): return mesh
+    at = np.sort(np.r_[a[long], b[long], x.min(), x.max()]); at = at[np.r_[True, np.diff(at) > step * .3]]  # the columns that are there already
+    for c, d in zip(at, at[1:]):
+        n = int(math.ceil((d - c) / step - .3))
+        for k in range(1, n): mesh = _op(mesh, 'bisect_plane', plane_co=[c + (d - c) * k / n, 0, 0], plane_no=[1, 0, 0], dist=step * .02)
+    return mesh
