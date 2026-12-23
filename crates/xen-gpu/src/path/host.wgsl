@@ -6,6 +6,15 @@ var<private> now: Now;
 @group(0) @binding(13) var<storage, read> picture_table: array<vec4<u32>>;  // which, width, height, filter | wrap << 4
 @group(2) @binding(0) var pictures: binding_array<texture_2d<f32>>;
 
+// The hash of the strand's number that Hair Info shows as Random: hash2(x, 0) of the shader library, which is only here when a material uses it.
+fn strand_rot(x: u32, k: u32) -> u32 { return (x << k) | (x >> (32u - k)); }
+fn strand_final(ia: u32, ib: u32, ic: u32) -> u32 {
+  var a = ia; var b = ib; var c = ic;
+  c ^= b; c -= strand_rot(b, 14u); a ^= c; a -= strand_rot(c, 11u); b ^= a; b -= strand_rot(a, 25u); c ^= b; c -= strand_rot(b, 16u);
+  a ^= c; a -= strand_rot(c, 4u); b ^= a; b -= strand_rot(a, 14u); c ^= b; c -= strand_rot(b, 24u);
+  return c;
+}
+fn strand_hash(x: u32) -> u32 { let k = 0xdeadbeefu + 21u; return strand_final(k + x, k, k); }
 fn xen_data(i: u32) -> f32 { return constants[i]; }
 fn h_number(at: u32, n: u32, k: u32) -> vec4<f32> {
   let i = at + n * k; let a = w_f(i); if (n == 1u) { return vec4<f32>(a, a, a, 1.0); } if (n == 2u) { return vec4<f32>(a, w_f(i + 1u), 0.0, 1.0); } if (n == 3u) { return vec4<f32>(w_v3(i), 1.0); } return w_v4(i);
@@ -20,7 +29,7 @@ fn h_source(at: u32, h: ptr<function, Hit>, offset: vec2<f32>) -> vec4<f32> {
   let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } var i = insts[(*h).instance]; let prim = (*h).prim;
   if (HAIR && (i.flags & INST_HAIR) != 0u) {
     let p = i.corners + prim * 4u; if (kind == 6u) { if (i.strands == NONE) { return vec4<f32>(0.0); } return vec4<f32>(w_v2(i.strands + words[p] * 2u), 0.0, 1.0); }
-    if (kind == 5u) { return vec4<f32>((f32(words[p + 1u]) + (*h).u) / f32(words[p + 2u]), w_f(p + 3u), f32(hash2(words[p], 0u)) / 4294967295.0, 2.0 * catmull(segment((*h).instance, prim), (*h).u).w); } return vec4<f32>(0.0);
+    if (kind == 5u) { return vec4<f32>((f32(words[p + 1u]) + (*h).u) / f32(words[p + 2u]), w_f(p + 3u), f32(strand_hash(words[p])) / 4294967295.0, 2.0 * catmull(segment((*h).instance, prim), (*h).u).w); } return vec4<f32>(0.0);
   }
   let n = words[at + 1u]; let data = words[at + 2u]; if (kind == 3u) { return h_number(data, n, words[i.faces + prim] & 0x7fffffffu); } if (kind == 5u || kind == 6u) { return vec4<f32>(0.0); }
   let c = i.corners + prim * 3u; var e = vec3<u32>(words[c], words[c + 1u], words[c + 2u]); if (kind == 2u || kind == 4u) { let m = words[at + 3u]; e = vec3<u32>(words[m + e.x], words[m + e.y], words[m + e.z]); }

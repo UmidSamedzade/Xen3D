@@ -554,6 +554,11 @@ impl<'a> N<'_, 'a> {
                 let both = q.output_index("Color").is_some_and(|c| self.c.scopes[self.s].used.contains(&(self.n, c)));
                 if !both { return Ok(F(call!(self.c, NoiseValue, p, w, a[0], a[1], a[2], a[3], a[4], a[5], a[6], d, k, norm))); } let v = call!(self.c, NoiseColor, p, w, a[0], a[1], a[2], a[3], a[4], a[5], a[6], d, k, norm); if o == "Fac" { F(v.x()) } else { Color(v.part(0, 3)) }
             }
+            "ShaderNodeRadialTiling" => {
+                let (p, n) = (self.v("Vector")?, self.f("Sides")?); let two = self.c.b.f(2.0); let n = call!(self.c, Max, n, two); if o == "Segment ID" { return Ok(F(call!(self.c, RadialSegment, n, p.part(0, 2)))); }
+                let (r, one) = (self.f("Roundness")?, self.c.b.f(1.0)); let r = call!(self.c, Clamp, r, zero, one, false); let norm = q.props.bool("normalize") as u32; let v = call!(self.c, RadialTiling, norm, n, r, p.part(0, 2));
+                match o { "Segment Coordinates" => Vector(call!(self.c, Vec, v.y(), v.x(), zero)), "Segment Width" => F(v.z()), _ => F(v.part(3, 1)) }
+            }
             "ShaderNodeTexWhiteNoise" => { let d = pick(&DIMS, self.prop("noise_dimensions"), "dimensions")? + 1; let p = if d == 1 { z3 } else { self.v("Vector")? }; let w = if d == 1 || d == 4 { self.f("W")? } else { zero }; let v = call!(self.c, WhiteNoise, p, w, d); if o == "Value" { F(v.x()) } else { Color(v.part(0, 3)) } }
             "ShaderNodeTexVoronoi" => {
                 let d = pick(&DIMS, self.prop("voronoi_dimensions"), "dimensions")? + 1; let f = pick(&["F1", "F2", "SMOOTH_F1", "DISTANCE_TO_EDGE", "N_SPHERE_RADIUS"], self.prop("feature"), "feature")?; let m = pick(&["EUCLIDEAN", "MANHATTAN", "CHEBYCHEV", "MINKOWSKI"], self.prop("distance"), "distance")?;

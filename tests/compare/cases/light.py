@@ -88,3 +88,10 @@ def glowing_beads():
     K.paint(K.box('c', (2, 2, 2), (0, 0, 1)), K.mat('c', Base_Color=(.8, .8, .8))); K.cam((0, -9, 5), (0, 0, .4)); K.render('a', (192, 144), bounces=2)
 
 K.main()
+@K.case
+def panoramas():
+    """All panoramic cameras, whole and with a part of the view."""
+    for n, kw in {'all round': dict(panorama_type='EQUIRECTANGULAR'), 'part': dict(panorama_type='EQUIRECTANGULAR', longitude_min=-1., longitude_max=1.4, latitude_min=-.8, latitude_max=.5), 'cube face': dict(panorama_type='EQUIANGULAR_CUBEMAP_FACE'), 'mirror ball': dict(panorama_type='MIRRORBALL'), 'equidistant': dict(panorama_type='FISHEYE_EQUIDISTANT', fisheye_fov=3.), 'equisolid': dict(panorama_type='FISHEYE_EQUISOLID', fisheye_lens=9., fisheye_fov=2.8), 'polynomial': dict(panorama_type='FISHEYE_LENS_POLYNOMIAL', fisheye_fov=2.5), 'cylinder': dict(panorama_type='CENTRAL_CYLINDRICAL', central_cylindrical_range_v_min=-.8, central_cylindrical_range_v_max=.9, central_cylindrical_radius=1.1)}.items():
+        bpy.ops.wm.read_factory_settings(use_empty=True); stage(); K.world((.3, .35, .5), 1); K.light('AREA', (1.5, -2, 3), 150, size=1.); c = bpy.context.scene.camera.data; c.type = 'PANO'
+        for k, v in kw.items(): setattr(c, k, v)
+        K.render(n)

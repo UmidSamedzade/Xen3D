@@ -9800,10 +9800,1047 @@ pub fn c_volume_principled(a_out: &mut Closures, a_hit: &Hit, a_w: f32, a_color:
  return ;
  }
 }
+#[inline]
+pub fn tiling_uneven(a_unit: u32, a_sides: f32, a_roundness: f32, a_coord: Vec2, a_l_coord: f32) -> Vec4 {
+ let mut v0_x_axis_A_coord: f32 = 0.0f32;
+ let mut v1_edge_A_mid: f32 = 0.0f32;
+ let mut v2_edge_A_next_edge: f32 = 0.0f32;
+ let mut v3_segment_id: f32 = 0.0f32;
+ let mut v4_edge_A_coord: f32 = 0.0f32;
+ let mut v5_edge_A_bevel_start: f32 = 0.0f32;
+ let mut v6_last_mid_A_x_axis: f32 = 0.0f32;
+ let mut v7_last_edge_A_x_axis: f32 = 0.0f32;
+ let mut v8_inner_last_bevel_start_A_x_axis: f32 = 0.0f32;
+ let mut v9_l_last_circle_radius: f32 = 0.0f32;
+ let mut v10_last_circle_center: Vec2 = Vec2::ZERO;
+ let mut v11_outer_last_bevel_start: Vec2 = Vec2::ZERO;
+ let mut v12_x_axis_A_outer_last_bevel_start: f32 = 0.0f32;
+ let mut v13_outer_last_bevel_start_A_mid: f32 = 0.0f32;
+ let mut v14_: bool = false;
+ let mut v15_bevel_start_A_mid: f32 = 0.0f32;
+ let mut v16_: bool = false;
+ let mut v17_: bool = false;
+ let mut v18_: bool = false;
+ let mut v19_l_mid: f32 = 0.0f32;
+ let mut v20_along: f32 = 0.0f32;
+ let mut v21_most: f32 = 0.0f32;
+ let mut v22_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v23_: bool = false;
+ let mut v24_bend: f32 = 0.0f32;
+ let mut v25_spline_start_outer_last_bevel_start: f32 = 0.0f32;
+ let mut v26_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v27_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v28_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v29_: bool = false;
+ let mut v30_bend: f32 = 0.0f32;
+ let mut v31_spline_start_outer_last_bevel_start: f32 = 0.0f32;
+ let mut v32_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v33_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v34_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v35_nearest_edge_SA_coord: f32 = 0.0f32;
+ let mut v36_l_mid: f32 = 0.0f32;
+ let mut v37_along: f32 = 0.0f32;
+ let mut v38_most: f32 = 0.0f32;
+ let mut v39_l_circle_center: f32 = 0.0f32;
+ let mut v40_l_coord_R_l_bevel_start: f32 = 0.0f32;
+ let mut v41_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v42_coord_A_bevel_start: f32 = 0.0f32;
+ let mut v43_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v44_normalize_based_on_l_coord: f32 = 0.0f32;
+ let mut v45_inner_last_bevel_start_A_last_mid: f32 = 0.0f32;
+ let mut v46_: bool = false;
+ let mut v47_l_mid: f32 = 0.0f32;
+ let mut v48_along: f32 = 0.0f32;
+ let mut v49_most: f32 = 0.0f32;
+ let mut v50_l_mid_R_l_last_mid: f32 = 0.0f32;
+ let mut v51_l_last_mid: f32 = 0.0f32;
+ let mut v52_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v53_normalize_based_on_l_l_mid: f32 = 0.0f32;
+ let mut v54_nearest_edge_MSA_coord: f32 = 0.0f32;
+ let mut v55_: bool = false;
+ let mut v56_l_mid: f32 = 0.0f32;
+ let mut v57_along: f32 = 0.0f32;
+ let mut v58_most: f32 = 0.0f32;
+ let mut v59_x_axis_A_mid: f32 = 0.0f32;
+ let mut v60_l_coord_R_l_last_mid: f32 = 0.0f32;
+ let mut v61_l_mid_R_l_last_mid: f32 = 0.0f32;
+ let mut v62_l_last_mid: f32 = 0.0f32;
+ let mut v63_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v64_coord_A_bevel_start: f32 = 0.0f32;
+ let mut v65_normalize_based_on_l_l_mid: f32 = 0.0f32;
+ let mut v66_normalize_based_on_l_coord: f32 = 0.0f32;
+ let mut v67_bend: f32 = 0.0f32;
+ let mut v68_spline_start_outer_last_bevel_start: f32 = 0.0f32;
+ let mut v69_coord_A_bevel_start: f32 = 0.0f32;
+ let mut v70_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v71_normalize_based_on_l_coord: f32 = 0.0f32;
+ let mut v72_bevel_start_A_mid: f32 = 0.0f32;
+ let mut v73_spline_start_A_bevel_start: f32 = 0.0f32;
+ v0_x_axis_A_coord = (rt::atan2(a_coord.y, a_coord.x) + ((if (a_coord.y < 0.0f32) { 1.0f32 } else { 0.0f32 }) * TAU));
+ v1_edge_A_mid = (PI / a_sides);
+ let e21 = v1_edge_A_mid;
+ v2_edge_A_next_edge = (2.0f32 * e21);
+ let e25 = v0_x_axis_A_coord;
+ let e26 = v2_edge_A_next_edge;
+ v3_segment_id = rt::floor((e25 / e26));
+ let e30 = v0_x_axis_A_coord;
+ let e31 = v3_segment_id;
+ let e32 = v2_edge_A_next_edge;
+ v4_edge_A_coord = (e30 - (e31 * e32));
+ let e36 = v1_edge_A_mid;
+ let e39 = v1_edge_A_mid;
+ v5_edge_A_bevel_start = (e36 - rt::atan(((1.0f32 - a_roundness) * rt::tan(e39))));
+ let e47 = v1_edge_A_mid;
+ v6_last_mid_A_x_axis = (PI - (rt::floor(a_sides) * e47));
+ let e51 = v6_last_mid_A_x_axis;
+ v7_last_edge_A_x_axis = (2.0f32 * e51);
+ let e55 = v6_last_mid_A_x_axis;
+ let e58 = v6_last_mid_A_x_axis;
+ v8_inner_last_bevel_start_A_x_axis = (e55 - rt::atan(((1.0f32 - a_roundness) * rt::tan(e58))));
+ let e64 = v6_last_mid_A_x_axis;
+ let e67 = v1_edge_A_mid;
+ let e68 = v6_last_mid_A_x_axis;
+ v9_l_last_circle_radius = ((a_roundness * rt::tan(e64)) / rt::tan((0.5f32 * (e67 + e68))));
+ let e75 = v8_inner_last_bevel_start_A_x_axis;
+ let e77 = v6_last_mid_A_x_axis;
+ let e78 = v8_inner_last_bevel_start_A_x_axis;
+ let e82 = v9_l_last_circle_radius;
+ let e83 = v6_last_mid_A_x_axis;
+ let e86 = ((rt::cos(e75) / rt::cos((e77 - e78))) - (e82 * rt::cos(e83)));
+ let e87 = v9_l_last_circle_radius;
+ let e88 = v6_last_mid_A_x_axis;
+ let e91 = v8_inner_last_bevel_start_A_x_axis;
+ let e93 = v6_last_mid_A_x_axis;
+ let e94 = v8_inner_last_bevel_start_A_x_axis;
+ let e98 = ((e87 * rt::sin(e88)) - (rt::sin(e91) / rt::cos((e93 - e94))));
+ v10_last_circle_center = Vec2::new(e86, e98);
+ let e101 = v10_last_circle_center;
+ let e102 = v9_l_last_circle_radius;
+ let e103 = v1_edge_A_mid;
+ let e104 = rt::cos(e103);
+ let e105 = v1_edge_A_mid;
+ let e106 = rt::sin(e105);
+ v11_outer_last_bevel_start = (e101 + (e102 * Vec2::new(e104, e106)));
+ let e112 = v11_outer_last_bevel_start.y;
+ let e114 = v11_outer_last_bevel_start.x;
+ v12_x_axis_A_outer_last_bevel_start = rt::atan((e112 / e114));
+ let e118 = v1_edge_A_mid;
+ let e119 = v12_x_axis_A_outer_last_bevel_start;
+ v13_outer_last_bevel_start_A_mid = (e118 - e119);
+ let e122 = v0_x_axis_A_coord;
+ let e123 = v12_x_axis_A_outer_last_bevel_start;
+ if (e122 >= e123) {
+ let e127 = v0_x_axis_A_coord;
+ let e129 = v7_last_edge_A_x_axis;
+ let e131 = v12_x_axis_A_outer_last_bevel_start;
+ v14_ = (e127 < ((TAU - e129) - e131));
+ } else {
+ v14_ = false;
+ }
+ let e135 = v14_;
+ if e135 {
+ let e136 = v1_edge_A_mid;
+ let e137 = v5_edge_A_bevel_start;
+ v15_bevel_start_A_mid = (e136 - e137);
+ let e140 = v4_edge_A_coord;
+ let e141 = v5_edge_A_bevel_start;
+ if (e140 >= e141) {
+ let e145 = v4_edge_A_coord;
+ let e146 = v2_edge_A_next_edge;
+ let e147 = v5_edge_A_bevel_start;
+ v16_ = (e145 < (e146 - e147));
+ } else {
+ v16_ = false;
+ }
+ let e151 = v16_;
+ if (!e151) {
+ let e155 = v0_x_axis_A_coord;
+ let e157 = v7_last_edge_A_x_axis;
+ let e159 = v5_edge_A_bevel_start;
+ v17_ = (e155 >= ((TAU - e157) - e159));
+ } else {
+ v17_ = true;
+ }
+ let e163 = v17_;
+ if (!e163) {
+ let e167 = v0_x_axis_A_coord;
+ let e168 = v5_edge_A_bevel_start;
+ v18_ = (e167 < e168);
+ } else {
+ v18_ = true;
+ }
+ let e171 = v18_;
+ if e171 {
+ let e178 = v1_edge_A_mid;
+ let e179 = v4_edge_A_coord;
+ v19_l_mid = (a_l_coord * rt::cos((e178 - e179)));
+ let e185 = v5_edge_A_bevel_start;
+ v22_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e185);
+ let e188 = v0_x_axis_A_coord;
+ let e190 = v7_last_edge_A_x_axis;
+ let e192 = v1_edge_A_mid;
+ if (!(e188 >= ((TAU - e190) - e192))) {
+ let e198 = v0_x_axis_A_coord;
+ let e199 = v1_edge_A_mid;
+ v23_ = (e198 < e199);
+ } else {
+ v23_ = true;
+ }
+ let e202 = v23_;
+ if e202 {
+ let e203 = v1_edge_A_mid;
+ let e204 = v12_x_axis_A_outer_last_bevel_start;
+ let e207 = v1_edge_A_mid;
+ v24_bend = (1.0f32 - (rt::tan((e203 - e204)) / rt::tan(e207)));
+ let e213 = v24_bend;
+ let e216 = v12_x_axis_A_outer_last_bevel_start;
+ v25_spline_start_outer_last_bevel_start = ((1.0f32 - e213) * e216);
+ let e219 = v19_l_mid;
+ let e220 = v1_edge_A_mid;
+ let e221 = v4_edge_A_coord;
+ v20_along = (e219 * rt::tan(rt::abs((e220 - e221))));
+ let e226 = v4_edge_A_coord;
+ let e227 = v1_edge_A_mid;
+ if (e226 < e227) {
+ let e229 = v20_along;
+ v20_along = (e229 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e234 = v19_l_mid;
+ let e235 = v13_outer_last_bevel_start_A_mid;
+ let e238 = v25_spline_start_outer_last_bevel_start;
+ let e239 = v19_l_mid;
+ let e246 = v24_bend;
+ let e247 = v12_x_axis_A_outer_last_bevel_start;
+ v26_normalize_based_on_l_mid = (((e234 * rt::tan(e235)) + (e238 * ((0.5f32 * e239) + 0.5f32))) + (e246 * e247));
+ let e251 = v20_along;
+ let e252 = v26_normalize_based_on_l_mid;
+ v20_along = (e251 / e252);
+ }
+ } else {
+ let e256 = v5_edge_A_bevel_start;
+ v27_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e256);
+ let e259 = v19_l_mid;
+ let e260 = v1_edge_A_mid;
+ let e261 = v4_edge_A_coord;
+ v20_along = (e259 * rt::tan(rt::abs((e260 - e261))));
+ let e266 = v4_edge_A_coord;
+ let e267 = v1_edge_A_mid;
+ if (e266 < e267) {
+ let e269 = v20_along;
+ v20_along = (e269 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e274 = v19_l_mid;
+ let e275 = v15_bevel_start_A_mid;
+ let e278 = v27_spline_start_A_bevel_start;
+ let e279 = v19_l_mid;
+ let e286 = v5_edge_A_bevel_start;
+ v28_normalize_based_on_l_mid = (((e274 * rt::tan(e275)) + (e278 * ((0.5f32 * e279) + 0.5f32))) + (a_roundness * e286));
+ let e290 = v20_along;
+ let e291 = v28_normalize_based_on_l_mid;
+ v20_along = (e290 / e291);
+ }
+ }
+ let e293 = v19_l_mid;
+ let e294 = v1_edge_A_mid;
+ let e295 = v4_edge_A_coord;
+ v20_along = (e293 * rt::tan(rt::abs((e294 - e295))));
+ let e300 = v4_edge_A_coord;
+ let e301 = v1_edge_A_mid;
+ if (e300 < e301) {
+ let e303 = v20_along;
+ v20_along = (e303 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e308 = v0_x_axis_A_coord;
+ let e310 = v7_last_edge_A_x_axis;
+ let e312 = v1_edge_A_mid;
+ if (!(e308 >= ((TAU - e310) - e312))) {
+ let e318 = v0_x_axis_A_coord;
+ let e319 = v1_edge_A_mid;
+ v29_ = (e318 < e319);
+ } else {
+ v29_ = true;
+ }
+ let e322 = v29_;
+ if e322 {
+ let e323 = v1_edge_A_mid;
+ let e324 = v12_x_axis_A_outer_last_bevel_start;
+ let e327 = v1_edge_A_mid;
+ v30_bend = (1.0f32 - (rt::tan((e323 - e324)) / rt::tan(e327)));
+ let e333 = v30_bend;
+ let e336 = v12_x_axis_A_outer_last_bevel_start;
+ v31_spline_start_outer_last_bevel_start = ((1.0f32 - e333) * e336);
+ let e339 = v19_l_mid;
+ let e340 = v13_outer_last_bevel_start_A_mid;
+ let e343 = v31_spline_start_outer_last_bevel_start;
+ let e344 = v19_l_mid;
+ let e351 = v30_bend;
+ let e352 = v12_x_axis_A_outer_last_bevel_start;
+ v32_normalize_based_on_l_mid = (((e339 * rt::tan(e340)) + (e343 * ((0.5f32 * e344) + 0.5f32))) + (e351 * e352));
+ let e356 = v20_along;
+ let e357 = v32_normalize_based_on_l_mid;
+ v20_along = (e356 / e357);
+ } else {
+ let e361 = v5_edge_A_bevel_start;
+ v33_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e361);
+ let e364 = v19_l_mid;
+ let e365 = v15_bevel_start_A_mid;
+ let e368 = v33_spline_start_A_bevel_start;
+ let e369 = v19_l_mid;
+ let e376 = v5_edge_A_bevel_start;
+ v34_normalize_based_on_l_mid = (((e364 * rt::tan(e365)) + (e368 * ((0.5f32 * e369) + 0.5f32))) + (a_roundness * e376));
+ let e380 = v20_along;
+ let e381 = v34_normalize_based_on_l_mid;
+ v20_along = (e380 / e381);
+ }
+ }
+ let e383 = v15_bevel_start_A_mid;
+ let e385 = v22_spline_start_A_bevel_start;
+ let e387 = v5_edge_A_bevel_start;
+ v21_most = ((rt::tan(e383) + e385) + (a_roundness * e387));
+ let e390 = v19_l_mid;
+ let e391 = v20_along;
+ let e392 = v21_most;
+ let e393 = v3_segment_id;
+ let e394 = v2_edge_A_next_edge;
+ let e396 = v1_edge_A_mid;
+ let e397 = ((e393 * e394) + e396);
+ return Vec4::new(e390, e391, e392, e397);
+ } else {
+ let e399 = v4_edge_A_coord;
+ let e400 = v4_edge_A_coord;
+ let e401 = v1_edge_A_mid;
+ let e406 = v2_edge_A_next_edge;
+ v35_nearest_edge_SA_coord = (e399 - ((if (e400 > e401) { 1.0f32 } else { 0.0f32 }) * e406));
+ let e418 = v1_edge_A_mid;
+ v39_l_circle_center = ((1.0f32 - a_roundness) / rt::cos(e418));
+ let e422 = v35_nearest_edge_SA_coord;
+ let e424 = v39_l_circle_center;
+ let e426 = v35_nearest_edge_SA_coord;
+ let e428 = v39_l_circle_center;
+ let e430 = sqr((rt::cos(e426) * e428));
+ let e431 = sqr(a_roundness);
+ let e433 = v39_l_circle_center;
+ let e434 = sqr(e433);
+ v40_l_coord_R_l_bevel_start = ((rt::cos(e422) * e424) + rt::sqrt(((e430 + e431) - e434)));
+ let e439 = v40_l_coord_R_l_bevel_start;
+ v36_l_mid = (a_l_coord / e439);
+ let e443 = v5_edge_A_bevel_start;
+ v41_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e443);
+ let e446 = v5_edge_A_bevel_start;
+ let e447 = v35_nearest_edge_SA_coord;
+ v42_coord_A_bevel_start = (e446 - rt::abs(e447));
+ let e451 = v15_bevel_start_A_mid;
+ v37_along = (a_l_coord * rt::sin(e451));
+ let e454 = v42_coord_A_bevel_start;
+ let e455 = v41_spline_start_A_bevel_start;
+ if (e454 < e455) {
+ let e457 = v37_along;
+ let e458 = v15_bevel_start_A_mid;
+ let e461 = v42_coord_A_bevel_start;
+ let e463 = v15_bevel_start_A_mid;
+ let e470 = v42_coord_A_bevel_start;
+ let e471 = sqr(e470);
+ let e473 = v41_spline_start_A_bevel_start;
+ v37_along = (e457 + (((a_l_coord * rt::cos(e458)) * e461) + (((0.5f32 * (1.0f32 - (a_l_coord * rt::cos(e463)))) * e471) / e473)));
+ } else {
+ let e477 = v37_along;
+ let e478 = v41_spline_start_A_bevel_start;
+ let e481 = v15_bevel_start_A_mid;
+ let e487 = v42_coord_A_bevel_start;
+ v37_along = (e477 + ((e478 * (((0.5f32 * a_l_coord) * rt::cos(e481)) - 0.5f32)) + e487));
+ }
+ let e490 = v4_edge_A_coord;
+ let e491 = v1_edge_A_mid;
+ if (e490 < e491) {
+ let e493 = v37_along;
+ v37_along = (e493 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e498 = v36_l_mid;
+ let e499 = v15_bevel_start_A_mid;
+ let e502 = v41_spline_start_A_bevel_start;
+ let e503 = v36_l_mid;
+ let e510 = v5_edge_A_bevel_start;
+ v43_normalize_based_on_l_mid = (((e498 * rt::tan(e499)) + (e502 * ((0.5f32 * e503) + 0.5f32))) + (a_roundness * e510));
+ let e514 = v15_bevel_start_A_mid;
+ let e517 = v41_spline_start_A_bevel_start;
+ let e520 = v15_bevel_start_A_mid;
+ let e527 = v5_edge_A_bevel_start;
+ v44_normalize_based_on_l_coord = (((a_l_coord * rt::sin(e514)) + (e517 * (((0.5f32 * a_l_coord) * rt::cos(e520)) + 0.5f32))) + (a_roundness * e527));
+ let e531 = v37_along;
+ let e532 = v43_normalize_based_on_l_mid;
+ let e533 = v44_normalize_based_on_l_coord;
+ let e534 = v42_coord_A_bevel_start;
+ let e535 = v5_edge_A_bevel_start;
+ v37_along = (e531 / rt::mix(e532, e533, (e534 / e535)));
+ }
+ let e539 = v15_bevel_start_A_mid;
+ let e541 = v41_spline_start_A_bevel_start;
+ let e543 = v5_edge_A_bevel_start;
+ v38_most = ((rt::tan(e539) + e541) + (a_roundness * e543));
+ let e546 = v36_l_mid;
+ let e547 = v37_along;
+ let e548 = v38_most;
+ let e549 = v3_segment_id;
+ let e550 = v2_edge_A_next_edge;
+ let e552 = v1_edge_A_mid;
+ let e553 = ((e549 * e550) + e552);
+ return Vec4::new(e546, e547, e548, e553);
+ }
+ } else {
+ let e555 = v6_last_mid_A_x_axis;
+ let e556 = v8_inner_last_bevel_start_A_x_axis;
+ v45_inner_last_bevel_start_A_last_mid = (e555 - e556);
+ let e559 = v0_x_axis_A_coord;
+ let e561 = v7_last_edge_A_x_axis;
+ let e563 = v8_inner_last_bevel_start_A_x_axis;
+ if (e559 >= ((TAU - e561) + e563)) {
+ let e568 = v0_x_axis_A_coord;
+ let e570 = v8_inner_last_bevel_start_A_x_axis;
+ v46_ = (e568 < (TAU - e570));
+ } else {
+ v46_ = false;
+ }
+ let e574 = v46_;
+ if e574 {
+ let e581 = v1_edge_A_mid;
+ let e583 = v6_last_mid_A_x_axis;
+ v50_l_mid_R_l_last_mid = (rt::cos(e581) / rt::cos(e583));
+ let e587 = v6_last_mid_A_x_axis;
+ let e588 = v4_edge_A_coord;
+ v51_l_last_mid = (a_l_coord * rt::cos((e587 - e588)));
+ let e593 = v50_l_mid_R_l_last_mid;
+ let e594 = v51_l_last_mid;
+ v47_l_mid = (e593 * e594);
+ let e598 = v8_inner_last_bevel_start_A_x_axis;
+ v52_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e598);
+ let e601 = v50_l_mid_R_l_last_mid;
+ let e602 = v51_l_last_mid;
+ let e604 = v6_last_mid_A_x_axis;
+ let e605 = v4_edge_A_coord;
+ v48_along = ((e601 * e602) * rt::tan(rt::abs((e604 - e605))));
+ let e610 = v4_edge_A_coord;
+ let e611 = v6_last_mid_A_x_axis;
+ if (e610 < e611) {
+ let e613 = v48_along;
+ v48_along = (e613 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e618 = v50_l_mid_R_l_last_mid;
+ let e619 = v51_l_last_mid;
+ let e620 = v45_inner_last_bevel_start_A_last_mid;
+ let e623 = v52_spline_start_A_bevel_start;
+ let e624 = v51_l_last_mid;
+ let e631 = v8_inner_last_bevel_start_A_x_axis;
+ v53_normalize_based_on_l_l_mid = (e618 * (((e619 * rt::tan(e620)) + (e623 * ((0.5f32 * e624) + 0.5f32))) + (a_roundness * e631)));
+ let e636 = v48_along;
+ let e637 = v53_normalize_based_on_l_l_mid;
+ v48_along = (e636 / e637);
+ }
+ let e639 = v45_inner_last_bevel_start_A_last_mid;
+ let e641 = v50_l_mid_R_l_last_mid;
+ let e642 = v52_spline_start_A_bevel_start;
+ let e643 = v50_l_mid_R_l_last_mid;
+ let e649 = v8_inner_last_bevel_start_A_x_axis;
+ v49_most = (rt::tan(e639) + (e641 * ((e642 * ((0.5f32 / e643) + 0.5f32)) + (a_roundness * e649))));
+ let e654 = v47_l_mid;
+ let e655 = v48_along;
+ let e656 = v49_most;
+ let e657 = v3_segment_id;
+ let e658 = v2_edge_A_next_edge;
+ let e660 = v6_last_mid_A_x_axis;
+ let e661 = ((e657 * e658) + e660);
+ return Vec4::new(e654, e655, e656, e661);
+ } else {
+ v54_nearest_edge_MSA_coord = rt::atan2(a_coord.y, a_coord.x);
+ let e667 = v0_x_axis_A_coord;
+ let e669 = v7_last_edge_A_x_axis;
+ let e671 = v12_x_axis_A_outer_last_bevel_start;
+ if (e667 >= ((TAU - e669) - e671)) {
+ let e676 = v0_x_axis_A_coord;
+ let e678 = v6_last_mid_A_x_axis;
+ v55_ = (e676 < (TAU - e678));
+ } else {
+ v55_ = false;
+ }
+ let e682 = v55_;
+ if e682 {
+ let e683 = v54_nearest_edge_MSA_coord;
+ let e684 = v7_last_edge_A_x_axis;
+ v54_nearest_edge_MSA_coord = (e683 + e684);
+ let e686 = v54_nearest_edge_MSA_coord;
+ v54_nearest_edge_MSA_coord = (e686 * (-1.0f32));
+ }
+ let e697 = v54_nearest_edge_MSA_coord;
+ let e700 = v10_last_circle_center.y;
+ let e702 = v54_nearest_edge_MSA_coord;
+ let e705 = v10_last_circle_center.x;
+ let e708 = v54_nearest_edge_MSA_coord;
+ let e711 = v10_last_circle_center.y;
+ let e713 = v54_nearest_edge_MSA_coord;
+ let e716 = v10_last_circle_center.x;
+ let e719 = sqr(((rt::sin(e708) * e711) + (rt::cos(e713) * e716)));
+ let e720 = v9_l_last_circle_radius;
+ let e721 = sqr(e720);
+ let e724 = v10_last_circle_center.x;
+ let e725 = sqr(e724);
+ let e728 = v10_last_circle_center.y;
+ let e729 = sqr(e728);
+ v60_l_coord_R_l_last_mid = (((rt::sin(e697) * e700) + (rt::cos(e702) * e705)) + rt::sqrt((((e719 + e721) - e725) - e729)));
+ let e734 = v1_edge_A_mid;
+ let e736 = v6_last_mid_A_x_axis;
+ v61_l_mid_R_l_last_mid = (rt::cos(e734) / rt::cos(e736));
+ let e740 = v60_l_coord_R_l_last_mid;
+ v62_l_last_mid = (a_l_coord / e740);
+ let e743 = v61_l_mid_R_l_last_mid;
+ let e744 = v62_l_last_mid;
+ v56_l_mid = (e743 * e744);
+ let e746 = v54_nearest_edge_MSA_coord;
+ if (e746 < 0.0f32) {
+ let e751 = v8_inner_last_bevel_start_A_x_axis;
+ v63_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e751);
+ let e754 = v8_inner_last_bevel_start_A_x_axis;
+ let e755 = v54_nearest_edge_MSA_coord;
+ v64_coord_A_bevel_start = (e754 - rt::abs(e755));
+ let e759 = v61_l_mid_R_l_last_mid;
+ let e761 = v45_inner_last_bevel_start_A_last_mid;
+ v57_along = ((e759 * a_l_coord) * rt::sin(e761));
+ let e764 = v64_coord_A_bevel_start;
+ let e765 = v63_spline_start_A_bevel_start;
+ if (e764 < e765) {
+ let e767 = v57_along;
+ let e768 = v61_l_mid_R_l_last_mid;
+ let e769 = v45_inner_last_bevel_start_A_last_mid;
+ let e772 = v64_coord_A_bevel_start;
+ let e774 = v45_inner_last_bevel_start_A_last_mid;
+ let e781 = v64_coord_A_bevel_start;
+ let e782 = sqr(e781);
+ let e784 = v63_spline_start_A_bevel_start;
+ v57_along = (e767 + (e768 * (((a_l_coord * rt::cos(e769)) * e772) + (((0.5f32 * (1.0f32 - (a_l_coord * rt::cos(e774)))) * e782) / e784))));
+ } else {
+ let e789 = v57_along;
+ let e790 = v61_l_mid_R_l_last_mid;
+ let e791 = v63_spline_start_A_bevel_start;
+ let e794 = v45_inner_last_bevel_start_A_last_mid;
+ let e800 = v64_coord_A_bevel_start;
+ v57_along = (e789 + (e790 * ((e791 * (((0.5f32 * a_l_coord) * rt::cos(e794)) - 0.5f32)) + e800)));
+ }
+ let e804 = v4_edge_A_coord;
+ let e805 = v6_last_mid_A_x_axis;
+ if (e804 < e805) {
+ let e807 = v57_along;
+ v57_along = (e807 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e812 = v62_l_last_mid;
+ let e813 = v45_inner_last_bevel_start_A_last_mid;
+ let e816 = v63_spline_start_A_bevel_start;
+ let e817 = v62_l_last_mid;
+ let e824 = v8_inner_last_bevel_start_A_x_axis;
+ v65_normalize_based_on_l_l_mid = (((e812 * rt::tan(e813)) + (e816 * ((0.5f32 * e817) + 0.5f32))) + (a_roundness * e824));
+ let e828 = v45_inner_last_bevel_start_A_last_mid;
+ let e831 = v63_spline_start_A_bevel_start;
+ let e834 = v45_inner_last_bevel_start_A_last_mid;
+ let e841 = v8_inner_last_bevel_start_A_x_axis;
+ v66_normalize_based_on_l_coord = (((a_l_coord * rt::sin(e828)) + (e831 * (((0.5f32 * a_l_coord) * rt::cos(e834)) + 0.5f32))) + (a_roundness * e841));
+ let e845 = v57_along;
+ let e846 = v61_l_mid_R_l_last_mid;
+ let e847 = v65_normalize_based_on_l_l_mid;
+ let e848 = v66_normalize_based_on_l_coord;
+ let e849 = v64_coord_A_bevel_start;
+ let e850 = v8_inner_last_bevel_start_A_x_axis;
+ v57_along = (e845 / (e846 * rt::mix(e847, e848, (e849 / e850))));
+ }
+ let e855 = v45_inner_last_bevel_start_A_last_mid;
+ let e857 = v61_l_mid_R_l_last_mid;
+ let e858 = v63_spline_start_A_bevel_start;
+ let e859 = v61_l_mid_R_l_last_mid;
+ let e865 = v8_inner_last_bevel_start_A_x_axis;
+ v58_most = (rt::tan(e855) + (e857 * ((e858 * ((0.5f32 / e859) + 0.5f32)) + (a_roundness * e865))));
+ let e870 = v3_segment_id;
+ let e871 = v2_edge_A_next_edge;
+ let e873 = v6_last_mid_A_x_axis;
+ v59_x_axis_A_mid = ((e870 * e871) + e873);
+ } else {
+ let e875 = v1_edge_A_mid;
+ let e876 = v12_x_axis_A_outer_last_bevel_start;
+ let e879 = v1_edge_A_mid;
+ v67_bend = (1.0f32 - (rt::tan((e875 - e876)) / rt::tan(e879)));
+ let e885 = v67_bend;
+ let e888 = v12_x_axis_A_outer_last_bevel_start;
+ v68_spline_start_outer_last_bevel_start = ((1.0f32 - e885) * e888);
+ let e891 = v12_x_axis_A_outer_last_bevel_start;
+ let e892 = v54_nearest_edge_MSA_coord;
+ v69_coord_A_bevel_start = (e891 - rt::abs(e892));
+ let e896 = v13_outer_last_bevel_start_A_mid;
+ v57_along = (a_l_coord * rt::sin(e896));
+ let e899 = v69_coord_A_bevel_start;
+ let e900 = v68_spline_start_outer_last_bevel_start;
+ if (e899 < e900) {
+ let e902 = v57_along;
+ let e903 = v13_outer_last_bevel_start_A_mid;
+ let e906 = v69_coord_A_bevel_start;
+ let e908 = v13_outer_last_bevel_start_A_mid;
+ let e915 = v69_coord_A_bevel_start;
+ let e916 = sqr(e915);
+ let e918 = v68_spline_start_outer_last_bevel_start;
+ v57_along = (e902 + (((a_l_coord * rt::cos(e903)) * e906) + (((0.5f32 * (1.0f32 - (a_l_coord * rt::cos(e908)))) * e916) / e918)));
+ } else {
+ let e922 = v57_along;
+ let e923 = v68_spline_start_outer_last_bevel_start;
+ let e926 = v13_outer_last_bevel_start_A_mid;
+ let e932 = v69_coord_A_bevel_start;
+ v57_along = (e922 + ((e923 * (((0.5f32 * a_l_coord) * rt::cos(e926)) - 0.5f32)) + e932));
+ }
+ let e935 = v4_edge_A_coord;
+ let e936 = v1_edge_A_mid;
+ if (e935 < e936) {
+ let e938 = v57_along;
+ v57_along = (e938 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e943 = v56_l_mid;
+ let e944 = v13_outer_last_bevel_start_A_mid;
+ let e947 = v68_spline_start_outer_last_bevel_start;
+ let e948 = v56_l_mid;
+ let e955 = v67_bend;
+ let e956 = v12_x_axis_A_outer_last_bevel_start;
+ v70_normalize_based_on_l_mid = (((e943 * rt::tan(e944)) + (e947 * ((0.5f32 * e948) + 0.5f32))) + (e955 * e956));
+ let e960 = v13_outer_last_bevel_start_A_mid;
+ let e963 = v68_spline_start_outer_last_bevel_start;
+ let e966 = v13_outer_last_bevel_start_A_mid;
+ let e973 = v67_bend;
+ let e974 = v12_x_axis_A_outer_last_bevel_start;
+ v71_normalize_based_on_l_coord = (((a_l_coord * rt::sin(e960)) + (e963 * (((0.5f32 * a_l_coord) * rt::cos(e966)) + 0.5f32))) + (e973 * e974));
+ let e978 = v57_along;
+ let e979 = v70_normalize_based_on_l_mid;
+ let e980 = v71_normalize_based_on_l_coord;
+ let e981 = v69_coord_A_bevel_start;
+ let e982 = v12_x_axis_A_outer_last_bevel_start;
+ v57_along = (e978 / rt::mix(e979, e980, (e981 / e982)));
+ }
+ let e986 = v1_edge_A_mid;
+ let e987 = v5_edge_A_bevel_start;
+ v72_bevel_start_A_mid = (e986 - e987);
+ let e992 = v5_edge_A_bevel_start;
+ v73_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e992);
+ let e995 = v72_bevel_start_A_mid;
+ let e997 = v73_spline_start_A_bevel_start;
+ let e999 = v5_edge_A_bevel_start;
+ v58_most = ((rt::tan(e995) + e997) + (a_roundness * e999));
+ let e1002 = v3_segment_id;
+ let e1003 = v2_edge_A_next_edge;
+ let e1005 = v1_edge_A_mid;
+ v59_x_axis_A_mid = ((e1002 * e1003) + e1005);
+ }
+ let e1007 = v56_l_mid;
+ let e1008 = v57_along;
+ let e1009 = v58_most;
+ let e1010 = v59_x_axis_A_mid;
+ return Vec4::new(e1007, e1008, e1009, e1010);
+ }
+ }
+ unreachable!()
+}
+#[inline]
+pub fn n_radial_tiling(a_unit: u32, a_sides: f32, a_roundness: f32, a_coord: Vec2) -> Vec4 {
+ let mut v0_l_coord: f32 = 0.0f32;
+ let mut v1_r: Vec4 = Vec4::splat(0.0f32);
+ let mut v2_x_axis_A_coord: f32 = 0.0f32;
+ let mut v3_edge_A_mid: f32 = 0.0f32;
+ let mut v4_edge_A_next_edge: f32 = 0.0f32;
+ let mut v5_segment_id: f32 = 0.0f32;
+ let mut v6_edge_A_coord: f32 = 0.0f32;
+ let mut v7_l_mid: f32 = 0.0f32;
+ let mut v8_along: f32 = 0.0f32;
+ let mut v9_most: f32 = 0.0f32;
+ let mut v10_: bool = false;
+ let mut v11_along: f32 = 0.0f32;
+ let mut v12_edge_A_bevel_start: f32 = 0.0f32;
+ let mut v13_bevel_start_A_mid: f32 = 0.0f32;
+ let mut v14_: bool = false;
+ let mut v15_nearest_edge_SA_coord: f32 = 0.0f32;
+ let mut v16_l_mid: f32 = 0.0f32;
+ let mut v17_along: f32 = 0.0f32;
+ let mut v18_most: f32 = 0.0f32;
+ let mut v19_l_circle_center: f32 = 0.0f32;
+ let mut v20_l_coord_R_l_bevel_start: f32 = 0.0f32;
+ let mut v21_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v22_coord_A_bevel_start: f32 = 0.0f32;
+ let mut v23_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v24_normalize_based_on_l_coord: f32 = 0.0f32;
+ let mut v25_l_mid: f32 = 0.0f32;
+ let mut v26_along: f32 = 0.0f32;
+ let mut v27_most: f32 = 0.0f32;
+ let mut v28_spline_start_A_bevel_start: f32 = 0.0f32;
+ let mut v29_normalize_based_on_l_mid: f32 = 0.0f32;
+ let mut v30_x_axis_A_coord: f32 = 0.0f32;
+ let mut v31_edge_A_mid: f32 = 0.0f32;
+ let mut v32_edge_A_next_edge: f32 = 0.0f32;
+ let mut v33_segment_id: f32 = 0.0f32;
+ let mut v34_edge_A_coord: f32 = 0.0f32;
+ let mut v35_last_mid_A_x_axis: f32 = 0.0f32;
+ let mut v36_last_edge_A_x_axis: f32 = 0.0f32;
+ let mut v37_l_mid: f32 = 0.0f32;
+ let mut v38_along: f32 = 0.0f32;
+ let mut v39_most: f32 = 0.0f32;
+ let mut v40_l_mid: f32 = 0.0f32;
+ let mut v41_along: f32 = 0.0f32;
+ let mut v42_most: f32 = 0.0f32;
+ let mut v43_l_mid_R_l_last_mid: f32 = 0.0f32;
+ let mut v44_l_last_mid: f32 = 0.0f32;
+ let mut v45_: bool = false;
+ let e5 = sqr(a_coord.x);
+ let e7 = sqr(a_coord.y);
+ v0_l_coord = rt::sqrt((e5 + e7));
+ if (rt::fract(a_sides) == 0.0f32) {
+ v2_x_axis_A_coord = (rt::atan2(a_coord.y, a_coord.x) + ((if (a_coord.y < 0.0f32) { 1.0f32 } else { 0.0f32 }) * TAU));
+ v3_edge_A_mid = (PI / a_sides);
+ let e33 = v3_edge_A_mid;
+ v4_edge_A_next_edge = (2.0f32 * e33);
+ let e37 = v2_x_axis_A_coord;
+ let e38 = v4_edge_A_next_edge;
+ v5_segment_id = rt::floor((e37 / e38));
+ let e42 = v2_x_axis_A_coord;
+ let e43 = v5_segment_id;
+ let e44 = v4_edge_A_next_edge;
+ v6_edge_A_coord = (e42 - (e43 * e44));
+ if (a_roundness == 0.0f32) {
+ let e56 = v0_l_coord;
+ let e57 = v3_edge_A_mid;
+ let e58 = v6_edge_A_coord;
+ v7_l_mid = (e56 * rt::cos((e57 - e58)));
+ let e62 = v7_l_mid;
+ let e63 = v3_edge_A_mid;
+ let e64 = v6_edge_A_coord;
+ v8_along = (e62 * rt::tan(rt::abs((e63 - e64))));
+ let e69 = v6_edge_A_coord;
+ let e70 = v3_edge_A_mid;
+ if (e69 < e70) {
+ let e72 = v8_along;
+ v8_along = (e72 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ v10_ = (a_sides != 2.0f32);
+ } else {
+ v10_ = false;
+ }
+ let e82 = v10_;
+ if e82 {
+ let e83 = v8_along;
+ let e84 = v7_l_mid;
+ let e85 = v3_edge_A_mid;
+ v8_along = (e83 / (e84 * rt::tan(e85)));
+ }
+ let e89 = v3_edge_A_mid;
+ v9_most = (if (a_sides != 2.0f32) { rt::tan(e89) } else { 0.0f32 });
+ let e95 = v7_l_mid;
+ let e96 = v8_along;
+ let e97 = v9_most;
+ let e98 = v5_segment_id;
+ let e99 = v4_edge_A_next_edge;
+ let e101 = v3_edge_A_mid;
+ let e102 = ((e98 * e99) + e101);
+ v1_r = Vec4::new(e95, e96, e97, e102);
+ } else {
+ if (a_roundness == 1.0f32) {
+ let e108 = v3_edge_A_mid;
+ let e109 = v6_edge_A_coord;
+ v11_along = rt::abs((e108 - e109));
+ let e112 = v6_edge_A_coord;
+ let e113 = v3_edge_A_mid;
+ if (e112 < e113) {
+ let e115 = v11_along;
+ v11_along = (e115 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e120 = v11_along;
+ let e121 = v3_edge_A_mid;
+ v11_along = (e120 / e121);
+ }
+ let e123 = v0_l_coord;
+ let e124 = v11_along;
+ let e125 = v3_edge_A_mid;
+ let e126 = v5_segment_id;
+ let e127 = v4_edge_A_next_edge;
+ let e129 = v3_edge_A_mid;
+ let e130 = ((e126 * e127) + e129);
+ v1_r = Vec4::new(e123, e124, e125, e130);
+ } else {
+ let e132 = v3_edge_A_mid;
+ let e135 = v3_edge_A_mid;
+ v12_edge_A_bevel_start = (e132 - rt::atan(((1.0f32 - a_roundness) * rt::tan(e135))));
+ let e141 = v3_edge_A_mid;
+ let e142 = v12_edge_A_bevel_start;
+ v13_bevel_start_A_mid = (e141 - e142);
+ let e145 = v6_edge_A_coord;
+ let e146 = v4_edge_A_next_edge;
+ let e147 = v12_edge_A_bevel_start;
+ if (!(e145 >= (e146 - e147))) {
+ let e153 = v6_edge_A_coord;
+ let e154 = v12_edge_A_bevel_start;
+ v14_ = (e153 < e154);
+ } else {
+ v14_ = true;
+ }
+ let e157 = v14_;
+ if e157 {
+ let e158 = v6_edge_A_coord;
+ let e159 = v6_edge_A_coord;
+ let e160 = v3_edge_A_mid;
+ let e165 = v4_edge_A_next_edge;
+ v15_nearest_edge_SA_coord = (e158 - ((if (e159 > e160) { 1.0f32 } else { 0.0f32 }) * e165));
+ let e177 = v3_edge_A_mid;
+ v19_l_circle_center = ((1.0f32 - a_roundness) / rt::cos(e177));
+ let e181 = v15_nearest_edge_SA_coord;
+ let e183 = v19_l_circle_center;
+ let e185 = v15_nearest_edge_SA_coord;
+ let e187 = v19_l_circle_center;
+ let e189 = sqr((rt::cos(e185) * e187));
+ let e190 = sqr(a_roundness);
+ let e192 = v19_l_circle_center;
+ let e193 = sqr(e192);
+ v20_l_coord_R_l_bevel_start = ((rt::cos(e181) * e183) + rt::sqrt(((e189 + e190) - e193)));
+ let e198 = v0_l_coord;
+ let e199 = v20_l_coord_R_l_bevel_start;
+ v16_l_mid = (e198 / e199);
+ let e203 = v12_edge_A_bevel_start;
+ v21_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e203);
+ let e206 = v12_edge_A_bevel_start;
+ let e207 = v15_nearest_edge_SA_coord;
+ v22_coord_A_bevel_start = (e206 - rt::abs(e207));
+ let e211 = v0_l_coord;
+ let e212 = v13_bevel_start_A_mid;
+ v17_along = (e211 * rt::sin(e212));
+ let e215 = v22_coord_A_bevel_start;
+ let e216 = v21_spline_start_A_bevel_start;
+ if (e215 < e216) {
+ let e218 = v17_along;
+ let e219 = v0_l_coord;
+ let e220 = v13_bevel_start_A_mid;
+ let e223 = v22_coord_A_bevel_start;
+ let e225 = v0_l_coord;
+ let e226 = v13_bevel_start_A_mid;
+ let e233 = v22_coord_A_bevel_start;
+ let e234 = sqr(e233);
+ let e236 = v21_spline_start_A_bevel_start;
+ v17_along = (e218 + (((e219 * rt::cos(e220)) * e223) + (((0.5f32 * (1.0f32 - (e225 * rt::cos(e226)))) * e234) / e236)));
+ } else {
+ let e240 = v17_along;
+ let e241 = v21_spline_start_A_bevel_start;
+ let e242 = v0_l_coord;
+ let e245 = v13_bevel_start_A_mid;
+ let e251 = v22_coord_A_bevel_start;
+ v17_along = (e240 + ((e241 * (((0.5f32 * e242) * rt::cos(e245)) - 0.5f32)) + e251));
+ }
+ let e254 = v6_edge_A_coord;
+ let e255 = v3_edge_A_mid;
+ if (e254 < e255) {
+ let e257 = v17_along;
+ v17_along = (e257 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e262 = v16_l_mid;
+ let e263 = v13_bevel_start_A_mid;
+ let e266 = v21_spline_start_A_bevel_start;
+ let e267 = v16_l_mid;
+ let e274 = v12_edge_A_bevel_start;
+ v23_normalize_based_on_l_mid = (((e262 * rt::tan(e263)) + (e266 * ((0.5f32 * e267) + 0.5f32))) + (a_roundness * e274));
+ let e278 = v0_l_coord;
+ let e279 = v13_bevel_start_A_mid;
+ let e282 = v21_spline_start_A_bevel_start;
+ let e283 = v0_l_coord;
+ let e286 = v13_bevel_start_A_mid;
+ let e293 = v12_edge_A_bevel_start;
+ v24_normalize_based_on_l_coord = (((e278 * rt::sin(e279)) + (e282 * (((0.5f32 * e283) * rt::cos(e286)) + 0.5f32))) + (a_roundness * e293));
+ let e297 = v17_along;
+ let e298 = v23_normalize_based_on_l_mid;
+ let e299 = v24_normalize_based_on_l_coord;
+ let e300 = v22_coord_A_bevel_start;
+ let e301 = v12_edge_A_bevel_start;
+ v17_along = (e297 / rt::mix(e298, e299, (e300 / e301)));
+ }
+ let e305 = v13_bevel_start_A_mid;
+ let e307 = v21_spline_start_A_bevel_start;
+ let e309 = v12_edge_A_bevel_start;
+ v18_most = ((rt::tan(e305) + e307) + (a_roundness * e309));
+ let e312 = v16_l_mid;
+ let e313 = v17_along;
+ let e314 = v18_most;
+ let e315 = v5_segment_id;
+ let e316 = v4_edge_A_next_edge;
+ let e318 = v3_edge_A_mid;
+ let e319 = ((e315 * e316) + e318);
+ v1_r = Vec4::new(e312, e313, e314, e319);
+ } else {
+ let e327 = v0_l_coord;
+ let e328 = v3_edge_A_mid;
+ let e329 = v6_edge_A_coord;
+ v25_l_mid = (e327 * rt::cos((e328 - e329)));
+ let e335 = v12_edge_A_bevel_start;
+ v28_spline_start_A_bevel_start = ((1.0f32 - a_roundness) * e335);
+ let e338 = v25_l_mid;
+ let e339 = v3_edge_A_mid;
+ let e340 = v6_edge_A_coord;
+ v26_along = (e338 * rt::tan(rt::abs((e339 - e340))));
+ let e345 = v6_edge_A_coord;
+ let e346 = v3_edge_A_mid;
+ if (e345 < e346) {
+ let e348 = v26_along;
+ v26_along = (e348 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e353 = v25_l_mid;
+ let e354 = v13_bevel_start_A_mid;
+ let e357 = v28_spline_start_A_bevel_start;
+ let e358 = v25_l_mid;
+ let e365 = v12_edge_A_bevel_start;
+ v29_normalize_based_on_l_mid = (((e353 * rt::tan(e354)) + (e357 * ((0.5f32 * e358) + 0.5f32))) + (a_roundness * e365));
+ let e369 = v26_along;
+ let e370 = v29_normalize_based_on_l_mid;
+ v26_along = (e369 / e370);
+ }
+ let e372 = v13_bevel_start_A_mid;
+ let e374 = v28_spline_start_A_bevel_start;
+ let e376 = v12_edge_A_bevel_start;
+ v27_most = ((rt::tan(e372) + e374) + (a_roundness * e376));
+ let e379 = v25_l_mid;
+ let e380 = v26_along;
+ let e381 = v27_most;
+ let e382 = v5_segment_id;
+ let e383 = v4_edge_A_next_edge;
+ let e385 = v3_edge_A_mid;
+ let e386 = ((e382 * e383) + e385);
+ v1_r = Vec4::new(e379, e380, e381, e386);
+ }
+ }
+ }
+ } else {
+ if (a_roundness == 0.0f32) {
+ v30_x_axis_A_coord = (rt::atan2(a_coord.y, a_coord.x) + ((if (a_coord.y < 0.0f32) { 1.0f32 } else { 0.0f32 }) * TAU));
+ v31_edge_A_mid = (PI / a_sides);
+ let e406 = v31_edge_A_mid;
+ v32_edge_A_next_edge = (2.0f32 * e406);
+ let e410 = v30_x_axis_A_coord;
+ let e411 = v32_edge_A_next_edge;
+ v33_segment_id = rt::floor((e410 / e411));
+ let e415 = v30_x_axis_A_coord;
+ let e416 = v33_segment_id;
+ let e417 = v32_edge_A_next_edge;
+ v34_edge_A_coord = (e415 - (e416 * e417));
+ let e423 = v31_edge_A_mid;
+ v35_last_mid_A_x_axis = (PI - (rt::floor(a_sides) * e423));
+ let e427 = v35_last_mid_A_x_axis;
+ v36_last_edge_A_x_axis = (2.0f32 * e427);
+ let e431 = v30_x_axis_A_coord;
+ let e433 = v36_last_edge_A_x_axis;
+ if (e431 < (TAU - e433)) {
+ let e442 = v0_l_coord;
+ let e443 = v31_edge_A_mid;
+ let e444 = v34_edge_A_coord;
+ v37_l_mid = (e442 * rt::cos((e443 - e444)));
+ let e448 = v37_l_mid;
+ let e449 = v31_edge_A_mid;
+ let e450 = v34_edge_A_coord;
+ v38_along = (e448 * rt::tan(rt::abs((e449 - e450))));
+ let e455 = v34_edge_A_coord;
+ let e456 = v31_edge_A_mid;
+ if (e455 < e456) {
+ let e458 = v38_along;
+ v38_along = (e458 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e463 = v38_along;
+ let e464 = v37_l_mid;
+ let e465 = v31_edge_A_mid;
+ v38_along = (e463 / (e464 * rt::tan(e465)));
+ }
+ let e469 = v31_edge_A_mid;
+ v39_most = rt::tan(e469);
+ let e471 = v37_l_mid;
+ let e472 = v38_along;
+ let e473 = v39_most;
+ let e474 = v33_segment_id;
+ let e475 = v32_edge_A_next_edge;
+ let e477 = v31_edge_A_mid;
+ let e478 = ((e474 * e475) + e477);
+ v1_r = Vec4::new(e471, e472, e473, e478);
+ } else {
+ let e486 = v31_edge_A_mid;
+ let e488 = v35_last_mid_A_x_axis;
+ v43_l_mid_R_l_last_mid = (rt::cos(e486) / rt::cos(e488));
+ let e492 = v0_l_coord;
+ let e493 = v35_last_mid_A_x_axis;
+ let e494 = v34_edge_A_coord;
+ v44_l_last_mid = (e492 * rt::cos((e493 - e494)));
+ let e499 = v43_l_mid_R_l_last_mid;
+ let e500 = v44_l_last_mid;
+ v40_l_mid = (e499 * e500);
+ let e502 = v43_l_mid_R_l_last_mid;
+ let e503 = v44_l_last_mid;
+ let e505 = v35_last_mid_A_x_axis;
+ let e506 = v34_edge_A_coord;
+ v41_along = ((e502 * e503) * rt::tan(rt::abs((e505 - e506))));
+ let e511 = v34_edge_A_coord;
+ let e512 = v35_last_mid_A_x_axis;
+ if (e511 < e512) {
+ let e514 = v41_along;
+ v41_along = (e514 * (-1.0f32));
+ }
+ if (a_unit != 0u32) {
+ let e519 = v41_along;
+ let e520 = v43_l_mid_R_l_last_mid;
+ let e521 = v44_l_last_mid;
+ let e523 = v35_last_mid_A_x_axis;
+ v41_along = (e519 / ((e520 * e521) * rt::tan(e523)));
+ }
+ let e527 = v35_last_mid_A_x_axis;
+ v42_most = rt::tan(e527);
+ let e529 = v40_l_mid;
+ let e530 = v41_along;
+ let e531 = v42_most;
+ let e532 = v33_segment_id;
+ let e533 = v32_edge_A_next_edge;
+ let e535 = v35_last_mid_A_x_axis;
+ let e536 = ((e532 * e533) + e535);
+ v1_r = Vec4::new(e529, e530, e531, e536);
+ }
+ } else {
+ let e538 = v0_l_coord;
+ let e539 = tiling_uneven(a_unit, a_sides, a_roundness, a_coord, e538);
+ v1_r = e539;
+ }
+ }
+ if (a_coord.x == 0.0f32) {
+ v45_ = (a_coord.y == 0.0f32);
+ } else {
+ v45_ = false;
+ }
+ let e549 = v45_;
+ if e549 {
+ v1_r.y = 0.0f32;
+ }
+ if (a_unit != 0u32) {
+ let e556 = v1_r.y;
+ v1_r.y = ((0.5f32 * e556) + 0.5f32);
+ } else {
+ let e562 = v1_r.x;
+ v1_r.x = (e562 - 1.0f32);
+ }
+ let e565 = v1_r;
+ return e565;
+}
+#[inline]
+pub fn n_radial_segment(a_sides: f32, a_coord: Vec2) -> f32 {
+ return rt::floor((a_sides * ((rt::atan2(a_coord.y, a_coord.x) / TAU) + (if (a_coord.y < 0.0f32) { 1.0f32 } else { 0.0f32 }))));
+}
 /// Every function a program can call, in the order of `DEFS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u16)]
-pub enum Fn { NoiseValue, NoiseColor, WhiteNoise, Voronoi, Gabor, Wave, Magic, Gradient, Checker, Brick, BrickColor, ImageUv, EnvUv, BoxWeights, BoxUv, ImageDecode, BoxMix, Add, Sub, Mul, Div, Madd, Min, Max, Pow, Less, Greater, Abs, Sqrt, Floor, Fract, Sine, Cosine, Saturate, Math, Vadd, Vsub, Vmul, Vmadd, Vscale, Vnormalize, Vdot, Vlength, Vdistance, Vabs, Vmath, Vec, Splat, Average, Luminance, Mix, Vmix, Vmix3, Vsaturate, Blend, Clamp, MapRange, VmapRange, BrightContrast, Gamma, Invert, HueSat, ToRgb, FromRgb, Blackbody, BlackbodyPlain, Wavelength, ColorRamp, Curves, Ies, FloatCurve, Mapping, RotateEuler, RotateAxis, TransformPoint, TransformDir, TransformNormal, Window, Reflection, Flag, NegateBack, Fresnel, LayerFresnel, LayerFacing, RadialTangent, OrthogonalTangent, NormalMapTangent, OrNormal, NormalMapVector, NormalStrength, Bump, LightFalloff, OrVector, SkyPreetham, SkyNishita, CEmission, CHoldout, CTransparent, CPortal, CDiffuse, CTranslucent, CSheen, CToon, CGlossy, CRefraction, CGlass, CMetallic, CSubsurface, CHair, HairSigma, CHairChiang, CHairHuang, CPrincipled, CVolumeScatter, CVolumeAbsorb, CVolumeCoefficients, CVolumePrincipled }
+pub enum Fn { NoiseValue, NoiseColor, WhiteNoise, Voronoi, Gabor, Wave, Magic, Gradient, Checker, Brick, BrickColor, ImageUv, EnvUv, BoxWeights, BoxUv, ImageDecode, BoxMix, Add, Sub, Mul, Div, Madd, Min, Max, Pow, Less, Greater, Abs, Sqrt, Floor, Fract, Sine, Cosine, Saturate, Math, Vadd, Vsub, Vmul, Vmadd, Vscale, Vnormalize, Vdot, Vlength, Vdistance, Vabs, Vmath, Vec, Splat, Average, Luminance, Mix, Vmix, Vmix3, Vsaturate, Blend, Clamp, MapRange, VmapRange, BrightContrast, Gamma, Invert, HueSat, ToRgb, FromRgb, Blackbody, BlackbodyPlain, Wavelength, ColorRamp, Curves, Ies, FloatCurve, Mapping, RotateEuler, RotateAxis, TransformPoint, TransformDir, TransformNormal, Window, Reflection, Flag, NegateBack, Fresnel, LayerFresnel, LayerFacing, RadialTangent, OrthogonalTangent, NormalMapTangent, OrNormal, NormalMapVector, NormalStrength, Bump, LightFalloff, OrVector, SkyPreetham, SkyNishita, CEmission, CHoldout, CTransparent, CPortal, CDiffuse, CTranslucent, CSheen, CToon, CGlossy, CRefraction, CGlass, CMetallic, CSubsurface, CHair, HairSigma, CHairChiang, CHairHuang, CPrincipled, CVolumeScatter, CVolumeAbsorb, CVolumeCoefficients, CVolumePrincipled, RadialTiling, RadialSegment }
 pub static DEFS: &[FnDef] = &[
     FnDef { name: "n_noise_value", args: &[Ty::F3, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::U, Ty::U, Ty::B], ret: &[("", Ty::F1)] },
     FnDef { name: "n_noise_color", args: &[Ty::F3, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::F1, Ty::U, Ty::U, Ty::B], ret: &[("", Ty::F4)] },
@@ -9922,6 +10959,8 @@ pub static DEFS: &[FnDef] = &[
     FnDef { name: "c_volume_absorb", args: &[Ty::F1, Ty::F3, Ty::F1], ret: &[] },
     FnDef { name: "c_volume_coefficients", args: &[Ty::F1, Ty::F3, Ty::F3, Ty::F3, Ty::U, Ty::F1, Ty::F1], ret: &[] },
     FnDef { name: "c_volume_principled", args: &[Ty::F1, Ty::F3, Ty::F1, Ty::F1, Ty::F3, Ty::F1, Ty::F3, Ty::F1, Ty::F3, Ty::F1], ret: &[] },
+    FnDef { name: "n_radial_tiling", args: &[Ty::U, Ty::F1, Ty::F1, Ty::F2], ret: &[("", Ty::F4)] },
+    FnDef { name: "n_radial_segment", args: &[Ty::F1, Ty::F2], ret: &[("", Ty::F1)] },
 ];
 // One function each, which keeps their buffers out of one common stack frame.
 #[inline(never)]
@@ -10158,6 +11197,10 @@ fn run_c_volume_absorb<const L: usize>(a: &[u32], to: u32, r: &mut [[f32; L]], n
 fn run_c_volume_coefficients<const L: usize>(a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) { let a0 = get::<1, L>(r, a[0]); let a1 = get::<3, L>(r, a[1]); let a2 = get::<3, L>(r, a[2]); let a3 = get::<3, L>(r, a[3]); let a4 = a[4]; let a5 = get::<1, L>(r, a[5]); let a6 = get::<1, L>(r, a[6]); for l in 0..n { c_volume_coefficients(&mut out[l], &hits[l], a0[0][l], Vec3::new(a1[0][l], a1[1][l], a1[2][l]), Vec3::new(a2[0][l], a2[1][l], a2[2][l]), Vec3::new(a3[0][l], a3[1][l], a3[2][l]), a4, a5[0][l], a6[0][l]); } }
 #[inline(never)]
 fn run_c_volume_principled<const L: usize>(a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) { let a0 = get::<1, L>(r, a[0]); let a1 = get::<3, L>(r, a[1]); let a2 = get::<1, L>(r, a[2]); let a3 = get::<1, L>(r, a[3]); let a4 = get::<3, L>(r, a[4]); let a5 = get::<1, L>(r, a[5]); let a6 = get::<3, L>(r, a[6]); let a7 = get::<1, L>(r, a[7]); let a8 = get::<3, L>(r, a[8]); let a9 = get::<1, L>(r, a[9]); for l in 0..n { c_volume_principled(&mut out[l], &hits[l], a0[0][l], Vec3::new(a1[0][l], a1[1][l], a1[2][l]), a2[0][l], a3[0][l], Vec3::new(a4[0][l], a4[1][l], a4[2][l]), a5[0][l], Vec3::new(a6[0][l], a6[1][l], a6[2][l]), a7[0][l], Vec3::new(a8[0][l], a8[1][l], a8[2][l]), a9[0][l]); } }
+#[inline(never)]
+fn run_n_radial_tiling<const L: usize>(a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) { let a0 = a[0]; let a1 = get::<1, L>(r, a[1]); let a2 = get::<1, L>(r, a[2]); let a3 = get::<2, L>(r, a[3]); let mut o = [[0.0f32; L]; 4]; for l in 0..n { let x = n_radial_tiling(a0, a1[0][l], a2[0][l], Vec2::new(a3[0][l], a3[1][l])); o[0][l] = x.x; o[1][l] = x.y; o[2][l] = x.z; o[3][l] = x.w; } put(r, to, &o); }
+#[inline(never)]
+fn run_n_radial_segment<const L: usize>(a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) { let a0 = get::<1, L>(r, a[0]); let a1 = get::<2, L>(r, a[1]); let mut o = [[0.0f32; L]; 1]; for l in 0..n { let x = n_radial_segment(a0[0][l], Vec2::new(a1[0][l], a1[1][l])); o[0][l] = x; } put(r, to, &o); }
 /// Runs one call for lanes 0..n. `a`: a register, or the value itself for integers and flags.
 pub fn run<const L: usize>(f: Fn, a: &[u32], to: u32, r: &mut [[f32; L]], n: usize, ctx: &[f32], hits: &[Hit], out: &mut [Closures]) {
     let n = n.min(L);
@@ -10279,5 +11322,7 @@ pub fn run<const L: usize>(f: Fn, a: &[u32], to: u32, r: &mut [[f32; L]], n: usi
         Fn::CVolumeAbsorb => run_c_volume_absorb::<L>(a, to, r, n, ctx, hits, out),
         Fn::CVolumeCoefficients => run_c_volume_coefficients::<L>(a, to, r, n, ctx, hits, out),
         Fn::CVolumePrincipled => run_c_volume_principled::<L>(a, to, r, n, ctx, hits, out),
+        Fn::RadialTiling => run_n_radial_tiling::<L>(a, to, r, n, ctx, hits, out),
+        Fn::RadialSegment => run_n_radial_segment::<L>(a, to, r, n, ctx, hits, out),
     }
 }

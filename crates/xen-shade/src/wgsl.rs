@@ -9,7 +9,7 @@ macro_rules! library { ($($f:literal)*) => {
     #[doc(hidden)] pub const LIBRARY_FILES: &[&str] = &[$($f),*];
     #[doc(hidden)] pub const LIBRARY: &[&str] = &[$(include_str!(concat!("../wgsl/", $f))),*];
 } }
-library! { "types.wgsl" "tables.wgsl" "math.wgsl" "noise.wgsl" "texture.wgsl" "nodes.wgsl" "sky.wgsl" "bsdf.wgsl" "closure.wgsl" "volume.wgsl" }
+library! { "types.wgsl" "tables.wgsl" "math.wgsl" "noise.wgsl" "texture.wgsl" "nodes.wgsl" "sky.wgsl" "bsdf.wgsl" "closure.wgsl" "volume.wgsl" "tiling.wgsl" }
 
 /// Which function a program runs and where its data, textures, attributes and objects start; hand it to `xen_eval`.
 #[repr(C)]
