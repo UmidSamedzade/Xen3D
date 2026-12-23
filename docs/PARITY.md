@@ -20,7 +20,7 @@ programs and the results agree. (3) Speed never changes results. (4) No GPL sour
 | 8 | GPU | surfaces and baking | the same as the CPU renderer; quick kernel start; 10x bakes | equals the CPU picture |
 | 9 | Simulation | none | rigid bodies and constraints, cloth, soft bodies, particles and forces, smoke, fire and liquid, dynamic paint, ocean | conserved quantities, rest states and statistics (chaotic paths cannot match step by step) |
 | 10 | Sculpt and paint | none | brush strokes as data: sculpt brushes, masks, face sets, dyntopo, voxel and quad remesh, vertex, weight and texture paint, multires | known answers; effect like Blender's brush |
-| 11 | Compositor and video | none | compositor nodes, passes, video files, a simple sequencer | pixels within 1/255 |
+| 11 | Compositor and video | every compositor node but the motion tracking ones, several view layers and scenes in a render, File Output, image sequences, video files through an `ffmpeg` on the machine (PNG in QuickTime without one), a sequencer with image, movie, scene, colour and text strips, effects and blend modes; no sound, masks and strip modifiers in the sequencer, movie files in the compositor or video codecs of its own | compositor nodes, passes, video files, a simple sequencer | pixels within 1/255 |
 | 12 | Files | FBX glTF OBJ PLY STL, reads .blend 5.2 | writes .blend itself; reads 2.8 to 5.x; USD, Alembic, VDB, SVG, DXF, 3MF, CSV; Draco and instancing in glTF | the other program opens it and says the same |
 | 13 | Editor window | a viewer | select, move, pose, key, timeline, outliner, properties, undo, save | driven by scripted input, pictures inspected |
 | 14 | Speed | see BENCHMARKS.md | decimate, weld, unwrap and bake to 10x; start-up under 0.1 s | `tests/speed` |

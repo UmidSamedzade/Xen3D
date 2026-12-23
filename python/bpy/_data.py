@@ -924,7 +924,7 @@ class KeyPoint(Elem):
 with open(os.path.join(os.path.dirname(__file__), '_sockets.json'), 'rb') as _f: _SOCKETS = X.json(_f.read())
 _SOCKET_KIND = {'NodeSocketFloat': 'VALUE', 'NodeSocketInt': 'INT', 'NodeSocketBool': 'BOOLEAN', 'NodeSocketVector': 'VECTOR', 'NodeSocketRotation': 'ROTATION', 'NodeSocketMatrix': 'MATRIX', 'NodeSocketColor': 'RGBA', 'NodeSocketShader': 'SHADER', 'NodeSocketString': 'STRING', 'NodeSocketObject': 'OBJECT', 'NodeSocketImage': 'IMAGE', 'NodeSocketGeometry': 'GEOMETRY', 'NodeSocketCollection': 'COLLECTION', 'NodeSocketMaterial': 'MATERIAL', 'NodeSocketMenu': 'MENU', 'NodeSocketBundle': 'BUNDLE', 'NodeSocketClosure': 'CLOSURE'}
 _KIND_SOCKET = {v: k for k, v in _SOCKET_KIND.items()}
-_SOCKET_DEFAULT = {'VALUE': 0.0, 'INT': 0, 'BOOLEAN': False, 'VECTOR': (0.0, 0.0, 0.0), 'ROTATION': (0.0, 0.0, 0.0), 'RGBA': (0.0, 0.0, 0.0, 1.0), 'STRING': '', 'MENU': ''}
+_SOCKET_DEFAULT = {'INT_VECTOR': (0, 0, 0), 'VALUE': 0.0, 'INT': 0, 'BOOLEAN': False, 'VECTOR': (0.0, 0.0, 0.0), 'ROTATION': (0.0, 0.0, 0.0), 'RGBA': (0.0, 0.0, 0.0, 1.0), 'STRING': '', 'MENU': ''}
 
 
 def node_tree(o): return sub(cls('ShaderNodeTree'), o, (), _holder=o)
@@ -982,6 +982,7 @@ class Nodes(bpy_prop_collection):
         try: n = X.node_new(self._t, type)
         except X.Error as e: raise RuntimeError(f'Error: Node type {type} undefined: {e}') from None
         w = self[n]
+        if self._t.type == 'COMPOSITING' and (k := {'ShaderNodeTexNoise': 'noise_dimensions', 'ShaderNodeTexWhiteNoise': 'noise_dimensions', 'ShaderNodeTexVoronoi': 'voronoi_dimensions'}.get(type)): setattr(w, k, '2D')
         if type in ('NodeGroupInput', 'NodeGroupOutput'): X.node_sync_group(self._t, n)
         return w
     def remove(self, node): n = node.name; X.node_remove(self._t, n); forget(self._t, ('node', n)); forget(self._t, ('in', n)); forget(self._t, ('out', n))
@@ -1093,7 +1094,7 @@ class Sockets(bpy_prop_collection):
     def __init__(self, node, out): self._n, self._out = node, out; self._what = 'NodeOutputs' if out else 'NodeInputs'
     def _list(self): return X.node_sockets(self._n._tree, self._n.name, self._out)
     def _names(self): return [s[0] for s in self._list()]
-    def _wrap(self, i, kind): c = _KIND_SOCKET.get(kind, 'NodeSocketVirtual'); return sub(cls(c), self._n._tree, ('out' if self._out else 'in', self._n.name, i), _node=self._n, _index=i, _isout=self._out)
+    def _wrap(self, i, kind): c = _KIND_SOCKET.get(kind, 'NodeSocketVirtual'); c = 'NodeSocketIntVector2D' if kind == 'INT_VECTOR' and self._n.bl_idname == 'CompositorNodeBlankImage' else c; return sub(cls(c), self._n._tree, ('out' if self._out else 'in', self._n.name, i), _node=self._n, _index=i, _isout=self._out)
     def _items(self): return [self._wrap(i, s[2]) for i, s in enumerate(self._list())]
     def _at(self, i):
         l = self._list()
@@ -1137,6 +1138,7 @@ class NodeSocket:
             if isinstance(v, X.Handle): return wrap(self._doc, v.h)
             if v is None: v = _SOCKET_DEFAULT.get(k)
             if k in ('VECTOR', 'ROTATION') and isinstance(v, tuple): return X.owned('Vector' if k == 'VECTOR' and len(v) == 3 else 'Array', self, 'default_value', v)
+            if k == 'INT_VECTOR' and isinstance(v, tuple): v = tuple(int(x) for x in v)
             if isinstance(v, tuple): return X.owned('Array', self, 'default_value', v)
             return float(v) if k == 'VALUE' else int(v) if k == 'INT' else bool(v) if k == 'BOOLEAN' else v
         return bpy_struct.__getattr__(self, n)
@@ -1146,9 +1148,9 @@ class NodeSocket:
         if k in ('VALUE', 'INT', 'BOOLEAN'):
             if isinstance(v, str) or hasattr(v, '__len__'): raise bad('a number')
             v = float(v) if k == 'VALUE' else int(v) if k == 'INT' else bool(v)
-        elif k in ('RGBA', 'VECTOR', 'ROTATION'):
+        elif k in ('RGBA', 'VECTOR', 'ROTATION', 'INT_VECTOR'):
             if not hasattr(v, '__iter__'): raise bad(f'a sequence of {4 if k == "RGBA" else 3} numbers')
-            v = [float(x) for x in v]; old = self._get('default_value'); n = len(old) if isinstance(old, tuple) else 4 if k == 'RGBA' else 3
+            v = [float(x) for x in v]; old = self._get('default_value'); n = len(old) if hasattr(old, '__len__') else 4 if k == 'RGBA' else 3
             if len(v) != n: raise ValueError(f'bpy_struct: item.attr = val: sequences of dimension 0 should contain {n} items, not {len(v)}')
         elif k in ('STRING', 'MENU'):
             if not isinstance(v, str): raise bad('a string')
@@ -1180,7 +1182,8 @@ class Links(bpy_prop_collection):
     def _extend(self, a, b):
         """Linking to the empty last socket of a group input or output adds one to the interface."""
         new, other = (b, a) if b._get('type') == 'CUSTOM' else (a, b); node = new._node
-        if node.bl_idname == 'GeometryNodeCaptureAttribute': node.capture_items.new({'VALUE': 'FLOAT'}.get(other.type, other.type), other.name); s = node.inputs[-1]
+        if node.bl_idname == 'CompositorNodeOutputFile': node.file_output_items.new({'VALUE': 'FLOAT'}.get(other.type, other.type), other.name); s = node.inputs[-2]
+        elif node.bl_idname == 'GeometryNodeCaptureAttribute': node.capture_items.new({'VALUE': 'FLOAT'}.get(other.type, other.type), other.name); s = node.inputs[-1]
         else: self._t.interface.new_socket(other.name, in_out='INPUT' if new._isout else 'OUTPUT', socket_type=type(other).__name__); s = (node.outputs if new._isout else node.inputs)[-2]
         return (a, s) if new is b else (s, b)
     def remove(self, l): X.link_remove(self._t, *l._k)
@@ -1215,7 +1218,7 @@ class NodeTreeInterface:
             if n.bl_idname in ('NodeGroupInput', 'NodeGroupOutput'): X.node_sync_group(self._t, n.name)
         for t in _all_trees(self._t._doc):
             for n in t.nodes:
-                if n.bl_idname in ('ShaderNodeGroup', 'GeometryNodeGroup') and n.node_tree == self._t: X.node_sync_group(t, n.name)
+                if n.bl_idname in ('ShaderNodeGroup', 'GeometryNodeGroup', 'CompositorNodeGroup') and n.node_tree == self._t: X.node_sync_group(t, n.name)
 
 
 def _all_trees(doc):
@@ -1973,5 +1976,5 @@ class TextLine: body = property(lambda self: self._body)
 
 
 # ---- animation data (the rest is in _anim.py) ----
-from . import _anim, _scene, _blenddata, _sim  # noqa: E402  (they register their own types)
+from . import _anim, _comp, _scene, _blenddata, _sim  # noqa: E402  (they register their own types)
 DEPSGRAPH = _scene.depsgraph

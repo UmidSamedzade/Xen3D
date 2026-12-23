@@ -1,15 +1,15 @@
-"""Dumps which sockets of each shader / geometry node are available for every combination of the settings that change it.
+"""Dumps which sockets of each shader / geometry / compositor node are available for every combination of the settings that change it.
 Run: blender -b --factory-startup --python python/dev/dump_sockets.py -- python/bpy/_sockets.json"""
-import bpy, itertools, json, sys
+import ast, bpy, itertools, json, sys
 out = sys.argv[sys.argv.index('--') + 1]
-m = bpy.data.materials.new('m'); trees = [m.node_tree, bpy.data.node_groups.new('g', 'GeometryNodeTree')]
+m = bpy.data.materials.new('m'); trees = [m.node_tree, bpy.data.node_groups.new('g', 'GeometryNodeTree'), bpy.data.node_groups.new('c', 'CompositorNodeTree')]
 base = {p.identifier for p in bpy.types.Node.bl_rna.properties}
 def put(n, k, v):
     try: setattr(n, k, v); return True
     except Exception: return False
 def mask(n): return [''.join('01'[s.enabled] for s in n.inputs), ''.join('01'[s.enabled] for s in n.outputs)]
 r = {}
-for t, prefixes in zip(trees, (('ShaderNode',), ('GeometryNode', 'FunctionNode', 'ShaderNodeMath', 'ShaderNodeVectorMath', 'ShaderNodeMix', 'ShaderNodeMapRange', 'ShaderNodeTex'))):
+for t, prefixes in zip(trees, (('ShaderNode',), ('GeometryNode', 'FunctionNode', 'ShaderNodeMath', 'ShaderNodeVectorMath', 'ShaderNodeMix', 'ShaderNodeMapRange', 'ShaderNodeTex'), ('CompositorNode',))):
     for name in sorted(dir(bpy.types)):
         if not name.startswith(prefixes) or name in r: continue
         try: n = t.nodes.new(name)
@@ -46,4 +46,17 @@ for t, prefixes in zip(trees, (('ShaderNode',), ('GeometryNode', 'FunctionNode',
                 table['|'.join(map(str, combo))] = mask(n)
             r[name] = {'keys': list(keys), 'masks': table}
         t.nodes.remove(n)
+def menus(n):
+    """The names a menu input takes: Blender only tells when it is given a wrong one."""
+    d = {}
+    for s in n.inputs:
+        if s.type != 'MENU': continue
+        try: s.default_value = '?'
+        except TypeError as e: d[s.identifier] = list(ast.literal_eval(str(e).partition('not found in ')[2]))
+    return d
+for name in sorted(dir(bpy.types)):
+    if name.startswith('CompositorNode'):
+        try: n = trees[2].nodes.new(name)
+        except Exception: continue
+        if d := menus(n): r['menus:' + name] = d
 json.dump(r, open(out, 'w', newline='\n'), separators=(',', ':'), sort_keys=True); print('SOCKETS', len(r))

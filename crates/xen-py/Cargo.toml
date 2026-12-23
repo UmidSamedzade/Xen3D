@@ -14,6 +14,7 @@ sim = ["dep:xen-sim", "xen-eval/sim"]
 
 [dependencies]
 xen-core.workspace = true
+xen-comp = { path = "../xen-comp" }
 pyo3.workspace = true
 numpy.workspace = true
 glam.workspace = true

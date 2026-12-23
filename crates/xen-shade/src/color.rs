@@ -86,6 +86,9 @@ fn filmic_log() -> &'static Lattice {
 }
 fn filmic(c: Vec3) -> Vec3 { filmic_log().get(log(c)).clamp(Vec3::ZERO, Vec3::ONE) }
 
+/// Linear Rec.709 to the space "AgX Log", in which AgX's looks work.
+pub fn agx_log(c: Vec3) -> Vec3 { log(E_TO_LOG * unlog(agx_gamut().get(log(TO_E * c)))) }
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Transform { Raw, Standard, AgX, Filmic, FilmicLog, Khronos }
 #[derive(Clone, Debug, PartialEq)]
