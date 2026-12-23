@@ -1417,7 +1417,7 @@ class Image:
     @property
     def channels(self): self._load_quiet(); return 4 if self._get('has_data') else 0
     @property
-    def depth(self): f = self.is_float; return (self._get('channels') if self.source == 'FILE' else 4) * (32 if f else 8)  # the file's own planes
+    def depth(self): f = self.is_float; return self._get('channels') * (32 if f else 8)  # the file's own planes
     @property
     def is_dirty(self): return bool(self.__dict__.get('_dirty'))
     @property

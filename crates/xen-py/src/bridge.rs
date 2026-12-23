@@ -138,12 +138,12 @@ fn with_node<T>(t: &Bound<'_, Struct>, node: &str, f: impl FnOnce(&mut Node, &mu
 // ---- images ----
 fn image_id(h: i64) -> PyResult<Id<Image>> { match data_ref(h)? { DataRef::Image(i) => Ok(i), _ => Err(PyTypeError::new_err("expected an image")) } }
 fn gone() -> PyErr { PyReferenceError::new_err("the image has been removed") }
-fn image<T>(d: &Bound<'_, Doc>, h: i64, f: impl FnOnce(&mut Image) -> PyResult<T>) -> PyResult<T> { f(d.get().write().doc.images.get_mut(image_id(h)?).ok_or_else(gone)?) }
+pub fn image<T>(d: &Bound<'_, Doc>, h: i64, f: impl FnOnce(&mut Image) -> PyResult<T>) -> PyResult<T> { f(d.get().write().doc.images.get_mut(image_id(h)?).ok_or_else(gone)?) }
 /// A loaded copy to work on without the lock (pixels are shared).
 fn image_copy(d: &Bound<'_, Doc>, h: i64) -> PyResult<Image> { image_load(d, h)?; d.get().read().doc.images.get(image_id(h)?).cloned().ok_or_else(gone) }
 fn to_bytes(v: &[f32]) -> Pixels { Pixels::U8(Arc::new(v.par_iter().with_min_len(1 << 16).map(|x| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect())) }
 /// Reads the file; returns the colour space it names, None when the pixels were there already.
-#[pyfunction] fn image_load(d: &Bound<'_, Doc>, h: i64) -> PyResult<Option<String>> {
+#[pyfunction] pub fn image_load(d: &Bound<'_, Doc>, h: i64) -> PyResult<Option<String>> {
     let i = image_id(h)?;
     let (im, path) = { let st = d.get().read(); let im = st.doc.images.get(i).ok_or_else(gone)?; if im.pixels.is_some() { return Ok(None); } (im.clone(), st.doc.abspath(&im.filepath)) };
     let new = d.py().detach(|| match &im.packed {

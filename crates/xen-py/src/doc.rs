@@ -516,7 +516,7 @@ impl Doc {
             _ => return Err(PyValueError::new_err(format!("cannot create a datablock of kind {kind}"))),
         }))
     }
-    fn create_image(&self, name: &str, width: u32, height: u32, color: [f32; 4], float: bool) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, width, height, color, float); if float { m.colorspace = "Linear Rec.709".into(); } handle(DataRef::Image(d.images.insert(m))) }
+    fn create_image(&self, name: &str, width: u32, height: u32, color: [f32; 4], float: bool) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, width, height, color, float); if color[3] == 1.0 { m.file_channels = 3; } if float { m.colorspace = "Linear Rec.709".into(); } handle(DataRef::Image(d.images.insert(m))) }
     /// An image that will be read from `path` when first needed.
     fn image_from_file(&self, name: &str, path: &str) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, 0, 0, [0.0; 4], false); m.source = "FILE".into(); m.filepath = path.into(); m.pixels = None; handle(DataRef::Image(d.images.insert(m))) }
     fn copy(&self, h: i64) -> PyResult<i64> {

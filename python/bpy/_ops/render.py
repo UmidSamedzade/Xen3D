@@ -96,14 +96,10 @@ def _bake(type='COMBINED', pass_filter=None, save_mode='INTERNAL', target='IMAGE
 def _bake_into(o, type, sources, img, slots, uv_layer, clear):
     """One image; `slots`: only the faces of these material slots."""
     from .bake_targets import only_faces
-    S.touch(); w, h = img.size; data = img.colorspace_settings.is_data or img.is_float; doc = S.doc
+    S.touch(); doc = S.doc
     if slots is not None:
         idx = np.empty(len(o.data.polygons), 'i4'); o.data.polygons.foreach_get('material_index', idx); keep = np.isin(np.clip(idx, 0, max(len(o.material_slots) - 1, 0)), sorted(slots))
         if not keep.any(): return
         doc = only_faces(o, keep, uv_layer)
-    lin = None if clear else np.array(img.pixels[:], 'f4')
-    if lin is not None and not data: from .._data import _to_linear; lin = _to_linear(lin)
-    px, _covered, (texels, covered, missed, over) = X.bake(doc, type, o._h, sources, w, h, lin, uv_layer); px = px.ravel()
-    if not data: from .._data import _to_srgb; px = _to_srgb(px)
-    img.pixels.foreach_set(px)
+    texels, *_ = X.bake_image(S.doc, doc, type, o._h, sources, img._h, clear, uv_layer); img.__dict__['_dirty'] = True
     if texels == 0: raise RuntimeError(f'Error: nothing was baked: the UV map of "{o.name}" covers no texel')
