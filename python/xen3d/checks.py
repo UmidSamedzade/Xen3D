@@ -1,6 +1,6 @@
 """Lint. `check(mesh)` and `check(scene)` return a `Report`: truthy when clean, and printing as plain sentences."""
 from __future__ import annotations
-import itertools, json
+import json
 from typing import Any
 from _xen3d_lazy import np
 import _xen3d as X
@@ -8,7 +8,7 @@ from . import mesh as _m
 
 
 class Report(dict):
-    """The numbers as a dict; `problems` lists what is wrong, worst first; `warnings` what is worth a look but may be meant, such as sliver triangles."""
+    """The numbers as a dict; `problems` lists what is wrong, worst first; `warnings` what is worth a look but may be meant, such as sliver triangles or a solid inside another."""
     @property
     def problems(self) -> list[str]: return self['problems']
     @property
@@ -17,39 +17,57 @@ class Report(dict):
     def __str__(self) -> str: return '\n'.join([*(self['problems'] or ['clean']), *('warning: ' + w for w in self.warnings)])
 
 
-def check(what: Any, *, closed: bool = False, uv: bool = True, clearance: float | None = None, split: bool | None = None) -> Report:
-    """Checks a mesh (open and non-manifold edges, inverted or crossing faces, duplicates, loose parts, UV map) or a whole scene
-    (each mesh, plus materials, scales, names, parts below ground and, with `clearance` in metres, parts that touch or come nearer).
-    `closed` makes open edges a problem; `uv=False` looks at the shape only (a cut mesh wants new UVs first). Sliver triangles are counted (`thinnest_angle`, `thin_tris`, `sliver_tris`) and are warnings, not problems.
+def check(what: Any, *, closed: bool = False, uv: bool | None = None, clearance: float | None = None, split: bool | None = None) -> Report:
+    """Checks a mesh (open and non-manifold edges, inverted, crossing or folded faces, overlapping pieces, normals that point into the surface, duplicates, loose parts)
+    or a whole scene (each mesh, plus materials, scales, names and, with `clearance` in metres, parts that touch or come nearer).
+    `closed` makes open edges a problem. UV maps are looked at where a picture in the material uses them; `uv=True` judges every map as one for a texture of its own
+    (overlap, corners outside the square, uneven density), as after `uv.smart` or before a bake; `uv=False` looks at none. Sliver triangles are counted (`thinnest_angle`, `thin_tris`, `sliver_tris`) and are warnings, not problems.
     Game formats store a vertex once for each normal, so solids look open at hard edges; `split` counts vertices in one place as one. Scenes that
     `Scene.open` or `io.load` read from such a file know that by themselves; say it for a mesh from `io.read_mesh`."""
-    if isinstance(what, X.MeshData): return _mesh(what, closed, uv, bool(split))
+    if isinstance(what, X.MeshData): return _mesh(what, closed, bool(uv), bool(split))
     return _scene(what, closed, clearance, uv, getattr(what, 'split', False) if split is None else split)
-def _mesh(m, closed, uvs=True, split=False):
+def _mesh(m, closed, uvs=False, split=False, pictures=False):
+    "`uvs`: judge the map as one for a texture of its own; `pictures`: a picture in the material uses it."
     r = Report(json.loads(X.lint(m, split)))
-    if closed and r['open_edges'] and not any('open' in p for p in r['problems']): r['problems'].append(f"{r['open_edges']} open edges, but the mesh should be closed")
-    if not closed: r['problems'] = [p for p in r['problems'] if not (r['open_edges'] and p.startswith(f"{r['open_edges']} open"))]
-    if uvs and X.mesh_uvs(m)[0] and r['faces']:
+    if not closed: r['problems'] = [p for p in r['problems'] if not p.endswith('the mesh is not a closed solid')]
+    if not r['faces'] and not r['edges'] and not r['problems']: r['problems'].append('the mesh is empty, it has no faces')
+    if (uvs or pictures) and r['faces']:
+        if not X.mesh_uvs(m)[0]: r['problems'].append(('a picture in its material needs a UV map' if pictures else 'UVs were asked for') + ', but the mesh has no UV map; unwrap it, as with xen3d.uv.smart'); return r
         from . import uv
-        s = uv.stats(m); r['uv'] = s
-        if s['collapsed_faces']: r['problems'].append(f"{s['collapsed_faces']} faces have no usable area in the UV map")
-        if s['overlap'] > 0.001: r['problems'].append(f"{s['overlap'] * 100:.1f}% of the UV map is used twice")
-        if s['out_of_bounds']: r['problems'].append(f"{s['out_of_bounds']} UV corners lie outside the unit square")
-        if s['texel_density_min'] > 0 and s['texel_density_max'] / s['texel_density_min'] > 4: r['problems'].append(f"texel density differs by a factor of {s['texel_density_max'] / s['texel_density_min']:.1f} between UV islands")
+        s = uv.stats(m); r['uv'] = s; p, w = X.uv_verdict(s['collapsed_faces'], s['overlap'], s['out_of_bounds'], [s['texel_density_min'], s['texel_density_max']], bool(uvs)); r['problems'] += p; r['warnings'] += w
     return r
 def gap(a: _m.Mesh, b: _m.Mesh) -> dict[str, Any] | None:
     """Smallest distance between two meshes, where it is, and how deep one enters the other (closed meshes). None if either is empty."""
     i = np.eye(4).tolist(); g = X.clearance(a, i, b, i); return None if g is None else dict(zip(('distance', 'point_a', 'point_b', 'face_a', 'face_b', 'penetration'), g))
-def _scene(s, closed, clearance, uvs=True, split=False):
+def _mm(v): "Metres as millimetres with 3 digits that count."; return f'{_num(v * 1000)} mm'
+def _num(v):
+    "3 digits that count, never 1e-05, and no fewer than the whole part has."
+    if not v: return '0'
+    import math
+    return f'{v:.{max(2 - math.floor(math.log10(abs(v))), 0)}f}' if abs(v) < 1e5 else f'{v:.0f}'
+def _met(j, touch=0.0):
+    "How two parts meet, in words; `j` is a joint of `_joints`."
+    if j['enclosed']: return f"{j['enclosed']} lies wholly inside {j['b'] if j['enclosed'] == j['a'] else j['a']}, {_mm(j['depth'])} below its surface"
+    if j['depth'] > 0: return f"{_mm(j['depth'])} deep" + (' and out again' if j['through'] else '')
+    if j['crossing']: return 'crossing' + (' and out again' if j['through'] else '')
+    return 'touching' if j['distance'] <= touch * .01 else f"touching, {_mm(j['distance'])} apart"
+def _joints(world, closed, touch):
+    "Every pair of the meshes no further apart than `touch`, and the pieces that nothing holds."
+    n = list(world); r = json.loads(X.assembly([world[k] for k in n], [bool(closed[k]) for k in n], float(touch))); l = []
+    for j in r['joints']: l.append({'a': n[j['a']], 'b': n[j['b']], 'through': any(j['through']), 'depth': j['depth'], 'distance': j['distance'], 'crossing': j['crossing'], 'enclosed': None if j['enclosed'] is None else n[j['enclosed']], 'at': [(x + y) / 2 for x, y in zip(j['point_a'], j['point_b'])], **{k: j[k] for k in ('point_a', 'point_b', 'face_a', 'face_b')}})
+    return l, [{'pieces': [(n[p], i) for p, i in g['pieces']], 'distance': g['distance'], 'to': n[g['to'][0]]} for g in r['loose']], dict(zip(n, r['pieces']))
+def _scene(s, closed, clearance, uvs=None, split=False):
     pr, warn, objs, world, bare = [], [], {}, {}, []
     for n, o in s.objects.items():
         if o.type != 'MESH': continue
-        r = _mesh(s.mesh(o), closed, uvs, split); objs[n] = r; pr += [f"{n}: {p}" for p in r['problems']]; warn += [f"{n}: {w}" for w in r['warnings']]; k = [round(x, 5) for x in o.scale]
+        m = s.mesh(o); r = _mesh(m, closed, uvs, split, uvs is not False and X.pictures_by_uv(s.doc, o._h, m)); objs[n] = r; k = [round(x, 5) for x in o.scale]
+        if o.hide_render: r['problems'] = [p for p in r['problems'] if not p.startswith('the mesh is empty')]
+        pr += [f"{n}: {p}" for p in r['problems']]; warn += [f"{n}: {w}" for w in r['warnings']]
         if any(abs(x - 1) > 1e-4 for x in k): pr.append(f'{n}: its scale is {tuple(k)}; apply it')
         slots = [m.material for m in o.material_slots]
         if not slots: bare.append(n)
         elif None in slots: pr.append(f'{n}: has an empty material slot')
-        if (top := max(_m.facts(s.mesh(o))['material_slots'], default=0)) >= max(len(slots), 1): pr.append(f'{n}: faces use material slot {top}, but it has {len(slots)}')
+        if (top := max(_m.facts(m)['material_slots'], default=0)) >= max(len(slots), 1): pr.append(f'{n}: faces use material slot {top}, but it has {len(slots)}')
         for i in (i for m in slots if m and m.node_tree for i in (x.image for x in m.node_tree.nodes if x.type == 'TEX_IMAGE') if i is not None):
             import os
             if i.source == 'FILE' and not i.packed_file and not os.path.isfile(i.filepath_from_user() if hasattr(i, 'filepath_from_user') else i.filepath): pr.append(f"{n}: picture '{i.name}' is missing: {i.filepath}")
@@ -57,59 +75,55 @@ def _scene(s, closed, clearance, uvs=True, split=False):
     if bare: warn.append(f"{len(bare)} object{'s have' if len(bare) > 1 else ' has'} no material: {', '.join(bare[:4])}{' ...' if len(bare) > 4 else ''}")
     gaps = []
     if clearance is not None:
-        box = {n: _m.facts(m) for n, m in world.items()}
-        for a, b in itertools.combinations(world, 2):
-            p, q = box[a], box[b]
-            if p['min'] is None or q['min'] is None or any(p['min'][i] > q['max'][i] + clearance or q['min'][i] > p['max'][i] + clearance for i in range(3)): continue
-            g = gap(world[a], world[b])
-            if g and g['distance'] < clearance: gaps.append({'a': a, 'b': b, **g}); pr.append(f"{a} and {b} " + (f"cross, {g['penetration'] * 1000:.2f} mm deep" if g['distance'] == 0 else f"are {g['distance'] * 1000:.2f} mm apart"))
+        world = {n: m for n, m in world.items() if objs[n]['faces']}
+        for j in _joints(world, {n: objs[n]['closed'] for n in world}, clearance)[0]:
+            if j['distance'] >= clearance and not j['enclosed']: continue
+            gaps.append({**j, 'penetration': j['depth']}); pr.append(_met(j) if j['enclosed'] else f"{j['a']} and {j['b']} " + (f"cross, {_met(j)}" if j['depth'] > 0 else 'cross' if j['crossing'] else 'touch' if j['distance'] <= clearance * .01 else f"are {_mm(j['distance'])} apart"))
     if not any(o.type == 'CAMERA' for o in s.objects.values()): camera = False
     else: camera = s.settings.camera is not None
     return Report(problems=pr, warnings=warn, objects=objs, gaps=gaps, has_camera=camera)
 
 
+def _same(l):
+    "Lines 'part: words' that say the same of several parts made one; places may differ, the first is told."
+    import re
+    g = {}
+    for t in l: n, c, w = t.partition(': '); g.setdefault(re.sub(r'-?\d[\d.e-]*', '#', w) if c else t, []).append(t)
+    return [k[0] if len(k) == 1 else f"{', '.join(t.partition(': ')[0] for t in k[:3])}{f' and {len(k) - 3} more' if len(k) > 3 else ''}: {'each, as the first: ' if len(set(t.partition(': ')[2] for t in k)) > 1 else 'each: '}{k[0].partition(': ')[2]}" for k in g.values()]
 class Sizes(Report):
     """What `Scene.report` returns; prints as a table."""
     def __str__(self) -> str:
-        f = lambda v: ' x '.join(f'{x:.4f}' for x in v); w = max([len(n) for n in self['parts']] + [4]); t = self['tris']; lim = self['max_tris']
-        l = [f"{len(self['parts'])} parts, {t} triangles{f' (limit {lim})' if lim else ''}, {f(self['size'])} m, x {self['min'][0]:.4f}..{self['max'][0]:.4f}  y {self['min'][1]:.4f}..{self['max'][1]:.4f}  z {self['min'][2]:.4f}..{self['max'][2]:.4f}"]
-        for n, p in self['parts'].items(): l.append(f"  {n:{w}}  {p['tris']:6d} tris  {f(p['size'])}  z {p['min'][2]:.4f}..{p['max'][2]:.4f}  {'; '.join(p['problems']) or 'ok'}")
-        if self['joints']: l.append('joints: ' + ', '.join(f"{j['a']} - {j['b']} " + (f"{j['depth'] * 1000:.1f} mm deep" if j['depth'] > 0 else 'crossing' if j['through'] else 'touching') + (' and out again' if j['through'] else '') for j in self['joints']))
-        l += ['problem: ' + p for p in self['problems']] + ['warning: ' + p for p in self.warnings]; return '\n'.join(l)
+        f = lambda v: ' x '.join(map(_num, v)); t = self['tris']; lim = self['max_tris']
+        l = [f"{len(self['parts'])} parts, {t} triangles{f' (limit {lim})' if lim else ''}, {f(self['size'])} m, " + '  '.join(f"{c} {_num(a)}..{_num(b)}" for c, a, b in zip('xyz', self['min'], self['max']))]
+        show = list(self['parts'].items()); rest = []
+        if len(show) > 40: big = sorted(show, key=lambda x: (not x[1]['problems'], -float(np.linalg.norm(x[1]['size']))))[:30]; keep = {n for n, _ in big}; rest = [n for n, _ in show if n not in keep]; show = [x for x in show if x[0] in keep]
+        w = max([len(n) for n, _ in show] + [4])
+        for n, p in show: l.append(f"  {n:{w}}  {p['tris']:6d} tris  {f(p['size'])}  z {_num(p['min'][2])}..{_num(p['max'][2])}  {'see below' if p['problems'] else 'ok'}")
+        if rest: bad = sum(bool(self['parts'][n]['problems']) for n in rest); l.append(f"  and {len(rest)} smaller parts, {sum(self['parts'][n]['tris'] for n in rest)} tris, {f'{bad} with problems' if bad else 'all ok'}")
+        if self['joints']: l.append('joints: ' + ', '.join(_met(j, self['touch']) if j['enclosed'] else f"{j['a']} - {j['b']} {_met(j, self['touch'])}" for j in self['joints'][:60]) + (f" and {len(self['joints']) - 60} more" if len(self['joints']) > 60 else ''))
+        for k, m in (('problem', self['problems']), ('warning', self.warnings)):
+            m = _same(m); l += [f'{k}: {p}' for p in m[:20]] + ([f'{k}: and {len(m) - 20} more, in .{k}s'] if len(m) > 20 else [])
+        return '\n'.join(l)
 
 
 def report(s: Any, max_tris: int | None = None, *, closed: bool = True, touch: float = 1e-4) -> Sizes:
     """See `Scene.report`."""
-    s.doc.update(); parts, world, warn, pr = {}, {}, [], []; split = getattr(s, 'split', False)
+    s.doc.update(); parts, world, warn, pr, empty = {}, {}, [], [], []; split = getattr(s, 'split', False)
     for n, o in s.objects.items():
         if o.type != 'MESH' or o.hide_render: continue
-        m = s.mesh(o, world=True); f = _m.facts(m)
-        if not f['faces']: continue
-        r = _mesh(m, closed, False, split); world[n] = m; parts[n] = {'tris': f['tris'], 'size': f['size'], 'min': f['min'], 'max': f['max'], 'volume': f['volume'], 'islands': r['islands'], 'closed': r['closed'], 'problems': r['problems'], 'warnings': r['warnings']}; pr += [f'{n}: {p}' for p in r['problems']]; warn += [f'{n}: {w}' for w in r['warnings']]
-    if not parts: from . import Error; raise Error('there is nothing to report on: no visible mesh has faces')
-    lo, hi = np.min([p['min'] for p in parts.values()], 0), np.max([p['max'] for p in parts.values()], 0); names = list(parts); group = {n: n for n in names}; joints, near, rough = [], {}, set()
-    welded = {}
-    def whole(n):  # as one skin, also where the file doubled its vertices
-        if not split: return world[n]
-        if n not in welded: welded[n] = _m.weld(world[n], max(max(parts[n]['size']) * 1e-8, 1e-12))
-        return welded[n]
-    def root(n):
-        while group[n] != n: n = group[n]
-        return n
-    for a, b in itertools.combinations(names, 2):
-        p, q = parts[a], parts[b]; far = max(max(p['min'][i] - q['max'][i], q['min'][i] - p['max'][i]) for i in range(3))
-        if far > touch: near[a, b] = far; rough.add((a, b)); continue
-        g = gap(world[a], world[b])
-        if g is None: continue
-        if g['distance'] > touch: near[a, b] = g['distance']; continue
-        # The smaller part of the two is what goes in; a rung that is split by a leg comes out of it again.
-        thin, body = (a, b) if np.linalg.norm(p['size']) * abs(p['volume']) <= np.linalg.norm(q['size']) * abs(q['volume']) else (b, a)
-        joints.append({'a': a, 'b': b, 'through': bool(g['distance'] == 0 and parts[body]['closed'] and X.outside_pieces(whole(thin), whole(body)) > max(parts[thin]['islands'], 1)), 'depth': g['penetration'], 'at': [(x + y) / 2 for x, y in zip(g['point_a'], g['point_b'])]}); group[root(a)] = root(b)
-    sets = {}
-    for n in names: sets.setdefault(root(n), []).append(n)
-    loose = sorted(sets.values(), key=lambda l: -sum(abs(parts[n]['volume']) for n in l))[1:]
-    for l in loose:
-        d, a, b = min((v, *k) for k, v in near.items() if (k[0] in l) != (k[1] in l)); warn.append(f"{', '.join(l[:4])}{' ...' if len(l) > 4 else ''} float{'s' if len(l) == 1 else ''} free: {'about ' if (a, b) in rough else ''}{d * 1000:.1f} mm from {b if a in l else a}")
+        m = s.mesh(o, world=True); f = _m.facts(m); r = _mesh(m, closed, False, split, X.pictures_by_uv(s.doc, o._h, m)); pr += [f'{n}: {p}' for p in r['problems']]; warn += [f'{n}: {w}' for w in r['warnings']]
+        if not f['faces']: empty.append(n); continue
+        world[n] = m; parts[n] = {'tris': f['tris'], 'size': f['size'], 'min': f['min'], 'max': f['max'], 'volume': f['volume'], 'islands': r['islands'], 'closed': r['closed'], 'problems': r['problems'], 'warnings': r['warnings']}
+    if not parts: from . import Error; raise Error('there is nothing to report on: no visible mesh has faces' + (f"; empty: {', '.join(empty[:8])}" if empty else ''))
+    lo, hi = np.min([p['min'] for p in parts.values()], 0), np.max([p['max'] for p in parts.values()], 0)
+    joints, loose, count = _joints(world, {n: p['closed'] for n, p in parts.items()}, touch); floating = []
+    for g in loose:
+        k = {}
+        for n, _ in g['pieces']: k[n] = k.get(n, 0) + 1
+        whole = [n for n in k if k[n] == count[n]]; some = [n for n in k if n not in whole]; names = whole + [f"{k[n]} of the {count[n]} pieces of {n}" for n in some]; one = len(names) == 1 and (whole or k[some[0]] == 1)
+        if whole: floating.append(whole)
+        warn.append(f"{', '.join(names[:4])}{' ...' if len(names) > 4 else ''} float{'s' if one else ''} free: {_mm(g['distance'])} from {'the rest of it' if g['to'] in k else g['to']}")
+    if empty: parts.update({n: {'tris': 0, 'size': [0.0] * 3, 'min': [0.0] * 3, 'max': [0.0] * 3, 'volume': 0.0, 'islands': 0, 'closed': False, 'problems': [p.partition(': ')[2] for p in pr if p.startswith(n + ': ')], 'warnings': []} for n in empty})
     t = sum(p['tris'] for p in parts.values())
     if max_tris and t > max_tris: pr.insert(0, f"{t} triangles are {t - max_tris} over the limit of {max_tris}; most are in {', '.join(sorted(parts, key=lambda n: -parts[n]['tris'])[:3])}")
-    return Sizes(problems=pr, warnings=warn, parts=parts, tris=t, max_tris=max_tris, size=(hi - lo).tolist(), min=lo.tolist(), max=hi.tolist(), joints=joints, floating=loose)
+    return Sizes(problems=pr, warnings=warn, parts=parts, tris=t, max_tris=max_tris, size=(hi - lo).tolist(), min=lo.tolist(), max=hi.tolist(), joints=joints, floating=floating, touch=touch)
