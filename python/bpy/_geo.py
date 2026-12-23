@@ -112,6 +112,7 @@ def _checked(self, v):
     if self.type == 'MENU' and isinstance(v, str) and v:
         m = _menu(self._node.bl_idname, self.identifier) or (X.interface_menu(wrap(self._doc, self._h), self.identifier) if self._node.bl_idname == 'NodeGroupInput' else X.socket_menu(self._node._tree, self._node.name, self.identifier))
         if v not in m: raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in ({", ".join(map(repr, m))})')
+    if self.type == 'FONT' and self._node.bl_idname.startswith('Compositor'): from ._comp import font_path; return self._set('default_value', font_path(v, 'NodeSocketFont.default_value'))
     if self.type == 'INT_VECTOR': return self._set('default_value', [int(x) for x in v])
     _put_value(self, v)
 D.NodeSocket._put_value = _checked

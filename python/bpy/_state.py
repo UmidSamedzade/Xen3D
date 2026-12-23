@@ -67,7 +67,7 @@ def reset():
     selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); tools.clear(); _by_scene.clear(); fake_users.clear(); _eval.clear(); problems.clear()
     active, mode, active_collection = None, 'OBJECT', None; version += 1
     from . import _rna, _comp
-    _rna._live.clear(); _comp.MASKS.clear(); _comp._known.clear()
+    _rna._live.clear(); _comp.MASKS.clear(); _comp.FONTS.clear(); _comp._known.clear()
     import sys
     m = sys.modules.get('bpy._strips')
     if m: m._editors.clear()

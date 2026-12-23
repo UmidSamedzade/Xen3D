@@ -3,7 +3,7 @@ use crate::doc::{data_ref, err, handle, Doc, Struct};
 use numpy::{IntoPyArray, PyArrayMethods, PyReadonlyArray3};
 use pyo3::{exceptions::{PyReferenceError, PyTypeError, PyValueError}, prelude::*, types::PyDict};
 use rayon::prelude::*;
-use std::sync::{Arc, Mutex};
+use std::{collections::HashMap, sync::{Arc, Mutex}};
 use xen_comp::{seq::{self, Picture, Place}, Domain, Env, Layer, Pass, Ty, Value, P};
 use xen_core::{doc::{ObjectData, Pixels}, glam::Vec3, nodes::Node, value::DataRef, Curve, Document, Id, Image, NodeGroup, PropBag, Result, XenError};
 
@@ -41,13 +41,11 @@ pub fn linear(i: &Image) -> Result<Vec<P>> {
 }
 /// Which file of a sequence belongs to a frame: the last number in its name counts up.
 pub fn sequence_path(path: &str, n: i64) -> String { let end = path.rfind(|c: char| c.is_ascii_digit()).map_or(0, |i| i + 1); let start = path[..end].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1); if end == 0 || path[end..].contains(['/', '\\']) { return path.into(); } format!("{}{:0w$}{}", &path[..start], n, &path[end..], w = end - start) }
-/// The number in a sequence's own file name.
-fn first_number(path: &str) -> i64 { let end = path.rfind(|c: char| c.is_ascii_digit()).map_or(0, |i| i + 1); let start = path[..end].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1); path[start..end].parse().unwrap_or(0) }
 fn image(doc: &Document, i: Id<Image>, n: &Node, frame: f32) -> Result<Vec<Layer>> {
     let img = doc.images.get(i).ok_or_else(|| XenError::not_found("the image of a compositor node"))?; let mut img = img.clone(); let mut path = None;
     if img.source == "MOVIE" { return Err(XenError::unsupported(format!("movie files in the compositor ('{}')", img.name))); }
     if img.source == "SEQUENCE" {
-        let (start, len, off) = (n.props.i32("frame_start") as i64, n.props.i32("frame_duration").max(1) as i64, n.props.i32("frame_offset") as i64); let mut k = frame.floor() as i64 - start; let _ = first_number; if n.props.bool("use_cyclic") { k = k.rem_euclid(len); } else { k = k.clamp(0, len - 1); }
+        let (start, len, off) = (n.props.i32("frame_start") as i64, n.props.i32("frame_duration").max(1) as i64, n.props.i32("frame_offset") as i64); let mut k = frame.floor() as i64 - start; if n.props.bool("use_cyclic") { k = k.rem_euclid(len); } else { k = k.clamp(0, len - 1); }
         let p = doc.abspath(&sequence_path(&img.filepath, k + 1 + off)); let new = xen_io::image::load(&p)?; img.width = new.width; img.height = new.height; img.pixels = new.pixels; path = Some(p);
     }
     let file = path.clone().map(|p| p.display().to_string()).unwrap_or_else(|| img.filepath.clone()); if (img.packed.is_some() || file.to_ascii_lowercase().ends_with(".exr")) && let Ok(b) = bytes(doc, &img, path) && let Some(l) = exr_layers(&b)? { return Ok(l); }
@@ -59,10 +57,26 @@ fn denoise(c: &Value, albedo: Option<&Value>, normal: Option<&Value>, hdr: bool)
     let near: Vec<Vec3> = (0..d.len()).into_par_iter().map(|i| { let (x, y) = (i % d.w, i / d.w); let (mut s, mut n) = (Vec3::ZERO, 0.0); for v in y.saturating_sub(1)..(y + 2).min(d.h) { for u in x.saturating_sub(1)..(x + 2).min(d.w) { if (u, v) != (x, y) { s += a[v * d.w + u]; n += 1.0; } } } if n > 0.0 { s / n } else { a[i] } }).collect();
     let mut f = xen_render::Frame { width: d.w as u32, height: d.h as u32, passes: Default::default(), stats: Default::default(), guides: Some(xen_render::Guides { a, b: near, albedo: two(albedo, Vec3::ONE), normal: two(normal, Vec3::ZERO) }) }; f.passes.insert(xen_render::Pass::Combined, c.px.to_vec()); xen_render::denoise(&mut f)?; f.passes.shift_remove(&xen_render::Pass::Combined).ok_or_else(|| XenError::invalid("the denoiser gave no picture"))
 }
+/// The compositor's text, white on black: whole pixels between letters and lines, in a box as wide as the widest line.
+fn words(align: [&str; 2], text: &str, size: f32, wrap: Option<i32>, font: Option<&[u8]>) -> Result<(Domain, Vec<P>)> {
+    let size = size.floor(); if text.trim().is_empty() || size < 1.0 { return Ok((Domain::new(0, 0), vec![])); }
+    let m = xen_mesh::curve::line_metrics("", font)?; let (high, down) = ((m.height * size).ceil() as usize, (m.descent * size).ceil() as usize); let mut seen: HashMap<char, (usize, Option<(Domain, Vec<P>, [f32; 2])>)> = HashMap::new();
+    for c in text.chars().filter(|c| *c != '\n') { if let std::collections::hash_map::Entry::Vacant(e) = seen.entry(c) { let s = c.to_string(); let wide = (xen_mesh::curve::line_metrics(&s, font)?.advance * size).round() as usize; let g = if c.is_whitespace() { None } else { Some(self::text(["LEFT", ""], &s, size, None, font)?).filter(|g| !g.1.is_empty()) }; e.insert((wide, g)); } }
+    let long = |s: &str| s.chars().map(|c| seen[&c].0).sum::<usize>(); let mut lines: Vec<String> = vec![];
+    for l in text.split('\n') { let Some(w) = wrap.filter(|w| *w > 0) else { lines.push(l.into()); continue }; let mut now = String::new(); for word in l.split(' ') { if !now.is_empty() && long(&now) + seen.get(&' ').map_or(0, |s| s.0) + long(word) > w as usize { lines.push(std::mem::take(&mut now)); } else if !now.is_empty() { now.push(' '); } now.push_str(word); } lines.push(now); }
+    let d = Domain::new(lines.iter().map(|l| long(l)).max().unwrap_or(0).max(1), high * lines.len()); if d.len() > 1 << 28 { return Err(XenError::invalid("this text would make too large a picture")); } let mut px = vec![[0.0, 0.0, 0.0, 1.0]; d.len()];
+    // The aligned side or baseline comes to lie in the middle of the box, and what leaves the box is cut off, as in Blender.
+    let (hw, hh, n) = (d.w as i64 / 2, d.h as i64 / 2, lines.len() as i64); let dx = match align[0] { "LEFT" => hw, "RIGHT" => -hw, _ => 0 }; let dy = match align[1] { "TOP" => -hh, "BOTTOM" => hh, "TOP BASELINE" => hh - (n - 1) * high as i64 - down as i64, "BOTTOM BASELINE" => hh - down as i64, _ => 0 };
+    for (i, l) in lines.iter().enumerate() {
+        let free = d.w - long(l); let mut x = match align[0] { "LEFT" => 0, "RIGHT" => free, _ => free.div_ceil(2) } as i64 + dx; let y = ((lines.len() - 1 - i) * high + down) as i64 + dy;
+        for c in l.chars() { let (wide, g) = &seen[&c]; if let Some((e, q, at)) = g { for v in 0..e.h { for u in 0..e.w { let (a, b) = (x + at[0] as i64 + u as i64, y + at[1] as i64 + v as i64); if a >= 0 && b >= 0 && (a as usize) < d.w && (b as usize) < d.h { let o = &mut px[b as usize * d.w + a as usize]; let k = q[v * e.w + u][0]; for z in &mut o[..3] { *z = k.max(*z); } } } } } x += *wide as i64; }
+    }
+    Ok((d, px))
+}
 /// Text drawn white on black: `size` in pixels, centred lines, broken at `wrap` pixels.
 pub fn text(align: [&str; 2], text: &str, size: f32, wrap: Option<i32>, font: Option<&[u8]>) -> Result<(Domain, Vec<P>, [f32; 2])> {
     if text.trim().is_empty() || size < 1.0 { return Ok((Domain::new(0, 0), vec![], [0.0; 2])); } let mut p = PropBag::new("types/TextCurve"); let put = |p: &mut PropBag, k: &str, v: xen_core::PropValue| p.set_raw(k, v);
-    put(&mut p, "body", text.into()); put(&mut p, "size", (size as f64).into()); put(&mut p, "resolution_u", 8i64.into()); put(&mut p, "align_x", align[0].into()); put(&mut p, "fill_mode", "BOTH".into()); if let Some(w) = wrap { put(&mut p, "text_boxes", xen_core::PropValue::Floats(vec![0.0, 0.0, w.max(1) as f64, 0.0])); }
+    put(&mut p, "body", text.into()); put(&mut p, "size", ((size * xen_mesh::curve::line_metrics("", font)?.scale) as f64).into()); put(&mut p, "resolution_u", 8i64.into()); put(&mut p, "align_x", align[0].into()); put(&mut p, "fill_mode", "BOTH".into()); if let Some(w) = wrap { put(&mut p, "text_boxes", xen_core::PropValue::Floats(vec![0.0, 0.0, w.max(1) as f64, 0.0])); }
     let m = xen_mesh::curve::text_to_mesh(&Curve { props: p, ..Default::default() }, font)?; if m.positions.is_empty() { return Ok((Domain::new(0, 0), vec![], [0.0; 2])); } let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN); for v in &m.positions { lo = lo.min(*v); hi = hi.max(*v); }
     let (x0, y0) = (lo.x.floor() - 1.0, lo.y.floor() - 1.0); let d = Domain::new((hi.x.ceil() - x0 + 1.0) as usize, (hi.y.ceil() - y0 + 1.0) as usize); if d.len() > 1 << 28 { return Err(XenError::invalid("this text would make too large a picture")); }
     // Coverage from 4 x 16 samples a pixel.
@@ -86,7 +100,7 @@ fn composite<'p>(d: &Bound<'p, Doc>, tree: &Bound<'p, Struct>, width: usize, hei
     let camera = doc.scene.camera.and_then(|o| { let ObjectData::Camera(c) = doc.objects.get(o)?.data else { return None }; let c = doc.cameras.get(c)?; let far = match c.dof.get("focus_object").and_then(|v| v.as_ref()) { Some(DataRef::Object(t)) => -(world(o).inverse().transform_point3(world(t).w_axis.truncate())).z, _ => c.dof.f32("focus_distance") }; Some([c.props.f32("lens") * 1e-3, c.props.f32("sensor_width") * 1e-3, far]) });
     let frame = doc.scene.frame; let kept = layers().clone();
     let o = py.detach(|| {
-        let image = |i: Id<Image>, n: &Node| image(&doc, i, n, frame); let words = |n: &Node, s: &str, size: f32, wrap: Option<i32>| { let pick = |k: &str| n.input(k).and_then(|s| s.default.as_str().map(str::to_ascii_uppercase)).unwrap_or_default(); let font = match n.input("Font").map(|s| &s.default) { Some(v) => match v.as_ref() { Some(r) => font_of(&doc, r)?, None => None }, None => None }; text([&pick("Horizontal Alignment"), &pick("Vertical Alignment")], s, size, wrap, font.as_deref()).map(|t| (t.0, t.1)) };
+        let image = |i: Id<Image>, n: &Node| image(&doc, i, n, frame); let words = |n: &Node, s: &str, size: f32, wrap: Option<i32>| { let pick = |k: &str| n.input(k).and_then(|s| s.default.as_str().map(str::to_ascii_uppercase)).unwrap_or_default(); let font = match n.input("Font").map(|s| &s.default) { Some(v) => match v.as_ref() { Some(r) => font_of(&doc, r)?, None => match v.as_str() { Some(p) if !p.is_empty() && p != "<builtin>" => { let p = doc.abspath(p); Some(std::fs::read(&p).map_err(|e| XenError::file(p, e.to_string()))?) } _ => None } }, None => None }; self::words([&pick("Horizontal Alignment"), &pick("Vertical Alignment")], s, size, wrap, font.as_deref()) };
         let mask = |n: &Node, size: [usize; 2]| crate::mask::draw(&doc, n, size, frame);
         let env = Env { doc: &doc, size: [width, height], percentage: doc.scene.get("RenderSettings").f32("resolution_percentage") / 100.0, camera, strip, frame, fps, layers: kept, inputs, image: &image, denoise: &denoise, text: &words, mask: &mask }; xen_comp::run(&env, g)
     }).map_err(err)?;
@@ -122,11 +136,14 @@ fn font_of(doc: &Document, r: DataRef) -> Result<Option<Vec<u8>>> { let DataRef:
     fn adjust(&self, saturation: f32, multiply: f32, alpha: bool) -> Self { Self(self.0.clone().adjust(saturation, multiply, alpha)) }
     #[allow(clippy::too_many_arguments)] fn place(&self, py: Python<'_>, w: usize, h: usize, scale: [f32; 2], offset: [f32; 2], rotation: f32, origin: [f32; 2], crop: [f32; 4], flip: [bool; 2], filter: &str) -> PyResult<Self> { py.detach(|| self.0.clone().place(w, h, &Place { scale, offset, rotation, origin, crop, flip }, filter)).map(Self).map_err(err) }
     fn blur(&self, py: Python<'_>, x: f32, y: f32) -> Self { Self(py.detach(|| self.0.clone().blur(x, y))) }
-    fn glow(&self, py: Python<'_>, threshold: f32, clamp: f32, boost: f32, radius: f32, only: bool) -> Self { Self(py.detach(|| self.0.clone().glow(threshold, clamp, boost, radius, only))) }
+    fn glow(&self, py: Python<'_>, threshold: f32, clamp: f32, boost: f32, radius: f32, quality: i32, only: bool) -> Self { Self(py.detach(|| self.0.clone().glow(threshold, clamp, boost, radius, quality, only))) }
     fn blend(&self, py: Python<'_>, over: &Self, mode: &str, f: f32) -> PyResult<Self> { py.detach(|| seq::blend(&self.0, &over.0, mode, f)).map(Self).map_err(err) }
     #[allow(clippy::too_many_arguments)] fn wipe(&self, py: Python<'_>, to: &Self, f: f32, kind: &str, out: bool, angle: f32, soft: f32) -> PyResult<Self> { py.detach(|| seq::wipe(&self.0, &to.0, f, kind, out, angle, soft)).map(Self).map_err(err) }
     /// Linear light with alpha multiplied in, as renders have it.
-    fn linear<'p>(&self, py: Python<'p>) -> PyResult<Bound<'p, PyAny>> { let v: Vec<f32> = self.0.px.par_iter().flat_map_iter(|p| [decode(p[0]) * p[3], decode(p[1]) * p[3], decode(p[2]) * p[3], p[3]]).collect(); Ok(v.into_pyarray(py).reshape([self.0.h, self.0.w, 4])?.into_any()) }
+    /// The same picture, no longer kept to whole bytes.
+    fn as_float(&self) -> Self { Self(Picture { bytes: false, ..self.0.clone() }) }
+    /// Linear premultiplied pixels. Of float pictures Blender decodes the premultiplied values.
+    fn linear<'p>(&self, py: Python<'p>) -> PyResult<Bound<'p, PyAny>> { let whole = self.0.bytes; let v: Vec<f32> = self.0.px.par_iter().flat_map_iter(|p| if !whole { [decode(p[0] * p[3]), decode(p[1] * p[3]), decode(p[2] * p[3]), p[3]] } else { [decode(p[0]) * p[3], decode(p[1]) * p[3], decode(p[2]) * p[3], p[3]] }).collect(); Ok(v.into_pyarray(py).reshape([self.0.h, self.0.w, 4])?.into_any()) }
     /// Text in one colour laid over the picture: `at` is where its anchor goes, in pixels.
     #[allow(clippy::too_many_arguments)] fn stamp(&self, cover: &Bound<'_, PyAny>, x: isize, y: isize, color: [f32; 4]) -> PyResult<Self> { let ([cw, ch], c) = pixels(cover)?; let mut o = Picture::empty(self.0.w, self.0.h); for j in 0..ch { for i in 0..cw { let (u, v) = (i as isize + x, j as isize + y); if u >= 0 && v >= 0 && (u as usize) < o.w && (v as usize) < o.h { let at = v as usize * o.w + u as usize; o.px[at] = [color[0], color[1], color[2], (color[3] * c[j * cw + i][0] * 255.0).round() / 255.0]; } } } seq::blend(&self.0, &o, "ALPHA_OVER", 1.0).map(Self).map_err(err) }
 }
@@ -137,7 +154,9 @@ fn decode(v: f32) -> f32 { if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1
     let i = py.detach(|| xen_io::image::load(path)).map_err(err)?; let s = [i.height as usize, i.width as usize, 4]; if let Some(Pixels::U8(v)) = &i.pixels { return Ok((v.to_vec().into_pyarray(py).reshape(s)?.into_any(), false)); } Ok((linear(&i).map_err(err)?.into_flattened().into_pyarray(py).reshape(s)?.into_any(), true))
 }
 /// Letters as coverage, and where the lower left corner lies from the start of the first line's baseline.
+/// Of a line set at `size` pixels: its advance, the height of the font's bounding box, the line height and the descent.
+#[pyfunction] fn text_line(words: &str, size: f32, font: Option<Vec<u8>>) -> PyResult<[f32; 4]> { let l = xen_mesh::curve::line_metrics(words, font.as_deref()).map_err(err)?; Ok([l.advance, l.bounds, l.height, l.descent].map(|x| x * size)) }
 #[pyfunction] fn text_cover<'p>(py: Python<'p>, words: &str, size: f32, align: &str, font: Option<Vec<u8>>) -> PyResult<Option<(Bound<'p, PyAny>, [f32; 2])>> { let (d, px, at) = text([align, ""], words, size, None, font.as_deref()).map_err(err)?; if px.is_empty() { return Ok(None); } Ok(Some((picture(py, &Value::image(Ty::Color, d, px))?, at))) }
 /// The number a name has in a cryptomatte.
 #[pyfunction] fn crypto_id(name: &str) -> f32 { xen_comp::crypto_id(name) }
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { for f in [wrap_pyfunction!(comp_clear, m)?, wrap_pyfunction!(comp_layer, m)?, wrap_pyfunction!(comp_passes, m)?, wrap_pyfunction!(comp_image_layers, m)?, wrap_pyfunction!(composite, m)?, wrap_pyfunction!(comp_display, m)?, wrap_pyfunction!(write_exr_items, m)?, wrap_pyfunction!(comp_image, m)?, wrap_pyfunction!(png_bytes, m)?, wrap_pyfunction!(crypto_id, m)?, wrap_pyfunction!(text_cover, m)?, wrap_pyfunction!(read_picture, m)?] { m.add_function(f)?; } m.add_class::<SeqPicture>() }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { for f in [wrap_pyfunction!(comp_clear, m)?, wrap_pyfunction!(comp_layer, m)?, wrap_pyfunction!(comp_passes, m)?, wrap_pyfunction!(comp_image_layers, m)?, wrap_pyfunction!(composite, m)?, wrap_pyfunction!(comp_display, m)?, wrap_pyfunction!(write_exr_items, m)?, wrap_pyfunction!(comp_image, m)?, wrap_pyfunction!(png_bytes, m)?, wrap_pyfunction!(crypto_id, m)?, wrap_pyfunction!(text_cover, m)?, wrap_pyfunction!(text_line, m)?, wrap_pyfunction!(read_picture, m)?] { m.add_function(f)?; } m.add_class::<SeqPicture>() }

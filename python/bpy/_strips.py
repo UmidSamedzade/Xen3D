@@ -3,6 +3,7 @@ from _xen3d_lazy import json, np
 import os
 import _xen3d as X
 from . import _state as S
+from . import _comp
 from ._rna import impl, cls, free, bpy_prop_collection, EmptyCollection
 
 _editors = {}   # scene number -> SequenceEditor
@@ -95,6 +96,10 @@ class Strip:
     def scene_camera(self): from ._rna import wrap; h = self._get('_camera'); return wrap(S.doc, h) if h is not None else None
     @scene_camera.setter
     def scene_camera(self, o): self._set('_camera', o._h if o is not None else None)
+    @property
+    def font(self): return _comp.FONTS.at(self._get('_font'))
+    @font.setter
+    def font(self, f): self._set('_font', _comp.font_path(f, 'TextStrip.font'))
     # groups of strips
     strips = property(lambda self: StripsMeta(self)); channels = property(lambda self: EmptyCollection('MetaStrip.channels'))
     def _up(self): return StripsMeta(self._link) if self._link is not None else self._ed.strips
@@ -204,7 +209,7 @@ def editor(uid, make=False):
 
 
 # ---- saving ----
-def _values(o): return {p: list(v) if isinstance(v, tuple) or hasattr(v, 'to_list') else v for p in info_of(o) if (v := o._get(p)) is not None and isinstance(v, (int, float, str, bool, tuple, list)) or hasattr(v, 'to_list')}
+def _values(o): return {**({'_font': o._get('_font')} if o._get('_font') else {}), **{p: list(v) if isinstance(v, tuple) or hasattr(v, 'to_list') else v for p in info_of(o) if (v := o._get(p)) is not None and isinstance(v, (int, float, str, bool, tuple, list)) or hasattr(v, 'to_list')}}
 def info_of(o):
     from ._rna import info
     out, n = [], type(o).__name__
@@ -271,15 +276,15 @@ def _scene(s, f, w, h):
         sc.frame_set(sc.frame_start + _index(s, f)); return X.SeqPicture(render_frame(sc)[0], True)
     finally: r.resolution_x, r.resolution_y, r.resolution_percentage, sc.camera = keep[:4]; sc.frame_set(keep[4]); S.activate(old)
 def _text(s, w, h, k):
-    size = s.font_size * k; out = X.SeqPicture.full(w, h, (0.0,) * 4); font = None
+    size = int(s.font_size * k); out = X.SeqPicture.full(w, h, (0.0,) * 4); font = None
     if s.use_bold or s.use_italic: _no('bold and italic text strips; set a font of that style')
     if s.font is not None and s.font.filepath not in ('', '<builtin>'):
         from . import path as P
         with open(P.abspath(s.font.filepath), 'rb') as fh: font = fh.read()
     if s.box_roundness and s.use_box: _no('round corners of a text box')
     if not s.text.strip() or size < 1: return out
-    up, down = size * _UP, size * _DOWN; step = s.abs_space_line * k if s.use_absolute_line_spacing else (up + down) * s.space_line
-    def width(t): c = X.text_cover(t, size, 'LEFT', font); return (c[0].shape[1] - 2 + c[1][0] + 1) if c else 0.0
+    step_of = {c: int(X.text_line(c, size, font)[0] + .5) for c in set(s.text)}; width = lambda t: sum(step_of[c] for c in t)  # letters start on whole pixels
+    _, tall, high, down = X.text_line('', size, font); high = int(np.ceil(high)); step = s.abs_space_line * k if s.use_absolute_line_spacing else high * s.space_line; down = np.ceil(down)
     lines = []
     for l in s.text.split('\n'):
         if s.wrap_width > 0 and width(l) > s.wrap_width * w:
@@ -289,31 +294,41 @@ def _text(s, w, h, k):
                 else: now = now + ' ' + word if now else word
             lines.append(now)
         else: lines.append(l)
-    wide = [width(l) for l in lines]; bw, bh = max(wide), step * (len(lines) - 1) + up + down
-    x = s.location[0] * w - bw * {'LEFT': 0, 'CENTER': .5, 'RIGHT': 1}[s.anchor_x]; y = s.location[1] * h + bh * {'TOP': 0, 'CENTER': .5, 'BOTTOM': 1}[s.anchor_y]
-    if s.use_box: m = s.box_margin * w; n = (max(round(bh + 2 * m), 1), max(round(bw + 2 * m), 1)); out = out.stamp(np.ones((*n, 4), 'f4'), round(x - m), round(y - bh - m), tuple(s.box_color))
-    marks = []
+    wide = [width(l) for l in lines]; bw = max(wide); more = step * (len(lines) - 1); part = {'TOP': 0, 'CENTER': .5, 'BOTTOM': 1}[s.anchor_y]
+    x = s.location[0] * w - bw * {'LEFT': 0, 'CENTER': .5, 'RIGHT': 1}[s.anchor_x]; y = s.location[1] * h
+    if s.use_box: m = s.box_margin * w; bh = np.ceil(tall) + more; lo = int(np.floor(x - m + 1e-3)); b = int(np.floor(y + bh * (part - 1) - m)); out = out.stamp(np.ones((max(int(bh + 2 * m + .5), 1), max(int(bw + 2 * m + .5), 1), 4), 'f4'), lo, b, tuple(s.box_color))
+    y = y + (high + more) * part - high + down; marks, seen = [], {}
     for i, l in enumerate(lines):
-        c = X.text_cover(l, size, 'LEFT', font)
-        if c: marks.append((c[0], round(x + (bw - wide[i]) * {'LEFT': 0, 'CENTER': .5, 'RIGHT': 1}[s.alignment_x] + c[1][0]), round(y - up - i * step + c[1][1])))
-    if s.use_shadow:
-        d = s.shadow_offset * size; dx, dy = np.cos(s.shadow_angle) * d, -np.sin(s.shadow_angle) * d
-        for c, a, b in marks:
-            r = int(np.ceil(s.shadow_blur * size)); c = np.pad(c, ((r, r), (r, r), (0, 0)))
-            if r: v = X.SeqPicture(np.dstack([c[..., :1] * 0] * 3 + [c[..., :1]]), False).blur(r, r).linear()[..., 3:]; c = np.repeat(v, 4, 2).copy()
-            out = out.stamp(np.ascontiguousarray(c, 'f4'), round(a - r + dx), round(b - r + dy), tuple(s.shadow_color))
+        at = int(np.floor(x + (bw - wide[i]) * {'LEFT': 0, 'CENTER': .5, 'RIGHT': 1}[s.alignment_x] + .5)); b = int(np.floor(y - i * step + .5)); row = []
+        for ch in l:
+            if not ch.isspace():
+                if ch not in seen: seen[ch] = X.text_cover(ch, size, 'LEFT', font)
+                if c := seen[ch]: row.append((c[0], at + int(c[1][0]), b + int(c[1][1])))
+            at += step_of[ch]
+        if row:  # one picture a line
+            x0, y0 = min(r[1] for r in row), min(r[2] for r in row); q = np.zeros((max(r[2] + r[0].shape[0] for r in row) - y0, max(r[1] + r[0].shape[1] for r in row) - x0, 4), 'f4')
+            for c, a, r in row: v = q[r - y0:r - y0 + c.shape[0], a - x0:a - x0 + c.shape[1]]; np.maximum(v, c, out=v)
+            marks.append((q, x0, y0))
+    over = marks
     if s.use_outline and s.outline_width > 0:
-        r = max(s.outline_width * size, .5); n = int(np.ceil(r))
+        r = s.outline_width * size / 2; n = int(np.ceil(r)) + 1; over = []
         for c, a, b in marks:
-            q = np.pad(c[..., 0], n); o = np.zeros_like(q)
+            q = np.pad(c[..., 0], n); o = q.copy()
             for j in range(-n, n + 1):
                 for i in range(-n, n + 1):
                     v = min(max(r + .5 - (i * i + j * j) ** .5, 0), 1)
                     if v: o = np.maximum(o, np.roll(q, (j, i), (0, 1)) * v)
-            out = out.stamp(np.ascontiguousarray(np.repeat(o[..., None], 4, 2), 'f4'), a - n, b - n, tuple(s.outline_color))
+            over.append((np.ascontiguousarray(np.repeat(o[..., None], 4, 2), 'f4'), a - n, b - n))
+    if s.use_shadow:
+        d = s.shadow_offset * high; dx, dy = int(np.cos(s.shadow_angle) * d), int(-np.sin(s.shadow_angle) * d)
+        for c, a, b in over:
+            r = int(np.ceil(s.shadow_blur * size / 2)); c = np.pad(c, ((r, r), (r, r), (0, 0)))
+            if r: v = X.SeqPicture(np.dstack([c[..., :1] * 0] * 3 + [c[..., :1]]), False).blur(r, r).linear()[..., 3:]; c = np.repeat(v, 4, 2).copy()
+            out = out.stamp(np.ascontiguousarray(c, 'f4'), a - r + dx, b - r + dy, tuple(s.shadow_color))
+    if over is not marks:
+        for c, a, b in over: out = out.stamp(c, a, b, tuple(s.outline_color))
     for c, a, b in marks: out = out.stamp(c, a, b, tuple(s.color))
     return out
-_UP, _DOWN = .97, .24
 def _picture(s, f, ctx, below=None):
     """A strip's own picture in the frame's size, or None."""
     w, h, k = ctx; t = s._type
@@ -327,13 +342,14 @@ def _picture(s, f, ctx, below=None):
         elif t == 'ALPHA_UNDER': p = c[0].blend(c[1], 'ALPHA_OVER', 1.0)
         elif t == 'COLORMIX': p = c[0].blend(c[1], s.blend_effect, s.factor)
         elif t == 'GAUSSIAN_BLUR': p = c[0].blur(s.size_x * k, s.size_y * k)
-        elif t == 'GLOW': p = c[0].glow(s.threshold, s.clamp, s.boost_factor, s.blur_radius * k, s.use_only_boost)
+        elif t == 'GLOW': p = c[0].glow(s.threshold, s.clamp, s.boost_factor, s.blur_radius * k, s.quality, s.use_only_boost)
         else: p = c[0].blend(c[1], t, 1.0)
     else: p = _source(s, f, ctx)
     if p is None: return None
     if s.use_deinterlace: _no('deinterlacing')
     r = s.transform; c = s.crop; own = k if t in ('IMAGE', 'MOVIE') else 1.0; q = (c.min_x, c.max_x, c.min_y, c.max_y); q = q if own == k and own != 1 else tuple(v * k for v in q) if own != k else q
     p = p.place(w, h, (r.scale_x * own, r.scale_y * own), (r.offset_x * k, r.offset_y * k), r.rotation, tuple(r.origin), q, (s.use_flip_x, s.use_flip_y), 'NEAREST' if r.filter == 'AUTO' and r.scale_x == r.scale_y == 1 and r.rotation == 0 and (r.offset_x * k) % 1 == (r.offset_y * k) % 1 == 0 else r.filter)
+    if s.use_float: p = p.as_float()
     return p if s.color_saturation == 1 and s.color_multiply == 1 else p.adjust(s.color_saturation, s.color_multiply, s.multiply_alpha)
 def _speed(s, f, ctx):
     i = s._in[0]; t = f - s.frame_final_start; a = i.frame_final_start; first = a - i._span()[0]; n = i._span()[1]; m = s.speed_control
@@ -355,8 +371,9 @@ def _stack(l, f, ctx):
             out = X.SeqPicture.full(ctx[0], ctx[1], (0.0,) * 4)
         out = out.blend(p, s.blend_type, s.blend_alpha)
     return out
-def render(sc, f=None, size=None):
+def render(sc, f=None, size=None, solid=False):
     """The frame as the strips make it, in linear light with alpha multiplied in."""
     from ._comp import resolution
     w, h = size or resolution(sc); r = sc.render; k = r.resolution_percentage / 100 if size is None else w / max(r.resolution_x, 1); p = _stack(sc.sequence_editor._list, sc.frame_current if f is None else f, (w, h, k))
+    if solid: p = X.SeqPicture.full(w, h, (0.0, 0.0, 0.0, 1.0)).blend(p, 'ALPHA_OVER', 1.0) if p is not None else X.SeqPicture.full(w, h, (0.0, 0.0, 0.0, 1.0))
     return p.linear() if p is not None else np.zeros((h, w, 4), 'f4')

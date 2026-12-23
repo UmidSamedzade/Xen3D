@@ -18,14 +18,16 @@ pub fn draw(_doc: &Document, n: &Node, size: [usize; 2], _frame: f32) -> Result<
         for s in &l.splines {
             if s.points.len() < 2 || !(s.cyclic || s.fill) { continue; } let k = s.points.len(); let mut line: Vec<([f32; 2], f32)> = vec![]; let segments = if s.cyclic { k } else { k - 1 };
             for i in 0..segments { let (a, b) = (&s.points[i], &s.points[(i + 1) % k]); let c = [place(a.co), place(a.right), place(b.left), place(b.co)]; let long = (0..3).map(|i| (c[i + 1][0] - c[i][0]).hypot(c[i + 1][1] - c[i][1])).sum::<f32>(); let n = ((long / 2.0).ceil() as usize).clamp(4, 256); for j in 0..n { let t = j as f32 / n as f32; let u = 1.0 - t; let q = |d: usize| u * u * u * c[0][d] + 3.0 * u * u * t * c[1][d] + 3.0 * u * t * t * c[2][d] + t * t * t * c[3][d]; let f = t * t * (3.0 - 2.0 * t); line.push(([q(0), q(1)], (a.weight * (1.0 - f) + b.weight * f) * big)); } }
-            let wide = if soft { line.iter().map(|p| p.1).fold(0.0, f32::max) } else { 0.0 };
+            // Feather lies left of the path: outside only where the points go round clockwise.
+            let area: f32 = (0..line.len()).map(|i| { let (a, b) = (line[i].0, line[(i + 1) % line.len()].0); a[0] * b[1] - a[1] * b[0] }).sum(); let wide = if soft && area < 0.0 { line.iter().map(|p| p.1).fold(0.0, f32::max) } else { 0.0 };
             own.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-                const S: usize = 16; for sub in 0..S { let at = y as f32 + (sub as f32 + 0.5) / S as f32; let mut x: Vec<(f32, i32)> = vec![]; for i in 0..line.len() { let (a, b) = (line[i].0, line[(i + 1) % line.len()].0); if (a[1] <= at) != (b[1] <= at) { x.push((a[0] + (at - a[1]) / (b[1] - a[1]) * (b[0] - a[0]), if a[1] < b[1] { 1 } else { -1 })); } } x.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    for p in x.as_chunks::<2>().0 { let (a, b) = (p[0].0.max(0.0), p[1].0.min(w as f32)); if b <= a { continue; } for (i, o) in row.iter_mut().enumerate().take(b.ceil() as usize).skip(a as usize) { *o += ((b.min(i as f32 + 1.0) - a.max(i as f32)).max(0.0)) / S as f32; } } }
+                // A pixel belongs to the shape when its middle does.
+                let at = y as f32 + 0.5; let mut x: Vec<f32> = vec![]; for i in 0..line.len() { let (a, b) = (line[i].0, line[(i + 1) % line.len()].0); if (a[1] <= at) != (b[1] <= at) { x.push(a[0] + (at - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); } } x.sort_by(f32::total_cmp);
+                for p in x.as_chunks::<2>().0 { for (i, o) in row.iter_mut().enumerate() { let c = i as f32 + 0.5; if c >= p[0] && c < p[1] { *o = 1.0; } } }
                 for (i, o) in row.iter_mut().enumerate() { *o = o.min(1.0); if wide <= 0.0 || *o >= 1.0 { continue; } let p = [i as f32 + 0.5, y as f32 + 0.5]; let mut best = 0f32; for j in 0..line.len() { let ((a, wa), (b, wb)) = (line[j], line[(j + 1) % line.len()]); let d = [b[0] - a[0], b[1] - a[1]]; let l = d[0] * d[0] + d[1] * d[1]; let t = if l > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l).clamp(0.0, 1.0) } else { 0.0 }; let r = wa * (1.0 - t) + wb * t; if r > 0.0 { best = best.max(1.0 - (p[0] - a[0] - d[0] * t).hypot(p[1] - a[1] - d[1] * t) / r); } } if best > 0.0 { *o = o.max(ease(&l.falloff, best)); } }
             });
         }
-        out.par_iter_mut().zip(own).for_each(|(o, v)| { let v = if l.invert { 1.0 - v } else { v } * l.alpha; *o = match l.blend.as_str() { "MERGE_SUBTRACT" => (*o * (1.0 - v)).clamp(0.0, 1.0), "ADD" => *o + v, "SUBTRACT" => *o - v, "LIGHTEN" => o.max(v), "DARKEN" => o.min(v), "MUL" => *o * v, "REPLACE" => *o * (1.0 - l.alpha) + v, "DIFFERENCE" => (*o - v).abs(), _ => *o * (1.0 - v) + v }.clamp(0.0, 1.0); });
+        out.par_iter_mut().zip(own).for_each(|(o, v)| { let v = if l.invert { 1.0 - v * l.alpha } else { v * l.alpha }; *o = match l.blend.as_str() { "MERGE_SUBTRACT" => (*o * (1.0 - v)).clamp(0.0, 1.0), "ADD" => *o + v, "SUBTRACT" => *o - v, "LIGHTEN" => o.max(v), "DARKEN" => o.min(v), "MUL" => *o * v, "REPLACE" => *o * (1.0 - l.alpha) + v, "DIFFERENCE" => (*o - v).abs(), _ => *o * (1.0 - v) + v }.clamp(0.0, 1.0); });
     }
     Ok(out.into_iter().map(|v| [v, v, v, 1.0]).collect())
 }

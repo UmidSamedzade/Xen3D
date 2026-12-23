@@ -12,9 +12,9 @@ fn strongest(k: P) -> usize { if k[0] > k[1] && k[0] > k[2] { 0 } else if k[1] >
 fn above(c: P, i: usize, balance: f32) -> (f32, f32) { let (a, b) = match i { 0 => (1, 2), 1 => (0, 2), _ => (0, 1) }; let m = c[a] * balance + c[b] * (1.0 - balance); (c[i] - m, m) }
 /// MurmurHash3 of a name as the number that stands for it in a cryptomatte (Friedman & Jones 2015).
 pub fn crypto_id(name: &str) -> f32 {
-    let b = name.as_bytes(); let mut h = 0u32; let mix = |k: u32| k.wrapping_mul(0xcc9e_2d51).rotate_left(15).wrapping_mul(0x1b87_3593); let mut c = b.chunks_exact(4);
-    for k in &mut c { h = (h ^ mix(u32::from_le_bytes([k[0], k[1], k[2], k[3]]))).rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64); }
-    let mut k = 0; for (i, v) in c.remainder().iter().enumerate() { k |= (*v as u32) << (8 * i); } h ^= mix(k); h ^= b.len() as u32; h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b); h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35); h ^= h >> 16;
+    let b = name.as_bytes(); let mut h = 0u32; let mix = |k: u32| k.wrapping_mul(0xcc9e_2d51).rotate_left(15).wrapping_mul(0x1b87_3593); let (c, rest) = b.as_chunks::<4>();
+    for k in c { h = (h ^ mix(u32::from_le_bytes(*k))).rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64); }
+    let mut k = 0; for (i, v) in rest.iter().enumerate() { k |= (*v as u32) << (8 * i); } h ^= mix(k); h ^= b.len() as u32; h = (h ^ (h >> 16)).wrapping_mul(0x85eb_ca6b); h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35); h ^= h >> 16;
     let e = h >> 23 & 255; if e == 0 || e == 255 { h ^= 1 << 23; } f32::from_bits(h)
 }
 

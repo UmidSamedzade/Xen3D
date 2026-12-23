@@ -1,5 +1,5 @@
 //! The compositor and video output.
-#![allow(clippy::excessive_precision)]
+#![allow(clippy::excessive_precision, clippy::possible_missing_else, clippy::type_complexity)]
 pub mod image;
 mod blur;
 mod color;

@@ -190,7 +190,7 @@ class _Plain:
         if not hasattr(self, k): raise AttributeError(f"'{type(self).__name__}' object has no attribute '{k}'")
         old = getattr(self, k); object.__setattr__(self, k, type(old)(*[v]) if isinstance(old, (float, bool, int)) and not isinstance(v, str) else v)
 class MaskSplinePoint(_Plain):
-    def __init__(self): super().__init__(co=(0.0, 0.0), handle_left=(0.0, 0.0), handle_right=(0.0, 0.0), handle_type='FREE', weight=0.0, select=False)
+    def __init__(self): super().__init__(co=(0.0, 0.0), handle_left=(0.0, 0.0), handle_right=(0.0, 0.0), handle_type='FREE', handle_left_type='FREE', handle_right_type='FREE', weight=0.0, select=False)
 class _Points(list):
     _of = MaskSplinePoint
     def add(self, count=1): self.extend(type(self)._of() for _ in range(count))
@@ -216,6 +216,21 @@ class Mask(_Plain):
         q = lambda p: {'co': list(p.co), 'left': list(p.handle_left), 'right': list(p.handle_right), 'weight': p.weight}
         return json.dumps([{'alpha': l.alpha, 'invert': l.invert, 'blend': l.blend, 'falloff': l.falloff, 'splines': [{'cyclic': s.use_cyclic, 'fill': s.use_fill, 'points': [q(p) for p in s.points]} for s in l.splines]} for l in self.layers if not l.hide_render])
 MASKS = _Named(Mask, 'Mask')
+class VectorFont(_Plain):
+    def __init__(self, name, filepath=''): super().__init__(name=name, name_full=name, filepath=filepath, users=0)
+class _Fonts(_Named):
+    def load(self, filepath, check_existing=False):
+        from . import path; p = path.abspath(filepath)
+        if not os.path.isfile(p): raise RuntimeError(f"Error: Cannot read '{filepath}': No such file or directory")
+        if check_existing and (f := self.at(filepath)): return f
+        f = self.new(os.path.splitext(os.path.basename(p))[0]); f.filepath = filepath; return f
+    def at(self, filepath):
+        if not filepath: return None
+        return next((f for f in self._l if f.filepath == filepath), None) or self.load(filepath)
+FONTS = _Fonts(VectorFont, 'Font')
+def font_path(f, where):
+    if f is not None and not isinstance(f, VectorFont): raise TypeError(f'bpy_struct: item.attr = val: {where} expected a VectorFont type, not {type(f).__name__}')
+    return f.filepath if f is not None else ''
 @impl('CompositorNodeMask')
 class CompositorNodeMask:
     @property

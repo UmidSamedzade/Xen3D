@@ -166,7 +166,7 @@ impl<'a> Ev<'a> {
         let s = s.on(d); let most = s.px.par_iter().map(|p| p[0]).reduce(|| 0.0, f32::max).ceil() as i64; let e = Domain::new(1, 1); let b = Value { dom: Some(b.dom.unwrap_or(e)), ..b }; let shape = b.with_options(Interp::Bilinear, [Ext::Extend; 2]); let q = shape.sampler(); let bd = shape.dom.unwrap_or(e); let g = Grid::new(&c.px, d); let gs = Grid::new(&s.px, d); let m = m.on(d);
         Ok(Value { px: Arc::new(build(d, |x, y| {
             if m.at((y * g.w + x) as usize)[0] <= 0.0 { return g.at(x, y); } let own = gs.at(x, y)[0].max(0.0); let mut o = g.at(x, y); let mut n = [1.0; 4];
-            for j in -most..=most { for i in -most..=most { if (i, j) == (0, 0) { continue; } let k = own.min(gs.at(x + i, y + j)[0]); if (i.abs().max(j.abs())) as f32 > k || k <= 0.0 { continue; } let uv = [(0.5 - i as f32 / k * 0.5) * bd.w as f32, (0.5 - j as f32 / k * 0.5) * bd.h as f32]; let w = q.at(uv.into(), Default::default()); let c = g.at(x + i, y + j); for z in 0..4 { o[z] += c[z] * w[z]; n[z] += w[z]; } } } zip(o, n, |a, b| a / b)
+            for j in -most..=most { for i in -most..=most { if (i, j) == (0, 0) { continue; } let k = own.min(gs.at(x + i, y + j)[0]); if (i.abs().max(j.abs())) as f32 > k || k <= 0.0 { continue; } let uv = [(0.5 - i as f32 / (k + 0.5) * 0.5) * bd.w as f32, (0.5 - j as f32 / (k + 0.5) * 0.5) * bd.h as f32]; let w = q.at(uv.into(), Default::default()); let c = g.at(x + i, y + j); for z in 0..4 { o[z] += c[z] * w[z]; n[z] += w[z]; } } } zip(o, n, |a, b| a / b)
         })), ..c })
     }
 }

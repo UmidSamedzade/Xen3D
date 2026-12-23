@@ -80,9 +80,7 @@ def _(animation=False, write_still=False, frame_start=0, frame_end=0, scene='', 
 def _sequenced(sc): e = sc.sequence_editor; return sc.render.use_sequencer and e is not None and len(e.strips) > 0
 def _sequence(sc):
     from .._strips import render
-    p = render(sc)
-    if sc.render.image_settings.color_mode != 'RGBA': p[..., :3] /= np.where(p[..., 3:] > 0, p[..., 3:], 1); p[..., 3] = 1  # strips are not multiplied by their alpha
-    return p, None, False
+    return render(sc, solid=sc.render.image_settings.color_mode != 'RGBA'), None, False
 def _say(text):
     if text not in _said: _said.add(text); print(f'xen3d: {text}', file=sys.stderr)
 _said = set()
