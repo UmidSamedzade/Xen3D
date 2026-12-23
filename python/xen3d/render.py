@@ -100,6 +100,8 @@ def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: t
     src = _as_scene(scene); lo, hi = src.bounds()
     if lighting not in ('studio', 'scene'): raise Error(f"lighting '{lighting}' is not one of studio, scene")
     s = studio(src, backdrop=backdrop) if lighting == 'studio' else src.copy(); ground = next((o for o in s.objects.values() if o.name.startswith('Studio Floor')), None) if lighting == 'studio' else None; c = (lo + hi) / 2; r = float(np.linalg.norm(hi - lo)) / 2; out = []
+    def fit(right, up, back, tx, ty):  # as `fit` in crates/xen-gpu/src/camera.rs
+        p = np.concatenate([_m.verts(src.mesh(o, world=True)) for o in src.objects.values() if o.type == 'MESH' and not o.hide_render]).astype('f8'); x, y, z = p @ right, p @ up, p @ back; tx, ty = tx / 1.08, ty / 1.08; x1, x0, y1, y0 = (x + z * tx).max(), (z * tx - x).max(), (y + z * ty).max(), (z * ty - y).max(); return right * (x1 - x0) / 2 + up * (y1 - y0) / 2, max((x1 + x0) / 2 / tx if tx else 0, (y1 + y0) / 2 / ty if ty else 0, z.max() + r * .02)
     axis = {'front': (0, -1, 0), 'back': (0, 1, 0), 'right': (1, 0, 0), 'left': (-1, 0, 0), 'top': (0, 0, 1), 'bottom': (0, 0, -1)}
     for i, v in enumerate(views):
         q = _view(s, v); asp = size[0] / size[1]
@@ -107,7 +109,7 @@ def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: t
         elif 'axis' in q:
             d = np.array(axis[q['axis']], 'f8'); m = look_at(c + d * r * 3, c); e = np.abs(m[:3, :2].T) @ (hi - lo); s.camera('View', location=c + d * r * 3, target=c, ortho=float(max(e[0], e[1] * asp) * 1.1) if asp >= 1 else float(max(e[1], e[0] / asp) * 1.1))
         elif 'azimuth' in q:
-            a, el = np.radians([q['azimuth'], q['elevation']]); d = np.array([np.sin(a) * np.cos(el), -np.cos(a) * np.cos(el), np.sin(el)]); half = np.arctan(18 / lens / max(asp, 1 / asp)); k = r / np.sin(half) * 1.02; s.camera('View', location=c + d * k, target=c, lens=lens)
+            a, el = np.radians([q['azimuth'], q['elevation']]); d = np.array([np.sin(a) * np.cos(el), -np.cos(a) * np.cos(el), np.sin(el)]); t = 18 / lens; right, up = np.array([np.cos(a), np.sin(a), 0.0]), np.array([-np.sin(a) * np.sin(el), np.cos(a) * np.sin(el), np.cos(el)]); mid, k = fit(right, up, d, t if asp >= 1 else t * asp, t / asp if asp >= 1 else t); eye = mid + d * k; s.camera('View', location=eye, target=eye - d, lens=lens)
         elif 'matrix' in q: o = s.camera('View', lens=18 / math.tan(math.radians(q['size']) / 2) if 'size' in q else lens); from mathutils import Matrix; o.matrix_world = Matrix(np.asarray(q['matrix'], 'f8').tolist())
         elif s.settings.camera is None: raise Error('the scene has no active camera; add one with Scene.camera or choose another view')
         cam = s.settings.camera.data

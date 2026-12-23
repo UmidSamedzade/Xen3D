@@ -79,7 +79,24 @@ pub fn scene_bounds(scene: &EvalScene, only: &[Id<Object>], hidden: bool) -> Opt
     }).reduce_with(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
-pub(crate) fn projection(scene: &EvalScene, view: &View, fr: &Framing, size: (u32, u32), bounds: Option<(Vec3, Vec3)>) -> Result<Projection> {
+/// Where an eye that looks along `dir` stands so that the subject itself, not its box, just fills a picture of these half extents: tangents of the angles, or
+/// with `ortho` any size of that shape. Returns a point in the middle of the picture, how far back the eye is from it, and for `ortho` the half extents.
+pub fn fit(points: impl Iterator<Item = Vec3>, right: Vec3, up: Vec3, dir: Vec3, half: Vec2, ortho: bool, margin: f32) -> Option<(Vec3, f32, Vec2)> {
+    let t = if ortho { Vec2::ZERO } else { half / margin }; let m = f32::NEG_INFINITY; let (mut x0, mut x1, mut y0, mut y1, mut z0, mut z1) = (m, m, m, m, f32::INFINITY, m);
+    // z runs towards the viewer: a point shows when |x - cx| <= (d - z) * t.
+    for p in points { let (x, y, z) = (p.dot(right), p.dot(up), -p.dot(dir)); x0 = x0.max(z * t.x - x); x1 = x1.max(z * t.x + x); y0 = y0.max(z * t.y - y); y1 = y1.max(z * t.y + y); z0 = z0.min(z); z1 = z1.max(z); }
+    if !(z1 - z0).is_finite() { return None; }
+    let c = Vec2::new(x1 - x0, y1 - y0) * 0.5; let e = Vec2::new(x1 + x0, y1 + y0) * 0.5; let z = (z0 + z1) * 0.5; let size = Vec3::new(e.x, e.y, z1 - z0).abs().max_element().max(1e-6);
+    let at = right * c.x + up * c.y - dir * z;
+    if ortho { let h = (e.y.max(e.x * half.y / half.x) * margin).max(size * 1e-3); return Some((at, z1 - z + size, Vec2::new(h * half.x / half.y, h))); }
+    Some((at, (e.x / t.x).max(e.y / t.y).max(z1 + size * 1e-2) - z, half))
+}
+/// All points that the preview draws, in world space.
+pub fn scene_points<'a>(scene: &'a EvalScene, only: &'a [Id<Object>], hidden: bool) -> impl Iterator<Item = Vec3> + 'a {
+    scene.instances.iter().filter(move |i| (hidden || !i.hide_render) && (only.is_empty() || only.contains(&i.object))).flat_map(|i| i.mesh.positions.iter().chain(i.strands.iter().flat_map(|s| &s.points)).map(|p| i.matrix.transform_point3(*p))).filter(|p| p.is_finite())
+}
+
+pub(crate) fn projection(scene: &EvalScene, view: &View, fr: &Framing, size: (u32, u32), bounds: Option<(Vec3, Vec3)>, only: &[Id<Object>], hidden: bool) -> Result<Projection> {
     let aspect = size.0 as f32 / size.1 as f32;
     let (dir, up, ortho) = match view {
         View::SceneCamera | View::Camera(_) => {
@@ -104,27 +121,21 @@ pub(crate) fn projection(scene: &EvalScene, view: &View, fr: &Framing, size: (u3
     };
     let (lo, hi) = fr.bounds.or(if fr.objects.is_empty() { bounds } else { scene_bounds(scene, &fr.objects, true) }).unwrap_or((Vec3::splat(-1.0), Vec3::splat(1.0)));
     let zoom = if fr.zoom > 0.0 { fr.zoom } else { 1.0 };
-    let (centre, radius) = ((lo + hi) * 0.5, ((hi - lo).length() * 0.5).max(1e-6));
     let right = dir.cross(up).normalize();
     let rot = glam_mat(right, up, -dir);
-    // Half extents of the box as seen from here, so long thin things fill the picture.
-    let e = (hi - lo) * 0.5; let ext = |a: Vec3| (a.abs() * e).element_sum();
-    let (ex, ey, ez) = (ext(right).max(radius * 1e-3), ext(up).max(radius * 1e-3), ext(dir));
     const MARGIN: f32 = 1.08;
-    let (half, dist) = if ortho {
-        let h = (ey.max(ex / aspect)) * MARGIN / zoom; (Vec2::new(h * aspect, h), ez + radius)
-    } else {
-        // 50 mm on a 36 mm sensor along the longer side, as a new Blender camera.
-        let t = 0.36; let half = if aspect >= 1.0 { Vec2::new(t, t / aspect) } else { Vec2::new(t * aspect, t) };
-        let d = corners(lo, hi).iter().map(|c| { let v = *c - centre; (v.dot(right).abs() / half.x).max(v.dot(up).abs() / half.y) * MARGIN - v.dot(dir) }).fold(0.0f32, f32::max);
-        (half, d.max(radius * 0.01) / zoom)
-    };
+    // 50 mm on a 36 mm sensor along the longer side, as a new Blender camera.
+    let t = 0.36; let half = if aspect >= 1.0 { Vec2::new(t, t / aspect) } else { Vec2::new(t * aspect, t) };
+    // A box that was asked for is framed whole; else what is there, by its own outline.
+    let by_box = || fit(corners(lo, hi).into_iter(), right, up, dir, half, ortho, MARGIN);
+    let found = if fr.bounds.is_some() || bounds.is_none() { by_box() } else if fr.objects.is_empty() { fit(scene_points(scene, only, hidden), right, up, dir, half, ortho, MARGIN) } else { fit(scene_points(scene, &fr.objects, true), right, up, dir, half, ortho, MARGIN) };
+    let (centre, dist, half) = found.or_else(by_box).unwrap_or((Vec3::ZERO, 1.0, half)); let (half, dist) = if ortho { (half / zoom, dist) } else { (half, dist / zoom) };
     let eye = Mat4::from_translation(centre - dir * dist) * rot; let view = eye.inverse();
     let (near, far) = clip(view, bounds, ortho);
     Ok(Projection { view, eye, half, shift: Vec2::ZERO, ortho, near, far })
 }
 fn glam_mat(x: Vec3, y: Vec3, z: Vec3) -> Mat4 { Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), xen_core::Vec4::W) }
-pub(crate) fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] { std::array::from_fn(|i| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })) }
+pub fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] { std::array::from_fn(|i| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })) }
 /// Planes just outside the scene. Orthographic views may start behind the eye.
 fn clip(view: Mat4, bounds: Option<(Vec3, Vec3)>, ortho: bool) -> (f32, f32) {
     let Some((lo, hi)) = bounds else { return (0.01, 1000.0) };

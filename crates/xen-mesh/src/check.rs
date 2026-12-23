@@ -31,12 +31,23 @@ fn pick(it: impl Iterator<Item = bool>) -> (usize, Vec<u32>) { let (mut n, mut l
 /// edge: vertices in one place count as one, and the report says how many were doubled.
 pub fn lint_split(m: &Mesh) -> LintReport {
     let r = lint(m); if r.open_edges == 0 { return r; }
-    let size = m.bounds().map(|(a, b)| (b - a).max_element()).unwrap_or(0.0); let d = size * 1e-6; let mut w = m.clone();
+    let size = m.bounds().map(|(a, b)| (b - a).max_element()).unwrap_or(0.0); let d = size * 1e-8; let mut w = m.clone();
     let split_verts = match ops::remove_doubles(&mut w, None, d) { Ok(n) if n > 0 => n, _ => return r };
     let mut q = lint(&w); if q.open_edges >= r.open_edges { return r; }
     let to = ops::find_doubles(m, None, d); let face = m.corner_faces(); let normals = m.face_normals(); let mut sides: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut sharpest = 0f32;
     for (e, (c, n)) in m.edges.iter().zip(m.edge_corners()) { if n != 1 { continue; } let (a, b) = (to[e[0] as usize], to[e[1] as usize]); let f = face[c[0] as usize]; if let Some(g) = sides.insert((a.min(b), a.max(b)), f) { sharpest = sharpest.max(normals[f as usize].angle_between(normals[g as usize]).to_degrees()); } }
     q.split_verts = split_verts; q.sharpest_split = Some(sharpest); q
+}
+/// Faces whose triangles share an inner edge with another face, or run along an edge of the mesh: closed as polygons, but not as triangles in a file.
+pub fn shared_diagonals(m: &Mesh) -> Vec<u32> {
+    let mut seen: std::collections::HashMap<(u32, u32), u32> = Default::default(); let edges: std::collections::HashSet<(u32, u32)> = m.edges.iter().map(|e| (e[0].min(e[1]), e[0].max(e[1]))).collect(); let mut out = std::collections::BTreeSet::new();
+    for t in m.loop_tris() {
+        let r = m.face(t.face as usize); if r.len() < 4 { continue; } let n = r.len() as u32; let s = r.start as u32;
+        for i in 0..3 { let (c, d) = (t.corners[i] - s, t.corners[(i + 1) % 3] - s); if (c + 1) % n == d || (d + 1) % n == c { continue; }
+            let (a, b) = (m.corner_vert[(s + c) as usize], m.corner_vert[(s + d) as usize]); let k = (a.min(b), a.max(b)); if edges.contains(&k) { out.insert(t.face); }
+            match seen.get(&k) { Some(&f) if f != t.face => { out.insert(f); out.insert(t.face); } _ => { seen.insert(k, t.face); } } }
+    }
+    out.into_iter().collect()
 }
 /// Corners of a triangle or quad in degrees.
 fn corners(p: &[glam::DVec3]) -> impl Iterator<Item = f64> + '_ { let n = p.len(); (0..n).map(move |i| { let (a, b) = (p[(i + n - 1) % n] - p[i], p[(i + 1) % n] - p[i]); a.cross(b).length().atan2(a.dot(b)).to_degrees() }) }
@@ -82,6 +93,6 @@ pub fn lint(m: &Mesh) -> LintReport {
     r.inverted_shells = back.par_iter().filter(|&&f| { let v = m.face_verts(f as usize); let c = v.iter().map(|&v| m.positions[v as usize]).sum::<Vec3>() / v.len() as f32; let mut n = std::collections::HashMap::new(); for h in tree.ray_all(c, Vec3::new(0.577_213, 0.314_159, 0.753_1), f32::INFINITY) { let i = root[h.face as usize]; if i != f && !open[i as usize] { *n.entry(i).or_insert(0u32) += 1; } } n.values().all(|k| k % 2 == 0) }).count();
     thin(m, &ec, &face, &mut r);
     let mut say = |n: usize, one: &str, many: &str, fix: &str| if n > 0 { r.problems.push(if n == 1 { format!("1 {one}{fix}") } else { format!("{n} {many}{fix}") }); };
-    say(r.non_manifold_edges, "edge is", "edges are", " shared by more than two faces"); say(r.inverted_shells, "closed part faces", "closed parts face", " inward; run recalc_face_normals"); say(r.inconsistent_edges, "edge joins", "edges join", " faces wound opposite ways; run recalc_face_normals"); say(r.self_intersections, "pair of faces crosses", "pairs of faces cross", "; unite the parts with a boolean if that is not meant"); say(r.open_edges, "edge is", "edges are", " open: the mesh is not a closed solid"); say(r.duplicate_faces, "face repeats", "faces repeat", " another; run remove_doubles"); say(r.duplicate_verts, "vertex sits", "vertices sit", " on another; run remove_doubles"); say(r.zero_area_faces, "face has", "faces have", " no area; run dissolve_degenerate"); say(r.loose_edges, "edge has", "edges have", " no face"); say(r.loose_verts, "vertex has", "vertices have", " no edge");
+    say(r.non_manifold_edges, "edge is", "edges are", " shared by more than two faces"); say(r.inverted_shells, "closed part faces", "closed parts face", " inward; run recalc_face_normals"); say(r.inconsistent_edges, "edge joins", "edges join", " faces wound opposite ways; run recalc_face_normals"); let place = r.self_intersections_at.first().map(|p| { let v = m.face_verts(p[0] as usize); let c = v.iter().map(|&v| m.positions[v as usize]).sum::<Vec3>() / v.len() as f32; format!(", first near ({:.4}, {:.4}, {:.4}), faces {} and {}{}", c.x, c.y, c.z, p[0], p[1], if r.islands > 1 { "; pieces of this mesh run into each other: unite them with a boolean, or keep them as parts of their own" } else { ": the surface runs through itself, as where a wall is thicker than its bend or a rounding larger than its edge" }) }).unwrap_or_default(); say(r.self_intersections, "pair of faces crosses", "pairs of faces cross", &place); say(r.open_edges, "edge is", "edges are", " open: the mesh is not a closed solid"); say(r.duplicate_faces, "face repeats", "faces repeat", " another; run remove_doubles"); say(r.duplicate_verts, "vertex sits", "vertices sit", " on another; run remove_doubles"); say(r.zero_area_faces, "face has", "faces have", " no area; run dissolve_degenerate"); say(r.loose_edges, "edge has", "edges have", " no face"); say(r.loose_verts, "vertex has", "vertices have", " no edge");
     r
 }

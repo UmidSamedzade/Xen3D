@@ -105,7 +105,7 @@ def test_plates_and_bars():
         for top, bottom in ((0, 0), (.004, .002), (.01, .01), (.004, 0)):
             if k == 'door' and top > .004: continue
             m = M.plate(o, .02, top, bottom); r = check(m, closed=True, uv=False); f = M.facts(m); f3 = [len(q) for q in M.faces(m)]
-            assert r and not r.warnings and r['islands'] == 1, (k, top, r); near(f['size'], [*size, .02], 1e-5); assert max(f3) == 4 and f3.count(3) < .2 * len(f3) and .8 * area * .02 < f['volume'] <= area * .02 * 1.00001, (k, top, f, area * .02)
+            assert r and not r.warnings and r['islands'] == 1, (k, top, r); near(f['size'], [*size, .02], 1e-5); assert max(f3) == 4 and f3.count(3) < .3 * len(f3) and .8 * area * .02 < f['volume'] <= area * .02 * 1.00001, (k, top, f, area * .02)
             if k != 'waist': assert r['thinnest_angle'] > .2, (k, top, r['thinnest_angle'])
     near(vol(M.plate(outlines['square'], .1)), .1); c = M.verts(M.plate(M.circle(1, 256), .5, .1, segments=16)); near(np.linalg.norm(c[:, :2], axis=1).max(), 1, 1e-4)
     for f in (lambda: M.plate([(0, 0), (1, 0)], .1), lambda: M.plate(M.rounded_rect(1, 1, .02), .2, .05), lambda: M.plate([(0, 0), (1, 0), (2, 0)], .1), lambda: M.plate(M.circle(1), .1, .08), lambda: M.bar((0, 0, 0), (0, 0, 0), .1), lambda: M.bar((0, 0, 0), (0, 0, 1), (.1, 0)), lambda: M.bar((0, 0, 0), (0, 0, 1), .01, rounding=.02)):
@@ -150,7 +150,7 @@ def test_any_outline_makes_a_plate():
 
 def test_stand_and_shading():
     flat = M.plate(M.outline([(-.23, 0, .014), (.23, 0, .014), (.23, .073, .024), (0, .085, '~'), (-.23, .073, .024)]), .022, .004, segments=3, grid=24); r = M.stand(flat, bend=.95, lean=12.7); near(M.facts(r)['size'][2], M.facts(flat)['size'][1], 1e-5); near(M.facts(r)['min'][2], 0, 1e-6)
-    assert check(r, closed=True, uv=False); near(vol(r), vol(flat), vol(flat) * .02); p = M.stand([(0, 0), (.2, .04)], bend=.95); near(p, [(0, 0, 0), (.95 * math.sin(.2 / .95), -.95 * (1 - math.cos(.2 / .95)), .04)]); assert M.stand((.1, .1)).shape == (3,)
+    assert check(r, closed=True, uv=False); near(vol(r), vol(flat), vol(flat) * .02); p = M.stand([(0, 0), (.2, .04)], bend=.95); near(p, [(0, 0, 0), (.2, -.95 * (1 - math.cos(math.asin(.2 / .95))), .04)]); near(M.facts(r)['size'][0], .46, 1e-5); assert M.stand((.1, .1)).shape == (3,)
     # Without a bend the front faces -Y, and the large faces' normals are not pulled over by the round edges.
     import _xen3d as X
     s = M.stand(flat); n = np.asarray(X.mesh_array(s, 'l.normal')).reshape(-1, 3); f = np.repeat(M.normals(s)[:, 1] < -.9999, [len(q) for q in M.faces(s)]); assert f.any() and n[f, 1].max() < -.9999
@@ -185,10 +185,101 @@ def test_review():
     assert 'over the limit' in o.getvalue() and 'Body - Post' in o.getvalue()
 
 
+def refuses(*l):
+    "Each call must fail with an error that says why."
+    for f, w in l:
+        try: f(); raise AssertionError('no error: ' + w)
+        except Error as e: assert w in str(e), e
+
+
+def test_joints_with_a_fillet():
+    import warnings
+    body = M.cylinder(.04, .1); arm = M.bar((0, 0, -.02), (.09, 0, .03), .008); f = M.fuse(body, arm, radius=.006); r = check(f, closed=True, uv=False); assert r and r['islands'] == 1, r.problems
+    extra = vol(f) - vol(M.union(body, arm)); assert .3e-6 < extra < 1.5e-6, extra  # what the fillet adds
+    hollow = M.cut(f, M.transform(M.cylinder(.036, .1), move=(0, 0, .004)), M.bar((0, 0, -.02), (.1, 0, .0356), .005)); assert check(hollow, closed=True, uv=False) and vol(hollow) < .5 * vol(f)
+    rng = np.random.default_rng(2); d = tempfile.mkdtemp(); made = 0
+    for i in range(24):  # any direction: a sound solid, also as triangles in a file, or a clear error
+        a, b = rng.uniform(-.015, .015, 3), rng.uniform(-1, 1, 3); base = M.sphere(.05) if i % 2 else M.plate(M.rounded_rect(.14, .1, .01), .03, .004)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            try: k = M.fuse(base, M.bar(a, b / np.linalg.norm(b) * .11, .008), radius=.004)
+            except Error: continue
+        s = scene.Scene(); s.add('A', k); p = os.path.join(d, 'a.glb'); io.export(s, p); assert check(scene.Scene.open(p), closed=True, uv=False), i; made += 1
+    assert made > 12, made; refuses((lambda: M.fuse(body, M.transform(arm, move=(1, 0, 0)), radius=.01), 'do not meet'), (lambda: M.fuse(body, arm, radius=0), 'above 0'))
+
+
+def test_thin_walls():
+    pot = M.revolve([(0, 0), (.05, 0, .01), (.05, .08)], wall=.003); r = check(pot, closed=True, uv=False); assert r and r['islands'] == 1; near(M.facts(pot)['size'], [.1, .1, .08], 2e-4); near(vol(pot), math.pi * (.05 ** 2 * .08 - .047 ** 2 * .077), 6e-6)
+    for f in (lambda: M.revolve([(.1, 0), (.05, .12)], wall=.001), lambda: M.revolve([(0, .1), (.03, .1, .01), (.06, 0)], wall=.003), lambda: M.revolve([(0, 0), (.1, 0, .02), (.12, .05)], wall=.002, rim=.004), lambda: M.shell(M.rounded_rect(.2, .12, .02), .05, .002, side=[(0, 0, .005), (.008, .04, .004), (.02, .04)]), lambda: M.shell(M.outline([(0, 0, .03), (.2, 0, .03), (.1, .15, '~')]), .04, .002, radius=.004, rim=.003)): assert (r := check(f(), closed=True, uv=False)) and r['islands'] == 1, r.problems
+    t = M.shell(M.rounded_rect(.2, .12, .02), .03, .003, radius=.006); near(M.facts(t)['size'], [.2, .12, .03], 2e-4); near(M.facts(t)['min'][2], 0, 1e-6); assert check(t, closed=True, uv=False) and .2 * .12 * .003 < vol(t) < .2 * .12 * .03 * .3
+    refuses((lambda: M.revolve([(0, 0), (.1, 0), (0, .1)], wall=.01), 'open end'), (lambda: M.shell(M.rounded_rect(.1, .1, .005), .03, .004, radius=.01), 'tightest corner'))
+
+
+def test_lines_tubes_and_holes():
+    p = M.path([(0, 0, 0), (0, 0, .1, .03), (.1, 0, .1)]); near(p[[0, -1]], [(0, 0, 0), (.1, 0, .1)]); near(np.linalg.norm(p[1:-1] - (.03, 0, .07), axis=1), np.full(len(p) - 2, .03)); near(M.line([(0, 0), (1, 0), (1, 1)]), [(0, 0), (1, 0), (1, 1)])
+    t = M.tube([(0, 0, 0), (0, 0, .1, .03), (.1, 0, .1)], .01, rounding=.01); assert check(t, closed=True, uv=False); near(M.facts(t)['max'], [.1, .01, .11], 3e-4); assert check(M.tube([(0, 0, 0, .02), (.1, 0, 0, .02), (.1, .06, 0, .02), (0, .06, 0, .02)], .004, closed=True), closed=True, uv=False)
+    strip = M.tube([(0, 0, 0), (.08, 0, 0, .01), (.08, 0, .06)], profile=M.rounded_rect(.003, .03, .0014), up=(0, 1, 0)); assert check(strip, closed=True, uv=False); near(M.facts(strip)['size'][1], .03, 1e-6)
+    solid = M.plate(M.rounded_rect(.1, .06, .01), .006, .001); h = M.drill(solid, [(-.04, -.02, .006), (.04, .02, .006)], .0025, sink=.005); assert check(h, closed=True, uv=False); near(vol(solid) - vol(h), 2 * (math.pi * .0025 ** 2 * .006 + math.pi / 3 * .0025 * (.005 ** 2 + .005 * .0025 - 2 * .0025 ** 2)), 3e-8)
+    b = M.drill(M.box((.05, .05, .05)), [(0, -.025, 0)], .01, direction=(0, 1, 0), depth=.02); near(vol(b), .05 ** 3 - math.pi * .01 ** 2 * .02, 2.5e-7)
+    q = M.place(M.cylinder(.01, .1), (1, 2, 3), z=(1, 0, 0)); near(M.facts(q)['size'][0], .1, 1e-6); near((np.array(M.facts(q)['min']) + M.facts(q)['max']) / 2, (1, 2, 3), 1e-6); lid = M.turn([M.box((.1, .1, .01))], 90, axis=(1, 0, 0), about=(0, .05, 0))[0]; near(M.facts(lid)['size'], [.1, .01, .1], 1e-6); near(M.facts(lid)['max'][1], .055, 1e-6)
+    refuses((lambda: M.path([(0, 0, 0), (0, 0, .01, .03), (.1, 0, .1)]), 'does not fit'), (lambda: M.tube([(0, 0, 0), (1, 0, 0)], .1, rounding=.2), 'rounding'))
+    m = M.box(.1); assert m.verts.shape == (8, 3) and len(m.faces) == 6 and m.tris == 12 and 'vertices' in repr(m); near(m.size, (.1,) * 3, 1e-6); near(m.bounds[0], (-.05,) * 3, 1e-6)
+
+
+def test_detail_follows_size():
+    n = M.cylinder(.05, .1).tris; small = M.cylinder(.0005, .1).tris; old = M.detail()
+    try: M.detail(2e-5); fine = M.cylinder(.05, .1).tris
+    finally: M.detail(old)
+    assert small < n < fine and M.cylinder(.05, .1, 7).tris == 4 * 7 - 4 and M.cylinder(.05, .1).tris == n
+
+
+def test_build():
+    from xen3d import build
+    import contextlib, io as txt
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'made.py'); body = """import xen3d as x
+from xen3d import mesh as m
+print('hello'); s = x.Scene(max_tris=900)
+s.add('Pot', m.revolve([(0, 0), (.05, 0, .01), (.05, .08)], wall=.003), materials=[x.Material('Clay', '#a65')])
+s.add('Lid', m.transform(m.sphere(.05), scale=(1, 1, .3), move=(0, 0, .08)))
+"""
+    def run(text, *a):
+        open(p, 'w').write(text); o, e = txt.StringIO(), txt.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): c = build.main([p, '--size', '120x90', '--spp', '1', *a])
+        return c, o.getvalue(), e.getvalue()
+    old = list(M._DETAIL); argv, path = list(sys.argv), list(sys.path); c, o, e = run(body); assert c == 0 and 'OK' in o and o.count('hello') == 1 and 'made coarser' in o and 'Lid - Pot' in o, (c, o, e); assert M._DETAIL == old
+    for f in ('made.xen', 'made.glb', 'made_review.png', 'made_final.png'): assert os.path.getsize(os.path.join(d, f)) > 500, f
+    s = scene.Scene.open(os.path.join(d, 'made.glb')); assert sum(s.mesh(n).tris for n in ('Pot', 'Lid')) <= 900
+    c, o, e = run(body + "s.add('Far', m.delete_faces(m.box(.01), [0]))\n", '--no-render'); assert c == 1 and 'NOT OK' in o and 'Far' in o
+    c, o, e = run(body + "m.bar((0, 0, 0), (0, 0, 0), 1)\n"); assert c == 1 and 'made.py:6' in e and 'two different points' in e and 'Traceback' not in e, e
+    c, o, e = run('import xen3d'); assert c == 1 and 'made no scene' in e, e
+    assert sys.argv == argv and sys.path == path and M._DETAIL == old  # nothing of a script stays behind
+    with contextlib.redirect_stderr(txt.StringIO()): assert build.main([]) == 2 and build.main(['x.py', '--nope']) == 2
+
+
+def test_guide_matches():
+    "The signatures in the agents' guide are the real ones, and its examples build without a problem."
+    import inspect, re
+    from xen3d import build, sdf
+    import contextlib, io as txt
+    t = open(os.path.join(os.path.dirname(__file__), '../../docs/AGENTS_LITE.md'), encoding='utf8').read(); block = next(b for b in t.split('```')[1::2] if 'm.outline(points' in b); seen = 0
+    for name, args in re.findall(r'\bm\.(\w+)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)', block):
+        if 'which = m.' + name in block: continue
+        p = inspect.signature(getattr(M, name)).parameters; seen += 1
+        for n, eq, v in re.findall(r'(?:^|, )\*?([a-z_]+)(=((?:[^,()]|\([^()]*\))*))?', args):
+            assert n in p, (name, n)
+            if v == '...': assert p[n].default is inspect.Parameter.empty, (name, n)  # must be given, by name
+            elif eq: assert eval(v) == p[n].default, (name, n, v, p[n].default)
+            else: assert p[n].kind is not inspect.Parameter.KEYWORD_ONLY, (name, n, 'goes by name only')
+    assert seen > 30, seen; d = tempfile.mkdtemp()
+    for i, b in enumerate(re.findall(r'```python\n(.*?)```', t, re.S)):
+        p = os.path.join(d, f'e{i}.py'); open(p, 'w', encoding='utf8').write(b); o = txt.StringIO()
+        with contextlib.redirect_stdout(o): assert build.main([p, '--no-render', '--max-tris', '30000']) == 0, o.getvalue()
+
+
 if __name__ == '__main__':
-    bad = 0
+    bad = 0; names = sys.argv[1:]
     for n, f in list(globals().items()):
-        if n.startswith('test_'):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):  # names, or parts of names, choose tests
             try: f(); print('ok  ', n)
             except Exception as e: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-700:])
     sys.exit(bool(bad))

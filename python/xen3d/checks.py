@@ -88,6 +88,11 @@ def report(s: Any, max_tris: int | None = None, *, closed: bool = True, touch: f
         r = _mesh(m, closed, False, split); world[n] = m; parts[n] = {'tris': f['tris'], 'size': f['size'], 'min': f['min'], 'max': f['max'], 'volume': f['volume'], 'islands': r['islands'], 'closed': r['closed'], 'problems': r['problems'], 'warnings': r['warnings']}; pr += [f'{n}: {p}' for p in r['problems']]; warn += [f'{n}: {w}' for w in r['warnings']]
     if not parts: from . import Error; raise Error('there is nothing to report on: no visible mesh has faces')
     lo, hi = np.min([p['min'] for p in parts.values()], 0), np.max([p['max'] for p in parts.values()], 0); names = list(parts); group = {n: n for n in names}; joints, near, rough = [], {}, set()
+    welded = {}
+    def whole(n):  # as one skin, also where the file doubled its vertices
+        if not split: return world[n]
+        if n not in welded: welded[n] = _m.weld(world[n], max(max(parts[n]['size']) * 1e-8, 1e-12))
+        return welded[n]
     def root(n):
         while group[n] != n: n = group[n]
         return n
@@ -99,7 +104,7 @@ def report(s: Any, max_tris: int | None = None, *, closed: bool = True, touch: f
         if g['distance'] > touch: near[a, b] = g['distance']; continue
         # The smaller part of the two is what goes in; a rung that is split by a leg comes out of it again.
         thin, body = (a, b) if np.linalg.norm(p['size']) * abs(p['volume']) <= np.linalg.norm(q['size']) * abs(q['volume']) else (b, a)
-        joints.append({'a': a, 'b': b, 'through': bool(g['distance'] == 0 and parts[body]['closed'] and X.outside_pieces(world[thin], world[body]) > max(parts[thin]['islands'], 1)), 'depth': g['penetration'], 'at': [(x + y) / 2 for x, y in zip(g['point_a'], g['point_b'])]}); group[root(a)] = root(b)
+        joints.append({'a': a, 'b': b, 'through': bool(g['distance'] == 0 and parts[body]['closed'] and X.outside_pieces(whole(thin), whole(body)) > max(parts[thin]['islands'], 1)), 'depth': g['penetration'], 'at': [(x + y) / 2 for x, y in zip(g['point_a'], g['point_b'])]}); group[root(a)] = root(b)
     sets = {}
     for n in names: sets.setdefault(root(n), []).append(n)
     loose = sorted(sets.values(), key=lambda l: -sum(abs(parts[n]['volume']) for n in l))[1:]

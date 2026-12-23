@@ -1,6 +1,7 @@
 //! `--help` texts.
 pub const MAIN: &str = "xen: headless 3D modelling for agents (a Blender replacement)
 
+  xen build script.py [--ref photo]  run it, then files, check, pictures and verdict in one go
   xen run [file] script.py -- args   run a bpy / xen3d Python script
   xen render file --view left34      path traced pictures
   xen sheet file [after] --ruler     many views on one contact sheet
@@ -44,13 +45,26 @@ materials look like light clay on a grey floor, dark ones stand on a light one. 
   xen render dark_lamp.xen --backdrop light --out lamp.png
   xen render chair.xen --view front,left34 --size 1200x900 --spp 64 --out out/chair.png",
         "sheet" => "xen sheet FILE [AFTER_FILE] [--views LIST] [--out PNG] [--size WxH a view] [--columns N]
-  [--look \"X,Y,Z X,Y,Z DEGREES; ...\"] [--lens MM] [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
+  [--look \"[NAME=]X,Y,Z X,Y,Z DEGREES\"] (repeat it for more) [--lens MM] [--ruler] [--ortho] [--style solid|clay|metal|zebra|wire|material|normals|faces|uv|id|matid|depth] [--wire] [--dimensions] [--names] [--engine preview|cpu]
 
 One picture with many views. With two files each view shows before and after side by side, framed alike.
 
   xen sheet part.xen --out sheet.png
   xen sheet part.xen --views front,right,top --ruler --dimensions
   xen sheet old.blend new.xen --views front,left34 --style clay",
+        "build" => "xen build SCRIPT.py [--max-tris N] [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--view NAME] [--out FOLDER] [--open] [--no-render] [-- args]
+
+Runs a script that makes a model and does all that comes after it. The script only has to end with a scene that holds its parts:
+  s = x.Scene(max_tris=30000); s.add('Name', mesh, materials=[...])
+Round shapes are divided as finely as the object's size asks for, and coarser until the whole keeps to the limit: the script runs
+once more for each step, so it must not depend on the clock or on chance. Then written beside the script, or to --out:
+  NAME.xen, NAME.glb   the model, all parts
+  NAME_review.png      final picture, all sides, close-ups of joints, reflections; with --ref the reference and the model's outline over it
+  NAME_final.png       1200x900, path traced, framed to fit; --view left34 (or from the side of the reference), --size WxH, --spp N
+and printed: a verdict, size and triangles of each part, joints and their depth, parts that float, problems. The check looks at the
+.glb as it was written. Exit code 1 when something is wrong or the script failed.
+
+  xen build make.py --max-tris 20000 --ref photo.jpg",
         "review" => "xen review FILE [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--max-tris N] [--open] [--out PNG] [--size N]
 
 Everything to judge a model by, in one picture and one text: its views, close-ups of joints, reflections (dents and bad shading

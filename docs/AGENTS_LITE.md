@@ -4,87 +4,102 @@ You are an AI agent with this folder. It is a complete headless 3D modeller: pol
 It has a Python API of its own (`import xen3d`), made for agents, and runs scripts written for Blender 5.2 (`import bpy`). Nothing needs installing: Python 3 with
 numpy is in `runtime/`. No Blender, no window, no network. `XEN` below stands for the full path of `xen.exe` in this folder.
 
-This page is all you need to model. Read further only when the task calls for it: `guide/BPY.md` (Blender scripts, limits, differences), `guide/RIGGING.md`
+This page is all you need to model: the signatures below are complete, so `help()` and a look into the source tell nothing more.
+Read further only when the task calls for it: `guide/BPY.md` (Blender scripts, limits, differences), `guide/RIGGING.md`
 (skeletons, animation), `guide/TEXTURES.md` (UVs, materials, baking), `guide/MCP.md` (server).
 
-## The loop
+## The loop: one script, one command, one look
 ```
-XEN run make.py                                                   one script that builds everything, prints s.report() and saves
-XEN review part.glb --ref photo.jpg --max-tris 20000              one picture and one text with all there is to judge; look at review.png
+XEN build make.py --max-tris 30000 --ref photo.jpg
 ```
-Change the script, run both again. Usually two or three rounds are enough. Units are metres, Z is up, `-Y` is the front, angles are degrees.
-Name the parts, print the report, and trust it: it lists sizes, triangles, open meshes, which parts touch and how deep, which come out again on the other side, and which float free.
+runs the script, writes `make.xen`, `make.glb`, `make_final.png` (path traced, framed to fit) and `make_review.png` beside it, checks the exported .glb and prints a
+verdict with every size, triangle count, joint and problem. Look at `make_review.png` once: it holds the final picture, all sides, close-ups of joints, reflections
+and, with `--ref`, the reference with the model's outline over it. If something is off, change the script and run it again; no other command is needed.
+Round shapes get as fine as the object's size asks for and as coarse as `--max-tris` demands, by themselves: do not count triangles, leave out `segments`.
+Write the whole model at once. Units are metres, Z is up, `-Y` is the front, angles are degrees.
 
 ## Two whole examples
 ```python
-import numpy as np, xen3d as x                                     # a mug
+import xen3d as x                                                  # a watering can: hollow, spout and handle blended into one skin
 from xen3d import mesh as m
-wall = m.revolve([(0, .004), (.034, .004), (.037, .008), (.037, .094), (.0385, .096), (.040, .094), (.040, .003), (.037, 0), (0, 0)], segments=64)
-a = np.radians(np.linspace(90, -90, 25))
-ear = m.sweep(m.rounded_rect(.012, .007, .003), np.c_[.0385 + .026 * np.cos(a), 0 * a, .050 + .030 * np.sin(a)], up=(0, 1, 0))
+body = m.revolve([(0, 0), (.075, 0, .012), (.07, .15, .01), (.05, .16), (0, .16)])
+spout = m.tube([(.03, 0, .03), (.12, 0, .07, "~"), (.2, 0, .19)], (.017, .012, .009))
+grip = m.tube([(-.06, 0, .13), (-.13, 0, .15, .03), (-.13, 0, .04, .03), (-.06, 0, .03)], .007)
+can = m.fuse(body, spout, grip, radius=.008)                       # solid outsides first, then the insides cut away: the wall keeps its thickness
+can = m.cut(can, m.revolve([(0, .003), (.072, .003, .009), (.067, .149, .008), (.047, .157), (.047, .2), (0, .2)]),
+            m.tube([(.03, 0, .03), (.12, 0, .07, "~"), (.2, 0, .19), (.22, 0, .22)], (.014, .009, .0065, .0065)))
 s = x.Scene()
-s.add("Mug", m.smooth(m.outward(wall)), materials=[x.Material("Glaze", "#e8e2d4", roughness=.25)])
-s.add("Handle", m.smooth(ear), materials=[x.Material("Glaze", "#e8e2d4", roughness=.25)])
-print(s.report()); s.save("mug.xen"); x.export(s, "mug.glb")
+s.add("Can", m.smooth(can), materials=[x.Material("Enamel", "#3f7f6d", roughness=.25)])
 ```
 ```python
-import xen3d as x                                                  # a board with three pegs and two screw holes
+import xen3d as x                                                  # a wall board with three pegs, screw holes and a letter tray
 from xen3d import mesh as m
+wood, steel = x.Material("Oak", "#b58a55", roughness=.55), x.Material("Steel", "#9aa0a6", roughness=.3, metallic=1)
 board = m.plate(m.outline([(-.30, 0, .02), (.30, 0, .02), (.30, .09, .02), (0, .11, "~"), (-.30, .09, .02)]), .018, .004)
-for side in (-1, 1): board = m.cut(board, m.transform(m.cylinder(.0025, .1, 32), move=(side * .26, .045, 0)))
-board = m.smooth(m.stand(board))                                   # upright, its face to the front
-s = x.Scene(); s.add("Board", board)
-for i in range(3):
-    px = (i - 1) * .17
-    s.add(f"Peg {i + 1}", m.bar((px, -.08, .075), (px, .02, .045), (.0085, .0065, .0075), rounding=.002, end_in=board))
-print(s.report(20000)); s.save("pegs.xen")
+board = m.stand(m.drill(board, [(-.26, .045, .018), (.26, .045, .018)], .0025, sink=.005))      # upright, its face to the front
+s = x.Scene(); s.add("Board", board, materials=[wood])
+for i, px in enumerate((-.17, 0, .17)):                            # aimed roughly at the board: the end stops inside it by itself
+    s.add(f"Peg {i + 1}", m.bar((px, -.08, .075), (px, .02, .045), (.0085, .0065, .0075), rounding=.002, end_in=board), materials=[wood])
+tray = m.shell(m.rounded_rect(.2, .06, .012), .03, .0012, radius=.004, rim=.002)
+s.add("Tray", m.transform(tray, move=(0, -.0385, .005)), materials=[steel])
 ```
 
-## The functions you will use most
-Functions take meshes and return new ones; there is no selection, mode or active object. `help(m.plate)` in `XEN run --expr` explains the rest.
+## Functions
+They take meshes and return new ones; no selection, mode or active object. Every solid comes out closed, facing outward and shaded.
+Write arguments shown with `=` by name. **Points** may end in a corner
+radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve. A mesh has `.verts .faces .edges .bounds .size .tris`.
 ```
-m.outline([(x, y), (x, y, radius), (x, y, "~")], size=(w, d), segments=8, step=None)      closed 2D line: sharp, rounded and smoothly passed points; exact size
-m.plate(outline, thickness, top_radius=0, bottom_radius=None, segments=4, grid=12)        plate with round edges on z = 0, even faces that bend well
-m.stand(plate, bend=None, lean=0)                                                         puts a plate upright (y becomes height), curved in plan, leaning back
-m.stand([(x, height), ...], bend=, lean=)                                                 the same for points: where to aim a bar
-m.bar(start, end, radius, segments=24, rounding=0, start_plane=None, start_in=None, end_in=None, depth=None)
-                                                                                          round bar; radius a number, a list along it, or f(0..1); start_in/end_in: the
-                                                                                          mesh an end stops inside, so aim roughly and let it find the surface
-m.along(a, b, t=) or (a, b, z=)                                                           a point on a line, by fraction or by its x, y or z
-m.box(size, center=) m.cylinder(radius, height, segments) m.sphere(radius) m.torus(major, minor)      centred on the origin
-m.revolve([(radius, height), ...], segments=64) m.sweep(profile, path, scale=, twist=, up=) m.loft(rings) m.extrude(outline, height, holes)
-m.cut(body, *tools) m.union(a, *more) m.intersect(a, b)                                   solids; bevel the seam with m.bevel(part, "xen_cut_edge", width)
-m.bevel(mesh, m.edges_where(mesh, angle=30), width, segments)                             rounds edges; edges_where also takes concave=, inside=(lo, hi), direction=
-m.transform(mesh, move=, rotate=, scale=) m.deform(mesh, f) m.mirror m.array m.radial m.join
-m.smooth(mesh, angle=35)                                                                  shading, last of all; plate and bar come shaded already
-s = x.Scene(); s.add(name, mesh, materials=[x.Material(name, "#rrggbb", roughness=, metallic=)]); s.mesh(name); s.bounds()
-s.report(max_tris=None, closed=True); s.save("a.xen"); x.export(s, "a.glb"); x.Scene.open("any.glb"); x.check(mesh, closed=True)
+m.outline(points, size=None)                                       closed 2D outline for plate, shell, extrude; size=(w, d) makes it measure exactly that
+m.rounded_rect(width, height, radius)   m.circle(radius)           ready outlines about the origin
+m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well
+m.shell(outline, height, wall, radius=0, rim=None, side=None)      thin-walled tray, tin, housing on z = 0, open at the top; radius: bottom edge; rim: bead;
+                                                                   side=[(outwards, height), ...]: slanted walls, a flange
+m.revolve(profile, wall=None, rim=None, angle=360)                  (radius, height) points turned about Z: a solid from axis to axis, or with wall=
+                                                                   a vessel whose outside is the line from the axis (or a rim) to the rim
+m.tube(points, radius=None, profile=None, rounding=0, closed=False, up=None)     bent bar, pipe, wire along (x, y, z[, bend radius or "~"]) points; radius: number or
+                                                                   list along it; profile: closed outline instead of the circle, its y axis kept to `up`
+m.bar(start, end, radius, rounding=0, start_plane=None, end_plane=None, start_in=None, end_in=None, depth=None)      straight; radius: number, list along it or
+                                                                   f(0..1); start_in/end_in=mesh: that end stops inside it; start_plane=(0, 0, 1): stands flat
+m.box(size, center=(0, 0, 0))  m.cylinder(radius, height, radius_top=None)  m.sphere(radius)  m.torus(major, minor)      centred on the origin
+m.extrude(outline, height, holes=())  m.loft(rings)  m.sweep(profile, path, scale=None, twist=0, up=None)  m.from_arrays(verts, faces)
+m.fuse(a, *others, radius=...)                                     one skin with a soft fillet of that radius wherever they meet, however small the faces
+m.cut(a, *others)  m.union(a, *others)  m.intersect(a, *others)    exact solids
+m.drill(mesh, points, radius, direction=(0, 0, -1), depth=None, sink=None)       round holes from points on the surface; sink: radius of the countersink
+m.bevel(mesh, which, width, segments=2)      which = m.edges_where(mesh, angle=30):    rounds the sharp edges of boxes and extrusions; edges_where also takes inside=(lo, hi), concave=,
+                                                                   direction=; "xen_cut_edge" instead of it is the seam that cut and union leave
+m.transform(mesh, move=(0, 0, 0), rotate=(0, 0, 0), scale=1)       about the origin: scale, turn, move
+m.place(what, origin, z=(0, 0, 1), x=None)                         a part modelled upright at the origin, to a place and direction; `what`: mesh or list
+m.turn(what, angle, axis=(0, 0, 1), about=(0, 0, 0))               mesh or list turned about an axis anywhere: a lid on its hinge
+m.stand(what, bend=None, lean=0)                                  a plate upright (y becomes height), curved in plan with radius `bend`, leaning back; with
+                                                                   [(x, height), ...] instead of the plate: where these points went, to aim bars at
+m.along(a, b, t=None, x=None, y=None, z=None)                      point of a line at a fraction, or where it reaches an x, y or z
+m.array(mesh, count, step)  m.radial(mesh, count, axis="Z")  m.mirror(mesh, axis="X")  m.join(meshes)  m.deform(mesh, fn)      fn: (n, 3) array to (n, 3) array
+m.smooth(mesh, angle=35)                                           shading; only needed after cut, union, bevel, box, extrude and loft
+s = x.Scene(max_tris=None)  s.add(name, mesh, materials=[...])  s.mesh(name)  s.report()  s.save("a.xen")  x.export(s, "a.glb")  x.Scene.open("any.glb")
+x.Material(name, "#rrggbb", roughness=.5, metallic=0, emission=None, emission_strength=1, transmission=0, coat=0, bump=0, bump_scale=50, texture=None)
 ```
-Also in `xen3d`: `sdf` (organic solids that melt together: `sdf.union(a, b, smooth=.02).mesh(.004)`), `uv`, `bake`, `rig`, `render`, `io`.
-Triangles: a `bar` has about `2 * segments * rings` (24 segments, a smooth radius: 400), a `plate` about `4 * grid * grid` plus its edge; `grid=6` is enough for a flat one.
+Organic forms that melt together: `from xen3d import sdf`; `sdf.sphere(.1).move((0, 0, .1)).blend(sdf.capsule(a, b, .02), .03).mesh(voxel=.004)`; also `box(size, round)`,
+`cylinder(radius, height, round)`, `cone(bottom, top, height)`, `torus(major, minor)`, `ellipsoid(radii)`, `-` cuts, `.shell(wall)`, `.mirror("X")`.
 
-## Commands
+## Reading the verdict
+- `joints: Leg - Seat 12.0 mm deep` is a part that enters another; `touching` meets it face to face; `and out again` pierces it; `floats free` touches nothing.
+- A **problem** makes the exit code 1: open or crossing faces, no area, over the limit. A **warning** may be meant. A **note** asks for nothing: needle triangles in even
+  faces, as round a hole, do not show.
+- An error names the line of your script, the cause and what would fit.
+
+## Other commands
 | Goal | Command |
 |---|---|
-| Run a script | `XEN run make.py -- args` (`sys.argv` is as in Blender: take what follows `--`); `XEN run part.xen edit.py`; `XEN run --expr "print(1)"` |
-| Everything about a model | `XEN review part.glb --ref photo.png --angle 25:10 --max-tris N --out review.png` (finds the angle by itself on a plain backdrop) |
-| Defects only | `XEN check part.xen --json` (exit 1: problems; `--allow-open` for open surfaces, `--no-uv` before unwrapping) |
-| Chosen views | `XEN sheet part.xen --views front,left34,orbit:30:15 --style clay --size 700x560 --out sheet.png`; a close-up: `--look "EYE TARGET DEGREES"`, points as `x,y,z` |
-| Before and after, measures | `XEN sheet old.xen new.xen --out diff.png`; `XEN sheet part.xen --views front,right --ruler --dimensions` |
-| Final picture | `XEN render part.xen --view left34 --size 1200x900 --spp 128 --out part.png` (`--lens 70`, `--backdrop light`, `grey`, `dark` or 0..1) |
-| Change format | `XEN convert in.fbx out.glb` (reads and writes .xen .fbx .glb .obj .ply .stl; reads .blend) |
-| Facts, install | `XEN info part.xen --json`; `XEN doctor` |
+| Any other close-up | `XEN sheet part.xen --look "knob=.3,-.4,.2 0,0,.1 25" --look "back=0,.5,.2 0,0,.1 30" --out look.png` (name=eye target angle; repeat it) |
+| Judge an existing file | `XEN review part.glb --ref photo.png --max-tris N`; defects only: `XEN check part.glb` (`--allow-open`, `--no-uv`, `--json`) |
+| Chosen views, before and after | `XEN sheet a.xen [b.xen] --views front,left34,orbit:30:15 --style clay --ruler --dimensions --size 700x560 --out sheet.png` |
+| Final picture from elsewhere | `XEN build make.py --view right34`, or `XEN render part.xen --view orbit:30:15 --size 1200x900 --spp 128 --lens 70 --backdrop light --out part.png` |
+| Run a script, change format | `XEN run make.py -- args`; `XEN run --expr "print(1)"`; `XEN convert in.fbx out.glb` (.xen .fbx .glb .obj .ply .stl; reads .blend) |
 
 `XEN <command> --help` lists every option. Exit codes: 0 done, 1 problems found or the script failed, 2 wrong usage, 3 the job failed.
 Views: front back left right top bottom left34 right34 rear34 hero hero2 low iso camera orbit:AZIMUTH:ELEVATION (0:0 is the front, positive goes to the right and up);
 in Python also `(azimuth, elevation)` and `{"eye": p, "target": p, "fov": degrees}`. Sheet styles: solid clay metal zebra wire material normals faces uv id matid depth.
-
-## Good to know
-- Work in `.xen` files. A `.blend` can be read but is never written: saving `x.blend` writes `x.xen` beside it.
-- Read warnings. A clamped bevel, an uncertain boolean or a property without effect is reported, never hidden. Slivers (needle triangles in flat faces) are a warning,
-  not a problem: they shade and bend badly. Cure: `m.plate` instead of an n-gon with many points. Round holes cut into a flat face make some; that is fine if it stays flat.
-- `.glb` and other game formats double the vertices at hard edges; `check` and `review` know that and say how many.
-- Lite has no physics (rigid bodies, cloth, fluids, particles); a call to it raises an error that says so.
+Lite has no physics (rigid bodies, cloth, fluids, particles). A `.blend` can be read but is never written: saving `x.blend` writes `x.xen` beside it.
 
 ## When something fails
 | You see | Do |

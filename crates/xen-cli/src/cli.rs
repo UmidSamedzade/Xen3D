@@ -37,6 +37,8 @@ impl Args {
             None => self.items.remove(i).map(Some).ok_or_else(|| Fail::usage(format!("{name} needs a value; see `xen {} --help`", self.command))),
         }
     }
+    /// Every value of an option that may be repeated.
+    pub fn values(&mut self, name: &str) -> Res<Vec<String>> { let mut l = vec![]; while let Some(v) = self.value(name)? { l.push(v); } Ok(l) }
     pub fn parsed<T: std::str::FromStr>(&mut self, name: &str) -> Res<Option<T>> {
         match self.value(name)? {
             None => Ok(None),

@@ -47,17 +47,18 @@ pub fn parse_views(list: &str, ortho: bool) -> Res<Vec<(String, ViewSpec)>> {
     Ok(v)
 }
 
-/// `--look "EYE TARGET [FOV]"`, points as x,y,z; several stand apart by semicolons.
+/// `--look "[NAME=]EYE TARGET [FOV]"`, points as x,y,z; several stand apart by semicolons or repeat the option.
 pub fn parse_looks(s: &str) -> Res<Vec<(String, ViewSpec)>> {
-    let bad = || Fail::usage(format!("--look '{s}': write \"x,y,z x,y,z degrees\" (eye, target, angle of view), several apart by ';'"));
+    let bad = || Fail::usage(format!("--look '{s}': write \"x,y,z x,y,z degrees\" (eye, target, angle of view), with \"name=\" before it if you like; repeat --look for more"));
     let point = |t: &str| -> Option<Vec3> { let v: Vec<f32> = t.split(',').map(|x| x.trim().parse().ok().filter(|x: &f32| x.is_finite())).collect::<Option<_>>()?; (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2])) };
     s.split(';').filter(|x| !x.trim().is_empty()).enumerate().map(|(i, one)| {
+        let (name, one) = match one.split_once('=') { Some((n, r)) => (n.trim().to_string(), r), None => (format!("look{}", i + 1), one) };
         let w: Vec<&str> = one.split_whitespace().collect();
         if w.len() < 2 || w.len() > 3 { return Err(bad()); }
         let (eye, target) = (point(w[0]).ok_or_else(bad)?, point(w[1]).ok_or_else(bad)?);
         let fov = w.get(2).map(|f| f.parse::<f32>().ok().filter(|f| *f > 0.0 && *f < 170.0).ok_or_else(bad)).transpose()?.unwrap_or(40.0);
         if eye.distance(target) < 1e-9 { return Err(bad()); }
-        Ok((format!("look{}", i + 1), ViewSpec::Look { eye, target, fov }))
+        Ok((name, ViewSpec::Look { eye, target, fov }))
     }).collect()
 }
 
@@ -86,29 +87,20 @@ pub fn camera(props: &[(&str, xen_core::PropValue)]) -> Camera {
     Camera { name: "View".into(), props: p, dof: PropBag::new("types/DOF"), anim: Default::default(), custom: Default::default() }
 }
 
-/// A camera of this lens (or orthographic) that fits the box `lo..hi` into a picture of this aspect.
-pub fn framed(lo: Vec3, hi: Vec3, azimuth: f32, elevation: f32, ortho: bool, aspect: f32, zoom: f32, lens: f32) -> EvalCamera {
+/// A camera of this lens (or orthographic) that fits the points into a picture of this aspect.
+pub fn framed(points: &dyn Fn() -> Vec<Vec3>, azimuth: f32, elevation: f32, ortho: bool, aspect: f32, zoom: f32, lens: f32) -> EvalCamera {
     let (dir, up) = axes(azimuth, elevation);
     let right = dir.cross(up).normalize();
-    let centre = (lo + hi) * 0.5;
-    let e = (hi - lo) * 0.5;
-    let radius = e.length().max(1e-4);
-    let extent = |a: Vec3| (a.abs() * e).element_sum().max(radius * 1e-3);
-    const MARGIN: f32 = 1.08;
+    let points = points(); let (lo, hi) = points.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(*p), b.max(*p)));
+    let radius = ((hi - lo) * 0.5).length().max(1e-4);
+    // The sensor's 36 mm span the longer side.
+    let t = 18.0 / lens; let half = if aspect >= 1.0 { xen_core::Vec2::new(t, t / aspect) } else { xen_core::Vec2::new(t * aspect, t) };
+    let (centre, dist, half) = xen_gpu::camera::fit(points.into_iter(), right, up, dir, half, ortho, 1.08).unwrap_or((Vec3::ZERO, 1.0, half));
     let zoom = if zoom > 0.0 { zoom } else { 1.0 };
     let (dist, mut props): (f32, Vec<(&str, xen_core::PropValue)>) = if ortho {
-        let h = extent(up).max(extent(right) / aspect) * MARGIN / zoom;
-        (extent(dir) + radius, vec![("type", "ORTHO".into()), ("ortho_scale", (2.0 * h * aspect.max(1.0)).into())])
+        (dist, vec![("type", "ORTHO".into()), ("ortho_scale", (2.0 * half.x.max(half.y) / zoom).into())])
     } else {
-        // The sensor's 36 mm span the longer side.
-        let t = 18.0 / lens;
-        let (hx, hy) = if aspect >= 1.0 { (t, t / aspect) } else { (t * aspect, t) };
-        let mut d = radius * 0.01;
-        for i in 0..8 {
-            let c = Vec3::new(if i & 1 == 0 { -e.x } else { e.x }, if i & 2 == 0 { -e.y } else { e.y }, if i & 4 == 0 { -e.z } else { e.z });
-            d = d.max((c.dot(right).abs() / hx).max(c.dot(up).abs() / hy) * MARGIN - c.dot(dir));
-        }
-        (d / zoom, vec![("type", "PERSP".into()), ("lens", lens.into()), ("sensor_width", 36.0f32.into())])
+        (dist / zoom, vec![("type", "PERSP".into()), ("lens", lens.into()), ("sensor_width", 36.0f32.into())])
     };
     props.push(("sensor_fit", "AUTO".into()));
     let near = ((dist - radius * 2.0) * 0.5).max(radius * 1e-3).min(dist * 0.5);
@@ -124,8 +116,8 @@ pub fn camera_for(scene: &EvalScene, view: ViewSpec, objects: &[Id<Object>], asp
     match view {
         ViewSpec::Camera => scene.camera.clone().ok_or_else(|| Fail::job("the scene has no active camera; use another view (front, left34, top ...) or set scene.camera")),
         ViewSpec::Orbit { azimuth, elevation, ortho } => {
-            let (lo, hi) = bounds(scene, objects).ok_or_else(|| Fail::job("nothing visible to look at: the scene has no renderable geometry"))?;
-            Ok(framed(lo, hi, azimuth, elevation, ortho, aspect, zoom, lens))
+            bounds(scene, objects).ok_or_else(|| Fail::job("nothing visible to look at: the scene has no renderable geometry"))?;
+            Ok(framed(&|| xen_gpu::camera::scene_points(scene, objects, false).collect(), azimuth, elevation, ortho, aspect, zoom, lens))
         }
         ViewSpec::Look { eye, target, fov } => {
             let (lo, hi) = bounds(scene, objects).unwrap_or((target, target));

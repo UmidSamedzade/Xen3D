@@ -290,7 +290,7 @@ impl Preview {
         let tex_bind = c.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipes.textures, entries: &[e(0, wgpu::BindingResource::Sampler(&self.sampler)), e(1, wgpu::BindingResource::TextureViewArray(&views_tex))] });
         let (w, h) = size;
         for view in views {
-            let p = camera::projection(&self.scene, view, &o.framing, size, bounds)?;
+            let p = camera::projection(&self.scene, view, &o.framing, size, bounds, &o.only, o.show_hidden)?;
             let subject = o.framing.bounds.or(if o.framing.objects.is_empty() { bounds } else { camera::scene_bounds(&self.scene, &o.framing.objects, true) });
             let z = bounds.map(|(a, b)| camera::corners(a, b).iter().map(|q| -p.view.transform_point3(*q).z).fold((f32::MAX, f32::MIN), |(l, h), z| (l.min(z), h.max(z)))).unwrap_or((p.near, p.far));
             let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };

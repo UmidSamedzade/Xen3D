@@ -85,9 +85,9 @@ pub fn runner(args: &[String]) -> Res<i32> {
     Ok(status.code().unwrap_or(3))
 }
 
-/// `xen review`: python/xen3d/review.py does the work.
-pub fn review(args: &[String]) -> Res<i32> {
-    let status = command()?.args(["-c", "import sys; from xen3d import review; sys.exit(review.main(sys.argv[1:]))"]).args(args).status().map_err(|e| Fail::job(format!("could not start Python: {e}. {NEEDS}")))?;
+/// `xen review` and `xen build`: python/xen3d/review.py and build.py do the work.
+pub fn tool(name: &str, args: &[String]) -> Res<i32> {
+    let status = command()?.args(["-c", &format!("import sys; from xen3d import {name}; sys.exit({name}.main(sys.argv[1:]))")]).args(args).status().map_err(|e| Fail::job(format!("could not start Python: {e}. {NEEDS}")))?;
     Ok(status.code().unwrap_or(3))
 }
 

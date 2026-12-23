@@ -122,6 +122,16 @@ pub fn beautify(p: &[DVec2], tris: &mut [[u32; 3]]) {
 /// Triangles of a face in 3D: indices into `pts`.
 pub fn triangulate_face(pts: &[Vec3], beauty: bool) -> Vec<[u32; 3]> { let mut t = clip_face(pts); if beauty { beautify(&project(pts), &mut t); } t }
 
+/// Whether three points are as good as on one line.
+fn in_line(a: Vec3, b: Vec3, c: Vec3) -> bool { let (a, b, c) = (a.as_dvec3(), b.as_dvec3(), c.as_dvec3()); let l = (b - a).length_squared().max((c - b).length_squared()).max((a - c).length_squared()); (b - a).cross(c - a).length_squared() <= l * l * 1e-10 }
+/// Blender's triangles, but where one of them would have no area, as with a point in the middle of a straight side, the Delaunay ones.
+fn clip_sound(p: &[Vec3]) -> Vec<[u32; 3]> {
+    let t = clip_face(p); let flat = |t: &[[u32; 3]]| t.iter().filter(|t| { let [a, b, c] = t.map(|i| p[i as usize]); in_line(a, b, c) }).count(); let had = flat(&t); if had == 0 { return t; }
+    let area = |t: &[[u32; 3]]| t.iter().map(|t| { let [a, b, c] = t.map(|i| p[i as usize].as_dvec3()); (b - a).cross(c - a).length() }).sum::<f64>();
+    let mut u = t.clone(); beautify(&project(p), &mut u); if flat(&u) < had && area(&u) <= area(&t) * 1.0001 { u } else { t }
+}
+fn quad_split_sound(p: [Vec3; 4]) -> bool { let s = quad_split(p); let bad = |s: bool| if s { in_line(p[0], p[1], p[3]) || in_line(p[1], p[2], p[3]) } else { in_line(p[0], p[1], p[2]) || in_line(p[0], p[2], p[3]) }; if bad(s) && !bad(!s) { !s } else { s } }
+
 /// See [`Mesh::loop_tris`].
 pub fn loop_tris(m: &Mesh) -> Vec<LoopTri> {
     let n = m.faces_len(); let mut at = Vec::with_capacity(n + 1); let mut k = 0usize; at.push(0); for f in 0..n { k += m.face(f).len().saturating_sub(2); at.push(k); }
@@ -133,8 +143,8 @@ pub fn loop_tris(m: &Mesh) -> Vec<LoopTri> {
             let r = m.face(f); let c0 = r.start as u32; let t = |a: u32, b: u32, c: u32| LoopTri { corners: [c0 + a, c0 + b, c0 + c], face: f as u32 };
             match r.len() {
                 0..=2 => {} 3 => put(t(0, 1, 2)),
-                4 => if quad_split(std::array::from_fn(|i| m.positions[m.corner_vert[r.start + i] as usize])) { put(t(0, 1, 3)); put(t(1, 2, 3)); } else { put(t(0, 1, 2)); put(t(0, 2, 3)); },
-                _ => { let p: Vec<Vec3> = m.face_verts(f).iter().map(|&v| m.positions[v as usize]).collect(); for [a, b, c] in clip_face(&p) { put(t(a, b, c)); } }
+                4 => if quad_split_sound(std::array::from_fn(|i| m.positions[m.corner_vert[r.start + i] as usize])) { put(t(0, 1, 3)); put(t(1, 2, 3)); } else { put(t(0, 1, 2)); put(t(0, 2, 3)); },
+                _ => { let p: Vec<Vec3> = m.face_verts(f).iter().map(|&v| m.positions[v as usize]).collect(); for [a, b, c] in clip_sound(&p) { put(t(a, b, c)); } }
             }
         } });
     out

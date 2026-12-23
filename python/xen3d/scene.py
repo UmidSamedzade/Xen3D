@@ -35,8 +35,13 @@ class Material:
 
 class Scene:
     """A document. Every method takes names or the objects it returned."""
+    _last = None
+    max_tris = None  # the triangle limit that `report` and `xen build` keep to
     split = False  # whether its meshes come from a format that doubles vertices at hard edges
-    def __init__(self, _doc: X.Doc | None = None): self.doc = _doc if _doc is not None else X.Doc()
+    def __init__(self, _doc: X.Doc | None = None, *, max_tris: int | None = None):
+        self.doc = _doc if _doc is not None else X.Doc()
+        if max_tris is not None: self.max_tris = int(max_tris)
+        if _doc is None: import weakref; Scene._last = weakref.ref(self)
     @classmethod
     def current(cls) -> 'Scene': "The document behind `bpy`."; import bpy; from bpy import _state as S; return cls(S.doc)
     @classmethod
@@ -52,8 +57,8 @@ class Scene:
     def report(self, max_tris: int | None = None, *, closed: bool = True, touch: float = 1e-4) -> Any:
         """Size, triangles and problems of every part and of the whole, which parts touch or enter each other and how deep, and which float free. Print it.
         More triangles than `max_tris` and, unless `closed=False`, open meshes are problems; it is false when there are any."""
-        from .checks import report; return report(self, max_tris, closed=closed, touch=touch)
-    def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; s = Scene(self.doc.snapshot()); s.split = self.split; return s
+        from .checks import report; return report(self, max_tris or self.max_tris, closed=closed, touch=touch)
+    def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; s = Scene(self.doc.snapshot()); s.split, s.max_tris = self.split, self.max_tris; return s
     def _w(self, h): from bpy._rna import wrap; return wrap(self.doc, h)
     @property
     def objects(self) -> dict[str, Any]: "All objects by name."; return {o.name: o for o in map(self._w, self.doc.list('Object'))}

@@ -76,9 +76,13 @@ def _outline_over(ref, s, view, w, h):
     e = f[1:-1, 1:-1] & ~(f[:-2, 1:-1] & f[2:, 1:-1] & f[1:-1, :-2] & f[1:-1, 2:]); e |= np.roll(e, 1, 0) | np.roll(e, 1, 1); a[e] = (255, 40, 40, 255); return a
 
 
-def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | None = None, angle: tuple[float, float] | None = None, max_tris: int | None = None, closed: bool = True, size: int = 480) -> Any:
+def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | None = None, angle: tuple[float, float] | None = None, max_tris: int | None = None, closed: bool = True, size: int = 480, first: Any = None) -> Any:
     """Writes the picture to `path` and returns the report (see `Scene.report`), which prints as text, with `legend` and, with `ref`, `angle` and `likeness`."""
-    s = R._as_scene(scene); r = s.report(max_tris, closed=closed); w, h = int(size), int(size * 5 / 6); tiles, notes = [], []; add = lambda a, t: tiles.append(_label(np.array(a), t)); shot = lambda v, style='clay', **k: R.preview(s, v, size=(w, h), style=style, **k)
+    s = R._as_scene(scene)
+    if first is not None:  # another picture made at the same time, shown first
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(1); job = pool.submit(first)
+    r = s.report(max_tris, closed=closed); w, h = int(size), int(size * 5 / 6); tiles, notes = [], []; add = lambda a, t: tiles.append(_label(np.array(a), t)); shot = lambda v, style='clay', **k: R.preview(s, v, size=(w, h), style=style, **k)
     main = angle
     if ref is not None:
         p = read_picture(ref); found = None if angle is not None else match(s, p)
@@ -90,7 +94,12 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
                 main = found[:2]
         main = main or (-35.0, 20.0); r['angle'] = main; add(_fit(p, w, h), 'reference'); o = _outline_over(p, s, main, w, h); add(shot([main])[0], f'{main[0]:.0f}:{main[1]:.0f}')
         if o is not None: add(o, 'outline over')
+    if first is not None: tiles.append(None); final_at = len(tiles) - 1
     for v, t in zip(shot([(-35, 20), (145, 20), 'front', 'right', 'top', 'low']), ('left34', 'rear34', 'front', 'right', 'top', 'low')): add(v, t)
+    if first is not None:
+        a = job.result(); pool.shutdown()
+        if a is None: del tiles[final_at]
+        else: tiles[final_at] = _label(_fit(np.array(a), w, h), 'final')
     # Joints that look alike are shown once: one of each depth and size, the largest first.
     seen, picks = set(), []
     for j in sorted(r['joints'], key=lambda j: -min(np.linalg.norm(r['parts'][j[k]]['size']) for k in 'ab')):
@@ -102,7 +111,8 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
         n = 0
         for q in ((0, 0, 0), (d, 0, 0), (-d, 0, 0), (0, d, 0), (0, -d, 0), (0, 0, d), (0, 0, -d)): v = at + np.array(q) * .3 - eye; l = float(np.linalg.norm(v)); h = tree.ray_cast(eye, v / l); n += h[0] is not None and h[3] < l - d * .7
         return n
-    for i, j in enumerate(picks[:4]):
+    picks = picks if len(picks) <= 4 else picks[:2] + picks[-2:]  # of the largest parts and of the smallest
+    for i, j in enumerate(picks):
         at = np.array(j['at']); small = min((r['parts'][j[k]]['size'] for k in 'ab'), key=np.linalg.norm); d = max(float(np.sort(small)[1]) * 3, whole * .06); unit = lambda v: v / max(np.linalg.norm(v), 1e-9); thin = min((r['parts'][j[k]] for k in 'ab'), key=lambda p: abs(p['volume']))
         to = unit((np.array(thin['min']) + thin['max']) / 2 - at); out = (at - mid) * [1, 1, 0]; out = unit(out) if np.linalg.norm(out) > whole * .02 and out @ to > -.2 * np.linalg.norm(out) else np.array([-.5, -.86, 0.]); out = out - min(out @ to, 0) * to; out = to * .6 + unit(out) * .8 + [0, 0, -.3 if to[2] < -.4 else .35]  # from the side where the part that goes in stands
         turn = lambda a: at + np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]) @ unit(out) * d * 2; eye = min((turn(math.radians(a)) for a in (0, 35, -35, 70, -70, 110, -110)), key=lambda e: hidden(e, at, d))
@@ -114,6 +124,10 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
     r['legend'] = notes; r['picture'] = path; return r
 
 
+def tell(r):
+    print(r)
+    if 'angle' in r: print(f"reference seen from {r['angle'][0]:.0f}:{r['angle'][1]:.0f}" + (f", outlines agree {r['likeness'] * 100:.0f} %" if 'likeness' in r else ''))
+    if r['legend']: print('; '.join(r['legend']))
 def main(argv: list[str]) -> int:
     k: dict[str, Any] = {}; files = []; out = 'review.png'; as_json = False; it = iter(argv)
     try:
@@ -134,7 +148,5 @@ def main(argv: list[str]) -> int:
     except (Error, OSError, RuntimeError) as e: print(f'xen: {e}', file=sys.stderr); return 3
     if as_json: print(json.dumps(r, indent=1, default=float))
     else:
-        print(r)
-        if 'angle' in r: print(f"reference seen from {r['angle'][0]:.0f}:{r['angle'][1]:.0f}" + (f", outlines agree {r['likeness'] * 100:.0f} %" if 'likeness' in r else ''))
-        print('\n'.join(r['legend'])); print(out)
+        tell(r); print(out)
     return 0 if r else 1

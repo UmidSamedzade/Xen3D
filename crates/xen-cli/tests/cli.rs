@@ -304,3 +304,26 @@ fn game_formats_and_free_views() {
         assert_eq!(o.status.code(), Some(2), "{bad:?}: {}", text(&o.stderr));
     }
 }
+
+#[test]
+fn build_one_command() {
+    let d = dir("build");
+    let made = "import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene()\ns.add('Cup', m.revolve([(0, 0), (.04, 0, .008), (.04, .09)], wall=.003), materials=[x.Material('Clay', '#a65')])\n";
+    std::fs::write(d.join("cup.py"), made).unwrap();
+    let t = ok(&d, &["build", "cup.py", "--max-tris", "1500", "--size", "160x120", "--spp", "1"]);
+    assert!(t.starts_with("OK") && t.contains("Cup") && t.contains("limit 1500") && t.contains("cup_review.png"), "{t}");
+    for f in ["cup.xen", "cup.glb"] { assert!(d.join(f).is_file(), "{f}"); }
+    assert_eq!(picture(&d.join("cup_final.png")).0, 160);
+    assert!(picture(&d.join("cup_review.png")).2 > 10);
+    // Named and repeated close-ups.
+    ok(&d, &["sheet", "cup.glb", "--look", "rim=.2,-.2,.2 0,0,.09 20", "--look", "foot=.2,-.2,-.1 0,0,0", "--size", "96x64", "--out", "l.png"]);
+    assert!(d.join("l.png").is_file());
+    // A fault of the model, one of the script, one of the command line.
+    std::fs::write(d.join("open.py"), format!("{made}s.add('Bad', m.delete_faces(m.box(.01), [0]))\n")).unwrap();
+    let o = xen(&d, &["build", "open.py", "--no-render"]);
+    assert_eq!(o.status.code(), Some(1)); assert!(text(&o.stdout).contains("NOT OK") && text(&o.stdout).contains("Bad"), "{}", text(&o.stdout));
+    std::fs::write(d.join("wrong.py"), format!("{made}m.bar((0, 0, 0), (0, 0, 0), 1)\n")).unwrap();
+    let o = xen(&d, &["build", "wrong.py"]);
+    assert_eq!(o.status.code(), Some(1)); assert!(text(&o.stderr).contains("wrong.py:5"), "{}", text(&o.stderr));
+    assert_eq!(xen(&d, &["build"]).status.code(), Some(2));
+}

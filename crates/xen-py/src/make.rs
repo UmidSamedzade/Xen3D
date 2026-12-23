@@ -40,6 +40,7 @@ fn built(b: Result<Built>) -> PyResult<(MeshData, Vec<String>)> { let b = b.map_
 /// The lint report as JSON.
 #[pyfunction] #[pyo3(signature = (mesh, split=false))] fn lint(py: Python<'_>, mesh: &Bound<'_, PyAny>, split: bool) -> PyResult<String> { let m = get(mesh)?; let r = py.detach(|| if split { xen_mesh::check::lint_split(&m) } else { xen_mesh::check::lint(&m) }); serde_json::to_string(&r).map_err(|e| PyRuntimeError::new_err(e.to_string())) }
 type Gap = (f32, [f32; 3], [f32; 3], u32, u32, f32);
+#[pyfunction] fn shared_diagonals(m: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> { Ok(xen_mesh::check::shared_diagonals(&*get(m)?)) }
 #[pyfunction] fn outside_pieces(py: Python<'_>, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<usize> { let (a, b) = (get(a)?, get(b)?); Ok(py.detach(|| xen_mesh::query::outside_pieces(&a, &b))) }
 #[pyfunction] fn clearance(py: Python<'_>, a: &Bound<'_, PyAny>, ma: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>, mb: &Bound<'_, PyAny>) -> PyResult<Option<Gap>> { let (a, b, x, y) = (get(a)?, get(b)?, mat4(ma)?, mat4(mb)?); Ok(py.detach(|| xen_mesh::query::clearance(&a, &x, &b, &y)).map(|c| (c.distance, c.point_a.to_array(), c.point_b.to_array(), c.face_a, c.face_b, c.penetration))) }
 
@@ -71,4 +72,4 @@ impl SdfNode {
 #[pyfunction] fn ramp_eval(d: &Bound<'_, PyAny>, x: f32) -> PyResult<[f32; 4]> { match from_py(d)? { PropValue::Ramp(r) => Ok(table::color(&r, x)), _ => Err(PyTypeError::new_err("not a colour ramp")) } }
 #[pyfunction] fn curve_map_eval(d: &Bound<'_, PyAny>, curve: usize, x: f32) -> PyResult<f32> { match from_py(d)? { PropValue::Curves(c) => Ok(table::Curve::new(c.curves.get(curve).map(|c| c.as_slice()).unwrap_or(&[]), c.extend != "HORIZONTAL").at(x)), _ => Err(PyTypeError::new_err("not a curve mapping")) } }
 
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(loft revolve sweep extrude_polygon round_corners fill_polygon boolean bevel lint outside_pieces clearance volume_to_mesh mesh_to_volume noise3 ramp_eval curve_map_eval); m.add_class::<SdfNode>() }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(loft revolve sweep extrude_polygon round_corners fill_polygon boolean bevel lint shared_diagonals outside_pieces clearance volume_to_mesh mesh_to_volume noise3 ramp_eval curve_map_eval); m.add_class::<SdfNode>() }

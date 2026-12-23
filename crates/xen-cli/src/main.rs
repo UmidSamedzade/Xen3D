@@ -16,7 +16,7 @@ mod view_math;
 
 use cli::{Args, Fail, Res};
 
-const COMMANDS: [&str; 13] = ["gpu-prepare", "review", "run", "render", "sheet", "info", "check", "convert", "bake", "view", "mcp", "doctor", "bench"];
+const COMMANDS: [&str; 14] = ["gpu-prepare", "build", "review", "run", "render", "sheet", "info", "check", "convert", "bake", "view", "mcp", "doctor", "bench"];
 
 /// Blender's command line begins with an option or a scene file, never with one of our command names.
 fn blender_style(first: &str) -> bool {
@@ -39,7 +39,7 @@ fn dispatch(mut args: Vec<String>) -> Res<i32> {
     args.remove(0);
     if args.iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") { println!("{}", help::command(command)); return Ok(0); }
     if command == "run" { return python::runner(&python::run_args(&args)?); }
-    if command == "review" { return python::review(&args); }
+    if command == "review" || command == "build" { return python::tool(command, &args); }
     let a = Args::new(command, args);
     if !a.rest.is_empty() { return Err(Fail::usage(format!("`--` passes arguments to scripts; `xen {command}` takes none"))); }
     match command {

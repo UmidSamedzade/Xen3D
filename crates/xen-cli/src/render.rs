@@ -166,7 +166,7 @@ pub fn render(mut a: Args) -> Res {
     let frame: Option<f32> = a.parsed("--frame")?;
     let ortho = a.flag("--ortho");
     let objects = a.value("--objects")?;
-    let looks = a.value("--look")?.map(|s| vm::parse_looks(&s)).transpose()?;
+    let looks = a.values("--look")?; let looks = if looks.is_empty() { None } else { Some(vm::parse_looks(&looks.join(";"))?) };
     let matcap = common(&mut a, &mut look)?;
     let files = a.finish()?;
     let [file] = files.as_slice() else { return Err(Fail::usage("usage: xen render FILE [--view front,left34] [--out picture.png]; see `xen render --help`")) };
@@ -239,7 +239,7 @@ pub fn contact_sheet(docs: &[(&str, &Document)], frame: Option<f32>, views: &[(S
                 let aspect = look.width as f32 / look.height as f32;
                 let cameras: Vec<View> = views.iter().map(|(_, v)| Ok(match v {
                     ViewSpec::Camera => View::SceneCamera,
-                    ViewSpec::Orbit { azimuth, elevation, ortho } => View::Camera(Box::new(vm::framed(lo, hi, *azimuth, *elevation, *ortho, aspect, framing_zoom(look), look.lens))),
+                    ViewSpec::Orbit { azimuth, elevation, ortho } => View::Camera(Box::new(vm::framed(&|| xen_gpu::camera::corners(lo, hi).to_vec(), *azimuth, *elevation, *ortho, aspect, framing_zoom(look), look.lens))),
                     v => View::Camera(Box::new(vm::camera_for(&scene, *v, &look.objects, aspect, look.zoom, look.lens)?)),
                 })).collect::<Res<_>>()?;
                 let out = Preview::new(&scene)?.render(&cameras, &preview_options(look, matcap))?;
@@ -270,7 +270,7 @@ pub fn sheet(mut a: Args) -> Res {
     let ortho = a.flag("--ortho");
     let columns: Option<usize> = a.parsed("--columns")?;
     let objects = a.value("--objects")?;
-    let looks = a.value("--look")?.map(|s| vm::parse_looks(&s)).transpose()?;
+    let looks = a.values("--look")?; let looks = if looks.is_empty() { None } else { Some(vm::parse_looks(&looks.join(";"))?) };
     let matcap = common(&mut a, &mut look)?;
     let files = a.finish()?;
     if files.is_empty() || files.len() > 2 { return Err(Fail::usage("usage: xen sheet FILE [AFTER_FILE] [--views front,right,top,left34] [--ruler] --out sheet.png")); }

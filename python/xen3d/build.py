@@ -1,0 +1,109 @@
+"""`xen build make.py`: runs a script that makes a model, and does all that comes after it: triangle limit, files, check, pictures, verdict."""
+from __future__ import annotations
+import contextlib, io as _text, os, sys, time
+from typing import Any
+import _xen3d as _X
+from _xen3d_lazy import np
+from . import Error
+from . import mesh as _m
+from .scene import Scene
+
+
+def _scene(ns, blender):
+    "The scene that a script made: the one it calls s or scene, else the last one, else the document behind bpy."
+    l = [v for v in ns.values() if isinstance(v, Scene)]; full = lambda s: any(o.type == 'MESH' for o in s.objects.values())
+    for s in [ns.get('s'), ns.get('scene'), *l[::-1], Scene._last and Scene._last()]:
+        if isinstance(s, Scene) and full(s): return s
+    if blender:
+        s = Scene.current()
+        if full(s): return s
+    raise Error('the script made no scene with a mesh in it: end it with s = x.Scene(); s.add("Name", mesh, materials=[...])')
+def _run(path, argv, tolerance, coarse):
+    "One run of the script: its scene, and what it printed."
+    path = os.path.abspath(path); folder = os.path.dirname(path); out = _text.StringIO(); _m._DETAIL[:] = [tolerance, coarse]; Scene._last = None
+    if 'bpy' in sys.modules: import bpy; bpy.ops.wm.read_homefile(use_empty=False)
+    with open(path, 'rb') as f: text = f.read()
+    code = compile(text, path, 'exec')
+    kept = sys.argv, list(sys.path); sys.path.insert(0, folder)
+    sys.argv = ['blender', '-b', '--python', path, *(['--', *argv] if argv else [])]; main = sys.modules['__main__'].__dict__; old = dict(main); main.clear(); main.update({'__name__': '__main__', '__file__': path, '__builtins__': __builtins__})
+    try:
+        with contextlib.redirect_stdout(out):
+            try: exec(code, main)
+            except SystemExit as e:
+                if e.code: raise Error(f'the script left with {e.code}') from None
+        return _scene(dict(main), b'bpy' in text), out.getvalue()
+    except BaseException: print(out.getvalue(), end=''); raise
+    finally: main.clear(); main.update(old); sys.argv, sys.path[:] = kept; _m._DETAIL[:] = [2e-4, 1.0]
+def _count(s): return sum(_m.facts(s.mesh(o))['tris'] for o in s.objects.values() if o.type == 'MESH' and not o.hide_render)
+
+
+def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris: int | None = None, ref: str | None = None, angle: Any = None, view: Any = None, closed: bool = True, final: bool = True, size: tuple[int, int] = (1200, 900), samples: int = 24) -> Any:
+    """Runs the script, coarser and coarser until it keeps to the limit, writes `<out>/<name>.xen`, `.glb`, `<name>_review.png` and `<name>_final.png`, and returns the report
+    on the .glb as it came out (see `xen3d.review.review`)."""
+    from . import io, render as R, review as V
+    from concurrent.futures import ThreadPoolExecutor
+    name = os.path.splitext(os.path.basename(script))[0]; out = out or os.path.dirname(os.path.abspath(script)); os.makedirs(out, exist_ok=True); notes = []; tol, k = 2e-4, 1.0; s, said = _run(script, argv, tol, k); lim = max_tris or s.max_tris; lo, hi = s.bounds(); best = float(np.linalg.norm(hi - lo)) * 2e-4
+    # Facets as fine as the object's size asks for, then as coarse as the limit does.
+    n = _count(s)
+    if not .6 < best / tol < 1.7:
+        t, words = _run(script, argv, best, k); c = _count(t)
+        if c != n: s, said, n = t, words, c
+        tol = best
+    first = n
+    for _ in range(6):
+        if not lim or n <= lim: break
+        k *= max((n / lim) ** 1.5, 1.15); t, words = _run(script, argv, tol, k); c = _count(t)
+        if c >= n * .995 and k > 30: break
+        if c < n: s, said, n = t, words, c
+    if n != first: notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (round shapes with `segments` or `grid` of their own stay as they are)')
+    _m._DETAIL[:] = [2e-4, 1.0]; files = [os.path.join(out, name + e) for e in ('.xen', '.glb')]; s.save(files[0]); io.export(s, files[1]); t = Scene.open(files[1]); pic, fin = os.path.join(out, name + '_review.png'), os.path.join(out, name + '_final.png')
+    if ref is not None and angle is None and (f := V.match(t, V.read_picture(ref))) and f[2] >= .65: angle = f
+    main = view or (tuple(angle[:2]) if angle else 'left34'); shot = lambda: R.render(s, [main], size=size, samples=samples, path=fin)[0] if final else None
+    r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, max_tris=lim, closed=closed, first=shot)
+    if angle and len(angle) > 2: r['likeness'] = round(angle[2], 3)
+    even = [w for w in r.warnings if ' sliver triangle' in w and _even_slivers(t.mesh(w.split(': ')[0]))]; r['warnings'] = [w for w in r.warnings if w not in even]
+    notes += ['note: ' + w.split(':')[0] + ':' + w.split(':')[1] + ': each lies in an even face and does not show' for w in even]; r['said'] = said; r['notes'] = notes; r['files'] = [*files, pic] + ([fin] if final else []); return r
+
+def _even_slivers(mesh):
+    "True if no needle triangle changes its shading from corner to corner: then none can be seen."
+    P = np.asarray(mesh.verts, 'f8')[np.asarray(_X.mesh_array(mesh, 't.vertices')).reshape(-1, 3).astype(int)]; N = np.asarray(_X.mesh_array(mesh, 't.split_normals'), 'f8').reshape(-1, 3, 3)
+    e = P[:, [1, 2, 0]] - P; l = np.linalg.norm(e, axis=2); thin = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1) <= l.max(1) ** 2 * .0175
+    import json; r = json.loads(_X.lint(mesh)); at = r['sliver_faces_at']  # the shortened list serves only when all are in it
+    if len(at) == r['sliver_tris'] and len(at): thin = np.asarray(at)
+    return bool(((N * N[:, [1, 2, 0]]).sum(2)[thin] > .9986).all())  # 3 degrees
+
+
+def main(argv: list[str]) -> int:
+    from .review import tell
+    k: dict[str, Any] = {}; files = []; it = iter(argv); start = time.perf_counter()
+    try:
+        for a in it:
+            if a == '--': k['argv'] = list(it); break
+            name, _, v = a.partition('='); need = lambda: v if '=' in a else next(it)
+            if name == '--ref': k['ref'] = need()
+            elif name == '--angle': k['angle'] = tuple(float(x) for x in need().split(':')); k['angle'][1]
+            elif name == '--view': k['view'] = need()
+            elif name == '--max-tris': k['max_tris'] = int(need())
+            elif name in ('--out', '-o'): k['out'] = need()
+            elif name == '--size': k['size'] = tuple(int(x) for x in need().split('x')); k['size'][1]
+            elif name == '--spp': k['samples'] = int(need())
+            elif name == '--open': k['closed'] = False
+            elif name == '--no-render': k['final'] = False
+            elif a.startswith('-'): raise Error(f"no option '{a}'")
+            else: files.append(a)
+        if len(files) != 1 or not files[0].endswith('.py'): raise Error('give one Python script')
+        if not os.path.isfile(files[0]): raise Error(f"'{files[0]}': no such file")
+    except (Error, StopIteration, ValueError, IndexError) as e: print(f"xen: {e if isinstance(e, Error) else 'an option lacks its value or has a wrong one'}; see `xen build --help`", file=sys.stderr); return 2
+    try: r = build(files[0], **k)
+    except Exception as e:
+        import traceback; tb = e.__traceback__; own = os.path.abspath(files[0])
+        l = [f for f in traceback.extract_tb(tb) if os.path.abspath(f.filename) == own]  # the script's own lines say it; Xen3D's do not help
+        for f in l: print(f'{files[0]}:{f.lineno}: {f.line}', file=sys.stderr)
+        if isinstance(e, SyntaxError): traceback.print_exception(e, limit=0)
+        else:
+            if not l or not isinstance(e, Error): traceback.print_exc()
+            print(f'{type(e).__name__}: {e}', file=sys.stderr)
+        return 1
+    if r['said'].strip(): print(r['said'].rstrip())
+    print('OK: ready' if r and not r.warnings else 'OK, but read the warnings' if r else f"NOT OK: {len(r.problems)} problem{'s' if len(r.problems) > 1 else ''}"); tell(r); print('\n'.join(r['notes'])) if r['notes'] else None
+    print('look at', r['files'][2]); print('files:', ' '.join(r['files']), f'({time.perf_counter() - start:.1f} s)'); return 0 if r else 1
