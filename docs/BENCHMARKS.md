@@ -12,17 +12,20 @@
 | decimate 131k faces to 10 % | 0.815 | 0.134 | 6.1x | 10x, not met | [13058, 25195] / [13058, 25160] | 10% |
 | weld and recalculate normals, 131k | 0.182 | 0.040 | 4.5x | 10x, not met | 130562 / 130562 | 5% |
 | smart UV project and pack, 8k faces | 0.013 | 0.006 | 2.3x | 5x, not met | 1 / 1 | 6% |
-| GPU still 1600x1152, 96 spp, denoised | 7.165 | 4.590 | 1.6x | 1x, met | True / True | 3% |
-| GPU still 400x288, 16 spp, denoised | 0.622 | 0.145 | 4.3x | 1x, met | True / True | 11% |
+| GPU still 1600x1152, 96 spp, denoised | 7.165 | 2.671 | 2.7x | 1x, met | True / True | 35% |
+| GPU still 400x288, 16 spp, denoised | 0.622 | 0.093 | 6.7x | 1x, met | True / True | 37% |
 | CPU still 400x288, 32 spp | 0.708 | 0.458 | 1.5x | 1x, met | True / True | 3% |
+| GPU bake of ten parts, high to low, normal, occlusion, colour and roughness on 2048 sheets | 78.461 | 5.437 | 14.4x | 10x, met | [[0.5, 0.498, 0.999], [0.813, 0.813, 0.813], [0.355, 0.303, 0.259], [0.434, 0.434, 0.434]] / [[0.5, 0.498, 0.999], [0.84, 0.84, 0.84], [0.366, 0.312, 0.266], [0.447, 0.447, 0.447]] | 37% |
+| GPU bake of ten parts with their light, 1024 sheet, 64 spp | 48.158 | 1.472 | 32.7x | 10x, met | [[0.133, 0.114, 0.096]] / [[0.141, 0.121, 0.102]] | 97% |
 
 ## Conditions
 
-- Intel64 Family 6 Model 141 Stepping 1, GenuineIntel; 16 threads; Windows. Measured 2026-12-22 23:08.
-- Other programs used up to 17% of the processor while these ran. **These are provisional numbers from a busy machine**; both programs suffer, but not equally.
+- Intel64 Family 6 Model 141 Stepping 1, GenuineIntel; 16 threads; Windows. Measured 2026-12-23 14:38.
+- Other programs used up to 97% of the processor while these ran. **These are provisional numbers from a busy machine**; both programs suffer, but not equally.
 - `bevel_holes`: Xen3D keeps finished modifier results by their inputs. The job builds the boolean once while preparing, so Xen3D would only time the bevel; the number above adds the time of `bool_200_holes` so that both programs are charged for both steps.
 - Counts differ where the programs lay out faces differently after a boolean; volume and area are compared by `tests/compare/run.py`.
 - "GPU" is OptiX in Blender and Vulkan ray queries in Xen3D, on the same card.
+
 
 ## Everyday jobs, Xen3D Lite
 

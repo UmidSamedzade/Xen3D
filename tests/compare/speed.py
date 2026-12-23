@@ -35,8 +35,8 @@ def write(d):
     top = max([v['busy'] for w in ('blender', 'xen') for v in d[w].values()] or [0])
     L += ['', '## Conditions', '', f'- {d.get("machine", platform.processor())}; {os.cpu_count()} threads; Windows. Measured {time.strftime("%Y-%m-%d %H:%M")}.', f'- Other programs used up to {top:.0%} of the processor while these ran.' + (' **These are provisional numbers from a busy machine**; both programs suffer, but not equally.' if top > .15 else ' The machine was quiet.'),
           '- `bevel_holes`: Xen3D keeps finished modifier results by their inputs. The job builds the boolean once while preparing, so Xen3D would only time the bevel; the number above adds the time of `bool_200_holes` so that both programs are charged for both steps.', '- Counts differ where the programs lay out faces differently after a boolean; volume and area are compared by `tests/compare/run.py`.', '- "GPU" is OptiX in Blender and Vulkan ray queries in Xen3D, on the same card.', '']
-    extra = os.path.join(ROOT, 'docs', 'BENCHMARKS.md'); old = open(extra, encoding='utf-8').read() if os.path.exists(extra) else ''; tail = old[old.index('## Notes'):] if '## Notes' in old else ''
-    open(extra, 'w', encoding='utf-8', newline='\n').write('\n'.join(L) + ('\n' + tail if tail else ''))
+    extra = os.path.join(ROOT, 'docs', 'BENCHMARKS.md'); old = open(extra, encoding='utf-8').read() if os.path.exists(extra) else ''; rest = old.split('\n## Conditions', 1)[-1]; tail = rest[rest.index('\n## ') + 1:] if '\n## ' in rest else ''  # other sections are kept
+    open(extra, 'w', encoding='utf-8', newline='\n').write('\n'.join(L) + ('\n\n' + tail if tail else ''))
 
 
 def main():
