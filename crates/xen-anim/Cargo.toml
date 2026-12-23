@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 xen-core.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+# Perlin noise of the Noise F-curve modifier.
+xen-shade.workspace = true

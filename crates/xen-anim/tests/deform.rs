@@ -21,8 +21,8 @@ fn armature(j: &J) -> Armature {
 }
 fn worst(a: &[Vec3], b: &[Vec3]) -> f32 { assert_eq!(a.len(), b.len()); a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0, |m, x| if x.is_nan() { f32::INFINITY } else { m.max(x) }) }
 fn curve(j: &J) -> FCurve {
-    let keys = l(&j["keys"]).iter().map(|k| Keyframe { frame: f(&k[0]), value: f(&k[1]), handle_left: [f(&k[2]), f(&k[3])], handle_right: [f(&k[4]), f(&k[5])], interpolation: s(&k[6]), easing: s(&k[7]), handle_left_type: s(&k[8]), handle_right_type: s(&k[9]) }).collect();
-    FCurve { modifiers: vec![], data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: s(&j["extrapolation"]), mute: false, keys, cycles: j["cycles"] == true, auto_smoothing: s(&j["smooth"]) }
+    let keys = l(&j["keys"]).iter().map(|k| Keyframe { frame: f(&k[0]), value: f(&k[1]), handle_left: [f(&k[2]), f(&k[3])], handle_right: [f(&k[4]), f(&k[5])], interpolation: s(&k[6]), easing: s(&k[7]), handle_left_type: s(&k[8]), handle_right_type: s(&k[9]), ..Default::default() }).collect();
+    FCurve { modifiers: vec![], data_path: "location".into(), array_index: 0, group: String::new(), slot: String::new(), extrapolation: s(&j["extrapolation"]), mute: false, keys, cycles: j["cycles"] == true, auto_smoothing: s(&j["smooth"]), ..Default::default() }
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn automatic_handles() {
 fn skinning() {
     let (d, mut bad) = (data(), vec![]);
     for (i, j) in l(&d["skins"]).iter().enumerate() {
-        let (m, a) = (mesh(j), armature(&j["bones"])); let pose = Pose { bones: a.bones.iter().map(|b| (b.name.clone(), mat(&j["pose"][&b.name]))).collect() };
+        let (m, a) = (mesh(j), armature(&j["bones"])); let pose = Pose { bones: a.bones.iter().map(|b| (b.name.clone(), mat(&j["pose"][&b.name]))).collect(), ..Default::default() };
         let o = SkinOptions { preserve_volume: j["dq"] == true, vertex_groups: j["vg"] == true, envelopes: j["env"] == true, mask: s(&j["mask"]), invert_mask: j["invert"] == true };
         let got = skin_with(&m, &a, &pose, mat(&j["to"]), &o).unwrap().positions; let want = points(&j["result"]);
         if std::env::var("XEN_SKIN").is_ok_and(|x| x == i.to_string()) { for v in 0..got.len() { println!("{v} {:.1e} {:?}", got[v].distance(want[v]), m.weights[v]); } println!("{:?}", m.vertex_groups); }

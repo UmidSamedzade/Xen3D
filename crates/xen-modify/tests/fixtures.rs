@@ -30,10 +30,12 @@ const WIDER: &[(&str, Limit)] = &[
     // Surface deform binds in its own way.
     ("sdf_", Limit { vol: 10.0, area: 6.5, surface: 0.14, ..STRICT }),
     ("sol_angle_even", Limit { vol: 0.18, area: 0.7, surface: 0.18, ..STRICT }), ("sub_crease_one", Limit { surface: 8e-3, ..STRICT }), ("sw_mode_above_surface", Limit { vol: 0.11, surface: 6e-3, ..STRICT }),
+    // Around a branch other pairs of triangles become quads.
+    ("skin_cross", Limit { counts: false, ..STRICT }), ("skin_tee", Limit { counts: false, ..STRICT }),
     // UVs of corners that became one.
     ("weld_", Limit { uv: 4.1e-2, ..STRICT }), ("wire_knob_open", Limit { vol: 0.21, surface: 1.6e-2, ..STRICT }),
 ];
-const UNSUPPORTED: &[&str] = &["skin_", "sol_nm_", "rem_voxel_adapt"];
+const UNSUPPORTED: &[&str] = &["rem_voxel_adapt"];
 fn check(prefix: &str) {
     let mut bad = vec![]; let list = common::names(&common::dir(), prefix); assert!(!list.is_empty(), "no fixtures named {prefix}");
     for p in list {

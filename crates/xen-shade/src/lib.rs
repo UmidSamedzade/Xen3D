@@ -18,7 +18,7 @@ pub mod generated;
 pub mod ir;
 mod ies;
 mod perlin;
-mod ramp;
+pub mod ramp;
 #[cfg(target_arch = "x86_64")]
 mod simd;
 #[doc(hidden)]

@@ -7,6 +7,12 @@ pub struct PathPoint { pub position: DVec3, pub tangent: DVec3, pub up: DVec3, p
 /// The first spline of a curve, by arc length.
 pub struct Path { pts: Vec<PathPoint>, len: Vec<f64>, pub cyclic: bool }
 
+/// The box around the points of a curve, each as large as its radius.
+pub fn bounds(c: &Curve) -> (DVec3, DVec3) {
+    let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY); let mut take = |p: DVec3, r: f64| { lo = lo.min(p - DVec3::splat(r)); hi = hi.max(p + DVec3::splat(r)); };
+    for s in &c.splines { for p in &s.points { let r = p.radius as f64; take(p.co.as_dvec3(), r); } }
+    if lo.x <= hi.x { (lo, hi) } else { (DVec3::ZERO, DVec3::ZERO) }
+}
 /// (position, radius, tilt) at the curve's own resolution; a cyclic spline does not repeat its first point.
 pub fn sample(s: &Spline) -> Vec<(DVec3, f64, f64)> {
     let p = &s.points; let n = p.len(); let own = |i: usize| (p[i].co.as_dvec3(), p[i].radius as f64, p[i].tilt as f64); let res = s.resolution.max(1) as usize; let mut o = vec![];

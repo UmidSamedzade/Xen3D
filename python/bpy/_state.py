@@ -6,9 +6,10 @@ doc = X.Doc()
 selected, hidden = {}, set()      # object handles; dicts keep the order of selection
 active, mode = None, 'OBJECT'
 active_collection = None
-bones_selected = {}               # (armature handle) -> {bone name: True}
+bones_selected = {}               # (armature handle) -> {bone name: 1 the bone | 2 its head | 4 its tail}
 active_bone = {}
 texts = {}
+tools = {}                        # the tool settings
 fake_users = set()
 shown_path = ''
 _seen = -1
@@ -22,14 +23,21 @@ def touch():
     """The scene was updated: refresh matrices, animation and drivers."""
     global version, _seen
     import sys
+    python_drivers()
     for p in doc.update():
         if p not in problems: problems.add(p); print(f'xen3d: {p}', file=sys.stderr)
     version += 1; _seen = doc.writes
 
 
+def python_drivers(frame=None):
+    """Works out the drivers whose expressions call functions of `bpy.app.driver_namespace` or use other Python."""
+    from . import _anim
+    if X.has_drivers(doc): _anim.python_drivers(doc, doc.frame if frame is None else frame)
+
+
 def fresh():
     """Updates the scene if anything was written since the last update."""
-    if doc.writes != _seen: touch()
+    if doc.writes != _seen or driver_namespace: touch()  # its functions may read anything
 
 
 def evaluated(render=False):
@@ -42,8 +50,10 @@ def evaluated(render=False):
 def eval_object(o):
     """Gives an evaluated object its evaluated mesh, once."""
     for render, e in _eval.items():
-        if e['doc'] is o._doc and o._h not in e['done'] and X.Struct(o._doc, o._h)._get('type') == 'MESH':
-            e['done'].add(o._h); X.adopt_mesh(o._doc, o._h, X.eval_mesh(e['base'], o._h, render))
+        if e['doc'] is o._doc and o._h not in e['done']:
+            k = X.Struct(o._doc, o._h)._get('type')
+            if k == 'MESH': e['done'].add(o._h); X.adopt_mesh(o._doc, o._h, X.eval_mesh(e['base'], o._h, render))
+            elif k in ('LATTICE', 'VOLUME') and X.modifier_names(o): e['done'].add(o._h); (X.eval_lattice if k == 'LATTICE' else X.eval_volume)(e['base'], o._h, o._doc)
 
 
 def blend_path():
@@ -54,15 +64,32 @@ def blend_path():
 def reset():
     """Forget everything that belonged to the previous file."""
     global active, mode, active_collection, version
-    selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); fake_users.clear(); _eval.clear(); problems.clear()
+    selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); tools.clear(); _by_scene.clear(); fake_users.clear(); _eval.clear(); problems.clear()
     active, mode, active_collection = None, 'OBJECT', None; version += 1
     from . import _rna
     _rna._live.clear()
 
 
-def scene():
+def scene(uid=None):
     from . import _rna
-    return _rna.sub(_rna.cls('Scene'), X.Struct(doc), ('settings', 'Scene'))
+    u = doc.current_scene() if uid is None else uid
+    return _rna.sub(_rna.cls('Scene'), X.Struct(doc), ('scene', u, 'settings', 'Scene'))
+
+
+_by_scene = {}                    # (selected, active, active collection) of the scenes not shown
+
+
+def activate(uid):
+    """Makes another scene of the file the current one; each keeps its own selection."""
+    global active, active_collection
+    old = doc.current_scene()
+    if old == uid: return
+    _by_scene[old] = (dict(selected), active, active_collection)
+    doc.scene_activate(uid)
+    if uid in _by_scene: s, active, active_collection = _by_scene.pop(uid)
+    else: s, active, active_collection = {h: True for h in selected if h in set(doc.scene_objects(uid))}, None, None
+    selected.clear(); selected.update(s)
+    touch()
 
 
 def save_state():

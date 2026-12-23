@@ -79,5 +79,3 @@ def _(PREF_CONTEXT='SEL_FACES', PREF_PACK_IN_ONE=True, PREF_NEW_UVLAYER=False, P
         uv = np.concatenate(uv); size = np.concatenate(size); end = np.cumsum(size); one = X.MeshData(np.pad(uv, ((0, 0), (0, 1))), [list(range(b - a, b)) for a, b in zip(size.tolist(), end.tolist())], [])
         X.mesh_add_attribute(one, 'UVMap', 'FLOAT2', 'CORNER'); X.mesh_assign(one, 'a.UVMap', uv.ravel()); X.uv_op(one, 'pack', None, {'margin': PREF_MARGIN_DIV / 100, 'margin_method': 'FRACTION'}); uv = X.mesh_array(one, 'a.UVMap').reshape(-1, 2); at = 0
         for m, n, pick in group: use = np.repeat(pick, n); k = 'a.' + m.uv_layers.active.name; a = X.mesh_array(m, k).reshape(-1, 2).copy(); a[use] = uv[at:at + use.sum()]; at += use.sum(); X.mesh_assign(m, k, a.ravel())
-@op('uv.select_all')
-def _(action='TOGGLE'): return DONE  # UV selection follows the faces

@@ -10,5 +10,7 @@ xen-anim.workspace = true
 xen-modify.workspace = true
 xen-mesh.workspace = true
 xen-bool.workspace = true
+xen-sim.workspace = true
 rayon.workspace = true
+bytemuck.workspace = true
 serde_json.workspace = true

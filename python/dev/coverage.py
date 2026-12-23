@@ -115,6 +115,9 @@ out('''## Known differences
 - `bmesh.ops.create_uvsphere` numbers its vertices ring by ring; Blender does so at some sizes only (6 x 4 is equal, 4 x 3 and 32 x 16 are not).
 - Workbench pictures use the viewport colour (`diffuse_color`) as in Blender, but a studio light of our own, so they come out brighter.
 - `uv.cylinder_project` and `uv.sphere_project` do not take `seam=True`.
+- Editing operators are compared with Blender on jittered meshes by `python/tests/compare.py`; `python/tests/known_differences.json` names every result that differs. The larger ones: Laplacian smoothing at borders, `mesh.unsubdivide` with more than one iteration, `mesh.dissolve_edges` with face splitting (which corners `use_preserve_quads` keeps is a rule fitted to Blender's results, not a known one), clusters of `mesh.remove_doubles` when the distance is as large as the faces, ties between equally short paths, and the direction (not the width) of solidified corners, by up to 0.005 of a face.
+- `mesh.select_similar` with LESS finds nothing for lengths, areas and perimeters, as in Blender 5.2.1.
+- Stitching, aligning and the other `uv.*` edits work without a UV editor; `transform.*` moves meshes, curves, bones and objects, not UVs.
 - Boolean and bevel results have the same shape, but may be split into other faces.
 - Cycles renders on the GPU when `scene.cycles.device` is `'GPU'`; what the GPU path lacks is said on stderr and rendered on the CPU.
 - Driver expressions know `math` and their variables, not functions put into `bpy.app.driver_namespace`.
