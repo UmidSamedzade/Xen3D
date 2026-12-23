@@ -243,6 +243,7 @@ impl Surfaces {
     }
 }
 impl Geometry for Surfaces {
+    fn mesh(&self, ev: &mut Evaluator, o: Id<Object>) -> Result<Arc<Mesh>> { Ok(self.of(ev, o)?.mesh.clone()) }
     fn nearest(&self, ev: &mut Evaluator, o: Id<Object>, p: DVec3, vertices_only: bool) -> Result<Option<SurfaceHit>> {
         let s = self.of(ev, o)?; let p = p.as_vec3();
         if vertices_only { return Ok(s.verts.nearest(p).map(|(i, _)| SurfaceHit { position: s.mesh.positions[i as usize].as_dvec3(), normal: DVec3::Z, flat: DVec3::Z })); }

@@ -74,10 +74,13 @@ class Object:
     @property
     def data(self): 
         if self._doc is not S.doc: S.eval_object(self)
-        v = self._get('data'); return wrap(self._doc, v.h) if v else None
+        v = self._get('data')
+        if v: return wrap(self._doc, v.h)
+        i = self._custom_get('_xen:image'); return wrap(self._doc, i.h) if isinstance(i, X.Handle) else None
     @data.setter
     def data(self, v):
         old = self._get('data')
+        if old is None and self._get('type') == 'EMPTY' and (v is None or isinstance(v, cls('Image'))): self._custom_del('_xen:image') if v is None else self._custom_set('_xen:image', v); return
         if old is None and v is not None: raise TypeError("bpy_struct: item.attr = val: an empty cannot take object data; make a new object with it")
         if old is not None and (not isinstance(v, X.Struct) or v._h is None or v._h >> 56 != old.h >> 56): raise TypeError(f'bpy_struct: item.attr = val: Object.data expected a {kind_of(old.h)} type, not {type(v).__name__}')
         self._set('data', v)
@@ -94,8 +97,8 @@ class Object:
     @parent_type.setter
     def parent_type(self, v):
         if v not in ('OBJECT', 'ARMATURE', 'LATTICE', 'VERTEX', 'VERTEX_3', 'BONE'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in Object.parent_type')
-        if v in ('LATTICE', 'VERTEX', 'VERTEX_3'): raise X.Error(f'not supported by Xen3D: Object.parent_type {v}')
-        self.__dict__['_ptype'] = v
+        if v in ('LATTICE', 'VERTEX_3'): raise X.Error(f'not supported by Xen3D: Object.parent_type {v}')
+        self.__dict__['_ptype'] = v; self._set('parent_type', v)
         if v != 'BONE': self._set('parent_bone', '')
     @property
     def parent_bone(self): return self._get('parent_bone')
@@ -108,7 +111,7 @@ class Object:
         for c in self.children: out += [c, *c.children_recursive]
         return out
     users_collection = property(lambda self: tuple(S.scene().collection if h == S.scene().collection._h else wrap(self._doc, h) for h in self._doc.users_collection(self._h)))
-    users_scene = property(lambda self: (S.scene(),) if self._h in self._doc.scene_objects() else ())
+    users_scene = property(lambda self: tuple(S.scene(u) for u, _n in self._doc.scenes()[0] if self._h in self._doc.scene_objects(u)))
     modifiers = property(lambda self: Modifiers(self))
     constraints = property(lambda self: Constraints(self))
     vertex_groups = property(lambda self: VertexGroups(self))
@@ -133,7 +136,7 @@ class Object:
 
     # Selection and visibility.
     def select_set(self, state, view_layer=None):
-        if self._h not in self._doc.scene_objects(): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
+        if not _scene.in_layer(self._doc, self._h): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
         if state: S.selected[self._h] = True
         else: S.selected.pop(self._h, None)
     def select_get(self, view_layer=None): return self._h in S.selected
@@ -141,9 +144,9 @@ class Object:
         if state: S.hidden.add(self._h); S.selected.pop(self._h, None)
         else: S.hidden.discard(self._h)
     def hide_get(self, view_layer=None): return self._h in S.hidden
-    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and self._h in self._doc.scene_objects()
-    def holdout_get(self, view_layer=None): return self.is_holdout
-    def indirect_only_get(self, view_layer=None): return False
+    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and _scene.in_layer(self._doc, self._h)
+    def holdout_get(self, view_layer=None): return self.is_holdout or self._h in _scene.layer_flagged('holdout', view_layer)
+    def indirect_only_get(self, view_layer=None): return self._h in _scene.layer_flagged('indirect', view_layer)
     def visible_in_viewport_get(self, viewport=None): return self.visible_get()
 
     # Geometry.
@@ -190,6 +193,30 @@ class Object:
         to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ pose_bone.matrix @ pose_bone.matrix_basis.inverted() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
         if pose_bone is None: to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world @ self.matrix_basis.inverted()
         return to_world(to_space).inverted() @ to_world(from_space) @ matrix
+    def update_from_editmode(self): return S.mode == 'EDIT' and self._h == S.active  # edits are made on the mesh itself
+    def local_view_get(self, viewport): return False
+    def cache_release(self): pass
+    def camera_fit_coords(self, depsgraph, coordinates):
+        """Where to put this camera, without turning it, so that all the points (flat list of world x y z) are in frame:
+        (location, orthographic scale)."""
+        if self.type != 'CAMERA': raise RuntimeError(f"Error: Object '{self.name}' is not a camera")
+        import numpy as np
+        cam = self.data; pts = np.array(coordinates, 'f8').reshape(-1, 3); rot = np.array(self.matrix_world.to_quaternion().to_matrix(), 'f8'); local = pts @ rot
+        frame = [np.array(v, 'f8') for v in cam.view_frame(scene=S.scene())]; fx, fy, fz = np.array(frame).T
+        x0, x1, y0, y1 = fx.min(), fx.max(), fy.min(), fy.max()
+        if cam.type == 'ORTHO':
+            lo, hi = local.min(0), local.max(0); mid = (lo + hi) / 2
+            sx, sy = cam.shift_x, cam.shift_y; w, h = x1 - x0, y1 - y0; size = max((hi[0] - lo[0]) / w, (hi[1] - lo[1]) / h) * cam.ortho_scale
+            pos = np.array([mid[0] - (x0 + x1) / 2 / cam.ortho_scale * size, mid[1] - (y0 + y1) / 2 / cam.ortho_scale * size, hi[2] + 1.0 + cam.clip_start])
+            return Vector(rot @ pos), float(size)
+        depth = -fz[0]; out = np.zeros(3); need = []
+        for axis, a, b in ((0, x0 / depth, x1 / depth), (1, y0 / depth, y1 / depth)):
+            # The two planes through the eye and a side of the frame: a*(-z) <= x <= b*(-z).
+            low = (local[:, axis] + a * local[:, 2]).min(); high = (local[:, axis] + b * local[:, 2]).max()
+            z = (high - low) / (b - a); need.append((z, low, high, a, b))
+        out[2] = max(need[0][0], need[1][0])
+        for axis, (z, low, high, a, b) in enumerate(need): out[axis] = low - a * z + (a + b) / 2 * (out[2] - z)  # tight at this side's own distance, then back along the frame's centre line, as Blender places it
+        return Vector(rot @ out), 1.0
     def calc_matrix_camera(self, depsgraph, x=1, y=1, scale_x=1.0, scale_y=1.0): from bpy_extras.object_utils import _projection; return _projection(self.data, x, y, scale_x, scale_y)
 
     # Shape keys.
@@ -221,19 +248,16 @@ class Modifiers(bpy_prop_collection):
     def __init__(self, o): self._o = o
     def _names(self): return [n for n, _ in X.modifier_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Modifier'), self._o, ('mod', n), _object=self._o) for n, k in X.modifier_names(self._o)]
-    def new(self, name, type):
-        if type == 'SURFACE_DEFORM' and False: pass
-        n = X.modifier_new(self._o, name, type); return self[n]
+    def new(self, name, type): n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); return self[n]
     def remove(self, m): X.modifier_remove(self._o, m.name); forget(self._o, ('mod', m.name))
     def clear(self):
         for n in self._names(): X.modifier_remove(self._o, n)
         forget(self._o, ('mod',))
     def move(self, from_index, to_index): X.modifier_move(self._o, from_index, to_index)
     @property
-    def active(self): i = self._items(); return next((m for m in i if m.__dict__.get('_active')), i[-1] if i else None)
+    def active(self): i = self._items(); n = self._o._custom_get('_xen:active_mod'); return next((m for m in i if m.name == n), i[-1] if i else None)
     @active.setter
-    def active(self, m):
-        for x in self._items(): x.__dict__['_active'] = x == m
+    def active(self, m): self._o._custom_set('_xen:active_mod', m.name) if m is not None else self._o._custom_del('_xen:active_mod')
 
 
 @impl('BevelModifier')
@@ -342,9 +366,9 @@ class VertexGroups(bpy_prop_collection):
         while self._names(): X.group_remove(self._m, 0)
         self._m.__dict__.pop('_vg', None)
     @property
-    def active_index(self): return min(self._m.__dict__.get('_vga', 0), max(len(self) - 1, 0)) if self._m is not None else 0
+    def active_index(self): return min(int(self._m._custom_get('_xen:vga') or 0), max(len(self) - 1, 0)) if self._m is not None else 0
     @active_index.setter
-    def active_index(self, i): self._m.__dict__['_vga'] = i
+    def active_index(self, i): self._m._custom_set('_xen:vga', int(i))
     @property
     def active(self): return self[self.active_index] if len(self) else None
     @active.setter
@@ -359,6 +383,7 @@ class VertexGroup:
     def name(self): return self._n
     @name.setter
     def name(self, v): c = self._m.__dict__.get('_vg', {}); c.pop(self._n, None); n = X.group_rename(self._m, self.index, v); self._n = n; c[n] = self
+    lock_weight = property(lambda self: self._n in (self._m._custom_get('_xen:locks') or '').split('\n'), lambda self, v: self._m._custom_set('_xen:locks', '\n'.join(sorted(set((self._m._custom_get('_xen:locks') or '').split('\n')) - {'', self._n} | ({self._n} if v else set())))))
     def add(self, index, weight, type):
         if type not in ('REPLACE', 'ADD', 'SUBTRACT'): raise TypeError(f'VertexGroup.add(): enum "{type}" not found in (\'REPLACE\', \'ADD\', \'SUBTRACT\')')
         X.group_assign(self._m, self.index, [index] if isinstance(index, int) else index if hasattr(index, 'dtype') else list(index), weight, type)
@@ -777,11 +802,11 @@ class Attributes(bpy_prop_collection):
     @property
     def active(self): i = self.active_index; return self[i] if 0 <= i < len(self) else None
     @active.setter
-    def active(self, a): self._m.__dict__['_active_attr'] = a._n
+    def active(self, a): self._m._custom_set('_xen:active_attr', a._n)
     @property
-    def active_index(self): n = self._m.__dict__.get('_active_attr'); return self.find(n) if n else -1
+    def active_index(self): n = self._m._custom_get('_xen:active_attr'); return self.find(n) if n else -1
     @active_index.setter
-    def active_index(self, i): self._m.__dict__['_active_attr'] = self._names()[i]
+    def active_index(self, i): self._m._custom_set('_xen:active_attr', self._names()[i])
     @property
     def active_color(self): n = X.mesh_active_color(self._m); return self.get(n) if n else None
     @active_color.setter
@@ -795,7 +820,12 @@ class Attributes(bpy_prop_collection):
     def active_color_index(self): return ColorAttributes(self._m).find(self.active_color_name)
     @active_color_index.setter
     def active_color_index(self, i): X.mesh_active_color(self._m, ColorAttributes(self._m)._names()[i])
-    render_color_index = active_color_index
+    @property
+    def render_color_index(self):
+        names = ColorAttributes(self._m)._names(); n = self._m._custom_get('_xen:render_color')
+        return names.index(n) if n in names else 0 if names else -1
+    @render_color_index.setter
+    def render_color_index(self, i): self._m._custom_set('_xen:render_color', ColorAttributes(self._m)._names()[i])
 
 
 class ColorAttributes(Attributes):
@@ -845,6 +875,7 @@ class ShapeKey:
     @relative_key.setter
     def relative_key(self, k): self._set('relative_key', k.name)
     frame = property(lambda self: 10.0 * KeyBlocks(self._m).find(self.name))
+    lock_shape = property(lambda self: self.name in (self._m._custom_get('_xen:keylock') or '').split('\n'), lambda self, v: self._m._custom_set('_xen:keylock', '\n'.join(sorted(set((self._m._custom_get('_xen:keylock') or '').split('\n')) - {'', self.name} | ({self.name} if v else set())))))
     id_data = property(lambda self: self._m.shape_keys)
     def _repr_path(self): return f'key_blocks["{self.name}"]'
     def __repr__(self): return f"bpy.data.shape_keys['Key'].key_blocks[\"{self.name}\"]"
@@ -892,6 +923,20 @@ def node_tree(o): return sub(cls('ShaderNodeTree'), o, (), _holder=o)
 
 @impl('NodeTree')
 class NodeTree:
+    def get_output_node(self, target='ALL'):
+        """The output node an engine uses: of its own kind before the general one, the active one first."""
+        if target not in ('ALL', 'EEVEE', 'CYCLES'): raise TypeError(f'bpy_struct: function get_output_node: enum "{target}" not found in (\'ALL\', \'EEVEE\', \'CYCLES\')')
+        outs = [n for n in self.nodes if n.bl_idname in ('ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld', 'ShaderNodeOutputLight') and n.target in ('ALL', target)]
+        return max(outs, key=lambda n: (n.target == target, n.is_active_output), default=None)
+    def contains_tree(self, sub_tree):
+        seen, todo = set(), [self]
+        while todo:
+            t = todo.pop()
+            if t == sub_tree: return True
+            for n in t.nodes:
+                g = getattr(n, 'node_tree', None) if n.bl_idname.endswith('Group') else None
+                if g is not None and g.name not in seen: seen.add(g.name); todo.append(g)
+        return False
     @property
     def name(self): return self._get('name') if kind_of(self._h) == 'NodeGroup' else 'Shader Nodetree'
     @name.setter
@@ -1475,7 +1520,10 @@ class Collection:
         out = []
         for c in self.children: out += [c, *c.children_recursive]
         return out
-    def __repr__(self): return "bpy.data.scenes['Scene'].collection" if self._h == S.scene()._get('collection').h else f"bpy.data.collections['{self.name}']"
+    def __repr__(self):
+        for u, n in self._doc.scenes()[0]:
+            if S.scene(u)._get('collection').h == self._h: return f"bpy.data.scenes['{n}'].collection"
+        return f"bpy.data.collections['{self.name}']"
 
 
 class ObjectList(bpy_prop_collection):

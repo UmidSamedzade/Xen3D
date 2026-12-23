@@ -295,6 +295,8 @@ pub struct Scene {
     /// Animates `settings`, by paths such as "cycles.samples" and "view_settings.exposure".
     pub anim: AnimData,
     pub custom: CustomProps,
+    /// Which scene of the file this is, for those that hold on to one while another is current.
+    pub uid: u32,
 }
 pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
 impl Scene {
@@ -307,13 +309,16 @@ impl Scene {
 }
 fn plain_settings() -> BTreeMap<String, PropBag> { SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect() }
 /// The scene of a new document, whose root collection is the first one made.
-impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), custom: Default::default() } } }
+impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), custom: Default::default(), uid: 0 } } }
 
 /// Everything. Always holds a scene.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Document {
+    /// The current scene: the one that is evaluated, rendered and shown.
     pub scene: Scene,
+    /// The file's other scenes; they swap places with `scene` when made current.
+    pub other_scenes: Vec<Scene>,
     pub objects: Pool<Object>, pub meshes: Pool<Arc<Mesh>>, pub materials: Pool<Material>, pub images: Pool<Image>, pub lights: Pool<Light>, pub cameras: Pool<Camera>, pub worlds: Pool<World>,
     pub armatures: Pool<Armature>, pub actions: Pool<Action>, pub curves: Pool<Curve>, pub collections: Pool<Collection>, pub node_groups: Pool<NodeGroup>, pub blocks: Pool<Block>,
     /// The folder "//" paths are relative to, and the file last opened or saved.
@@ -331,14 +336,14 @@ impl Document {
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
+        Self { scene: Scene { root, ..Default::default() }, other_scenes: vec![], objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
     }
     /// Shape-key values of a mesh, animated ones first. None: it has no keys.
     pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }
     pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
     /// Copy on write: evaluated scenes that share the mesh are not disturbed.
     pub fn mesh_mut(&mut self, id: Id<Arc<Mesh>>) -> Option<&mut Mesh> { self.meshes.get_mut(id).map(Arc::make_mut) }
-    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_name(&m.name, |s| self.meshes.iter().any(|x| x.1.name == s)); self.meshes.insert(Arc::new(m)) }
+    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_among(&m.name, || self.meshes.iter().map(|x| x.1.name.as_str())); self.meshes.insert(Arc::new(m)) }
     /// Adds the object under a unique name and links it to the scene's root collection.
     pub fn add_object(&mut self, name: &str, data: ObjectData) -> Id<Object> {
         let name = unique_name(name, |s| self.objects.iter().any(|x| x.1.name == s));
@@ -369,13 +374,15 @@ impl Document {
     /// The material a face slot shows on this object.
     pub fn slot_material(&self, o: &Object, mesh: &Mesh, slot: usize) -> Option<Id<Material>> { o.material_overrides.get(&(slot as u32)).copied().unwrap_or_else(|| mesh.materials.get(slot).copied().flatten()) }
     /// Every object reachable from the scene, each once, with whether a collection on every path hides it from renders.
-    pub fn scene_objects(&self) -> Vec<(Id<Object>, bool)> {
+    pub fn scene_objects(&self) -> Vec<(Id<Object>, bool)> { self.objects_under(self.scene.root) }
+    /// The objects in and below a collection, each with whether every way to it is hidden from renders.
+    pub fn objects_under(&self, root: Id<Collection>) -> Vec<(Id<Object>, bool)> {
         fn walk(d: &Document, c: Id<Collection>, hidden: bool, depth: u32, out: &mut indexmap::IndexMap<Id<Object>, bool>) {
             let Some(col) = d.collections.get(c) else { return }; let hidden = hidden || col.hide_render;
             for &o in &col.objects { if d.objects.contains(o) { out.entry(o).and_modify(|h| *h &= hidden).or_insert(hidden); } }
             if depth < 64 { for &k in &col.children { walk(d, k, hidden, depth + 1, out); } }
         }
-        let mut out = indexmap::IndexMap::new(); walk(self, self.scene.root, false, 0, &mut out); out.into_iter().collect()
+        let mut out = indexmap::IndexMap::new(); walk(self, root, false, 0, &mut out); out.into_iter().collect()
     }
     /// Resolves "//" against the document's folder.
     pub fn abspath(&self, p: &str) -> std::path::PathBuf {
@@ -384,6 +391,12 @@ impl Document {
 }
 
 /// Blender's naming: "Cube", "Cube.001", "Cube.002" ...
+/// `unique_name` against a list of names: one pass over it however many numbers are already in use.
+pub fn unique_among<'a, I: Iterator<Item = &'a str>>(base: &str, names: impl Fn() -> I) -> String {
+    if !names().any(|n| n == base) { return base.into(); }
+    let used: std::collections::HashSet<&str> = names().collect();
+    unique_name(base, |s| used.contains(s))
+}
 pub fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(base) { return base.into(); }
     let stem = match base.rsplit_once('.') { Some((a, n)) if n.len() >= 3 && n.bytes().all(|c| c.is_ascii_digit()) => a, _ => base };

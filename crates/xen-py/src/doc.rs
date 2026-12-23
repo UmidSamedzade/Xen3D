@@ -55,7 +55,9 @@ pub enum Loc {
 }
 fn loc_of(t: &Bound<'_, PyTuple>) -> PyResult<Loc> {
     if t.is_empty() { return Ok(Loc::Id); }
-    let k: String = t.get_item(0)?.extract()?; let s = |i: usize| -> PyResult<String> { t.get_item(i)?.extract() }; let n = |i: usize| -> PyResult<usize> { t.get_item(i)?.extract() };
+    let k: String = t.get_item(0)?.extract()?;
+    if k == "scene" { return loc_of(&t.get_slice(2, t.len())); }
+    let s = |i: usize| -> PyResult<String> { t.get_item(i)?.extract() }; let n = |i: usize| -> PyResult<usize> { t.get_item(i)?.extract() };
     Ok(match k.as_str() {
         "settings" => Loc::Settings(s(1)?), "dof" => Loc::Dof, "mod" => Loc::Modifier(s(1)?), "con" => Loc::Constraint(s(1)?), "pb" => Loc::PoseBone(s(1)?), "pbcon" => Loc::PoseConstraint(s(1)?, s(2)?), "bone" => Loc::Bone(s(1)?),
         "node" => Loc::Node(s(1)?), "in" => Loc::Input(s(1)?, n(2)?), "out" => Loc::Output(s(1)?, n(2)?), "gin" => Loc::GroupInput(n(1)?), "gout" => Loc::GroupOutput(n(1)?),
@@ -66,7 +68,8 @@ fn loc_of(t: &Bound<'_, PyTuple>) -> PyResult<Loc> {
 }
 
 #[pyclass(frozen, subclass, weakref, module = "_xen3d")]
-pub struct Struct { pub doc: Py<Doc>, pub id: Option<DataRef>, pub loc: Mutex<Loc>, epoch: u32, free: Mutex<BTreeMap<String, PropValue>> }
+pub struct Struct { pub doc: Py<Doc>, pub id: Option<DataRef>, pub loc: Mutex<Loc>, epoch: u32, free: Mutex<BTreeMap<String, PropValue>>, /// Set: a part of this scene of the file, current or not.
+    scene: Option<u32> }
 
 // ---- parts of the document ----
 pub fn tree_ref(d: &Document, id: Option<DataRef>) -> Option<&NodeTree> { match id? { DataRef::Material(i) => d.materials.get(i).map(|x| &x.tree), DataRef::World(i) => d.worlds.get(i).map(|x| &x.tree), DataRef::Light(i) => d.lights.get(i).map(|x| &x.tree), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.tree), DataRef::Block(i) => match &d.blocks.get(i)?.data { BlockData::Tree(t) => Some(t), _ => None }, _ => None } }
@@ -167,7 +170,10 @@ impl State {
     /// What the parent contributes, from the cached matrices: the parent's world matrix, at the tail of the parent bone if there is one.
     pub fn parent_matrix(&self, o: &Object) -> Option<Mat4> {
         let p = o.parent.filter(|p| self.doc.objects.contains(*p))?; let w = self.world_of(p);
-        let Some(b) = &o.parent_bone else { return Some(w) };
+        let Some(b) = &o.parent_bone else {
+            // A vertex parent only moves the child: what it contributes follows from where the child is now.
+            return Some(if o.props.str("parent_type") == "VERTEX" { self.world.get(&self.doc.objects.iter().find(|x| std::ptr::eq(x.1, o))?.0).map_or(w, |m| *m * o.trs.matrix().inverse() * o.parent_inverse.inverse()) } else { w });
+        };
         let Some(ObjectData::Armature(a)) = self.doc.objects.get(p).map(|x| x.data) else { return Some(w) };
         let Some(bone) = self.doc.armatures.get(a).and_then(|a| a.bone(b)) else { return Some(w) };
         Some(w * self.pose_matrix(p, b) * Mat4::from_translation(Vec3::Y * bone.head.distance(bone.tail)))
@@ -208,7 +214,7 @@ fn field(st: &State, id: Option<DataRef>, loc: &Loc, n: &str) -> Option<PropValu
                     let o = d.objects.get(i)?;
                     if let Some(v) = trs_get(&o.trs, n) { return Some(v); } if let Some(v) = n.strip_prefix("delta_").and_then(|n| trs_get(&o.delta, n)) { return Some(v); }
                     Some(match n {
-                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { "OBJECT" }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
+                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { match o.props.str("parent_type") { "" | "BONE" => "OBJECT", t => t } }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
                         "matrix_world" => mat_value(&st.world_of(i)), "matrix_local" => mat_value(&match st.parent_matrix(o) { Some(p) => p.inverse() * st.world_of(i), None => st.world_of(i) }),
                         "type" => s(match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Armature(_) => "ARMATURE", ObjectData::Curve(c) => match d.curves.get(c).map(|c| c.kind.as_str()) { Some("FONT") => "FONT", Some("HAIR") => "CURVES", Some("SURFACE") => "SURFACE", _ => "CURVE" }, ObjectData::Block(b) => match d.blocks.get(b).map(|b| b.kind.as_str()) { Some("MetaBall") => "META", Some("Volume") => "VOLUME", Some("PointCloud") => "POINTCLOUD", _ => "LATTICE" } }),
                         _ => return None,
@@ -376,30 +382,48 @@ pub struct Handle { #[pyo3(get)] h: i64 }
 
 impl Struct {
     pub fn location(&self) -> Loc { lock(&self.loc).clone() }
-    pub fn check(&self, st: &State) -> PyResult<()> { if self.epoch == st.epoch && self.id.is_none_or(|i| alive(&st.doc, i)) { Ok(()) } else { Err(PyReferenceError::new_err("StructRNA has been removed: this datablock no longer exists")) } }
+    fn elsewhere(&self, st: &State) -> bool { self.scene.is_some_and(|u| u != st.doc.scene.uid) }
+    /// Runs `f` with the document's current scene being this Struct's.
+    fn seen<T>(&self, f: impl FnOnce(&State) -> PyResult<T>) -> PyResult<T> {
+        { let st = self.doc.get().read(); self.check(&st)?; if !self.elsewhere(&st) { return f(&st); } }
+        self.acted(|st| f(st))
+    }
+    fn acted<T>(&self, f: impl FnOnce(&mut State) -> PyResult<T>) -> PyResult<T> {
+        let mut st = self.doc.get().write(); self.check(&st)?;
+        let Some(i) = self.scene.filter(|_| self.elsewhere(&st)).and_then(|u| st.doc.other_scenes.iter().position(|s| s.uid == u)) else { return f(&mut st) };
+        let d = &mut st.doc; std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); let r = f(&mut st);
+        let d = &mut st.doc; std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); r
+    }
+    pub fn check(&self, st: &State) -> PyResult<()> { if self.epoch == st.epoch && self.id.is_none_or(|i| alive(&st.doc, i)) && self.scene.is_none_or(|u| u == st.doc.scene.uid || st.doc.other_scenes.iter().any(|s| s.uid == u)) { Ok(()) } else { Err(PyReferenceError::new_err("StructRNA has been removed: this datablock no longer exists")) } }
     pub fn read_value(&self, name: &str) -> PyResult<Option<PropValue>> {
         let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).get(name).cloned()); }
-        let st = self.doc.get().read(); self.check(&st)?;
-        if let Some(v) = field(&st, self.id, &loc, name) { return Ok(Some(v)); }
-        if let Some(b) = bag(&st.doc, self.id, &loc) { return Ok(match b.get(name) { Some(PropValue::Ref(r)) if !alive(&st.doc, *r) => Some(PropValue::None), v => v.cloned() }); }
-        Ok(if matches!(loc, Loc::Id) { custom_ref(&st.doc, self.id).and_then(|c| c.get(&format!("_xen:{name}"))).cloned() } else { None })
+        self.seen(|st| {
+            if let Some(v) = field(st, self.id, &loc, name) { return Ok(Some(v)); }
+            if let Some(b) = bag(&st.doc, self.id, &loc) { return Ok(match b.get(name) { Some(PropValue::Ref(r)) if !alive(&st.doc, *r) => Some(PropValue::None), v => v.cloned() }); }
+            Ok(if matches!(loc, Loc::Id) { custom_ref(&st.doc, self.id).and_then(|c| c.get(&format!("_xen:{name}"))).cloned() } else { None })
+        })
     }
     /// False: there is nowhere to keep this value.
     pub fn write_value(&self, name: &str, v: PropValue) -> PyResult<bool> {
         let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); }
-        let mut st = self.doc.get().write(); self.check(&st)?;
-        if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
-        if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
-        if matches!(loc, Loc::Id) { if let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); } }
-        Ok(false)
+        self.acted(|st| {
+            if set_field(st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
+            if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
+            if matches!(loc, Loc::Id) && let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); }
+            Ok(false)
+        })
     }
 }
 #[pymethods]
 impl Struct {
     #[new]
     #[pyo3(signature = (doc, id=None, loc=None))]
-    fn new(doc: Py<Doc>, id: Option<i64>, loc: Option<&Bound<'_, PyTuple>>) -> PyResult<Self> { let epoch = doc.get().read().epoch; Ok(Self { doc, id: id.map(data_ref).transpose()?, loc: Mutex::new(loc.map(loc_of).transpose()?.unwrap_or(Loc::Id)), epoch, free: Default::default() }) }
+    fn new(doc: Py<Doc>, id: Option<i64>, loc: Option<&Bound<'_, PyTuple>>) -> PyResult<Self> {
+        let epoch = doc.get().read().epoch; let scene = match loc { Some(t) if !t.is_empty() && t.get_item(0)?.extract::<String>()? == "scene" => Some(t.get_item(1)?.extract()?), _ => None };
+        Ok(Self { doc, id: id.map(data_ref).transpose()?, loc: Mutex::new(loc.map(loc_of).transpose()?.unwrap_or(Loc::Id)), epoch, free: Default::default(), scene })
+    }
     #[getter] fn _doc(&self, py: Python<'_>) -> Py<Doc> { self.doc.clone_ref(py) }
+    #[getter] fn _scene(&self) -> Option<u32> { self.scene }
     #[getter] fn _h(&self) -> Option<i64> { self.id.map(handle) }
     fn _alive(&self) -> bool { self.check(&self.doc.get().read()).is_ok() }
     /// Points somewhere else, after a rename or when an earlier sibling was removed.
@@ -411,9 +435,9 @@ impl Struct {
     fn _mu_get<'p>(slf: &Bound<'p, Self>, key: &str) -> PyResult<Bound<'p, PyAny>> { crate::prop::mu_get(slf, key) }
     fn _mu_set(slf: &Bound<'_, Self>, key: &Bound<'_, PyString>, v: &Bound<'_, PyAny>) -> PyResult<()> { slf.as_any().setattr(key, v) }
     /// Whether the value was changed from the default.
-    fn _is_set(&self, name: &str) -> PyResult<bool> { let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).contains_key(name)); } let st = self.doc.get().read(); self.check(&st)?; Ok(bag(&st.doc, self.id, &loc).map(|b| b.values.contains_key(name)).unwrap_or(true)) }
-    fn _unset(&self, name: &str) -> PyResult<()> { let loc = self.location(); if loc == Loc::Free { lock(&self.free).remove(name); return Ok(()); } let mut st = self.doc.get().write(); self.check(&st)?; if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.values.remove(name); } Ok(()) }
-    fn __eq__(&self, o: &Bound<'_, PyAny>) -> bool { let Ok(o) = o.cast::<Struct>() else { return false }; let o = o.get(); if std::ptr::eq(self, o) { return true; } let l = self.location(); l != Loc::Free && self.doc.as_ptr() == o.doc.as_ptr() && self.id == o.id && self.epoch == o.epoch && l == o.location() }
+    fn _is_set(&self, name: &str) -> PyResult<bool> { let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).contains_key(name)); } self.seen(|st| Ok(bag(&st.doc, self.id, &loc).map(|b| b.values.contains_key(name)).unwrap_or(true))) }
+    fn _unset(&self, name: &str) -> PyResult<()> { let loc = self.location(); if loc == Loc::Free { lock(&self.free).remove(name); return Ok(()); } self.acted(|st| { if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.values.remove(name); } Ok(()) }) }
+    fn __eq__(&self, o: &Bound<'_, PyAny>) -> bool { let Ok(o) = o.cast::<Struct>() else { return false }; let o = o.get(); if std::ptr::eq(self, o) { return true; } let l = self.location(); l != Loc::Free && self.doc.as_ptr() == o.doc.as_ptr() && self.id == o.id && self.scene == o.scene && self.epoch == o.epoch && l == o.location() }
     fn __hash__(&self) -> u64 { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); self.id.hash(&mut h); self.epoch.hash(&mut h); h.finish() }
 
     // Custom properties. Values that a PropValue cannot hold (nested dicts, integer lists) travel as "\u{1}json:" strings, which the Python side makes.
@@ -424,14 +448,16 @@ impl Struct {
 }
 impl Struct {
     fn with_custom<T>(&self, f: impl FnOnce(&CustomProps) -> T) -> PyResult<T> {
-        let st = self.doc.get().read(); self.check(&st)?; let empty = CustomProps::new();
+        self.seen(|st| { let empty = CustomProps::new();
         let c = match self.location() { Loc::PoseBone(b) => obj(&st.doc, self.id).and_then(|o| o.pose.get(&b)).map(|p| &p.custom), Loc::Bone(b) => bone(&st.doc, self.id, &b).map(|b| &b.custom), _ => custom_ref(&st.doc, self.id) };
         Ok(f(c.unwrap_or(&empty)))
+        })
     }
     fn with_custom_mut(&self, f: impl FnOnce(&mut CustomProps)) -> PyResult<()> {
-        let mut st = self.doc.get().write(); self.check(&st)?;
+        self.acted(|st| {
         let c = match self.location() { Loc::PoseBone(b) => obj_mut(&mut st.doc, self.id).map(|o| &mut o.pose.entry(b).or_insert_with(|| PoseBone { trs: Trs { mode: RotationMode::Quaternion, ..Default::default() }, props: PropBag::new("types/PoseBone"), ..Default::default() }).custom), Loc::Bone(b) => bone_mut(&mut st.doc, self.id, &b).map(|b| &mut b.custom), _ => custom_mut(&mut st.doc, self.id) };
         f(c.ok_or_else(|| PyTypeError::new_err("this type doesn't support IDProperties"))?); Ok(())
+        })
     }
 }
 
@@ -448,7 +474,7 @@ impl Doc {
         let st = self.read(); let d = &st.doc;
         macro_rules! l { ($p:expr, $v:ident) => {{ let mut v: Vec<(String, i64)> = $p.iter().map(|(i, x)| (x.name.clone(), handle(DataRef::$v(i)))).collect(); v.sort_by(|a, b| name_order(&a.0, &b.0)); v.into_iter().map(|x| x.1).collect() }} }
         Ok(match kind { "Object" => l!(d.objects, Object), "Mesh" => l!(d.meshes, Mesh), "Material" => l!(d.materials, Material), "Image" => l!(d.images, Image), "Light" => l!(d.lights, Light), "Camera" => l!(d.cameras, Camera), "World" => l!(d.worlds, World), "Armature" => l!(d.armatures, Armature), "Action" => l!(d.actions, Action), "Curve" => l!(d.curves, Curve), "NodeGroup" => l!(d.node_groups, NodeGroup),
-            "Collection" => { let mut v: Vec<(String, i64)> = d.collections.iter().filter(|x| x.0 != d.scene.root).map(|(i, x)| (x.name.clone(), handle(DataRef::Collection(i)))).collect(); v.sort_by(|a, b| name_order(&a.0, &b.0)); v.into_iter().map(|x| x.1).collect() }
+            "Collection" => { let mut v: Vec<(String, i64)> = d.collections.iter().filter(|x| !roots(d).contains(&x.0)).map(|(i, x)| (x.name.clone(), handle(DataRef::Collection(i)))).collect(); v.sort_by(|a, b| name_order(&a.0, &b.0)); v.into_iter().map(|x| x.1).collect() }
             "Lattice" | "MetaBall" | "Volume" | "PointCloud" | "Texture" | "ParticleSettings" => l!(d.blocks.iter().filter(|x| x.1.kind == kind).collect::<Few<_>>(), Block),
             _ => return Err(PyValueError::new_err(format!("no datablocks of kind {kind}"))) })
     }
@@ -483,7 +509,7 @@ impl Doc {
     fn image_from_file(&self, name: &str, path: &str) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, 0, 0, [0.0; 4], false); m.source = "FILE".into(); m.filepath = path.into(); m.pixels = None; handle(DataRef::Image(d.images.insert(m))) }
     fn copy(&self, h: i64) -> PyResult<i64> {
         let mut st = self.write(); let d = &mut st.doc; let gone = || PyReferenceError::new_err("datablock has been removed");
-        macro_rules! c { ($p:ident, $i:expr, $v:ident) => {{ let mut x = d.$p.get($i).ok_or_else(gone)?.clone(); x.name = unique_name(&x.name, |s| d.$p.iter().any(|y| y.1.name == s)); DataRef::$v(d.$p.insert(x)) }} }
+        macro_rules! c { ($p:ident, $i:expr, $v:ident) => {{ let mut x = d.$p.get($i).ok_or_else(gone)?.clone(); x.name = unique_among(&x.name, || d.$p.iter().map(|y| y.1.name.as_str())); DataRef::$v(d.$p.insert(x)) }} }
         Ok(handle(match data_ref(h)? { DataRef::Scene => return Err(PyTypeError::new_err("a scene cannot be copied")), DataRef::Mesh(i) => { let m = d.meshes.get(i).ok_or_else(gone)?.as_ref().clone(); DataRef::Mesh(d.add_mesh(m)) } DataRef::Object(i) => c!(objects, i, Object), DataRef::Material(i) => c!(materials, i, Material), DataRef::Image(i) => c!(images, i, Image), DataRef::Light(i) => c!(lights, i, Light), DataRef::Camera(i) => c!(cameras, i, Camera), DataRef::World(i) => c!(worlds, i, World), DataRef::Armature(i) => c!(armatures, i, Armature), DataRef::Action(i) => c!(actions, i, Action), DataRef::Curve(i) => c!(curves, i, Curve), DataRef::Collection(i) => c!(collections, i, Collection), DataRef::NodeGroup(i) => c!(node_groups, i, NodeGroup), DataRef::Block(i) => { let mut x = d.blocks.get(i).ok_or_else(gone)?.clone(); x.name = unique_name(&x.name, |s| d.blocks.iter().any(|y| y.1.kind == x.kind && y.1.name == s)); DataRef::Block(d.blocks.insert(x)) } }))
     }
     /// Renames; the name is made unique as Blender does.
@@ -502,7 +528,7 @@ impl Doc {
             let used = user_counts(&st.doc); let d = &st.doc; let mut dead: Vec<DataRef> = vec![];
             macro_rules! scan { ($p:expr, $v:ident) => { dead.extend($p.iter().map(|x| DataRef::$v(x.0)).filter(|r| !used.contains_key(r) && !kept.contains(r))) } }
             scan!(d.objects, Object); scan!(d.meshes, Mesh); scan!(d.materials, Material); scan!(d.images, Image); scan!(d.lights, Light); scan!(d.cameras, Camera); scan!(d.worlds, World); scan!(d.armatures, Armature); scan!(d.actions, Action); scan!(d.curves, Curve); scan!(d.node_groups, NodeGroup); scan!(d.blocks, Block);
-            dead.extend(d.collections.iter().filter(|x| x.0 != d.scene.root).map(|x| DataRef::Collection(x.0)).filter(|r| !used.contains_key(r) && !kept.contains(r)));
+            dead.extend(d.collections.iter().filter(|x| !roots(d).contains(&x.0)).map(|x| DataRef::Collection(x.0)).filter(|r| !used.contains_key(r) && !kept.contains(r)));
             if dead.is_empty() { break; } n += dead.len(); for r in dead { remove(st, r); } if !recursive { break; }
         }
         Ok(n)
@@ -528,7 +554,47 @@ impl Doc {
         if col.objects.len() + col.children.len() == before { return Err(PyRuntimeError::new_err(format!("Error: '{label}' not in collection '{}'", col.name))); } Ok(())
     }
     fn users_collection(&self, object: i64) -> PyResult<Vec<i64>> { let o = object_id(object)?; let st = self.read(); Ok(st.doc.collections.iter().filter(|c| c.1.objects.contains(&o)).map(|c| handle(DataRef::Collection(c.0))).collect()) }
-    fn scene_objects(&self) -> Vec<i64> { self.read().doc.scene_objects().into_iter().map(|x| handle(DataRef::Object(x.0))).collect() }
+    /// The objects of the current scene, or of the scene `uid`.
+    #[pyo3(signature = (uid=None))]
+    fn scene_objects(&self, uid: Option<u32>) -> Vec<i64> {
+        let st = self.read(); let d = &st.doc;
+        let root = uid.and_then(|u| d.other_scenes.iter().find(|s| s.uid == u)).map_or(d.scene.root, |s| s.root);
+        d.objects_under(root).into_iter().map(|x| handle(DataRef::Object(x.0))).collect()
+    }
+    /// (uid, name) of every scene, by name, and the current one's uid.
+    fn scenes(&self) -> (Vec<(u32, String)>, u32) {
+        let st = self.read(); let d = &st.doc; let mut v: Vec<(u32, String)> = std::iter::once(&d.scene).chain(&d.other_scenes).map(|s| (s.uid, s.name.clone())).collect();
+        v.sort_by(|a, b| name_order(&a.1, &b.1)); (v, d.scene.uid)
+    }
+    /// A new, empty scene; `like` gives its settings and world. Returns its uid.
+    #[pyo3(signature = (name, like=None))]
+    fn scene_new(&self, name: &str, like: Option<u32>) -> u32 {
+        let mut st = self.write(); let d = &mut st.doc;
+        let n = unique_name(name, |s| std::iter::once(&d.scene).chain(&d.other_scenes).any(|x| x.name == s));
+        let mut new = like.and_then(|u| std::iter::once(&d.scene).chain(&d.other_scenes).find(|s| s.uid == u)).map(|s| xen_core::Scene { camera: None, compositor: None, anim: Default::default(), ..s.clone() }).unwrap_or_default();
+        new.uid = std::iter::once(&d.scene).chain(&d.other_scenes).map(|s| s.uid).max().unwrap_or(0) + 1; new.name = n;
+        new.root = d.collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
+        let uid = new.uid; d.other_scenes.push(new); uid
+    }
+    fn current_scene(&self) -> u32 { self.read().doc.scene.uid }
+    /// Whether an object is in a scene, without listing the scene.
+    #[pyo3(signature = (h, uid=None))]
+    fn in_scene(&self, h: i64, uid: Option<u32>) -> PyResult<bool> {
+        fn has(d: &Document, c: Id<Collection>, o: Id<Object>, depth: u32) -> bool { d.collections.get(c).is_some_and(|c| c.objects.contains(&o) || depth < 64 && c.children.iter().any(|&k| has(d, k, o, depth + 1))) }
+        let DataRef::Object(o) = data_ref(h)? else { return Ok(false) }; let st = self.read(); let d = &st.doc;
+        Ok(has(d, uid.and_then(|u| d.other_scenes.iter().find(|s| s.uid == u)).map_or(d.scene.root, |s| s.root), o, 0))
+    }
+    fn scene_activate(&self, uid: u32) -> PyResult<()> {
+        let mut st = self.write(); let d = &mut st.doc; if d.scene.uid == uid { return Ok(()); }
+        let i = d.other_scenes.iter().position(|s| s.uid == uid).ok_or_else(|| PyReferenceError::new_err("that scene has been removed"))?;
+        std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); Ok(())
+    }
+    fn scene_remove(&self, uid: u32) -> PyResult<()> {
+        let mut st = self.write(); let d = &mut st.doc;
+        let gone = if d.scene.uid == uid { let next = d.other_scenes.pop().ok_or_else(|| PyRuntimeError::new_err("Error: the last scene cannot be removed"))?; std::mem::replace(&mut d.scene, next) }
+            else { let i = d.other_scenes.iter().position(|s| s.uid == uid).ok_or_else(|| PyReferenceError::new_err("that scene has been removed"))?; d.other_scenes.remove(i) };
+        d.collections.remove(gone.root); Ok(())
+    }
     fn children_of(&self, object: i64) -> PyResult<Vec<i64>> { let o = object_id(object)?; let st = self.read(); Ok(st.doc.objects.iter().filter(|x| x.1.parent == Some(o)).map(|x| handle(DataRef::Object(x.0))).collect()) }
     /// Grows with every change (and update): equal numbers mean nothing happened.
     #[getter] fn writes(&self) -> u64 { self.writes.load(std::sync::atomic::Ordering::Relaxed) }
@@ -545,6 +611,8 @@ impl Doc {
     /// Marks which other datablocks point at this one (as Blender's `user_map`).
     fn uses(&self, h: i64) -> PyResult<Vec<i64>> { let st = self.read(); let r = data_ref(h)?; let mut o = vec![]; visit_users(&st.doc, &mut |user, used| if used == r { if let Some(u) = user { o.push(handle(u)); } }); o.sort_unstable(); o.dedup(); Ok(o) }
 }
+/// The collections that are the scenes' own.
+fn roots(d: &Document) -> Vec<Id<Collection>> { std::iter::once(&d.scene).chain(&d.other_scenes).map(|s| s.root).collect() }
 /// Blender sorts names without case, numbers in suffixes by value.
 fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
     let split = |s: &str| -> (String, i64) { match s.rsplit_once('.') { Some((x, n)) if !n.is_empty() && n.len() < 10 && n.bytes().all(|c| c.is_ascii_digit()) => (x.to_lowercase(), n.parse().unwrap_or(0)), _ => (s.to_lowercase(), 0) } };
@@ -559,6 +627,8 @@ fn visit_users(d: &Document, f: &mut dyn FnMut(Option<DataRef>, DataRef)) {
     fn tree(u: DataRef, t: &NodeTree, f: &mut dyn FnMut(Option<DataRef>, DataRef)) { for n in t.nodes.values() { bags(u, &n.props, f); if let Some(g) = n.group { f(Some(u), DataRef::NodeGroup(g)); } for s in n.inputs.iter() { if let PropValue::Ref(r) = &s.default { if !matches!(r, DataRef::Object(_)) { f(Some(u), *r); } } } } }
     fn anim(u: DataRef, a: &AnimData, f: &mut dyn FnMut(Option<DataRef>, DataRef)) { if let Some(x) = a.action { f(Some(u), DataRef::Action(x)); } fn strips(u: DataRef, s: &[NlaStrip], f: &mut dyn FnMut(Option<DataRef>, DataRef)) { for s in s { if let Some(x) = s.action { f(Some(u), DataRef::Action(x)); } strips(u, &s.strips, f); } } for t in &a.nla { strips(u, &t.strips, f); } }
     f(None, DataRef::Collection(d.scene.root)); if let Some(w) = d.scene.world { f(None, DataRef::World(w)); } if let Some(g) = d.scene.compositor { f(None, DataRef::NodeGroup(g)); } anim(DataRef::Scene, &d.scene.anim, f); for b in d.scene.nested.values() { bags(DataRef::Scene, b, f); }
+    for s in &d.other_scenes { f(None, DataRef::Collection(s.root)); if let Some(w) = s.world { f(None, DataRef::World(w)); } if let Some(g) = s.compositor { f(None, DataRef::NodeGroup(g)); }
+        anim(DataRef::Scene, &s.anim, f); }
     for (i, c) in d.collections.iter() { let u = DataRef::Collection(i); for o in &c.objects { f(Some(u), DataRef::Object(*o)); } for k in &c.children { f(Some(u), DataRef::Collection(*k)); } }
     for (i, o) in d.objects.iter() {
         let u = DataRef::Object(i); if let Some(x) = data_of(o) { f(Some(u), x); } for m in o.material_overrides.values().flatten() { f(Some(u), DataRef::Material(*m)); }
@@ -583,12 +653,12 @@ fn remove(st: &mut State, r: DataRef) {
     let d = &mut st.doc;
     match r {
         DataRef::Object(i) => {
-            d.objects.remove(i); st.world.remove(&i); st.pose.remove(&i); if d.scene.camera == Some(i) { d.scene.camera = None; }
+            d.objects.remove(i); st.world.remove(&i); st.pose.remove(&i); for s in std::iter::once(&mut d.scene).chain(&mut d.other_scenes) { if s.camera == Some(i) { s.camera = None; } }
             for c in d.collections.ids() { if let Some(c) = d.collections.get_mut(c) { c.objects.retain(|x| *x != i); } }
             for k in d.objects.ids() { if let Some(o) = d.objects.get_mut(k) { if o.parent == Some(i) { o.parent = None; } } }
         }
         DataRef::Mesh(i) => { d.meshes.remove(i); } DataRef::Image(i) => { d.images.remove(i); } DataRef::Light(i) => { d.lights.remove(i); } DataRef::Camera(i) => { d.cameras.remove(i); } DataRef::Armature(i) => { d.armatures.remove(i); } DataRef::Curve(i) => { d.curves.remove(i); }
-        DataRef::World(i) => { d.worlds.remove(i); if d.scene.world == Some(i) { d.scene.world = None; } }
+        DataRef::World(i) => { d.worlds.remove(i); for s in std::iter::once(&mut d.scene).chain(&mut d.other_scenes) { if s.world == Some(i) { s.world = None; } } }
         DataRef::Material(i) => {
             d.materials.remove(i); for m in d.meshes.ids() { if d.meshes.get(m).is_some_and(|x| x.materials.contains(&Some(i))) { if let Some(x) = d.mesh_mut(m) { for s in &mut x.materials { if *s == Some(i) { *s = None; } } } } }
             for c in d.curves.ids() { if let Some(c) = d.curves.get_mut(c) { for s in &mut c.materials { if *s == Some(i) { *s = None; } } } } for o in d.objects.ids() { if let Some(o) = d.objects.get_mut(o) { for s in o.material_overrides.values_mut() { if *s == Some(i) { *s = None; } } } }
