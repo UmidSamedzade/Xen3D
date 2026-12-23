@@ -23,16 +23,17 @@ pub struct GltfExport {
     /// AUTO (keep PNG and JPEG), JPEG, or NONE.
     pub export_image_format: String,
     pub export_jpeg_quality: u8,
+    /// Empties whose children all show one mesh become EXT_mesh_gpu_instancing nodes.
+    pub export_gpu_instances: bool,
 }
 impl Default for GltfExport {
-    fn default() -> Self { Self { export_format: String::new(), export_yup: true, export_apply: false, export_texcoords: true, export_normals: true, export_tangents: false, export_materials: "EXPORT".into(), export_all_vertex_colors: true, export_skins: true, export_def_bones: false, export_all_influences: false, export_influence_nb: 4, export_morph: true, export_morph_normal: true, export_animations: true, export_lights: false, export_cameras: false, export_extras: false, export_image_format: "AUTO".into(), export_jpeg_quality: 75 } }
+    fn default() -> Self { Self { export_gpu_instances: false, export_format: String::new(), export_yup: true, export_apply: false, export_texcoords: true, export_normals: true, export_tangents: false, export_materials: "EXPORT".into(), export_all_vertex_colors: true, export_skins: true, export_def_bones: false, export_all_influences: false, export_influence_nb: 4, export_morph: true, export_morph_normal: true, export_animations: true, export_lights: false, export_cameras: false, export_extras: false, export_image_format: "AUTO".into(), export_jpeg_quality: 75 } }
 }
 impl GltfExport {
     /// From "operators/export_scene.gltf" properties.
     pub fn from_props(p: &PropBag) -> Result<Self> {
         if p.bool("export_draco_mesh_compression_enable") { return Err(XenError::unsupported("Draco mesh compression")); }
-        if p.bool("export_gpu_instances") { return Err(XenError::unsupported("glTF GPU instancing export")); }
-        Ok(Self { export_format: p.str("export_format").into(), export_yup: p.bool("export_yup"), export_apply: p.bool("export_apply"), export_texcoords: p.bool("export_texcoords"), export_normals: p.bool("export_normals"), export_tangents: p.bool("export_tangents"), export_materials: p.str("export_materials").into(), export_all_vertex_colors: p.bool("export_all_vertex_colors"), export_skins: p.bool("export_skins"), export_def_bones: p.bool("export_def_bones"), export_all_influences: p.bool("export_all_influences"), export_influence_nb: p.i32("export_influence_nb").max(1) as u32, export_morph: p.bool("export_morph"), export_morph_normal: p.bool("export_morph_normal"), export_animations: p.bool("export_animations"), export_lights: p.bool("export_lights"), export_cameras: p.bool("export_cameras"), export_extras: p.bool("export_extras"), export_image_format: p.str("export_image_format").into(), export_jpeg_quality: p.i32("export_jpeg_quality").clamp(1, 100) as u8 })
+        Ok(Self { export_gpu_instances: p.bool("export_gpu_instances"), export_format: p.str("export_format").into(), export_yup: p.bool("export_yup"), export_apply: p.bool("export_apply"), export_texcoords: p.bool("export_texcoords"), export_normals: p.bool("export_normals"), export_tangents: p.bool("export_tangents"), export_materials: p.str("export_materials").into(), export_all_vertex_colors: p.bool("export_all_vertex_colors"), export_skins: p.bool("export_skins"), export_def_bones: p.bool("export_def_bones"), export_all_influences: p.bool("export_all_influences"), export_influence_nb: p.i32("export_influence_nb").max(1) as u32, export_morph: p.bool("export_morph"), export_morph_normal: p.bool("export_morph_normal"), export_animations: p.bool("export_animations"), export_lights: p.bool("export_lights"), export_cameras: p.bool("export_cameras"), export_extras: p.bool("export_extras"), export_image_format: p.str("export_image_format").into(), export_jpeg_quality: p.i32("export_jpeg_quality").clamp(1, 100) as u8 })
     }
 }
 
@@ -131,6 +132,13 @@ fn trace(t: &NodeTree, s: Source, depth: u32) -> Input {
         }
     }
     out
+}
+
+/// Emission that only the camera sees: its colour, and the opacity where there is one.
+fn unlit(t: &NodeTree, s: &Source) -> Option<(Input, Option<f32>)> {
+    let kind = |n: &str| t.nodes.get(n).map_or("", |n| n.idname.as_str()); if kind(s.node) != "ShaderNodeMixShader" || kind(source(t, s.node, "Fac")?.node) != "ShaderNodeLightPath" || kind(source(t, s.node, "Shader")?.node) != "ShaderNodeBsdfTransparent" { return None; }
+    let mut e = source(t, s.node, "Shader_001")?; let mut alpha = None; if kind(e.node) == "ShaderNodeMixShader" { alpha = Some(if source(t, e.node, "Fac").is_some() { 1.0 } else { t.nodes[e.node].input("Fac")?.default.as_f64()? as f32 }); e = source(t, e.node, "Shader_001")?; } if kind(e.node) != "ShaderNodeEmission" { return None; }
+    Some((match source(t, e.node, "Color") { Some(c) => trace(t, c, 0), None => { let c = t.nodes[e.node].input("Color")?.default.as_floats()?; Input { factor: [0, 1, 2, 3].map(|k| c.get(k).copied().unwrap_or(1.0) as f32), image: None, tex_node: None } } }, alpha))
 }
 
 struct Materials<'a> { doc: &'a Document, opt: &'a GltfExport, images: HashMap<(Id<Image>, Option<(Id<Image>, usize, usize)>), usize>, textures: HashMap<(usize, usize), usize>, done: HashMap<Id<Material>, usize> }
@@ -235,6 +243,59 @@ impl Materials<'_> {
         info
     }
 
+    /// The glTF image with one channel of a datablock where glTF looks for it (0 to 3); the image itself when it is there already.
+    fn channel(&mut self, out: &mut Out, (id, from): (Id<Image>, usize), to: usize) -> Result<usize> {
+        let from = match from { 1 => 3, 0 | 2 => 0, 3 => 1, _ => 2 }; if from == to { return self.image(out, id); }
+        let key = (id, Some((id, from + 4, to))); if let Some(i) = self.images.get(&key) { return Ok(*i); }
+        let s = self.loaded(id)?; let mut px = vec![255u8; s.width as usize * s.height as usize * 4]; for (i, p) in px.chunks_exact_mut(4).enumerate() { p[to] = (s.pixel(i as u32 % s.width, i as u32 / s.width)[from].clamp(0.0, 1.0) * 255.0 + 0.5) as u8; }
+        let mut im = Image::generated("channel", s.width, s.height, [1.0; 4], false); im.pixels = Some(xen_core::Pixels::U8(std::sync::Arc::new(px))); let bytes = crate::image::encode(&im, "PNG", &crate::image::SaveOptions { color_mode: "RGBA".into(), ..Default::default() })?; let i = self.push_image(out, &format!("{}_{}", s.name, ["r", "g", "b", "a"][to]), bytes, "image/png"); self.images.insert(key, i); Ok(i)
+    }
+    /// The extensions that say what the core material cannot.
+    fn extensions(&mut self, out: &mut Out, t: &NodeTree, name: &str, output: Option<&str>, input: &dyn Fn(&str) -> Input, uv_maps: &[String]) -> Result<Map<String, Value>> {
+        let unit = |v: f32| v.clamp(0.0, 1.0); let mut ext = Map::new(); let on = |i: &Input| i.image.is_some() || i.factor[0] > 0.0;
+        macro_rules! tex { ($v:expr, $key:expr, $i:expr, $to:expr) => { if let (Some(img), Some(n)) = ($i.image, &$i.tex_node) { let i = match $to { Some(c) => self.channel(out, img, c)?, None => self.image(out, img.0)? }; $v[$key] = self.texture(out, t, n, i, uv_maps); } } }
+        let coat = input("Coat Weight");
+        if on(&coat) {
+            let rough = input("Coat Roughness"); let mut v = json!({"clearcoatFactor": unit(coat.factor[0]), "clearcoatRoughnessFactor": unit(rough.factor[0])}); tex!(v, "clearcoatTexture", coat, Some(0)); tex!(v, "clearcoatRoughnessTexture", rough, Some(1));
+            if let Some(s) = source(t, name, "Coat Normal") && let Some(nm) = t.nodes.get(s.node) && nm.idname == "ShaderNodeNormalMap" && let Some(c) = source(t, s.node, "Color") { let x = trace(t, c, 0); tex!(v, "clearcoatNormalTexture", x, None::<usize>); let k = nm.input("Strength").and_then(|x| x.default.as_f64()).unwrap_or(1.0); if k != 1.0 && x.image.is_some() { v["clearcoatNormalTexture"]["scale"] = k.into(); } }
+            out.used.insert("KHR_materials_clearcoat"); ext.insert("KHR_materials_clearcoat".into(), v);
+        }
+        let sheen = input("Sheen Weight");
+        if on(&sheen) {
+            let (c, r) = (input("Sheen Tint"), input("Sheen Roughness")); let k = sheen.factor[0]; let mut v = json!({"sheenColorFactor": [unit(c.factor[0] * k), unit(c.factor[1] * k), unit(c.factor[2] * k)], "sheenRoughnessFactor": unit(r.factor[0])}); tex!(v, "sheenColorTexture", c, None::<usize>); tex!(v, "sheenRoughnessTexture", r, Some(3));
+            out.used.insert("KHR_materials_sheen"); ext.insert("KHR_materials_sheen".into(), v);
+        }
+        let (level, tint) = (input("Specular IOR Level"), input("Specular Tint")); let white = tint.image.is_none() && tint.factor[..3].iter().all(|c| (c - 1.0).abs() < 1e-6);
+        if level.image.is_some() || (level.factor[0] - 0.5).abs() > 1e-6 || !white {
+            // A level over a half is more than full reflection, which only the colour may say.
+            let f = level.factor[0] * 2.0; let over = f.max(1.0); let mut v = json!({}); if level.image.is_some() || f < 1.0 { v["specularFactor"] = unit(f).into(); } if !white || over > 1.0 { v["specularColorFactor"] = json!([tint.factor[0] * over, tint.factor[1] * over, tint.factor[2] * over]); } tex!(v, "specularTexture", level, Some(3)); tex!(v, "specularColorTexture", tint, None::<usize>);
+            out.used.insert("KHR_materials_specular"); ext.insert("KHR_materials_specular".into(), v);
+        }
+        let an = input("Anisotropic");
+        if on(&an) {
+            let tau = std::f32::consts::TAU; let mut turn = input("Anisotropic Rotation").factor[0] * tau; let mut v = json!({"anisotropyStrength": unit(an.factor[0])});
+            // The nodes the importer makes for a texture of directions: (atan2(y, x) + turn) / tau.
+            if let Some(d) = source(t, name, "Anisotropic Rotation") && let Some(a) = source(t, d.node, "Value") && let Some(q) = t.nodes.get(a.node) && op(q) == "ADD" && let Some(at) = source(t, a.node, "Value") && t.nodes.get(at.node).is_some_and(|n| op(n) == "ARCTAN2") { turn = q.inputs.get(1).and_then(|i| i.default.as_f64()).unwrap_or(0.0) as f32; if let Some(s) = source(t, at.node, "Value") && let Some(split) = source(t, s.node, "Vector") && let Some(p) = source(t, split.node, "Vector") { let x = trace(t, p, 0); tex!(v, "anisotropyTexture", x, None::<usize>); v["anisotropyStrength"] = unit(source(t, name, "Anisotropic").and_then(|k| t.nodes.get(k.node)).and_then(|k| k.inputs.get(1)).and_then(|i| i.default.as_f64()).unwrap_or(1.0) as f32).into(); } }
+            v["anisotropyRotation"] = turn.into(); out.used.insert("KHR_materials_anisotropy"); ext.insert("KHR_materials_anisotropy".into(), v);
+        }
+        // What only the "glTF Material Output" group holds.
+        let held = |k: &str| -> Option<Input> { let (g, n) = t.nodes.iter().find(|n| n.1.idname == "ShaderNodeGroup" && n.1.group.and_then(|x| self.doc.node_groups.get(x)).is_some_and(|x| x.name.starts_with("glTF Material Output")))?; let i = n.inputs.iter().position(|i| i.name == k)?; Some(match t.source(g, i) { Some(l) => trace(t, Source { node: &l.from_node, output: l.from_socket }, 0), None => Input { factor: [n.inputs[i].default.as_f64().unwrap_or(0.0) as f32; 4], image: None, tex_node: None } }) };
+        let (thick, disp, irid, thin) = (held("Thickness"), held("Dispersion"), held("Iridescence Factor"), held("Iridescence Thickness Minimum"));
+        if let Some(s) = thick.filter(on) {
+            let mut v = json!({"thicknessFactor": s.factor[0]}); tex!(v, "thicknessTexture", s, Some(1));
+            if let Some(a) = output.and_then(|o| source(t, o, "Volume")).and_then(|s| t.nodes.get(s.node)).filter(|n| n.idname == "ShaderNodeVolumeAbsorption") { if let Some(c) = a.input("Color").and_then(|c| c.default.as_floats()).filter(|c| c.len() >= 3) { v["attenuationColor"] = json!([c[0], c[1], c[2]]); } let d = a.input("Density").and_then(|d| d.default.as_f64()).unwrap_or(0.0); if d > 0.0 { v["attenuationDistance"] = (1.0 / d).into(); } }
+            out.used.insert("KHR_materials_volume"); ext.insert("KHR_materials_volume".into(), v);
+        }
+        if let Some(d) = disp.filter(on) { out.used.insert("KHR_materials_dispersion"); ext.insert("KHR_materials_dispersion".into(), json!({"dispersion": d.factor[0]})); }
+        let film = input("Thin Film Thickness");
+        if on(&film) {
+            let f = irid.filter(on); let mut v = json!({"iridescenceFactor": f.as_ref().map_or(1.0, |f| unit(f.factor[0])), "iridescenceIor": input("Thin Film IOR").factor[0]}); if let Some(f) = f { tex!(v, "iridescenceTexture", f, Some(0)); } let range = source(t, name, "Thin Film Thickness").and_then(|s| t.nodes.get(s.node)).filter(|n| n.idname == "ShaderNodeMapRange"); let num = |k: &str| range.and_then(|r| r.input(k)).and_then(|i| i.default.as_f64()).map(|v| v as f32);
+            let lo = num("To Min").or(thin.map(|t| t.factor[0])).unwrap_or(100.0); let hi = num("To Max").unwrap_or(film.factor[0]); if (lo - 100.0).abs() > 1e-4 { v["iridescenceThicknessMinimum"] = lo.into(); } if (hi - 400.0).abs() > 1e-3 { v["iridescenceThicknessMaximum"] = hi.into(); } tex!(v, "iridescenceThicknessTexture", film, Some(1));
+            out.used.insert("KHR_materials_iridescence"); ext.insert("KHR_materials_iridescence".into(), v);
+        }
+        Ok(ext)
+    }
+
     fn material(&mut self, out: &mut Out, id: Id<Material>, uv_maps: &[String]) -> Result<usize> {
         if let Some(&i) = self.done.get(&id) { return Ok(i); }
         let m = self.doc.materials.get(id).ok_or_else(|| XenError::not_found("material"))?;
@@ -244,6 +305,12 @@ impl Materials<'_> {
         let t = &m.tree;
         let output = t.nodes.iter().find(|n| n.1.idname == "ShaderNodeOutputMaterial").map(|n| n.0.clone());
         let surface = output.as_ref().and_then(|o| source(t, o, "Surface")).filter(|_| m.use_nodes);
+        if let Some((color, alpha)) = surface.as_ref().filter(|_| self.opt.export_materials == "EXPORT").and_then(|s| unlit(t, s)) {
+            let index = out.materials.len(); let (c, a) = (color.factor, alpha.unwrap_or(1.0)); let u = |v: f32| v.clamp(0.0, 1.0); let mut pbr = json!({"baseColorFactor": [u(c[0]), u(c[1]), u(c[2]), u(a)], "metallicFactor": 0, "roughnessFactor": 0.9});
+            if let (Some((img, _)), Some(tex)) = (color.image, color.tex_node) { let i = self.image(out, img)?; pbr["baseColorTexture"] = self.texture(out, t, &tex, i, uv_maps); }
+            if alpha.is_some() { j["alphaMode"] = "BLEND".into(); }
+            j["pbrMetallicRoughness"] = pbr; j["extensions"] = json!({"KHR_materials_unlit": {}}); out.used.insert("KHR_materials_unlit"); out.materials.push(j); self.done.insert(id, index); return Ok(index);
+        }
         let bsdf = surface.and_then(|s| t.nodes.get(s.node).filter(|n| n.idname == "ShaderNodeBsdfPrincipled").map(|n| (s.node.to_string(), n)));
         let index = out.materials.len();
         let Some((name, node)) = bsdf.filter(|_| self.opt.export_materials == "EXPORT") else {
@@ -332,7 +399,7 @@ impl Materials<'_> {
                 j["occlusionTexture"] = info;
             }
         }
-        let mut ext = Map::new();
+        let mut ext = self.extensions(out, t, &name, output.as_deref(), &input, uv_maps)?;
         let emission = input("Emission Color");
         let strength = if source(t, &name, "Emission Strength").is_some() { 1.0 } else { input("Emission Strength").factor[0] };
         // Keep the colour and the strength apart, as they were authored.
@@ -727,6 +794,8 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
 
     if opt.export_animations { animations(&mut out, doc, &list, &rigs, &node_of, &parent_of, &morph_nodes, &global, c, is_view)?; }
 
+    if opt.export_gpu_instances { instances(&mut out, &mut children, &mut roots); }
+
     // Assemble.
     for (i, ch) in children.iter().enumerate() { if !ch.is_empty() { out.nodes[i].insert("children".into(), ch.clone().into()); } }
     let mut j = json!({"asset": {"version": "2.0", "generator": "Xen3D"}, "scene": 0, "scenes": [{"name": doc.scene.name, "nodes": roots}]});
@@ -760,6 +829,21 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
         if !out.bin.is_empty() { util::write_atomic(&path.with_file_name(bin_name), &out.bin)?; }
         util::write_atomic(path, &serde_json::to_vec_pretty(&j).map_err(|e| XenError::file(path, e))?)
     }
+}
+
+/// Turns every plain node whose children all show one mesh and nothing else into one instanced node.
+fn instances(out: &mut Out, children: &mut Vec<Vec<usize>>, roots: &mut [usize]) {
+    let moving: std::collections::HashSet<usize> = out.animations.iter().flat_map(|a| a["channels"].as_array().into_iter().flatten()).filter_map(|c| c["target"]["node"].as_u64()).map(|n| n as usize).collect(); let joints: std::collections::HashSet<usize> = out.skins.iter().flat_map(|s| s["joints"].as_array().into_iter().flatten()).filter_map(|n| n.as_u64()).map(|n| n as usize).collect(); let mut gone = vec![false; out.nodes.len()];
+    for p in 0..out.nodes.len() {
+        let kids = &children[p]; if kids.len() < 2 || joints.contains(&p) || ["mesh", "camera", "skin", "extensions"].iter().any(|k| out.nodes[p].contains_key(*k)) { continue; } let Some(mesh) = out.nodes[kids[0]].get("mesh").cloned() else { continue };
+        if !kids.iter().all(|&k| children[k].is_empty() && !moving.contains(&k) && !joints.contains(&k) && out.nodes[k].get("mesh") == Some(&mesh) && out.nodes[k].keys().all(|x| matches!(x.as_str(), "name" | "mesh" | "translation" | "rotation" | "scale"))) { continue; }
+        fn all<const N: usize>(nodes: &[Map<String, Value>], kids: &[usize], key: &str, none: [f32; N]) -> Vec<[f32; N]> { kids.iter().map(|&k| nodes[k].get(key).and_then(|v| v.as_array()).map_or(none, |a| std::array::from_fn(|i| a.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0) as f32))).collect() }
+        let (t, r, s) = (all(&out.nodes, kids, "translation", [0.0; 3]), all(&out.nodes, kids, "rotation", [0.0, 0.0, 0.0, 1.0]), all(&out.nodes, kids, "scale", [1.0; 3])); for &k in kids { gone[k] = true; } let (t, r, s) = (out.floats(&t, None, false), out.floats(&r, None, false), out.floats(&s, None, false));
+        out.nodes[p].insert("mesh".into(), mesh); out.nodes[p].insert("extensions".into(), json!({"EXT_mesh_gpu_instancing": {"attributes": {"TRANSLATION": t, "ROTATION": r, "SCALE": s}}})); children[p].clear(); out.used.insert("EXT_mesh_gpu_instancing");
+    }
+    if !gone.contains(&true) { return; } let mut next = 0; let place: Vec<usize> = gone.iter().map(|g| { let i = next; next += !*g as usize; i }).collect(); let mut at = 0; out.nodes.retain(|_| { at += 1; !gone[at - 1] }); at = 0; children.retain(|_| { at += 1; !gone[at - 1] });
+    for n in children.iter_mut().flatten().chain(roots) { *n = place[*n]; } let renumber = |v: &mut Value| if let Some(n) = v.as_u64() { *v = place[n as usize].into(); };
+    for c in out.animations.iter_mut().flat_map(|a| a["channels"].as_array_mut().into_iter().flatten()) { renumber(&mut c["target"]["node"]); } for s in &mut out.skins { for j in s["joints"].as_array_mut().into_iter().flatten() { renumber(j); } }
 }
 
 /// One glTF animation a used action, sampled at every frame with constraints and drivers applied.

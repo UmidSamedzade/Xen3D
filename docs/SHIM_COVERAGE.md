@@ -68,13 +68,13 @@ The other 914 operators of Blender raise an error with their name.
 | `mathutils.interpolate` | complete |
 | `bmesh`, `bmesh.types`, `bmesh.utils`, `bmesh.geometry` | complete but for what is listed above |
 | `bpy_extras` | `anim_utils`, `io_utils`, `object_utils`, `mesh_utils`, `node_shader_utils`, `view3d_utils`, `image_utils` |
-| `openvdb` | float and vector grids, mesh to volume, volume to mesh; no file access to grids of other types |
+| `openvdb` | float and vector grids, mesh to volume, volume to mesh, `.vdb` files read and written; whole numbers, doubles and booleans become floats |
 | `gpu`, `blf`, `aud`, `imbuf` | absent: there is no window |
 | `bpy.types` registration, `bpy.props`, handlers, timers | work without a window; panels and menus are registered and never drawn |
 
 ## Files
 
-`bpy.ops.wm.save_as_mainfile(filepath='x.blend')` writes `x.xen` beside it and never touches the `.blend`. Opening `x.blend` opens `x.xen` when that is newer, else it imports the `.blend`.
+`bpy.ops.wm.save_as_mainfile(filepath='x.blend')` writes `x.xen` beside it and never touches the `.blend`; with `overwrite=False` or `True` it writes the `.blend` as well, `True` even over one that is there. Opening `x.blend` opens `x.xen` when that is newer, else it imports the `.blend`.
 
 ## Known differences
 

@@ -12,7 +12,7 @@ This picture, its six-view sheet and a `.glb` come from [examples/bracket.py](ex
 - **A native Python API** of functions on explicit values: [the guide](docs/GUIDE.md).
 - **A command line and an MCP server** for agents, and a viewer for people.
 - **CPU and GPU path tracers** that share one material compiler, compared with Cycles.
-- **Reads** `.blend`, FBX, glTF, OBJ, PLY and STL. **Writes** all of these but `.blend`; `xen convert part.xen part.blend` uses an installed Blender for that.
+- **Reads and writes** `.blend`, FBX, glTF, USD, Alembic, OpenVDB, OBJ, PLY, STL and 3MF; reads SVG, writes DXF. None of it needs Blender.
 
 ## Compared with Blender 5.2.1
 Of 146 comparison cases (`tests/compare`), 143 pass. The three that do not: vertex order of `create_uvsphere`, corners of `ADJACENT_FACES` bake
