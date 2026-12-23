@@ -63,10 +63,12 @@ type Maps = Option<(Slots, Slots, Slots)>;
 fn maps(t: Option<[Vec<u32>; 3]>) -> Maps { t.map(|[a, b, c]| (Slots(a), Slots(b), Slots(c))) }
 /// Slot numbers that stay on this side: Python mostly hands them back, or looks up a few. As lists they took longer than most operators.
 #[pyclass(frozen, module = "_xen3d")] pub struct Slots(Vec<u32>);
-fn numbers(v: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> { match v.cast::<Slots>() { Ok(s) => Ok(s.get().0.clone()), Err(_) => v.extract() } }
+fn numbers(v: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> { match v.cast::<Slots>() { Ok(s) => Ok(s.get().0.clone()), Err(_) => take_u32(v) } }
 #[pymethods]
 impl Slots {
     fn __len__(&self) -> usize { self.0.len() }
+    /// As numpy sees it.
+    #[pyo3(signature = (dtype=None, copy=None))] fn __array__<'p>(&self, py: Python<'p>, dtype: Option<Bound<'p, PyAny>>, copy: Option<bool>) -> PyResult<Bound<'p, PyAny>> { let _ = copy; let a = self.0.clone().into_pyarray(py).into_any(); match dtype { Some(d) => a.call_method1("astype", (d,)), None => Ok(a) } }
     fn __getitem__(&self, i: usize) -> PyResult<u32> { self.0.get(i).copied().ok_or_else(|| PyIndexError::new_err("no such slot")) }
 }
 macro_rules! core { ($s:ident) => { crate::mu::lock(&$s.c) } }
@@ -150,8 +152,8 @@ impl BMeshCore {
     fn tris<'p>(&self, py: Python<'p>) -> (Bound<'p, PyAny>, Maps) { let mut c = core!(self); let t = c.compact(); (c.m.loop_tris().iter().flat_map(|t| t.corners).collect::<Vec<u32>>().into_pyarray(py).into_any(), maps(t)) }
     /// Bevels the given edges (or vertices); options are the BEVEL modifier's properties. Returns the slot tables and the new faces.
     #[allow(clippy::type_complexity)]
-    fn bevel(&self, py: Python<'_>, verts: Vec<u32>, edges: Vec<u32>, kw: &Bound<'_, PyDict>) -> PyResult<((Slots, Slots, Slots), Vec<u32>)> {
-        let mut p = Modifier::new("bevel", "BEVEL").map_err(err)?.props; for (k, v) in kw { p.set(&k.extract::<String>()?, crate::doc::from_py(&v)?).map_err(err)?; } p.set("limit_method", "WEIGHT").map_err(err)?; let mut o = xen_modify::bevel::BevelParams::from_props(&p).map_err(err)?; o.weight_edge = "_xen:tbe".into(); o.weight_vert = "_xen:tbv".into();
+    fn bevel(&self, py: Python<'_>, verts: &Bound<'_, PyAny>, edges: &Bound<'_, PyAny>, kw: &Bound<'_, PyDict>) -> PyResult<((Slots, Slots, Slots), Vec<u32>)> {
+        let (verts, edges) = (numbers(verts)?, numbers(edges)?); let mut p = Modifier::new("bevel", "BEVEL").map_err(err)?.props; for (k, v) in kw { p.set(&k.extract::<String>()?, crate::doc::from_py(&v)?).map_err(err)?; } p.set("limit_method", "WEIGHT").map_err(err)?; let mut o = xen_modify::bevel::BevelParams::from_props(&p).map_err(err)?; o.weight_edge = "_xen:tbe".into(); o.weight_vert = "_xen:tbv".into();
         let mut c = core_mut!(self); if c.gone != [0; 3] { return Err(PyRuntimeError::new_err("close the gaps first (finish)")); } let mut m = c.m.clone(); let (nv, ne) = (m.verts_len(), m.edges_len());
         let mark = |n: usize, l: &[u32]| { let mut w = vec![0.0f32; n]; for &i in l { if let Some(x) = w.get_mut(i as usize) { *x = 1.0; } } AttrData::Float(w) }; m.set_attr("_xen:tbe", Domain::Edge, mark(ne, &edges)).map_err(err)?; m.set_attr("_xen:tbv", Domain::Point, mark(nv, &verts)).map_err(err)?;
         let (report, t) = py.detach(|| xen_mesh::edit::tracked(&mut m, |m| { let (b, r) = xen_modify::bevel::bevel_report(m, &o)?; *m = b; Ok(r) })).map_err(err)?; crate::bridge::warn(py, report.warning().as_slice())?; m.attributes.shift_remove("_xen:tbe"); m.attributes.shift_remove("_xen:tbv");
