@@ -238,7 +238,7 @@ def test_build():
     import contextlib, io as txt
     d = tempfile.mkdtemp(); p = os.path.join(d, 'made.py'); body = """import xen3d as x
 from xen3d import mesh as m
-print('hello'); s = x.Scene(max_tris=900)
+print('hello'); s = x.Scene(max_tris=2500)
 s.add('Pot', m.revolve([(0, 0), (.05, 0, .01), (.05, .08)], wall=.003), materials=[x.Material('Clay', '#a65')])
 s.add('Lid', m.transform(m.sphere(.05), scale=(1, 1, .3), move=(0, 0, .08)))
 """
@@ -248,7 +248,7 @@ s.add('Lid', m.transform(m.sphere(.05), scale=(1, 1, .3), move=(0, 0, .08)))
         return c, o.getvalue(), e.getvalue()
     old = list(M._DETAIL); argv, path = list(sys.argv), list(sys.path); c, o, e = run(body); assert c == 0 and 'OK' in o and o.count('hello') == 1 and 'made coarser' in o and 'Lid - Pot' in o, (c, o, e); assert M._DETAIL == old
     for f in ('made.xen', 'made.glb', 'made_review.png', 'made_final.png'): assert os.path.getsize(os.path.join(d, f)) > 500, f
-    s = scene.Scene.open(os.path.join(d, 'made.glb')); assert sum(s.mesh(n).tris for n in ('Pot', 'Lid')) <= 900
+    s = scene.Scene.open(os.path.join(d, 'made.glb')); assert sum(s.mesh(n).tris for n in ('Pot', 'Lid')) <= 2500
     c, o, e = run(body + "s.add('Far', m.delete_faces(m.box(.01), [0]))\n", '--no-render'); assert c == 1 and 'NOT OK' in o and 'Far' in o
     c, o, e = run(body + "m.bar((0, 0, 0), (0, 0, 0), 1)\n"); assert c == 1 and 'made.py:6' in e and 'two different points' in e and 'Traceback' not in e, e
     c, o, e = run('import xen3d'); assert c == 1 and 'made no scene' in e, e
@@ -302,7 +302,13 @@ s.add('Small', m.join([m.transform(m.sphere(.001), move=(.12 + .003 * i, 0, 0)) 
         c, t, o = made(body, '--max-tris', str(int(n * share))); assert c == 0 and .7 * n * share <= sum(t) <= n * share, (share, t, n, o)
         assert t[1] / full[1] <= t[0] / full[0] + .02, (share, t, full)
     c, t, o = made(body + "if m._DETAIL[1] > 1.2 and m._DETAIL[1] < 2.2: raise x.Error('only this facet size fails')\n", '--max-tris', str(n // 2)); assert c == 0 and sum(t) <= n // 2 and 'left out' in o, o
-    c, t, o = made(body, '--max-tris', '200'); assert c == 1 and 'over the limit' in o, o
+    c, t, o = made(body, '--max-tris', '200'); assert c == 1 and 'over the limit' in o and 'stops here' in o, o
+    ang = """import xen3d as x
+from xen3d import mesh as m
+s = x.Scene(); s.add('Ball', m.sphere(.05)); s.add('Block', m.transform(m.cut(m.box((.08, .08, .04)), m.cylinder(.025, .2)), move=(.12, 0, 0))); s.add('Fixed', m.transform(m.sphere(.03, segments=32), move=(0, .12, 0)))
+"""
+    c, t, o = made(ang.replace('Ball', 'Big').replace('Fixed', 'Small'), '--max-tris', '1600'); assert t[0] >= 360 and t[1] == 960 and 'corners show in the round outlines of' in o and 'Big' in o.split('outlines of')[1] and 'OK, but' in o, (t, o)
+    c, t, o = made(ang.replace('Ball', 'Big').replace('Fixed', 'Small')); assert c == 0 and 'corners show' not in o, o
 
 
 if __name__ == '__main__':
