@@ -83,7 +83,25 @@ def move_verts(mesh: Mesh, positions: Points) -> Mesh:
     "The same mesh with new vertex positions, one row x, y, z a vertex."
     n = X.mesh_counts(mesh)[0]; q = np.asarray(positions, 'f4')
     if q.shape != (n, 3) and q.size != n * 3 or q.ndim == 2 and q.shape[0] == 3 != n: raise Error(f'move_verts: positions have the shape {q.shape}; the mesh needs ({n}, 3), one row x, y, z a vertex' + (': turn the array round with .T' if q.shape == (3, n) else ''))
-    m = copy(mesh); X.mesh_assign(m, 'v.co', _finite(positions, 'move_verts').ravel()); return _weigh(m) if _marked(m) else m
+    m = copy(mesh); X.mesh_assign(m, 'v.co', _finite(positions, 'move_verts').ravel())
+    if _marked(m): return _weigh(m)
+    return _carried(mesh, m) if any(a == 'custom_normal' for a, _, _ in X.mesh_attributes(mesh)) and X.mesh_counts(mesh)[2] else m
+def _carried(old, new):
+    """`new`, the mesh `old` with its points moved, with the shading normals that `old` keeps, turned along with the surface. They are vectors in space, which moving
+    points leaves as they are: each is taken as its turn away from the plain averaged normal of its corner, between the same hard edges, and that turn is made on the new shape."""
+    N = np.asarray(X.mesh_array(old, 'l.normal'), 'f8').reshape(-1, 3); off = _off(old); n = len(N); after = np.arange(1, n + 1); after[off[1:] - 1] = off[:-1]; before = np.empty(n, int); before[after] = np.arange(n)
+    e, v = (np.asarray(X.mesh_array(old, k)).astype(int) for k in ('l.edge_index', 'l.vertex_index')); o = np.argsort(e, kind='stable'); two = np.flatnonzero(np.bincount(e) == 2); i = o[np.searchsorted(e[o], two)]; j = o[np.searchsorted(e[o], two) + 1]
+    same = v[i] == v[j]; differ = lambda a, b: (N[a] * N[b]).sum(1) < .9998  # over 1 degree at both ends: a hard edge
+    hard = np.zeros(X.mesh_counts(old)[1], bool); hard[two] = differ(i, np.where(same, j, after[j])) & differ(after[i], np.where(same, after[j], j))
+    def frame(m):
+        q = copy(m); X.mesh_remove_attribute(q, 'custom_normal'); k = hard
+        if any(a == 'sharp_edge' for a, _, _ in X.mesh_attributes(q)): k = k | np.asarray(X.mesh_array(q, 'a.sharp_edge')).astype(bool)
+        else: X.mesh_add_attribute(q, 'sharp_edge', 'BOOLEAN', 'EDGE', True)
+        X.mesh_assign(q, 'a.sharp_edge', k); a = np.asarray(X.mesh_array(q, 'l.normal'), 'f8').reshape(-1, 3); p = verts(q).astype('f8')[v]; return a, p[after] - p, p[before] - p
+    A, B = frame(old), frame(new); l = lambda x: np.linalg.norm(x, axis=1, keepdims=True); flat = lambda n, t: t - n * (n * t).sum(1, keepdims=True)
+    s, t = [flat(q[0], q[1]) for q in (A, B)], [flat(q[0], q[2]) for q in (A, B)]; use = np.minimum(l(s[0]), l(s[1])) >= np.minimum(l(t[0]), l(t[1])) * .1; a, b = (np.where(use, x, y) for x, y in zip(s, t))
+    ok = (np.minimum(l(a), l(b)) > 1e-12)[:, 0]; a, b = (x / np.maximum(l(x), 1e-30) for x in (a, b)); part = lambda x: (N * x).sum(1, keepdims=True)
+    R = np.where(ok[:, None], B[0] * part(A[0]) + b * part(a) + np.cross(B[0], b) * part(np.cross(A[0], a)), B[0]); X.set_custom_normals(new, (R / np.maximum(l(R), 1e-30)).tolist(), False); return _righted(new)
 def deform(mesh: Mesh, fn: Callable[[np.ndarray], np.ndarray]) -> Mesh:
     """Positions passed through `fn((n, 3) array) -> (n, 3) array`, all points at once: x is `p[:, 0]`. A function that changes its array in place need not return it.
     To fold a plate sharply use `sheet`, to curve one `stand`. Too few points along a bend stay straight between them: `subdivide(mesh, 2, simple=True)` first."""

@@ -122,6 +122,13 @@ def test_sweeps_that_close_and_turn_back():
 
 
 # ---- plates, outlines, extrusions ----
+def test_deform_turns_the_shading_along():
+    N = lambda m: np.asarray(X.mesh_array(m, 'l.normal'), 'f8').reshape(-1, 3); off = lambda a, b: np.degrees(np.arccos(np.clip((a * b).sum(1), -1, 1))).max()
+    ring = [(.03 * math.cos(a), .035 * math.sin(a), 0) for a in np.arange(24) * math.tau / 24]; cone = M.revolve([(0, 0), (.02, 0), (.025, .01), (0, .015)])
+    for m in (M.tube(ring, .008, closed=True), M.tube([(0, 0, 0), (.02, .01, 0), (.05, 0, .01)], .004), cone, M.smooth(cone), M.smooth(M.cylinder(.02, .03)), M.smooth(M.plate(M.rounded_rect(.1, .05, .01), .01, .002))):
+        assert off(N(M.deform(m, lambda p: p * 1)), N(m)) < .1; q = M.deform(m, lambda p: p[:, [2, 0, 1]]); sound(q); assert off(N(q), N(m)[:, [2, 0, 1]]) < .1 and not check(q).warnings  # hard edges too
+    m = M.tube(ring, .008, closed=True); q = sound(M.deform(m, lambda p: np.stack([p[:, 0], p[:, 1], p[:, 2] + 8 * p[:, 0] ** 2], 1)))
+    n = N(m); x = M.verts(m)[np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int), 0]; n[:, 0] -= 16 * x * n[:, 2]; assert off(N(q), n / np.linalg.norm(n, axis=1, keepdims=True)) < 3  # what the bend makes of them; 38 degrees off when they stayed
 def _fitted(*a, **k):
     "A plate whose radius does not fit: the plate, and the radius that the warning names."
     import warnings
