@@ -7,6 +7,7 @@ mod bake;
 mod film;
 mod principled;
 mod scene;
+mod soa;
 mod warm;
 #[cfg(test)]
 mod probe;
@@ -42,6 +43,8 @@ struct Needs { ao: bool, deep: bool, layers: u32, sky: bool, lamps: bool, lights
 
 pub struct Engine<'a> { c: &'a Ctx, pub scene: SceneGpu, pipes: Vec<Option<ComputePipeline>>, needs: Needs, suns: Vec<u32>, state: wgpu::BindGroup, sizes_group: wgpu::BindGroup, sizes: wgpu::Buffer, counts: wgpu::Buffer, counts_back: wgpu::Buffer, pub pixels: wgpu::Buffer, /// Core, data passes, catchers, guides, and which pixels are done (in bakes: how many points each texel got).
     pub film: [wgpu::Buffer; 5], pub slots: u32, steps: u32, ms: f32, points: Option<&'a Points>,
+    /// Goes back to the device in the end.
+    scratch: Vec<wgpu::Buffer>,
     /// GPU time a kernel, summed, when XEN_GPU_PROFILE is set.
     pub profile: Option<std::cell::RefCell<Profile>> }
 /// Time stamps of the current submission and what they added up to.
@@ -68,9 +71,9 @@ fn source(k: K, pre: &str, record: bool, p: &Programs) -> String {
     match k {
         K::shade => {
             s = local_lists(s); s.push_str(include_str!("host.wgsl")); if ["xen_ao(", "xen_bevel("].iter().any(|n| p.nodes.contains(n)) { s.push_str(include_str!("host_rays.wgsl")); }
-            s.push_str(&p.nodes); s.push('\n'); s.push_str(part("closures")); s.push_str(include_str!("shade.wgsl"));
+            s.push_str(&p.nodes); s.push_str("\nconst DEFERRED: bool = false;\n"); s.push_str(part("closures")); s.push_str(include_str!("shade.wgsl"));
         }
-        K::principled => { s = local_lists(s); s.push_str("@group(0) @binding(11) var<storage, read> constants: array<u32>;\nfn xen_data(i: u32) -> f32 { return bitcast<f32>(constants[i]); }\n"); s.push_str(&p.principled); s.push_str(part("closures")); s.push_str(part("principled")); }
+        K::principled => { s = local_lists(s); s.push_str("@group(0) @binding(11) var<storage, read> constants: array<u32>;\nfn xen_data(i: u32) -> f32 { return bitcast<f32>(constants[i]); }\n"); s.push_str(&p.principled); s.push_str("\nconst DEFERRED: bool = true;  // the hit is there already\n"); s.push_str(part("closures")); s.push_str(part("principled")); }
         K::surface => { s.push_str(&format!("const RECORD: bool = {record};\n")); if record { bsdf(&mut s); s.push_str(part("record")); } else { s.push_str(NO_RECORD); } s.push_str(part("surface")); }
         K::bounce => {
             // The four kernels as functions that keep their common records in private variables instead of buffers.
@@ -84,7 +87,7 @@ fn source(k: K, pre: &str, record: bool, p: &Programs) -> String {
         K::lobe | K::eval | K::value => { bsdf(&mut s); s.push_str(part(k.name())); }
         K::scatter => { s.push_str(include_str!("host.wgsl")); s.push_str(include_str!("subsurface.wgsl")); s.push_str(part("scatter")); }
         _ => s.push_str(part(k.name())),
-    } s
+    } soa::apart(&s)
 }
 
 fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry { wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None }, count: None } }
@@ -96,6 +99,7 @@ pub struct Setup<'a> { pub area: u64, pub want: u64, pub record: bool, pub only:
 /// `marked`: those to look for; `value`: what to store instead of light, see `value` in kernels.wgsl; `alone`: rays meet no other objects.
 pub struct Points { pub table: u32, pub own: u32, pub marked: Vec<bool>, pub value: Option<u32>, pub alone: bool }
 
+impl Drop for Engine<'_> { fn drop(&mut self) { self.c.keep(std::mem::take(&mut self.scratch)); } }
 impl<'a> Engine<'a> {
     pub fn new(c: &'a Ctx, s: &Prepared, o: &RenderOptions, p: &Programs, set: Setup<'a>) -> Result<Self> {
         if !c.info.ray_query { return Err(XenError::unsupported(format!("path tracing on {}: it has no hardware ray queries under {}; use the CPU renderer (xen_render)", c.info.name, c.info.backend))); }
@@ -109,25 +113,28 @@ impl<'a> Engine<'a> {
         let needs = Needs { ao: o.passes.contains(&xen_render::Pass::Ao), deep, layers: if s.see_through { o.transparent_bounces } else { 0 }, sky: s.sky.shader.is_some() && s.sky.constant.is_none(), lamps: s.solid_lamps.iter().any(|l| s.lamps[*l as usize].program.is_some()), lights: s.lamps.iter().any(|l| l.program.is_some()) || s.sky_pick.is_some() || s.glows.iter().any(|g| moving(s.insts[g.inst as usize].slot(g.prim).shader)), behind: s.catchers && !o.transparent_film, whole: false }; let needs = Needs { whole: !needs.lights && !needs.ao, ..needs };
         let data = record && o.passes.iter().any(|p| !matches!(p, xen_render::Pass::Combined | xen_render::Pass::Albedo));
         // As many paths at once as memory allows, up to a million: more gives no more speed. Rays inside programs or skin make a step long, so then fewer.
-        let pending = 4 * p.pending as u64; let each = 160 + 40 * 2 + 160 * 2 + 64 * 2 + pending + 128 * lobes as u64 + 128 + 16 + if s.catchers { 48 } else { 0 } + if record { 32 } else { 0 } + if data { 80 } else { 0 } + 16 + 4 * QUEUES; let film_bytes = area * (32 + 4 + 8 + if record { 64 } else { 0 } + if data { 80 } else { 0 } + if s.catchers { 48 } else { 0 });
-        let cap = if rays { 1 << 18 } else if deep { 1 << 19 } else { 1 << 20 }; let (total, free) = c.memory(); let room = if total == 0 { 1 << 30 } else { free.saturating_sub(film_bytes + (256 << 20)) * 3 / 4 };
+        let plain = bake.is_some_and(|b| b.value.is_some()); let bare = plain && bake.is_some_and(|b| matches!(b.value, Some(0 | 1 | 5 | 10)));
+        // Values that need no material, where nothing else does either, take little memory.
+        let light = bare && needs.layers == 0 && !needs.sky; let (pending, per_hit, per_head, per_lobes, per_tint) = if light { (0, 160, 0, 0, 0) } else { (4 * p.pending as u64, 320, 128, 128 * lobes as u64, 16) };
+        let each = 160 + 80 + per_hit + per_head + pending + per_lobes + 128 + 16 + per_tint + if s.catchers { 48 } else { 0 } + if record { 32 } else { 0 } + if data { 80 } else { 0 } + 4 * QUEUES; let film_bytes = area * (32 + 4 + 8 + if record { 64 } else { 0 } + if data { 80 } else { 0 } + if s.catchers { 48 } else { 0 });
+        let cap = if rays { 1 << 18 } else if deep { 1 << 19 } else { 1 << 20 }; let (total, free) = c.room(); let room = if total == 0 { 1 << 30 } else { free.saturating_sub(film_bytes + (256 << 20)) * 3 / 4 };
         let limit = c.limits.max_storage_buffer_binding_size.min(c.limits.max_buffer_size); // Small pictures do with fewer, since setting up the memory takes longer than they do.
-        let want = want.div_ceil(4).max(want.min(1 << 17)); let slots = (want.min(cap) * split).min(room / each).min(limit / (128 * lobes as u64)) / 2 * 2;
+        let want = want.div_ceil(4).max(want.min(1 << 17)); let slots = (want.min(cap) * split).min(room / each).min(limit / per_lobes.max(320)); let slots = if slots >= 256 { slots / 128 * 128 } else { slots / 2 * 2 };
         if slots < 8192.min(want * split / 2 * 2) { c.need(film_bytes + (256 << 20) + 8192 * each, "rendering")?; return Err(XenError::invalid("not enough video memory is free for the paths; close other GPU programs or use the CPU renderer")); } let slots = slots.max(2);
         c.need(film_bytes + slots * each, "rendering")?; let q = &mut scene.params; if bake.is_some() { (q.cam_dp, q.cam_dd) = (0.0, 0.0); } (q.slots, q.lobes, q.extra, q.only, q.pending) = (slots as u32, lobes, record as u32 + data as u32, only, p.pending); q.features = (record && (o.denoise || o.passes.contains(&xen_render::Pass::Albedo))) as u32; c.queue.write_buffer(&scene.params_buffer, 0, bytemuck::bytes_of(&scene.params));
-        let b = |l: &str, n: u64| c.empty(l, n.max(64), U::STORAGE | U::COPY_SRC | U::COPY_DST); let extra = if record { slots } else { 0 };
-        let bufs = [b("paths", slots * 160)?, b("found", slots * 80)?, b("hits", slots * 288)?, b("heads", slots * 128)?, b("closures", slots * 128 * lobes as u64)?, b("lights", slots * 128)?, b("sums", slots * 16)?, b("extras", if data { slots * 80 } else { 80 })?, b("tints", slots * 16)?, b("queues", slots * 4 * QUEUES)?, b("counts", COUNTS)?, b("pixels", area * 4)?, b("film", area * 32)?, b("film extras", if data { area * 80 } else { 80 })?, b("film catchers", if s.catchers { area * 48 } else { 48 })?, b("done", area * 8)?, b("principled", slots * pending)?, b("asides", if s.catchers { slots * 48 } else { 48 })?, b("guides", (extra * 32).max(32))?, b("film guides", if record { area * 64 } else { 64 })?];
+        let extra = if record { slots } else { 0 };
+        let sizes = [("paths", slots * 160), ("found", slots * 80), ("hits", slots * per_hit), ("heads", slots * per_head), ("closures", slots * per_lobes), ("lights", slots * 128), ("sums", slots * 16), ("extras", if data { slots * 80 } else { 80 }), ("tints", slots * per_tint), ("queues", slots * 4 * QUEUES), ("counts", COUNTS), ("pixels", area * 4), ("film", area * 32), ("film extras", if data { area * 80 } else { 80 }), ("film catchers", if s.catchers { area * 48 } else { 48 }), ("done", area * 8), ("principled", slots * pending), ("asides", if s.catchers { slots * 48 } else { 48 }), ("guides", (extra * 32).max(32)), ("film guides", if record { area * 64 } else { 64 })]; let bufs = c.scratch(&sizes)?; { let mut e = c.device.create_command_encoder(&Default::default()); for k in [12, 13, 14, 15, 19] { e.clear_buffer(&bufs[k], 0, None); } c.queue.submit([e.finish()]); }
         let layout = c.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("paths"), entries: &(0..bufs.len() as u32).map(|k| storage(k, false)).collect::<Vec<_>>() });
         let state = c.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("paths"), layout: &layout, entries: &bufs.iter().enumerate().map(|(k, b)| wgpu::BindGroupEntry { binding: k as u32, resource: b.as_entire_binding() }).collect::<Vec<_>>() });
         let sizes = c.empty("sizes", 192, U::STORAGE | U::INDIRECT)?; let size_layout = c.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sizes"), entries: &[storage(0, false)] }); let sizes_group = c.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("sizes"), layout: &size_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: sizes.as_entire_binding() }] });
         let groups = [Some(&scene.layout), Some(&layout), Some(&scene.texture_layout), Some(&size_layout)]; let pipeline_layout = |n: usize| c.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kernel"), bind_group_layouts: &groups[..n], immediate_size: 32 }); let (main, close) = (pipeline_layout(3), pipeline_layout(4));
         // Only what the scene needs is compiled, side by side.
-        let run = needs.sky || needs.lights || needs.lamps || !s.insts.is_empty(); let plain = bake.is_some_and(|b| b.value.is_some()); let bare = plain && bake.is_some_and(|b| matches!(b.value, Some(0 | 1 | 5 | 10)));
+        let run = needs.sky || needs.lights || needs.lamps || !s.insts.is_empty();
         let wanted = |k: K| match k { K::value => plain, K::bake => bake.is_some(), K::start => bake.is_none(), K::shade | K::principled if bare && needs.layers == 0 && !needs.sky => false, K::behind => needs.behind, K::lamp => needs.lamps, K::ao => needs.ao, K::scatter => needs.deep, K::shade => run, K::principled => p.pending > 0, K::bounce => needs.whole && !plain, K::surface | K::light | K::lobe | K::eval => !needs.whole && !plain, K::trace | K::sky if plain => false, _ => true };
         film::note("buffers", begin); // Kernels that meet no geometry have one form for all scenes, so that it is in the cache.
         let pre = [prelude(true, true), prelude(scene.hair, s.catchers)]; let pipes: Vec<Option<ComputePipeline>> = K::ALL.par_iter().map(|&k| wanted(k).then(|| c.kernel(k.name(), &source(k, &pre[matches!(k, K::trace | K::behind | K::ao | K::shadow | K::scatter | K::shade | K::bake | K::value) as usize], record, p), if matches!(k, K::close | K::wave) { &close } else { &main }))).collect(); c.check()?; film::note("kernels", begin);
-        let counts_back = c.empty("counts back", COUNTS, U::MAP_READ | U::COPY_DST)?; let suns = s.suns.iter().copied().filter(|l| s.lamps[*l as usize].program.is_some()).collect(); let [.., counts, pixels, film, fx, fc, done, _, _, _, fg] = bufs;
-        Ok(Self { c, scene, pipes, needs, suns, state, sizes_group, sizes, counts, counts_back, pixels, film: [film, fx, fc, fg, done], slots: (slots / split) as u32, steps: 0, ms: 0.0, points: bake, profile: if std::env::var_os("XEN_GPU_PROFILE").is_some() && c.features.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES) { Some(std::cell::RefCell::new(Profile { set: c.device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: 4096 }), resolve: c.empty("stamps", 32768, U::QUERY_RESOLVE | U::COPY_SRC)?, back: c.empty("stamps back", 32768, U::MAP_READ | U::COPY_DST)?, names: vec![], total: Default::default() })) } else { None } })
+        let counts_back = c.empty("counts back", COUNTS, U::MAP_READ | U::COPY_DST)?; let suns = s.suns.iter().copied().filter(|l| s.lamps[*l as usize].program.is_some()).collect(); let [counts, pixels, film, fx, fc, done, fg] = [10, 11, 12, 13, 14, 15, 19].map(|k: usize| bufs[k].clone());
+        Ok(Self { c, scene, pipes, needs, suns, state, sizes_group, sizes, counts, counts_back, pixels, film: [film, fx, fc, fg, done], slots: (slots / split) as u32, steps: 0, ms: 0.0, points: bake, scratch: bufs, profile: if std::env::var_os("XEN_GPU_PROFILE").is_some() && c.features.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES) { Some(std::cell::RefCell::new(Profile { set: c.device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: 4096 }), resolve: c.empty("stamps", 32768, U::QUERY_RESOLVE | U::COPY_SRC)?, back: c.empty("stamps back", 32768, U::MAP_READ | U::COPY_DST)?, names: vec![], total: Default::default() })) } else { None } })
     }
     fn set(&self, q: &mut ComputePass, k: K, go: Go) -> bool { let Some(p) = &self.pipes[k as usize] else { return false }; if let Some(f) = &self.profile { let mut f = f.borrow_mut(); if f.names.len() < 4095 { q.write_timestamp(&f.set, f.names.len() as u32); f.names.push(k.name()); } } q.set_pipeline(p); q.set_immediates(0, bytemuck::bytes_of(&go)); true }
     fn on(&self, q: &mut ComputePass, k: K, from: u32, go: Go) { if self.set(q, k, Go { from, ..go }) { q.dispatch_workgroups_indirect(&self.sizes, from as u64 * 12); } }

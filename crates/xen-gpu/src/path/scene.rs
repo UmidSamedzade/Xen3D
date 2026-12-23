@@ -71,7 +71,7 @@ fn numbers(a: &AttrData, each: impl Iterator<Item = usize>, out: &mut Pool) -> (
 pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data: &[f32], points: Option<&super::Points>) -> Result<SceneGpu> {
     let mut w = Pool::default(); let mut p = Params { sobol: w.u(rng::SOBOL[2].iter().flatten().map(|x| x.reverse_bits())), ..Default::default() };
     let mut placed: HashMap<usize, Placed> = HashMap::new(); let mut insts = vec![]; let mut verts: HashMap<usize, u32> = HashMap::new(); let mut attrs: HashMap<(usize, usize, bool), (u32, u32)> = HashMap::new(); let mut arrays: HashMap<usize, u32> = HashMap::new();
-    let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
+    let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut shapes: Vec<Arc<Geom>> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
     let mut corner_vert = |m: &Arc<Mesh>, w: &mut Pool| *verts.entry(Arc::as_ptr(m) as usize).or_insert_with(|| w.u(m.corner_vert.iter().copied()));
     for i in &s.insts {
         let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, ..Default::default() };
@@ -80,7 +80,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
                 let q = *placed.entry(Arc::as_ptr(m) as usize).or_insert_with(|| {
                     // The hardware reads the triangles as vertices from this same pool, so they start at a multiple of three words.
                     while w.w.len() % 3 != 0 { w.w.push(0); } let tris = w.f(bytemuck::cast_slice(&m.tris)); let corners = w.u(m.corners.iter().flatten().copied());
-                    let faces = w.u(m.face.iter().zip(&m.smooth).map(|(f, s)| f | (*s as u32) << 31)); let normals = w.f(bytemuck::cast_slice(&m.normals)); tri_blas.push((tris / 3, m.tris.len() as u32 * 3)); Placed { tris, corners, faces, normals, count: m.tris.len() as u32, blas: tri_blas.len() - 1 }
+                    let faces = w.u(m.face.iter().zip(&m.smooth).map(|(f, s)| f | (*s as u32) << 31)); let normals = w.f(bytemuck::cast_slice(&m.normals)); tri_blas.push((tris / 3, m.tris.len() as u32 * 3)); shapes.push(m.clone()); Placed { tris, corners, faces, normals, count: m.tris.len() as u32, blas: tri_blas.len() - 1 }
                 });
                 (g.tris, g.corners, g.faces, g.normals) = (q.tris, q.corners, q.faces, q.normals); blas_of.push((false, q.blas));
                 if !i.tri_slot.is_empty() { g.tri_slot = w.u(i.tri_slot.chunks(2).map(|c| c[0] as u32 | (*c.get(1).unwrap_or(&0) as u32) << 16)); }
@@ -158,7 +158,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     for (i, _) in insts.iter_mut().zip(points.map_or(&[][..], |p| &p.marked)).filter(|x| *x.1) { i.visible |= MARK; }
     let b = |l: &str, d: &[u8]| c.buffer(l, d, U::STORAGE); let words = c.buffer("geometry", bytemuck::cast_slice(&w.w), U::STORAGE | U::BLAS_INPUT)?;
     let buffers = [b("parameters", bytemuck::bytes_of(&p))?, words, b("objects", bytemuck::cast_slice(&insts))?, b("shaders", bytemuck::cast_slice(&shaders))?, b("tables", bytemuck::cast_slice(&tab))?, b("lamps", bytemuck::cast_slice(&lamps))?, b("light tree", bytemuck::cast_slice(&nodes))?, b("distant lights", bytemuck::cast_slice(&distants))?, b("glowing triangles", bytemuck::cast_slice(&glows))?, b("shader constants", bytemuck::cast_slice(data))?, b("other objects", bytemuck::cast_slice(&others))?, b("picture table", bytemuck::cast_slice(&table))?];
-    let trees = trees(c, &buffers[1], &insts, points.filter(|p| p.alone).map(|p| p.own), &blas_of, (&tri_blas, &hair_blas), &boxes)?;
+    let trees = trees(c, &buffers[1], &insts, points.filter(|p| p.alone).map(|p| p.own), &blas_of, (&tri_blas, &hair_blas), &shapes, &boxes)?;
     let storage = |k: u32| wgpu::BindGroupLayoutEntry { binding: k, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None }, count: None };
     let accel = |k: u32| wgpu::BindGroupLayoutEntry { binding: k, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::AccelerationStructure { vertex_return: false }, count: None };
     let slot = |k: usize| if k < 9 { k as u32 } else { k as u32 + 2 };
@@ -189,20 +189,20 @@ fn options(p: &mut Params, s: &Prepared, o: &RenderOptions) {
 /// Where shapes start in a buffer, and how many of its elements they take.
 type Spans<'a> = &'a [(u32, u32)];
 /// Trees over the triangles and hairs of each shape, and over the placed objects: all of them, and only the shadow catchers.
-fn trees(c: &Ctx, words: &wgpu::Buffer, insts: &[Inst], alone: Option<u32>, of: &[(bool, usize)], (tris, hairs): (Spans, Spans), boxes: &[[f32; 6]]) -> Result<(wgpu::Tlas, wgpu::Tlas, Vec<wgpu::Blas>)> {
+fn trees(c: &Ctx, words: &wgpu::Buffer, insts: &[Inst], alone: Option<u32>, of: &[(bool, usize)], (tris, hairs): (Spans, Spans), shapes: &[Arc<Geom>], boxes: &[[f32; 6]]) -> Result<(wgpu::Tlas, wgpu::Tlas, Vec<wgpu::Blas>)> {
     use wgpu::*; let geo = AccelerationStructureGeometryFlags::OPAQUE; let fast = AccelerationStructureFlags::PREFER_FAST_TRACE; let boxes = c.buffer("hair boxes", bytemuck::cast_slice(boxes), U::BLAS_INPUT)?;
     if insts.len() as u32 > c.limits.max_tlas_instance_count || insts.len() >= 1 << 24 { return Err(XenError::invalid(format!("the scene has {} objects; this GPU takes at most {}", insts.len(), c.limits.max_tlas_instance_count.min((1 << 24) - 1)))); }
     let ts: Vec<_> = tris.iter().map(|&(_, n)| BlasTriangleGeometrySizeDescriptor { vertex_format: VertexFormat::Float32x3, vertex_count: n, index_format: None, index_count: None, flags: geo }).collect(); let hs: Vec<_> = hairs.iter().map(|&(_, n)| BlasAABBGeometrySizeDescriptor { primitive_count: n, flags: geo }).collect();
     if let Some(t) = tris.iter().map(|t| t.1 / 3).chain(hairs.iter().map(|h| h.1)).max().filter(|n| *n > c.limits.max_blas_primitive_count) { return Err(XenError::invalid(format!("one mesh has {t} triangles; this GPU takes at most {}. Split it or use the CPU renderer", c.limits.max_blas_primitive_count))); }
     let make = |sizes| c.device.create_blas(&CreateBlasDescriptor { label: Some("shape"), flags: fast, update_mode: AccelerationStructureUpdateMode::Build }, sizes);
-    let mut blas: Vec<Blas> = ts.iter().map(|t| make(BlasGeometrySizeDescriptors::Triangles { descriptors: vec![t.clone()] })).collect(); blas.extend(hs.iter().map(|h| make(BlasGeometrySizeDescriptors::AABBs { descriptors: vec![h.clone()] })));
+    let (mut blas, mut fresh): (Vec<Blas>, Vec<bool>) = ts.iter().zip(shapes).map(|(t, g)| c.shape(g, || make(BlasGeometrySizeDescriptors::Triangles { descriptors: vec![t.clone()] }))).unzip(); fresh.resize(ts.len() + hs.len(), true); blas.extend(hs.iter().map(|h| make(BlasGeometrySizeDescriptors::AABBs { descriptors: vec![h.clone()] })));
     let mut tlas = [insts.len().max(1), insts.iter().filter(|i| i.flags & 2 != 0).count().max(1)].map(|n| c.device.create_tlas(&CreateTlasDescriptor { label: Some("scene"), flags: fast, update_mode: AccelerationStructureUpdateMode::Build, max_instances: n as u32 })); let mut n = 0;
     for (k, (i, (hair, b))) in insts.iter().zip(of).enumerate() {
         let b = &blas[if *hair { ts.len() + b } else { *b }]; let m: [f32; 12] = bytemuck::cast(i.world); let put = |mask: u32| Some(TlasInstance::new(b, m, k as u32, mask as u8, 0, AccelerationStructureInstanceFlags::empty()));
         // An `alone` bake sees the marked objects and its own only.
         tlas[0][k] = put(if alone.is_some_and(|own| i.visible & MARK == 0 && own != k as u32) { 0 } else { i.visible & (see::ALL | LOCAL | MARK) }); if i.flags & 2 != 0 { tlas[1][n] = put(i.visible >> see::CATCHER_SHIFT & see::ALL); n += 1; }
     }
-    let entries: Vec<BlasBuildEntry> = blas.iter().enumerate().map(|(k, b)| BlasBuildEntry { blas: b, geometry: if k < ts.len() { BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry { size: &ts[k], vertex_buffer: words, first_vertex: tris[k].0, vertex_stride: 12, index_buffer: None, first_index: None, transform_buffer: None, transform_buffer_offset: None }]) } else { let h = k - ts.len(); BlasGeometries::AabbGeometries(vec![BlasAabbGeometry { size: &hs[h], stride: 24, aabb_buffer: &boxes, primitive_offset: hairs[h].0 * 24 }]) } }).collect();
+    let entries: Vec<BlasBuildEntry> = blas.iter().enumerate().filter(|x| fresh[x.0]).map(|(k, b)| BlasBuildEntry { blas: b, geometry: if k < ts.len() { BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry { size: &ts[k], vertex_buffer: words, first_vertex: tris[k].0, vertex_stride: 12, index_buffer: None, first_index: None, transform_buffer: None, transform_buffer_offset: None }]) } else { let h = k - ts.len(); BlasGeometries::AabbGeometries(vec![BlasAabbGeometry { size: &hs[h], stride: 24, aabb_buffer: &boxes, primitive_offset: hairs[h].0 * 24 }]) } }).collect();
     let mut e = c.device.create_command_encoder(&Default::default()); e.build_acceleration_structures(entries.iter(), tlas.iter()); c.queue.submit([e.finish()]); c.check()?; let [a, b] = tlas; Ok((a, b, blas))
 }
 

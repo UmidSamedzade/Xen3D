@@ -23,6 +23,10 @@ pub(crate) struct Ctx {
     pub instance: wgpu::Instance,
     pub pipes: crate::preview::PipeCache,
     kernels: Mutex<std::collections::HashMap<u128, wgpu::ComputePipeline>>,
+    /// Working memory of finished jobs, for the next one: making and clearing it takes longer than a small bake.
+    spare: Mutex<Vec<wgpu::Buffer>>,
+    /// Trees of shapes met lately, by the shape itself, which stays alive so that its address means nothing else; the last used comes last.
+    shapes: Mutex<Vec<(Arc<xen_render::geom::Geom>, wgpu::Blas)>>,
     pub cache: Option<wgpu::PipelineCache>, cache_file: Option<std::path::PathBuf>, cache_dirty: AtomicBool,
 }
 
@@ -112,7 +116,7 @@ impl Ctx {
         let cache_file = features.contains(F::PIPELINE_CACHE).then(|| wgpu::util::pipeline_cache_key(&i)).flatten().and_then(|k| Some(cache_dir()?.join(k)));
         let cache = features.contains(F::PIPELINE_CACHE).then(|| open_cache(&device, cache_file.as_ref().and_then(|f| unseal(std::fs::read(f).ok()?)).as_deref()));
         let info = GpuInfo { name: i.name, backend: format!("{:?}", i.backend), driver: i.driver_info, ray_query: features.contains(F::EXPERIMENTAL_RAY_QUERY), memory: 0, memory_free: 0 };
-        Ok(Self { limits: device.limits(), device, queue, info, features, instance, adapter, errors, lost, job: Mutex::new(()), pipes: Default::default(), kernels: Default::default(), cache, cache_file, cache_dirty: AtomicBool::new(false) })
+        Ok(Self { limits: device.limits(), device, queue, info, features, instance, adapter, errors, lost, job: Mutex::new(()), pipes: Default::default(), kernels: Default::default(), spare: Default::default(), shapes: Default::default(), cache, cache_file, cache_dirty: AtomicBool::new(false) })
     }
 
     /// Runs one GPU job at a time and turns whatever wgpu reported meanwhile into an error.
@@ -121,7 +125,7 @@ impl Ctx {
         self.errors.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let r = f();
         // Pipelines made while something failed may be broken: make them again next time.
-        self.check().inspect_err(|_| { self.pipes.clear(); self.kernels.lock().unwrap_or_else(|e| e.into_inner()).clear(); })?;
+        self.check().inspect_err(|_| { self.pipes.clear(); self.spare.lock().unwrap_or_else(|e| e.into_inner()).clear(); self.shapes.lock().unwrap_or_else(|e| e.into_inner()).clear(); self.kernels.lock().unwrap_or_else(|e| e.into_inner()).clear(); })?;
         self.save_cache();
         r
     }
@@ -168,9 +172,11 @@ impl Ctx {
             (total, free)
         }
     }
+    /// As `memory`, counting what is kept for later jobs as free.
+    pub fn room(&self) -> (u64, u64) { let (total, free) = self.memory(); (total, free + self.spare.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|b| b.size()).sum::<u64>()) }
     /// Refuses a job that would not fit, before anything is uploaded.
     pub fn need(&self, bytes: u64, what: &str) -> Result<()> {
-        let (total, free) = self.memory();
+        let (total, mut free) = self.memory(); if total != 0 && bytes + bytes / 16 >= free { self.tidy()?; free = self.memory().1; }
         if total == 0 || bytes + bytes / 16 < free { return Ok(()); }
         let gb = |b: u64| b as f64 / (1u64 << 30) as f64;
         Err(XenError::invalid(format!("{what} needs {:.2} GB of video memory, but {} has {:.2} GB free of {:.2} GB; use smaller textures or a lower resolution, close other GPU programs, or use the CPU renderer", gb(bytes), self.info.name, gb(free), gb(total))))
@@ -193,6 +199,21 @@ impl Ctx {
             return Err(XenError::invalid(format!("the scene's '{label}' data is {:.2} GB; this GPU takes at most {:.2} GB in one buffer. Decimate the meshes or use the CPU renderer", size as f64 / 1e9, self.limits.max_storage_buffer_binding_size.min(self.limits.max_buffer_size) as f64 / 1e9)));
         }
         Ok(self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false }))
+    }
+    /// Gives back all memory kept for later.
+    pub fn tidy(&self) -> Result<()> { self.spare.lock().unwrap_or_else(|e| e.into_inner()).clear(); self.shapes.lock().unwrap_or_else(|e| e.into_inner()).clear(); self.wait() }
+    /// Storage buffers of at least these sizes, from what earlier jobs left where it fits. What they hold is left over: clear what must start empty.
+    pub fn scratch(&self, sizes: &[(&str, u64)]) -> Result<Vec<wgpu::Buffer>> {
+        let mut spare = std::mem::take(&mut *self.spare.lock().unwrap_or_else(|e| e.into_inner()));
+        let got: Vec<Option<wgpu::Buffer>> = sizes.iter().map(|&(_, n)| { let i = spare.iter().enumerate().filter(|b| b.1.size() >= n && b.1.size() <= n * 2 + 4096).min_by_key(|b| b.1.size())?.0; Some(spare.swap_remove(i)) }).collect(); drop(spare);
+        got.into_iter().zip(sizes).map(|(b, &(l, n))| b.map_or_else(|| self.empty(l, n.max(512).next_multiple_of(4), U::STORAGE | U::COPY_SRC | U::COPY_DST), Ok)).collect()
+    }
+    /// Keeps buffers of `scratch` for the next job, the small ones first, up to a tenth of the video memory: the desktop needs some too.
+    pub fn keep(&self, mut v: Vec<wgpu::Buffer>) { v.sort_by_key(|b| b.size()); let mut left = self.memory().0 / 10; v.retain(|b| { let fits = b.size() <= left; if fits { left -= b.size(); } fits }); *self.spare.lock().unwrap_or_else(|e| e.into_inner()) = v; }
+    /// The tree of a shape if it is known, else `make` begins one that the caller must build: then true.
+    pub fn shape(&self, g: &Arc<xen_render::geom::Geom>, make: impl FnOnce() -> wgpu::Blas) -> (wgpu::Blas, bool) {
+        let mut v = self.shapes.lock().unwrap_or_else(|e| e.into_inner()); if let Some(i) = v.iter().position(|x| Arc::ptr_eq(&x.0, g)) { let x = v.remove(i); let b = x.1.clone(); v.push(x); return (b, false); }
+        let b = make(); const MOST: usize = 4_000_000; if g.tris.len() < MOST / 2 { v.push((g.clone(), b.clone())); while v.len() > 256 || v.iter().map(|x| x.0.tris.len()).sum::<usize>() > MOST { v.remove(0); } } (b, true)
     }
     pub fn wait(&self) -> Result<()> {
         self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| XenError::invalid(format!("waiting for the GPU failed: {e}")))?;

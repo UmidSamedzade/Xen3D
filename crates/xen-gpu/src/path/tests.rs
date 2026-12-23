@@ -33,7 +33,7 @@ fn same(name: &str, s: &EvalScene, o: &RenderOptions) -> String {
     for (q, v) in &g.passes { let (e, r) = error(v, &k.passes[q], o.width as usize); if e > worst.0 { worst = (e, format!("{q:?}")); }
         if e > 0.02 || (r - 1.0).abs() > 0.01 { bad += &format!(" {q:?} e {e:.4} b {r:.4}"); } }
     let (a, b) = (&g.passes[&Pass::Combined], &k.passes[&Pass::Combined]); let near = a.iter().zip(b).filter(|(a, b)| (0..4).all(|j| (a[j] - b[j]).abs() <= 0.02 * (b[j] + 0.01))).count() as f32 / a.len() as f32; let (e, r) = error(a, b, o.width as usize);
-    println!("SAME {name:<14} error {e:.4} brightness {r:.4}, {:5.1} % of pixels equal, worst {} {:.4}; gpu {tg:.2?} cpu {tk:.2?}{}", near * 100.0, worst.1, worst.0, if bad.is_empty() { String::new() } else { format!("  BAD{bad}") });
+    println!("SAME {name:<14} error {e:.2e} brightness {r:.6}, {:5.1} % of pixels equal, worst {} {:.2e}; gpu {tg:.2?} cpu {tk:.2?}{}", near * 100.0, worst.1, worst.0, if bad.is_empty() { String::new() } else { format!("  BAD{bad}") });
     let (px, sw, sh) = sheet(&[show(a), show(b)], o.width, o.height, 2); save(&format!("same_{name}.png"), &px, sw, sh); if bad.is_empty() { bad } else { format!("{name}:{bad}\n") }
 }
 fn all(list: Vec<(&str, EvalScene, RenderOptions)>) { if !gpu() || !crate::available().unwrap().ray_query { return; } let bad: String = list.iter().map(|(n, s, o)| same(n, s, o)).collect(); assert!(bad.is_empty(), "{bad}"); }
@@ -47,6 +47,16 @@ fn principled_materials_match() {
         ("coat", one(&[("Coat Weight", f(1.0)), ("Roughness", f(0.7)), ("Base Color", col(0.1, 0.3, 0.7))]), o.clone()), ("sheen", one(&[("Sheen Weight", f(1.0)), ("Base Color", col(0.2, 0.05, 0.05))]), o.clone()), ("film", one(&[("Metallic", f(1.0)), ("Thin Film Thickness", f(400.0)), ("Roughness", f(0.2))]), o.clone()),
         ("aniso", one(&[("Metallic", f(1.0)), ("Anisotropic", f(0.8)), ("Roughness", f(0.4))]), o.clone()), ("skin", one(&[("Subsurface Weight", f(0.6)), ("Subsurface Scale", f(0.3)), ("Base Color", col(0.8, 0.5, 0.4))]), o.clone()), ("see_through", one(&[("Alpha", f(0.4)), ("Base Color", col(0.2, 0.8, 0.3))]), o.clone()),
     ]);
+}
+
+/// The comparison itself: other random numbers must show, and so must a slightly brighter picture.
+#[test]
+fn comparisons_can_fail() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } let s = stage(|b| b.material("Test", &[("Roughness", 0.3.into())])); let o = RenderOptions { passes: vec![Pass::Combined], ..options(16) }; let w = o.width as usize; let take = |f: xen_render::Frame| f.passes[&Pass::Combined].clone();
+    let g = take(crate::render(&s, &o, &|_| true).unwrap()); let k = take(xen_render::render(&s, &o, &|_| true).unwrap()); let other = take(xen_render::render(&s, &RenderOptions { seed: 7, ..o.clone() }, &|_| true).unwrap()); let bright: Vec<_> = k.iter().map(|p| p.map(|x| x * 1.03)).collect();
+    let same = |a: &[[f32; 4]], b: &[[f32; 4]]| a.iter().zip(b).filter(|(a, b)| a == b).count() as f32 / a.len() as f32;
+    let (e, seed, light) = (error(&g, &k, w), error(&g, &other, w), error(&g, &bright, w)); println!("SAME control: same seed {:.2e}, bitwise equal pixels {:.3}; other seed {:.2e}; 3 % brighter {:.2e}", e.0, same(&g, &k), seed.0, light.0);
+    assert!(seed.0 > 20.0 * e.0 && seed.0 > 0.005 && light.0 > 0.025, "{e:?} {seed:?} {light:?}");
 }
 
 #[test]

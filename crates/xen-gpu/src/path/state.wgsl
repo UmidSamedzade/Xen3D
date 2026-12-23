@@ -44,6 +44,7 @@ const W_NEXT: u32 = 32u; const W_BUSY: u32 = 33u; const W_FIRST: u32 = 34u; cons
 struct Go { mode: u32, from_: u32, to: u32, arg: u32, first: u32, count: u32, samples: u32, sample0: u32 }
 var<immediate> go: Go;
 fn put(q: u32, slot: u32) { let k = atomicAdd(&counts[q], 1u); queue[q * P.slots + k] = slot; }
+fn lobe_at(slot: u32, k: u32) -> u32 { return slot + k * P.slots; }
 // The slot for invocation i of the queue being worked on, or NONE.
 fn take(q: u32, i: u32) -> u32 { if (i >= atomicLoad(&counts[16u + q])) { return NONE; } return queue[q * P.slots + i]; }
 

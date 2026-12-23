@@ -2,6 +2,7 @@
 use super::{Engine, Points, Programs, Setup, film};
 use crate::ctx::{Ctx, ctx};
 use glam::Vec3;
+use rayon::prelude::*;
 use xen_core::{Domain, EvalScene, Id, Object, Result};
 use xen_render::bake::{BakeJob, BakeKind, BakeOptions, BakeStats, BakeSums, BakeTarget, bake_with};
 
@@ -36,7 +37,7 @@ fn table(j: &BakeJob, at: u32) -> Vec<u32> {
     // Only triangles that have texels are written.
     let mut index = vec![u32::MAX; l.geom.tris.len()]; let mut used = vec![]; for x in j.texels { let i = &mut index[x.tri as usize]; if *i == u32::MAX { *i = used.len() as u32; used.push(x.tri as usize); } }
     // Own surfaces are looked up by triangle, so there the numbers must stay.
-    if !o.selected_to_active { used = (0..l.geom.tris.len()).collect(); } for x in j.texels { t.extend([x.at, if o.selected_to_active { index[x.tri as usize] } else { x.tri }]); f(&[x.u, x.v, l.spacing(x)], &mut t); }
+    if !o.selected_to_active { used = (0..l.geom.tris.len()).collect(); } let from = t.len(); t.resize(from + 5 * j.texels.len(), 0); t[from..].par_chunks_mut(5).with_min_len(4096).zip(j.texels).for_each(|(t, x)| t.copy_from_slice(&[x.at, if o.selected_to_active { index[x.tri as usize] } else { x.tri }, x.u.to_bits(), x.v.to_bits(), l.spacing(x).to_bits()]));
     for i in used {
         for p in l.geom.tris[i] { f(&p.to_array(), &mut t); } let q = l.uv[i]; for p in [q[0], q[1] - q[0], q[2] - q[0]] { f(&p.to_array(), &mut t); }
         if let Some((g, m)) = &l.cage { for p in g.tris[i] { f(&m.transform_point3(p).to_array(), &mut t); } continue; }
