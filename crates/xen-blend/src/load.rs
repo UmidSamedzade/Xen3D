@@ -363,6 +363,8 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     let hair = f.id_blocks(b"CV"); let curves: Vec<u32> = cu.iter().chain(&hair).copied().collect();
     let mut nt = vec![];
     for b in f.id_blocks(b"NT") { let v = f.view(b)?; let k = v.str("idname"); if matches!(k.as_str(), "ShaderNodeTree" | "GeometryNodeTree" | "CompositorNodeTree") { nt.push(b); } else { l.note(format!("node group '{}' is a {k}: not imported", v.id_name())); } }
+    let scenes = f.id_blocks(b"SC"); let current = f.blocks.iter().position(|b| &b.code == b"GLOB").and_then(|g| f.view(g as u32).ok()).map(|g| g.ptr("curscene")).and_then(|p| f.find(u32::MAX, p));
+    let main = current.filter(|c| scenes.contains(c)).or(scenes.first().copied()); if let Some(s) = main { l.refs.insert(s, DataRef::Scene); }
     macro_rules! hand { ($v:expr, $k:ident, $first:expr) => { for (i, b) in $v.iter().enumerate() { l.refs.insert(*b, DataRef::$k(Id::from_raw((i + $first) as u32, 1))); } } }
     hand!(ob, Object, 0); hand!(me, Mesh, 0); hand!(ma, Material, 0); hand!(im, Image, 0); hand!(la, Light, 0); hand!(ca, Camera, 0); hand!(wo, World, 0); hand!(ar, Armature, 0); hand!(ac, Action, 0); hand!(curves, Curve, 0); hand!(gr, Collection, 1); hand!(nt, NodeGroup, 0);
     let pool: Vec<u32> = [b"LT", b"MB", b"VO", b"PT", b"TE", b"PA"].iter().flat_map(|c| f.id_blocks(c)).collect(); hand!(pool, Block, 0);
@@ -373,8 +375,7 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     for m in meshes? { d.meshes.insert(std::sync::Arc::new(m)); } for o in objects? { d.objects.insert(o); } for c in hairs? { d.curves.insert(c); } for a in rest? { d.actions.insert(a); }
     put!(materials, &ma, |v| l.material(v)); put!(images, &im, |v| l.image(v)); put!(lights, &la, |v| l.light(v)); put!(cameras, &ca, |v| l.camera(v)); put!(worlds, &wo, |v| l.world(v)); put!(armatures, &ar, |v| l.armature(v)); put!(collections, &gr, |v| l.collection(v, false)); put!(node_groups, &nt, |v| l.node_group(v)); put!(blocks, &pool, |v| l.any_block(v));
     l.prefix_tree_actions(&mut d, &ma, &wo, &la)?;
-    let scenes = f.id_blocks(b"SC"); let current = f.blocks.iter().position(|b| &b.code == b"GLOB").and_then(|g| f.view(g as u32).ok()).map(|g| g.ptr("curscene")).and_then(|p| f.find(u32::MAX, p));
-    if let Some(&s) = current.as_ref().filter(|c| scenes.contains(c)).or(scenes.first()) {
+    if let Some(s) = main {
         l.scene(&f.view(s)?, &mut d)?; for o in scenes.iter().filter(|o| **o != s) { l.note(format!("scene '{}': only the current scene is imported", f.view(*o)?.id_name())); }
     } else { l.note("the file has no scene: its objects are not linked to one"); }
     no_loops("parents of object", d.objects.iter().map(|(i, o)| (i, o.name.clone(), o.parent.into_iter().collect())))?;

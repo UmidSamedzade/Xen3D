@@ -116,3 +116,18 @@ impl<'a> Arena<'a> {
         let (f, l) = (items.first().map_or(0, |x| self.to(*x)), items.last().map_or(0, |x| self.to(*x))); let ok = self.ptr(a, &format!("{path}.first"), f) && self.ptr(a, &format!("{path}.last"), l); debug_assert!(ok, "{}.{path}", self.kind(a));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// A struct or template that the writer names in its text and layout.bin does not hold would only show when such data comes by.
+    #[test]
+    fn every_name_the_writer_uses_exists() {
+        let l = &*super::LAYOUT; let mut bad = vec![]; let mut n = 0;
+        for src in [include_str!("save.rs"), include_str!("save_nodes.rs"), include_str!("save_anim.rs")] {
+            for (call, templates) in [(".zero(\"", false), (".many(\"", false), (".size(\"", false), (".template(\"", true), (".start(id, \"", true), (".with_tree(id, \"", true)] {
+                for p in src.split(call).skip(1) { let name = p.split('"').next().unwrap(); n += 1; if if templates { !l.has(name) } else { !l.by_name.contains_key(name) } { bad.push(name); } }
+            }
+        }
+        assert!(n > 60, "only {n} names"); assert!(bad.is_empty(), "{bad:?}");
+    }
+}

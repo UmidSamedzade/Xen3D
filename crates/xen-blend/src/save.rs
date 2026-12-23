@@ -15,7 +15,7 @@ enum Job { Ref(DataRef), Keys(DataRef), Font(String), Text(usize), Scene }
 pub(crate) struct SlotOut { pub from: String, pub name: String, pub tree: bool }
 
 pub(crate) struct Writer<'a> {
-    pub d: &'a Document, texts: Vec<(String, String)>, ids: HashMap<DataRef, usize>, keys: HashMap<DataRef, usize>, fonts: HashMap<String, usize>, scene: usize, pub slots: HashMap<Id<Action>, Vec<SlotOut>>,
+    pub d: &'a Document, texts: Vec<(String, String, bool)>, ids: HashMap<DataRef, usize>, keys: HashMap<DataRef, usize>, fonts: HashMap<String, usize>, scene: usize, pub slots: HashMap<Id<Action>, Vec<SlotOut>>,
     names: Vec<String>, notes: Mutex<Vec<String>>,
 }
 /// The node tree inside a material, world or light always is the second block.
@@ -76,7 +76,7 @@ impl<'a> Writer<'a> {
     }
     /// Limits and description of a custom property, as `id_properties_ui` keeps them.
     fn ui_data(&self, w: &mut Arena<'a>, p: At, v: &PropValue, u: &serde_json::Value) {
-        let whole = match v { PropValue::Int(_) => true, PropValue::Float(_) | PropValue::Floats(_) => false, PropValue::Str(s) if s.starts_with("\u{1}json:[") => true, _ => return }; let d = w.zero(if whole { "IDPropertyUIDataInt" } else { "IDPropertyUIDataFloat" });
+        let whole = match v { PropValue::Int(_) => true, PropValue::Float(_) | PropValue::Floats(_) => false, PropValue::Str(s) if s.starts_with("\u{1}json:[") => true, _ => return }; let d = if whole { w.zero("IDPropertyUIDataInt") } else { w.zero("IDPropertyUIDataFloat") };
         for (k, def) in [("min", if whole { i32::MIN as f64 } else { -f32::MAX as f64 }), ("max", if whole { i32::MAX as f64 } else { f32::MAX as f64 }), ("step", 1.0), ("default_value", 0.0)] { let n = if k == "default_value" { "default" } else { k }; w.num(d, k, 0, u[n].as_f64().unwrap_or(def)); if k == "min" || k == "max" { w.num(d, &format!("soft_{k}"), 0, u[format!("soft_{k}")].as_f64().or(u[k].as_f64()).unwrap_or(def)); } }
         if !whole { w.num(d, "precision", 0, u["precision"].as_f64().unwrap_or(3.0)); } if let Some(t) = u["description"].as_str() { w.str(d, "base.description", t); } let x = w.to(d); w.ptr(p, "ui_data", x);
     }
@@ -138,7 +138,7 @@ impl<'a> Writer<'a> {
     fn nested(&self, w: &mut Arena<'a>, a: At, list: &[blocks::Group], n: &BTreeMap<String, PropBag>, groups: &[String], what: &str) {
         for (key, path, schema) in list { let Some(b) = n.get(*key) else { continue }; let w2 = format!("{what}, {key}");
             if w.follow(a, path).is_none() && !path.contains('>') { let t = match *schema { "types/RigidBodyObject" => "RigidBodyOb", "types/RigidBodyConstraint" => "RigidBodyCon", "types/RigidBodyWorld" => "RigidBodyWorld", "types/SoftBodySettings" => "SoftBody", "types/FieldSettings" | "types/CollisionSettings" => "PartDeflect", _ => { self.note(format!("{w2} is not written")); continue; } }; let x = w.template(t); w.link(a, path, x); }
-            let Some(at) = w.follow(a, path) else { self.note(format!("{w2} is not written")); continue }; self.bag(w, at, schema, b, groups, &["color_ramp", "point_cache", "use_goal", "use_edges", "use_stiff_quads", "use_edge_collision", "use_face_collision", "use_self_collision", "aerodynamics_type"], &w2);
+            let Some(at) = w.follow(a, path) else { self.note(format!("{w2} is not written")); continue }; self.bag(w, at, schema, b, groups, if *schema == "types/SoftBodySettings" { &["use_goal", "use_edges", "use_stiff_quads", "use_edge_collision", "use_face_collision", "use_self_collision", "aerodynamics_type"] } else { &["color_ramp", "point_cache"] }, &w2);
             if let (Some(PropValue::Ramp(r)), true) = (b.values.get("color_ramp"), w.has(at, "coba")) { let c = w.zero("ColorBand"); self.ramp(w, c, r); w.link(at, "coba", c); }
         }
     }
@@ -380,7 +380,9 @@ impl<'a> Writer<'a> {
         let inner = |prefix: &str, schema: &str| -> Option<PropBag> { let mut o = PropBag::new(schema); for (k, v) in &b.props.values { if let Some(k) = k.strip_prefix(prefix).and_then(|k| k.strip_prefix('.')) { o.set_raw(k, v.clone()); } } (!o.values.is_empty()).then_some(o) };
         match &b.data {
             BlockData::Lattice(l) => {
-                for (k, n) in ["pntsu", "pntsv", "pntsw", "opntsu", "opntsv", "opntsw"].iter().zip(l.dims.iter().cycle()) { w.int(a, k, *n as i64); } for (k, o, n) in [("fu", "du", l.dims[0]), ("fv", "dv", l.dims[1]), ("fw", "dw", l.dims[2])] { w.f32s(a, k, &[if n < 2 { 0.0 } else { -0.5 }]); w.f32s(a, o, &[if n < 2 { 0.0 } else { 1.0 / (n - 1) as f32 }]); }
+                for (k, n) in ["pntsu", "pntsv", "pntsw", "opntsu", "opntsv", "opntsw"].iter().zip(l.dims.iter().cycle()) { w.int(a, k, *n as i64); } let mut step = 1; for (x, (k, o)) in [("fu", "du"), ("fv", "dv"), ("fw", "dw")].into_iter().enumerate() {
+                    let first = l.rest.first().map_or(0.0, |p| p[x]); w.f32s(a, k, &[first]); w.f32s(a, o, &[if l.dims[x] < 2 { 1.0 } else { l.rest.get(step).map_or(1.0, |p| p[x] - first) }]); step *= l.dims[x].max(1) as usize;
+                }
                 let p = w.many("BPoint", l.points.len()); for (i, c) in l.points.iter().enumerate() { let x = w.nth(p, i); w.f32s(x, "vec", &[c.x, c.y, c.z, 1.0]); w.f32s(x, "weight", &[0.0]); } w.link(a, "def", p); w.ptr(a, "key", self.key_address(r));
                 let names: Vec<String> = l.weights.keys().cloned().collect(); self.groups(&mut w, a, "vertex_group_names", &names);
                 if !names.is_empty() { let d = w.many("MDeformVert", l.points.len()); for i in 0..l.points.len() { let v: Vec<(usize, f32)> = l.weights.values().enumerate().filter_map(|(g, v)| v.get(i).filter(|x| **x != 0.0).map(|x| (g, *x))).collect(); if v.is_empty() { continue; } let m = w.many("MDeformWeight", v.len()); for (k, (g, x)) in v.iter().enumerate() { let y = w.nth(m, k); w.int(y, "def_nr", *g as i64); w.f32s(y, "weight", &[*x]); } let x = w.nth(d, i); w.link(x, "dw", m); w.int(x, "totweight", v.len() as i64); } w.link(a, "dvert", d); }
@@ -397,6 +399,7 @@ impl<'a> Writer<'a> {
                 if let (Some(o), Some(x)) = (inner("image_user", ""), w.sub(a, "iuser")) { self.bag(&mut w, x, "parts/ImageUser", &o, &[], &[], &what); } if !t.nodes.is_empty() { self.note(format!("{what}: texture nodes are not written")); }
             }
             BlockData::None => {
+                w.int(a, "trail_count", b.props.values.get("trail_count").and_then(|v| v.as_i64()).unwrap_or(1).max(1)); let ph = b.props.str("physics_type"); if ph == "FLUID" || ph == "BOIDS" { let x = w.template(&format!("Particles/{ph}")); w.link(a, if ph == "FLUID" { "fluid" } else { "boids" }, x); }
                 for (k, path, s) in blocks::PARTICLES { let Some(o) = inner(k, s) else { continue }; if w.follow(a, path).is_none() { if *s != "types/FieldSettings" { continue; } let x = w.template("PartDeflect"); w.link(a, path, x); } if let Some(x) = w.follow(a, path) { self.plain(&mut w, x, &o, &what); } }
                 for (f, k) in [("clumpcurve", "clump_curve"), ("roughcurve", "roughness_curve"), ("twistcurve", "twist_curve")] { if let Some(PropValue::Curves(c)) = b.props.values.get(k) { let x = match w.follow(a, f) { Some(x) => x, None => { let x = w.zero("CurveMapping"); w.link(a, f, x); x } }; self.curves(&mut w, x, c); } }
             }
@@ -405,7 +408,7 @@ impl<'a> Writer<'a> {
     }
     fn font(&self, id: usize, path: &str) -> Arena<'a> { let (mut w, a) = self.start(id, "VF"); w.str(a, if w.has(a, "filepath") { "filepath" } else { "name" }, path); w }
     fn text(&self, id: usize, i: usize) -> Arena<'a> {
-        let (mut w, a) = self.start(id, "TX"); w.ptr(a, "name", 0); w.int(a, "flags", 3i64); let l: Vec<At> = self.texts[i].1.split('\n').map(|s| { let x = w.zero("TextLine"); let t = w.text(s.trim_end_matches('\r')); w.ptr(x, "line", t); w.int(x, "len", s.trim_end_matches('\r').len() as i64); x }).collect(); w.list(a, "lines", &l); w.link(a, "curl", l[0]); w.link(a, "sell", l[0]); w
+        let (mut w, a) = self.start(id, "TX"); w.ptr(a, "name", 0); w.int(a, "flags", if self.texts[i].2 { 19 } else { 3 }); let l: Vec<At> = self.texts[i].1.split('\n').map(|s| { let x = w.zero("TextLine"); let t = w.text(s.trim_end_matches('\r')); w.ptr(x, "line", t); w.int(x, "len", s.trim_end_matches('\r').len() as i64); x }).collect(); w.list(a, "lines", &l); w.link(a, "curl", l[0]); w.link(a, "sell", l[0]); w
     }
 
     // --- scene
@@ -445,10 +448,23 @@ fn bone_matrix(dir: Vec3, roll: f32) -> glam::Mat3 { xen_anim::bone::axes_from_r
 /// Writes the file next to its place and moves it there. The strings name what a .blend file cannot hold.
 pub fn save(doc: &Document, path: impl AsRef<Path>, opt: &SaveOptions) -> Result<Vec<String>> {
     let p = path.as_ref(); if p.exists() && !opt.overwrite { return Err(XenError::invalid(format!("{} exists; a .blend file is only replaced when asked: pass overwrite=True (or --force)", p.display()))); }
-    let (n, notes) = with_file(doc, |parts| {
+    // "//" means the folder of the file, and that may be another one now.
+    let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf)); let moved = match (doc.filepath.as_deref().and_then(folder), folder(p)) { (Some(a), Some(b)) if a != b => Some(rebased(doc, &a, &b)), _ => None };
+    if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) { std::fs::create_dir_all(d).map_err(|e| XenError::file(d, e))?; }
+    let (n, notes) = with_file(moved.as_ref().unwrap_or(doc), |parts| {
         let tmp = p.with_extension(format!("blend.{}.tmp", std::process::id())); let put = || -> std::io::Result<()> { let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?); if opt.compress { for c in packed(parts)? { f.write_all(&c)?; } } else { for x in parts { f.write_all(x)?; } } f.into_inner().map_err(|e| e.into_error())?.sync_all() };
         put().and_then(|_| std::fs::rename(&tmp, p)).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); }).map_err(|e| XenError::file(p, e))
     })?; n?; Ok(notes)
+}
+fn rebased(doc: &Document, from: &Path, to: &Path) -> Document {
+    let (a, b): (Vec<_>, Vec<_>) = (from.components().collect(), to.components().collect()); let n = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+    let turn = |s: &str| -> Option<String> { let r = s.strip_prefix("//")?; Some(if n == 0 { from.join(r).to_string_lossy().into_owned() } else { format!("//{}{}{r}", "../".repeat(b.len() - n), a[n..].iter().map(|c| format!("{}/", c.as_os_str().to_string_lossy())).collect::<String>()) }) };
+    let bag = |b: &mut PropBag| for v in b.values.values_mut() { if let PropValue::Str(s) = v && let Some(t) = turn(s) { *v = t.into(); } };
+    let mut d = doc.clone();
+    macro_rules! each { ($($pool:ident $x:ident $body:block)*) => { $(for i in d.$pool.iter().map(|x| x.0).collect::<Vec<_>>() { if let Some($x) = d.$pool.get_mut(i) $body })* } }
+    each!(images m { if let Some(t) = turn(&m.filepath) { m.filepath = t; } } blocks b { bag(&mut b.props); } objects o { for m in &mut o.modifiers { bag(&mut m.props); m.nested.values_mut().for_each(bag); } }
+        curves c { if c.kind == "FONT" { let body = c.props.values.get("body").cloned(); bag(&mut c.props); if let Some(t) = body { c.props.values.insert("body".into(), t); } } });
+    d.scene.settings.values_mut().for_each(bag); d
 }
 pub fn save_bytes(doc: &Document, opt: &SaveOptions) -> Result<(Vec<u8>, Vec<String>)> { with_file(doc, |p| if opt.compress { packed(p).map(|v| v.concat()).unwrap_or_default() } else { p.concat() }) }
 
@@ -461,7 +477,7 @@ fn packed(parts: &[Cow<[u8]>]) -> std::io::Result<Vec<Vec<u8>>> {
 }
 
 fn with_file<T>(doc: &Document, f: impl FnOnce(&[Cow<[u8]>]) -> T) -> Result<(T, Vec<String>)> {
-    let state: serde_json::Value = doc.scene.custom.get("_xen:state").and_then(|s| serde_json::from_str(s.as_str()?).ok()).unwrap_or_default(); let texts: Vec<(String, String)> = state["texts"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v["text"].as_str().or(v.as_str()).unwrap_or("").to_string())).collect();
+    let state: serde_json::Value = doc.scene.custom.get("_xen:state").and_then(|s| serde_json::from_str(s.as_str()?).ok()).unwrap_or_default(); let texts: Vec<(String, String, bool)> = state["texts"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v["text"].as_str().or(v.as_str()).unwrap_or("").to_string(), v["module"] == true)).collect();
     let mut jobs: Vec<(Job, &'static str, String)> = vec![(Job::Scene, "SC", doc.scene.name.clone())]; let mut fonts: Vec<String> = vec![];
     macro_rules! all { ($($pool:ident $k:ident),*) => { $(for (i, x) in doc.$pool.iter() { let r = DataRef::$k(i); if r == DataRef::Collection(doc.scene.root) { continue; } jobs.push((Job::Ref(r), code(doc, r), x.name.clone())); })* } }
     all!(collections Collection, objects Object, meshes Mesh, curves Curve, blocks Block, armatures Armature, lights Light, cameras Camera, materials Material, node_groups NodeGroup, worlds World, actions Action);

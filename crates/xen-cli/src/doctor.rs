@@ -1,5 +1,5 @@
 //! `xen doctor` and `xen bench`.
-use crate::{cli::{Args, Fail, Res}, convert, load, python, view_math as vm};
+use crate::{cli::{Args, Fail, Res}, load, python, view_math as vm};
 use std::{process::Stdio, time::Instant};
 use xen_core::{Document, ObjectData};
 
@@ -65,7 +65,6 @@ pub fn doctor(a: Args) -> Res {
         }
         Err(e) => { bad = true; println!("packages: {}", e.msg) }
     }
-    println!("Blender (only for `convert` to .blend): {}", convert::find_blender().map(|p| p.display().to_string()).unwrap_or_else(|| "not installed".into()));
     if bad { return Err(Fail { code: 1, msg: "scripting is not ready; see above".into() }); }
     Ok(())
 }

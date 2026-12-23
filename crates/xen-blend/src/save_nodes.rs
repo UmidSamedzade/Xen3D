@@ -63,6 +63,8 @@ impl<'a> Writer<'a> {
             w.str(a, "name", name); w.str(a, "label", &n.label); w.f32s(a, "location", &n.location); w.int(a, "identifier", i as i64 + 1); w.int(a, "ui_order", i as i64); w.bits(a, "flag", 0, 1, 0);
             map::write_one(w, a, "parts/Node", "mute", n.mute); map::write_one(w, a, "parts/ActiveNode", "active", tree.active.as_deref() == Some(name));
             self.bag(w, a, key, &n.props, &[], &["color_ramp", "mapping", "node_tree", "enum_items", "output_node_id", "vector", "font"], &what); if let Some(g) = n.group { w.ptr(a, "id", self.address(DataRef::NodeGroup(g))); }
+            // The compositor's inputs mean this scene when they name none.
+            if matches!(n.idname.as_str(), "CompositorNodeRLayers" | "CompositorNodeCryptomatteV2" | "CompositorNodeSwitchView") { let p = self.value_address(&PropValue::Ref(DataRef::Scene)); w.ptr(a, "id", p); }
             self.storage(w, a, n, &what);
             for (path, sockets, output) in [("inputs", &n.inputs, false), ("outputs", &n.outputs, true)] {
                 let mut old: Vec<At> = w.items(a, path); let ids: HashMap<String, At> = old.drain(..).map(|s| (w.get_text(s, "identifier"), s)).collect(); let mut l = vec![];

@@ -70,7 +70,7 @@ impl<'a> Loader<'a> {
         Ok(match v.kind() {
             "Lattice" => {
                 let (mut b, what) = self.block(v, "Lattice", "types/Lattice")?; let dims = ["pntsu", "pntsv", "pntsw"].map(|k| v.int(k).clamp(1, 64) as u32); let n = dims.iter().product::<u32>() as usize;
-                let mut l = Lattice::grid(dims); l.points = v.array("def", n)?.iter().map(|p| vec3(p.floats("vec"))).collect(); if l.points.len() != n { l.points = l.rest.clone(); }
+                let mut l = Lattice::grid(dims); let at = |f, d, i: usize| v.f32(f) + v.f32(d) * i as f32; let [nu, nv, _] = dims.map(|x| x as usize); l.rest = (0..n).map(|i| Vec3::new(at("fu", "du", i % nu), at("fv", "dv", i / nu % nv), at("fw", "dw", i / nu / nv))).collect(); l.points = v.array("def", n)?.iter().map(|p| vec3(p.floats("vec"))).collect(); if l.points.len() != n { l.points = l.rest.clone(); }
                 let names: Vec<String> = v.list("vertex_group_names")?.iter().map(|g| g.str("name")).collect();
                 for (i, d) in v.array("dvert", n)?.iter().enumerate() { for w in d.array("dw", count(d, "totweight")?)? { if let Some(g) = usize::try_from(w.int("def_nr")).ok().and_then(|g| names.get(g)) { l.weights.entry(g.clone()).or_insert_with(|| vec![0.0; n])[i] = w.f32("weight"); } } }
                 if let Some(k) = v.to("key") { l.shape_keys = Some(self.shape_keys(&k, n, &what)?); } b.data = BlockData::Lattice(l); b
@@ -100,6 +100,7 @@ impl<'a> Loader<'a> {
                 let (mut b, what) = self.block(v, "ParticleSettings", "types/ParticleSettings")?; for (k, bag) in self.groups(v, PARTICLES, &what, &[]) { for (n, x) in bag.values { b.props.set_raw(&format!("{k}.{n}"), x); } }
                 for (f, k) in [("clumpcurve", "clump_curve"), ("roughcurve", "roughness_curve"), ("twistcurve", "twist_curve")] { if let Some(c) = v.to(f) { b.props.set_raw(k, PropValue::Curves(self.curve_mapping(&c)?)); } }
                 if (0..18).any(|i| v.ptr(&format!("mtex[{i}]")) != 0) { self.note(format!("{what}: its texture slots are not imported")); }
+                b.props.set_raw("trail_count", v.int("trail_count").max(1)); if matches!(b.props.str("physics_type"), "FLUID" | "BOIDS") { self.note(format!("{what}: its fluid or boid rules are not imported")); }
                 if v.ptr("instance_weights.first") != 0 { self.note(format!("{what}: the use counts of instanced objects are not imported")); } b.data = BlockData::None; b
             }
         })

@@ -60,8 +60,7 @@ self intersections, loose geometry, collapsed UVs; reports volume, area and UV c
         "convert" => "xen convert INPUT OUTPUT [--force] [--objects A,B] [--frame N]
 
 Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .obj .ply .stl.
-Writing .blend drives an installed Blender in the background (meshes, materials with nodes, armatures, poses, actions,
-constraints, modifiers, lights, cameras). An existing .blend is never overwritten without --force.
+A .blend is written for Blender 5.2, without needing Blender. An existing .blend is never overwritten without --force.
 
   xen convert a.fbx b.obj
   xen convert rig.xen rig.blend",

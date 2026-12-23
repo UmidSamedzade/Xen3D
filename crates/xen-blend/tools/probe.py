@@ -69,7 +69,7 @@ for code, sdna, old, off, ln, nr in B.blocks:
         if s: con_struct[cstr(fget(st, off, 'name'))] = B.structs[s[1]][0]
     elif st == 'Object' and cstr(fget(st, off, 'id.name')).startswith('OBMOD_'):
         s = by_old.get(struct.unpack('<Q', fget(st, off, 'modifiers.first'))[0])
-        if s: mod_struct[cstr(fget(st, off, 'id.name'))[6:]] = B.structs[s[1]][0]
+        if s: mod_struct[cstr(fget(st, off, 'id.name'))[6:].split('.')[0]] = B.structs[s[1]][0]
 
 FMT = {'char': 'B', 'uchar': 'B', 'bool': 'B', 'int8_t': 'b', 'short': 'h', 'ushort': 'H', 'int': 'i', 'uint32_t': 'I', 'int64_t': 'q', 'uint64_t': 'Q', 'float': 'f', 'double': 'd'}
 leaves_of = {}
@@ -400,6 +400,11 @@ for k, x, st in round2():
 MAP['types/SoftBodySettings#Object']['props'] = {k: v for k, v in MAP['types/SoftBodySettings#Object']['props'].items() if k not in MAP['types/SoftBodySettings']['props']}
 MAP['types/ParticleSystem']['props'].setdefault('settings', {'t': 'p', 'f': 'part'})
 MAP['types/Texture']  = {'struct': ['Tex'], 'props': {'type': e(bpy.types.Texture, 'type')}}; MAP['parts/NlaStrip'] = {'struct': [], 'props': {'type': e(bpy.types.NlaStrip, 'type')}}; MAP['parts/Texture'] = MAP.pop('types/Texture')
+for k, f in (('tension_stiffness_max', 'max_tension'), ('compression_stiffness_max', 'max_compression'), ('shear_stiffness_max', 'max_shear'), ('internal_tension_stiffness_max', 'max_internal_tension'), ('internal_compression_stiffness_max', 'max_internal_compression')): MAP['types/ClothSettings']['props'][k] = {'t': 'f', 'f': f}  # Setting one may move the other.
+for k in ('RLayers', 'CryptomatteV2'): MAP['compositor_nodes/CompositorNode' + k]['props']['scene'] = {'t': 'p', 'f': 'id'}  # There was one scene to choose from.
+d = MAP['types/FluidDomainSettings']['props']; d['domain_type'] = {'t': 'e', 'f': 'type', 'e': {'0': 'GAS', '1': 'LIQUID'}}  # It moves the particle switches too, and a flow's source depends on the object.
+for k, b in (('spray', 2), ('bubble', 4), ('foam', 8)): d[f'use_{k}_particles'] = {'t': 'b', 'f': 'particle_type', 'mask': b}
+MAP['types/FluidFlowSettings']['props']['flow_source'] = {'t': 'e', 'f': 'source', 'e': {'0': 'PARTICLES', '1': 'MESH'}}
 for k in ('uv_layer_clone_index', 'uv_layer_stencil_index'): MAP['types/Mesh']['props'].pop(k, None)  # Pointers that happened to move.
 json.dump(MAP, open(OUT, 'w', newline='\n'), separators=(',', ':'), sort_keys=True)
 print('MAPPED', sum(len(v['props']) for v in MAP.values()), 'properties of', len(MAP), 'types; not mapped:', len(LOG))

@@ -61,12 +61,12 @@ f.light_linking.receiver_collection = D.collections['T']
 for t in ('DOMAIN', 'FLOW', 'EFFECTOR'): m = obj('F_' + t, mesh('F_' + t)).modifiers.new('x', 'FLUID'); m.show_viewport = False; m.fluid_type = t
 m = act(obj('F_PAINT', mesh('F_PAINT'))).modifiers.new('d', 'DYNAMIC_PAINT'); bpy.ops.dpaint.type_toggle(type='CANVAS'); m.ui_type = 'BRUSH'; bpy.ops.dpaint.type_toggle(type='BRUSH')
 cu = D.curves['T']; nu = cu.splines.new('NURBS'); cu.splines.new('BEZIER')
-D.scenes.new('TScene'); sc.render.filepath = '//'
+D.scenes.new('TScene'); [setattr(D.particles.new('T' + t), 'physics_type', t) for t in ('FLUID', 'BOIDS')]; sc.render.filepath = '//'
 TYPES = {o.data.id_type if o.data else 'EMPTY': o for o in [obj('Y' + str(i), d) for i, d in enumerate((mesh('Y'), D.curves['T'], D.curves['TF'], D.curves['TS'], D.lights['TSUN'], D.cameras['T'], D.armatures['T'], D.lattices['T'], D.metaballs['T'], D.volumes['T'], D.pointclouds['T'], D.hair_curves['T']))]}
 TYPE_NAMES = {o.name: o.type for o in D.objects if o.name[0] == 'Y'}
 path = os.path.join(tempfile.mkdtemp(), 'layout.blend')
 for i in D.user_map(): i.use_fake_user = True
-bpy.ops.wm.save_as_mainfile(filepath=path, compress=False, copy=True)
+bpy.ops.wm.save_as_mainfile(filepath=path, compress=False, copy=True, relative_remap=False)
 B = Blend(open(path, 'rb').read())
 
 # --- the file's blocks as graphs
@@ -105,6 +105,10 @@ def template(name, start, stop=()):
                     ptrs.append([a, at[t]])
             if 'id.name' in leaves(st)[1] and i == start:  # Nothing of the ID itself but its two letters.
                 a, t, n, sz = leaves(st)[1]['id.name']; keep = bytes(data[a:a + 2]); size_id = B.sizes[B.types.index('ID')]; data[:size_id] = bytes(size_id); data[a:a + 2] = keep; ptrs = [x for x in ptrs if x[0] >= size_id]
+        if st == 'PointCache':  # A cache holds nothing yet; 2, 4 and 1 say that it is outdated, valid, baked.
+            for q in ('simframe', 'last_exact', 'last_valid', 'cached_frames_len', 'totpoint'):
+                if q in leaves(st)[1]: a, t, n, sz = leaves(st)[1][q]; data[a:a + sz] = bytes(sz)
+            a, t, n, sz = leaves(st)[1]['flag']; struct.pack_into('<i', data, a, struct.unpack_from('<i', data, a)[0] & ~7)
         if size == 0 or st == 'raw_data':
             for q in range(0, ln - 7, 8): # An array of pointers is stored without a type.
                 v = struct.unpack_from('<Q', data, q)[0]; t = blocks_of[owner[start]].get(v) if v > 0xFFFF else None
@@ -118,7 +122,7 @@ for code, n in (('OB', 'T'), ('MA', 'T'), ('IM', 'T'), ('IM', 'TFile'), ('CA', '
 for i in ids:
     if i[:3] == 'LAT' and i != 'LATNodes': template('LA/' + i[3:], ids[i], ('nodetree',))
     if i[:3] == 'TET': template('TE/' + i[3:], ids[i])
-template('VF', ids[next(i for i in ids if i[:2] == 'VF')], ('packedfile',)); template('PA', ids[next(i for i in ids if i[:2] == 'PA')]); template('CurveProfile', to(one('CU', 'TP'), 'bevel_profile')); template('SC', one('SC', 'TScene'), ('adt',))
+template('VF', ids[next(i for i in ids if i[:2] == 'VF')], ('packedfile',)); template('PA', ids[next(i for i in ids if i[:2] == 'PA' and i not in ('PATFLUID', 'PATBOIDS'))]); template('Particles/FLUID', to(one('PA', 'TFLUID'), 'fluid')); template('Particles/BOIDS', to(one('PA', 'TBOIDS'), 'boids')); template('CurveProfile', to(one('CU', 'TP'), 'bevel_profile')); template('SC', one('SC', 'TScene'), ('adt',))
 TREE_STOP = ('nodes.first', 'nodes.last', 'links.first', 'links.last', 'tree_interface.root_panel.items_array')
 def nodes(table, tree):
     for n in items(tree, 'nodes'):
@@ -158,6 +162,7 @@ t = TEMPLATES['GLOB'][0]; f = B.leaves('FileGlobal'); a, n = next((x[4], x[5]) f
 USED |= {'raw_data', 'IDProperty', 'Attribute', 'AttributeArray', 'AttributeSingle', 'CustomDataLayer', 'MDeformVert', 'MDeformWeight', 'bDeformGroup', 'BPoint', 'BezTriple', 'bNodeLink', 'bNodeSocket', 'MetaElem', 'KeyBlock', 'PackedFile', 'ImagePackedFile', 'CollectionObject', 'CollectionChild', 'Base',
     'BoneCollectionMember', 'TextLine', 'TextBox', 'CharInfo', 'FCM_EnvelopeData', 'CurveMapPoint', 'CBData', 'Library', 'VFont', 'Material', 'bConstraintTarget', 'DynamicPaintSurface', 'LightgroupMembership', 'CurveProfilePoint', 'CurveMapping', 'ColorBand', 'ViewLayer', 'NodeEnumItem', 'bPoseChannel', 'FPoint'}
 USED |= {name for name, _ in B.structs if name.startswith(('bNodeSocketValue', 'NodeGeometry'))}
+USED |= {'IDPropertyUIDataInt', 'IDPropertyUIDataFloat'}
 missing = [u for u in USED if u not in B.by_name]; print('MISSING', missing); USED -= set(missing)
 while True:
     more = {f.type for u in USED for f in B.structs[B.by_name[u]][1] if not f.ptr and f.type in B.by_name} - USED
