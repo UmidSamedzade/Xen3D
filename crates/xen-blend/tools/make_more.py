@@ -72,8 +72,23 @@ no = co.nodes; co.links.new(no['Render Layers'].outputs[0], no['Blur'].inputs[0]
 g = D.node_groups.new('Vol', 'GeometryNodeTree'); vm = obj('ToVolume', D.volumes.new('Empty volume')).modifiers.new('x', 'MESH_TO_VOLUME'); shake(vm, 'm2v')
 t = D.texts.new('script.py'); t.write('import bpy\nprint("å")\n'); t.use_module = True
 tgt['dict'] = {'a': 1, 'b': {'c': [1.5, 2]}}; tgt['ints'] = [1, 2, 3]; tgt['list'] = [{'q': 1}, {'q': 2}]; tgt['limited'] = 5; tgt.id_properties_ui('limited').update(min=0, max=10, soft_max=8, description='How many')
+# Surfaces, driver and key details, markers, a second view layer and a second scene
+for i, k in enumerate(('nurbs_surface_surface_add', 'nurbs_surface_torus_add')):
+    getattr(bpy.ops.surface, 'primitive_' + k)(); o = bpy.context.object; o.name = o.data.name = 'Patch %d' % i; q = o.data.splines[0]; q.order_u = 3; q.order_v = 2 + i; q.resolution_u = 5; q.resolution_v = 7; q.use_endpoint_u = True; q.points[1].tilt = .5; q.points[2].radius = 1.5; q.points[3].select = False; q.points[4].hide = True
+d = e.driver_add('scale', 2); d.driver.use_self = True; d.driver.expression = 'self.location.x + 1'; [d.modifiers.remove(m) for m in list(d.modifiers)]; q = d.modifiers.new('LIMITS'); q.use_max_y = True; q.max_y = 3
+det = obj('Details', None)
+for i, (t, m) in enumerate((('KEYFRAME', 'BEZIER'), ('BREAKDOWN', 'ELASTIC'), ('MOVING_HOLD', 'BACK'), ('EXTREME', 'BEZIER'), ('JITTER', 'BEZIER'), ('GENERATED', 'BEZIER'))): det.location.y = i * i; det.keyframe_insert('location', index=1, frame=i * 5)
+B = det.animation_data.action; B.name = 'Kinds'; fk = B.layers[0].strips[0].channelbags[0].fcurves[0]; fk.lock = True; fk.hide = True; fk.color_mode = 'CUSTOM'; fk.color = (.25, .5, .75)
+for i, (t, m) in enumerate((('KEYFRAME', 'BEZIER'), ('BREAKDOWN', 'ELASTIC'), ('MOVING_HOLD', 'BACK'), ('EXTREME', 'BEZIER'), ('JITTER', 'BEZIER'), ('GENERATED', 'BEZIER'))): q = fk.keyframe_points[i]; q.type = t; q.interpolation = m; q.back = 1 + i; q.amplitude = i / 2; q.period = 3 + i; q.select_control_point = i % 2 == 0; q.select_right_handle = i == 3
+B.use_cyclic = True; B.slots.new('OBJECT', 'Idle'); p = B.pose_markers.new('Pose'); p.frame = 4; em = D.actions.new('Bare'); em.slots.new('OBJECT', 'Nobody'); em.layers.new('L').strips.new(type='KEYFRAME'); em.use_fake_user = True
+tr.lock = True; tr.select = False
+bc = [ar.collections.new('Outer'), ar.collections.new('Alone')]; bc += [ar.collections.new('In 1', parent=bc[0]), ar.collections.new('In 2', parent=bc[0])]; bc.append(ar.collections.new('Deep', parent=bc[3])); bc[2].assign(ar.bones['Mid']); bc[4].assign(ar.bones['After']); bc[1].is_visible = False; bc[3].is_solo = True
+cam = obj('Cam', D.cameras.new('Cam')); sc.camera = cam; m = sc.timeline_markers.new('Cut', frame=12); m.camera = cam; m.select = False; sc.timeline_markers.new('Named', frame=-3)
+vl = sc.view_layers[0]; vl.use_pass_z = True; vl.samples = 7; vl.cycles.use_denoising = False; q = vl.aovs.add(); q.name = 'Glow'; q = vl.aovs.add(); q.name = 'Mask'; q.type = 'VALUE'; vl.lightgroups.add(name='Key light')
+v2 = sc.view_layers.new('Second'); v2.use_pass_normal = True; v2.use_sky = False; v2.pass_alpha_threshold = .25; v2.cycles.pass_debug_sample_count = True; v2.use = False; v2.lightgroups.add(name='Fill'); v2.layer_collection.children[0].holdout = True
+s2 = D.scenes.new('Other'); s2.frame_set(33); s2.render.resolution_x = 333; s2.cycles.samples = 17; oc = D.collections.new('Only there'); s2.collection.children.link(oc); oo = D.objects.new('Lonely', None); oc.objects.link(oo); s2.collection.objects.link(cam); s2.camera = cam; s2.world = D.worlds.new('Night'); s2.timeline_markers.new('Beat', frame=5); s2.view_layers[0].name = 'Main'; s2.view_layers[0].use_pass_mist = True; s2.keyframe_insert('view_settings.exposure', frame=9)
 sc.frame_set(1)
-for i in (*D.materials, *D.node_groups, *D.textures, *D.volumes): i.use_fake_user = True
+for i in (*D.materials, *D.node_groups, *D.textures, *D.volumes, *D.actions): i.use_fake_user = True
 tmp = OUT + '.blend'; bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(tmp), compress=True, relative_remap=False, copy=True); os.replace(tmp, OUT); print('SAVED', os.path.getsize(OUT))
 
 # File browsers in the window layout and the ends of overwritten paths remember folders of this computer: blank them.

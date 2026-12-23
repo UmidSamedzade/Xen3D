@@ -7,7 +7,8 @@ use xen_core::*;
 /// Decoding may expand single-value arrays and make images; this bounds the total for damaged or hostile files.
 const EXPAND: u64 = 6 << 30;
 
-pub(crate) struct Loader<'a> { pub f: &'a BlendFile, pub surfaces: HashSet<String>, refs: HashMap<u32, DataRef>, notes: Mutex<Vec<String>>, spent: AtomicU64 }
+pub(crate) struct Loader<'a> { pub f: &'a BlendFile, pub surfaces: HashSet<String>, /// The scene and the view layer that are open.
+    main: Option<u32>, layer: Option<u32>, refs: HashMap<u32, DataRef>, notes: Mutex<Vec<String>>, spent: AtomicU64 }
 
 pub(crate) fn invalid(m: impl Into<String>) -> XenError { XenError::invalid(format!("damaged .blend file: {}", m.into())) }
 pub(crate) fn vec3(a: [f32; 3]) -> Vec3 { Vec3::from_array(a) }
@@ -234,7 +235,7 @@ impl<'a> Loader<'a> {
         // The tree of collections is kept where a plain list of names does not say it all.
         let sets = if v.has("collections") { v.list("collections")? } else { vec![] }; let n = sets.len(); let roots = usize::try_from(v.int("collection_root_count")).unwrap_or(n).min(n);
         fn branch(l: &[View], i: usize, left: &mut usize) -> Option<serde_json::Value> { *left = left.checked_sub(1)?; let c = l.get(i)?; let f = c.int("flags"); let (a, k) = (usize::try_from(c.int("child_index")).ok()?, usize::try_from(c.int("child_count")).ok()?); if k > 0 && a <= i { return None; } let kids: Vec<_> = (a..a.checked_add(k)?).map(|j| branch(l, j, left)).collect::<Option<_>>()?; Some(serde_json::json!({ "n": c.str("name"), "v": f & 1 != 0, "s": f & 16 != 0, "e": f & 32 != 0, "k": kids })) }
-        if sets.iter().any(|c| c.int("child_count") > 0 || c.ptr("bones.first") == 0 || c.int("flags") & 49 != 33) { let mut left = n; match (0..roots).map(|i| branch(&sets, i, &mut left)).collect::<Option<Vec<_>>>() { Some(t) => { a.custom.insert("_xen:collections".into(), serde_json::Value::from(t).to_string().into()); } None => self.note(format!("the bone collections of '{}' do not form a tree: imported as a list", a.name)) } }
+        if sets.iter().any(|c| c.int("child_count") > 0 || c.ptr("bones.first") == 0 || c.int("flags") & 17 != 1) { let mut left = n; match (0..roots).map(|i| branch(&sets, i, &mut left)).collect::<Option<Vec<_>>>() { Some(t) => { a.custom.insert("_xen:collections".into(), serde_json::Value::from(t).to_string().into()); } None => self.note(format!("the bone collections of '{}' do not form a tree: imported as a list", a.name)) } }
         a.sort_bones(); Ok(a)
     }
 
@@ -305,7 +306,7 @@ impl<'a> Loader<'a> {
 
     /// What each view layer changes, and the selection of the current one.
     fn view_layers(&self, v: &View<'a>, d: &mut Document) -> Result<()> {
-        let layers = v.list("view_layers")?; let mut out = vec![]; let mut plain = layers.len() == 1;
+        let layers = v.list("view_layers")?; let now = layers.iter().position(|l| Some(l.block) == self.layer).unwrap_or(0); let mut out = vec![]; let mut plain = layers.len() == 1;
         for l in &layers {
             let mut sets = [vec![], vec![], vec![]]; let mut stack = l.list("layer_collections")?; let mut budget = self.f.blocks.len();
             while let Some(c) = stack.pop() {
@@ -316,8 +317,16 @@ impl<'a> Loader<'a> {
             let over = match self.data_ref(l.owner, l.ptr("mat_override")) { Some(DataRef::Material(m)) => d.materials.get(m).map(|m| m.name.clone()), _ => None }.unwrap_or_default(); let name = l.str("name"); let used = l.int("flag") & 1 != 0;
             plain &= used && over.is_empty() && sets.iter().all(|s| s.is_empty()) && name == "ViewLayer"; let [exclude, holdout, indirect] = sets; out.push(serde_json::json!({ "name": name, "use": used, "exclude": exclude, "holdout": holdout, "indirect": indirect, "override": over }));
         }
-        if !plain && !out.is_empty() { d.scene.custom.insert("_xen:layers".into(), serde_json::json!({ "active": out[0]["name"], "layers": out }).to_string().into()); }
-        let Some(l) = layers.first() else { return Ok(()) }; let name = |b: &View<'a>| self.object_ref(b, "object").and_then(|o| d.objects.get(o)).map(|o| o.name.clone()); let bases = l.list("object_bases")?;
+        // The current layer's settings are the scene's, the others wait under their names.
+        for (i, l) in layers.iter().enumerate() {
+            let what = format!("view layer '{}'", l.str("name")); let mut b = PropBag::new("types/ViewLayer"); self.fill(&mut b, l, &what); for k in ["use", "material_override", "world_override", "name"] { b.values.remove(k); }
+            for (f, k, two) in [("aovs", "_xen:aovs", true), ("lightgroups", "_xen:lightgroups", false)] { let r: Vec<Vec<String>> = l.list(f)?.iter().map(|x| { let mut r = vec![x.str("name")]; if two { r.push(if x.int("type") == 0 { "VALUE" } else { "COLOR" }.into()); } r }).collect(); if !r.is_empty() { b.values.insert(k.into(), serde_json::to_string(&r).unwrap_or_default().into()); } }
+            let mut c = PropBag::new("types/CyclesRenderLayerSettings"); for f in ["system_properties", "id_properties"] { if !c.values.is_empty() { break; } for g in l.to(f).map_or(Ok(vec![]), |g| g.list("data.group"))?.iter().filter(|g| g.str("name") == "cycles" && g.int("type") == 6) { for p in g.list("data.group")? { let n = p.str("name"); if let Some(x) = self.idprop(&p) { let on = ["use_", "pass_", "denoising_store"].iter().any(|s| n.starts_with(s)); c.values.insert(n, match x.as_i64() { Some(i) if on => PropValue::Bool(i != 0), _ => x }); } } } }
+            if l.ptr("world_override") != 0 { self.note(format!("{what}: its world override is not imported")); }
+            for (k, b) in [("ViewLayer", b), ("CyclesRenderLayerSettings", c)] { if i == now { d.scene.settings.insert(k.into(), b); } else if !b.values.is_empty() { d.scene.nested.insert(format!("{k}@{}", l.str("name")), b); } }
+        }
+        if !plain && !out.is_empty() { d.scene.custom.insert("_xen:layers".into(), serde_json::json!({ "active": out[now]["name"], "layers": out }).to_string().into()); }
+        let Some(l) = layers.get(now).filter(|_| self.main == Some(v.block)) else { return Ok(()) }; let name = |b: &View<'a>| self.object_ref(b, "object").and_then(|o| d.objects.get(o)).map(|o| o.name.clone()); let bases = l.list("object_bases")?;
         let picked = |bit: i64| -> Vec<String> { bases.iter().filter(|b| b.int("flag") & bit != 0).filter_map(name).collect() }; let (selected, hidden) = (picked(1), picked(256)); let active = l.to("basact").and_then(|b| name(&b));
         let mut fake: Vec<(i64, String)> = vec![]; for (b, r) in &self.refs {
             let kind = match r { DataRef::Object(_) => 0, DataRef::Mesh(_) => 1, DataRef::Material(_) => 2, DataRef::Image(_) => 3, DataRef::Light(_) => 4, DataRef::Camera(_) => 5, DataRef::World(_) => 6, DataRef::Armature(_) => 7, DataRef::Action(_) => 8, DataRef::Curve(_) => 9, DataRef::Collection(_) => 10, DataRef::NodeGroup(_) => 11, DataRef::Block(_) => 13, DataRef::Scene => continue };
@@ -331,7 +340,7 @@ impl<'a> Loader<'a> {
     fn scene(&self, v: &View<'a>, d: &mut Document) -> Result<()> {
         d.scene.name = v.id_name(); d.scene.frame = v.int("r.cfra") as f32 + v.f32("r.subframe"); d.scene.camera = self.object_ref(v, "camera");
         d.scene.world = match self.data_ref(v.owner, v.ptr("world")) { Some(DataRef::World(w)) => Some(w), _ => None };
-        for k in SCENE_SETTINGS { if let Some(b) = d.scene.settings.get_mut(k) { self.fill(b, v, "scene"); } }
+        for k in SCENE_SETTINGS.into_iter().filter(|k| !matches!(*k, "ViewLayer" | "CyclesRenderLayerSettings")) { if let Some(b) = d.scene.settings.get_mut(k) { self.fill(b, v, "scene"); } }
         // Which light setup counts depends on the kind of shading; empty means Blender's default.
         let s = "display.shading"; if let Some(b) = d.scene.settings.get_mut("View3DShading") { let f = if matches!(b.str("type"), "MATERIAL" | "RENDERED") { "lookdev_light" } else if b.str("light") == "MATCAP" { "matcap" } else { "studio_light" }; let n = v.str(&format!("{s}.{f}")); if !n.is_empty() { b.set_raw("studio_light", n); } else if f == "matcap" { b.set_raw("studio_light", "basic_bright.exr"); } }
         // Cycles' settings are named values.
@@ -348,14 +357,14 @@ impl<'a> Loader<'a> {
         }
         if v.int("view_settings.flag") & 1 != 0 && let Some(c) = v.to("view_settings.curve_mapping") { let c = self.curve_mapping(&c)?; if let Some(b) = d.scene.settings.get_mut("ColorManagedViewSettings") { b.set_raw("curve_mapping", PropValue::Curves(c)); } }
         d.scene.custom = self.custom(v, "id.properties");
+        for m in v.list("markers")? { d.scene.markers.push(Marker { name: m.str("name"), frame: m.int("frame") as i32, select: m.int("flag") & 1 != 0, camera: self.object_ref(&m, "camera") }); }
         d.scene.anim = self.anim(v, "", "the scene")?; d.scene.nested = self.groups(v, crate::blocks::SCENE, "the scene", &[]);
         if let Some(DataRef::NodeGroup(g)) = self.data_ref(v.owner, v.ptr("compositing_node_group")) { d.scene.compositor = Some(g); }
         for (f, w) in [("ed>seqbase.first", "video sequences"), ("nodetree", "the compositor nodes of an old file"), ("set", "the background scene")] { if v.ptr(f) != 0 { self.note(format!("{w} of the scene: not imported")); } }
         if let Some(c) = v.to("master_collection") { *d.collections.get_mut(d.scene.root).ok_or_else(|| XenError::invalid("the document has no root collection"))? = self.collection(&c, true)?; }
         self.view_layers(v, d)?;
-        let layers = v.list("view_layers")?; 
-        if let Some(l) = layers.first() {
-            if l.ptr("world_override") != 0 { self.note("the view layer's world override is not imported"); }
+        let layers = v.list("view_layers")?;
+        if let Some(l) = layers.iter().position(|l| Some(l.block) == self.layer).or(Some(0)).and_then(|i| layers.get(i)).filter(|_| self.main == Some(v.block)) {
             let mut stack = l.list("layer_collections")?; let mut budget = self.f.blocks.len();
             while let Some(c) = stack.pop() {
                 budget = budget.checked_sub(1).ok_or_else(|| invalid("the view layer's collections loop"))?;
@@ -385,14 +394,14 @@ pub fn load_bytes(bytes: Vec<u8>) -> Result<(Document, Vec<String>)> { document(
 pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     if f.version < 280 { return Err(XenError::unsupported(format!(".blend files from Blender {}.{} (before 2.80); save it once in a newer Blender", f.version / 100, f.version % 100))); }
     let mut surfaces = HashSet::new(); for b in f.id_blocks(b"OB") { let v = f.view(b)?; if v.int("type") == 3 && let Some(d) = v.to("data") { surfaces.insert(d.id_name()); } }
-    let mut l = Loader { f, surfaces, refs: HashMap::new(), notes: Mutex::new(vec![]), spent: AtomicU64::new(0) };
+    let mut l = Loader { f, surfaces, main: None, layer: f.blocks.iter().position(|b| &b.code == b"GLOB").and_then(|g| f.view(g as u32).ok()).map(|g| g.ptr("cur_view_layer")).and_then(|p| f.find(u32::MAX, p)), refs: HashMap::new(), notes: Mutex::new(vec![]), spent: AtomicU64::new(0) };
     // Handles are handed out first (pools number items in insertion order), so datablocks can refer to each other in any order.
     let (ob, me, ma, im, la, ca, wo, ar, ac, gr) = (f.id_blocks(b"OB"), f.id_blocks(b"ME"), f.id_blocks(b"MA"), f.id_blocks(b"IM"), f.id_blocks(b"LA"), f.id_blocks(b"CA"), f.id_blocks(b"WO"), f.id_blocks(b"AR"), f.id_blocks(b"AC"), f.id_blocks(b"GR"));
     let cu = f.id_blocks(b"CU"); let hair = f.id_blocks(b"CV"); let curves: Vec<u32> = cu.iter().chain(&hair).copied().collect();
     let mut nt = vec![];
     for b in f.id_blocks(b"NT") { let v = f.view(b)?; let k = v.str("idname"); if matches!(k.as_str(), "ShaderNodeTree" | "GeometryNodeTree" | "CompositorNodeTree") { nt.push(b); } else { l.note(format!("node group '{}' is a {k}: not imported", v.id_name())); } }
     let scenes = f.id_blocks(b"SC"); let current = f.blocks.iter().position(|b| &b.code == b"GLOB").and_then(|g| f.view(g as u32).ok()).map(|g| g.ptr("curscene")).and_then(|p| f.find(u32::MAX, p));
-    let main = current.filter(|c| scenes.contains(c)).or(scenes.first().copied()); if let Some(s) = main { l.refs.insert(s, DataRef::Scene); }
+    let main = current.filter(|c| scenes.contains(c)).or(scenes.first().copied()); l.main = main; if let Some(s) = main { l.refs.insert(s, DataRef::Scene); }
     macro_rules! hand { ($v:expr, $k:ident, $first:expr) => { for (i, b) in $v.iter().enumerate() { l.refs.insert(*b, DataRef::$k(Id::from_raw((i + $first) as u32, 1))); } } }
     hand!(ob, Object, 0); hand!(me, Mesh, 0); hand!(ma, Material, 0); hand!(im, Image, 0); hand!(la, Light, 0); hand!(ca, Camera, 0); hand!(wo, World, 0); hand!(ar, Armature, 0); hand!(ac, Action, 0); hand!(curves, Curve, 0); hand!(gr, Collection, 1); hand!(nt, NodeGroup, 0);
     let pool: Vec<u32> = [b"LT", b"MB", b"VO", b"PT", b"TE", b"PA"].iter().flat_map(|c| f.id_blocks(c)).collect(); hand!(pool, Block, 0);
@@ -404,7 +413,8 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     put!(materials, &ma, |v| l.material(v)); put!(images, &im, |v| l.image(v)); put!(lights, &la, |v| l.light(v)); put!(cameras, &ca, |v| l.camera(v)); put!(worlds, &wo, |v| l.world(v)); put!(armatures, &ar, |v| l.armature(v)); put!(collections, &gr, |v| l.collection(v, false)); put!(node_groups, &nt, |v| l.node_group(v)); put!(blocks, &pool, |v| l.any_block(v));
     l.prefix_tree_actions(&mut d, &ma, &wo, &la)?;
     if let Some(s) = main {
-        l.scene(&f.view(s)?, &mut d)?; for o in scenes.iter().filter(|o| **o != s) { l.note(format!("scene '{}': only the current scene is imported", f.view(*o)?.id_name())); }
+        l.scene(&f.view(s)?, &mut d)?; let mut uid = d.scene.uid;
+        for o in scenes.iter().filter(|o| **o != s) { let root = d.collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() }); uid += 1; let mine = std::mem::replace(&mut d.scene, Scene { root, uid, ..Default::default() }); l.scene(&f.view(*o)?, &mut d)?; let other = std::mem::replace(&mut d.scene, mine); d.other_scenes.push(other); }
     } else { l.note("the file has no scene: its objects are not linked to one"); }
     no_loops("parents of object", d.objects.iter().map(|(i, o)| (i, o.name.clone(), o.parent.into_iter().collect())))?;
     no_loops("children of collection", d.collections.iter().map(|(i, c)| (i, c.name.clone(), c.children.clone())))?;

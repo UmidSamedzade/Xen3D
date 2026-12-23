@@ -10,7 +10,7 @@ use xen_core::{block::*, *};
 pub struct SaveOptions { pub overwrite: bool, pub compress: bool }
 
 #[derive(Clone)]
-enum Job { Ref(DataRef), Keys(DataRef), Font(String), Text(usize), Scene }
+enum Job { Ref(DataRef), Keys(DataRef), Font(String), Text(usize), Scene(usize) }
 /// A slot of an action: its identifier here and in the file; `tree`: it holds the curves of the node tree inside that slot's owner.
 pub(crate) struct SlotOut { pub from: String, pub name: String, pub tree: bool }
 
@@ -34,9 +34,11 @@ pub(crate) fn code(d: &Document, r: DataRef) -> &'static str {
 
 impl<'a> Writer<'a> {
     pub fn note(&self, m: impl Into<String>) { self.notes.lock().unwrap_or_else(|e| e.into_inner()).push(m.into()); }
+    /// The current scene, then the others: these are the first jobs.
+    fn scenes(&self) -> impl Iterator<Item = &'a Scene> { let d = self.d; std::iter::once(&d.scene).chain(&d.other_scenes) }
     pub fn address(&self, r: DataRef) -> u64 {
         // The scene's root collection lives inside the scene.
-        if r == DataRef::Collection(self.d.scene.root) { return base_of(self.scene) + TREE; }
+        if let DataRef::Collection(c) = r && let Some(k) = self.scenes().position(|s| s.root == c) { return base_of(k) + TREE; }
         self.ids.get(&r).map_or(0, |&i| base_of(i) + 16)
     }
     pub fn tree_address(&self, r: DataRef) -> u64 { match self.address(r) { 0 => 0, a => a + 16 } }
@@ -122,10 +124,10 @@ impl<'a> Writer<'a> {
     pub fn idlist(&self, w: &mut Arena<'a>, a: At, items: &[(String, PropValue)], what: &str) { let mut o = vec![]; for (k, v) in items { let p = w.zero("IDProperty"); w.str(p, "name", k); if self.idvalue(w, p, v, true, what) { w.int(p, "flag", 16); o.push(p); } } w.int(a, "type", 6); w.int(a, "len", o.len() as i64); w.list(a, "data.group", &o); }
     /// Settings that Cycles keeps on a datablock: "cycles.name" in the bag.
     fn cycles(&self, w: &mut Arena<'a>, a: At, bag: &PropBag, what: &str) {
-        let v: Vec<(String, PropValue)> = bag.values.iter().filter_map(|(k, v)| Some((k.strip_prefix("cycles.")?.to_string(), int_bool(v)))).collect(); if !v.is_empty() { self.cycles_group(w, a, &v, what); }
+        let v: Vec<(String, PropValue)> = bag.values.iter().filter_map(|(k, v)| Some((k.strip_prefix("cycles.")?.to_string(), int_bool(v)))).collect(); if !v.is_empty() { self.cycles_group(w, a, "id.system_properties", &v, what); }
     }
-    fn cycles_group(&self, w: &mut Arena<'a>, a: At, v: &[(String, PropValue)], what: &str) {
-        let (root, c) = (w.zero("IDProperty"), w.zero("IDProperty")); w.str(root, "name", "system_properties"); w.str(c, "name", "cycles"); w.int(c, "flag", 16); self.idlist(w, c, v, what); w.int(root, "type", 6); w.int(root, "len", 1); w.list(root, "data.group", &[c]); w.link(a, "id.system_properties", root);
+    fn cycles_group(&self, w: &mut Arena<'a>, a: At, path: &str, v: &[(String, PropValue)], what: &str) {
+        let (root, c) = (w.zero("IDProperty"), w.zero("IDProperty")); w.str(root, "name", "system_properties"); w.str(c, "name", "cycles"); w.int(c, "flag", 16); self.idlist(w, c, v, what); w.int(root, "type", 6); w.int(root, "len", 1); w.list(root, "data.group", &[c]); w.link(a, path, root);
     }
 
     pub fn materials(&self, w: &mut Arena<'a>, a: At, m: &[Option<Id<Material>>]) { let p: Vec<u64> = m.iter().map(|m| self.opt(*m, DataRef::Material)).collect(); let b = w.pointers(&p); w.ptr(a, "mat", b); w.int(a, "totcol", m.len() as i64); }
@@ -421,36 +423,44 @@ impl<'a> Writer<'a> {
     }
 
     // --- scene
-    fn scene(&self, id: usize) -> Arena<'a> {
-        let (d, s) = (self.d, &self.d.scene); let what = "the scene"; let mut w = Arena::new(id);
+    fn scene(&self, id: usize, which: usize) -> Arena<'a> {
+        let (d, s) = (self.d, self.scenes().nth(which).expect("listed")); let what = "the scene"; let mut w = Arena::new(id);
         // The root collection must be the second block, as `address` says.
         let a = w.template("SC"); let root = w.get_ptr(a, "master_collection"); let r = ((root - w.base) / 16 - 1) as usize; if r != 1 { swap(&mut w, 1, r); } self.head(&mut w, a, id, "SC"); w.str(a, "id.name", &format!("SC{}", self.names[id]));
         let m = w.follow(a, "master_collection").expect("in the template"); w.str(m, "id.name", "GRScene Collection"); w.int(m, "id.flag", EMBEDDED); w.ptr(m, "owner_id", w.address(0)); if let Some(c) = d.collections.get(s.root) { self.collection_parts(&mut w, m, c, "the scene's collection"); }
         w.ptr(a, "camera", self.opt(s.camera, DataRef::Object)); w.ptr(a, "world", self.opt(s.world, DataRef::World)); w.ptr(a, "compositing_node_group", self.opt(s.compositor, DataRef::NodeGroup));
         w.int(a, "r.cfra", s.frame.floor() as i64); w.f32s(a, "r.subframe", &[s.frame - s.frame.floor()]);
-        for (k, b) in &s.settings {
+        for (k, b) in s.settings.iter().filter(|x| !matches!(x.0.as_str(), "ViewLayer" | "CyclesRenderLayerSettings" | "ViewLayerEEVEE")) {
             if k == "CyclesRenderSettings" {
                 let v: Vec<(String, PropValue)> = b.values.iter().map(|(n, v)| (n.clone(), match (schema::prop("types/CyclesRenderSettings", n).map(|p| p.kind.as_str()), v) { (Some("ENUM"), PropValue::Str(t)) => map::value_of("types/CyclesRenderSettings", n, t).map_or(PropValue::Str(t.clone()), PropValue::Int), _ => int_bool(v) })).filter(|x| !matches!(x.1, PropValue::Str(_)) || schema::prop("types/CyclesRenderSettings", &x.0).is_some_and(|p| p.kind == "STRING")).collect();
-                if !v.is_empty() { self.cycles_group(&mut w, a, &v, what); } continue;
+                if !v.is_empty() { self.cycles_group(&mut w, a, "id.system_properties", &v, what); } continue;
             }
             self.bag(&mut w, a, &format!("types/{k}"), b, &[], &["studio_light", "curve_mapping", "camera", "world", "frame_current"], what);
         }
         if let Some(b) = s.settings.get("View3DShading") && let Some(l) = b.values.get("studio_light").and_then(|v| v.as_str()) { let f = if matches!(b.str("type"), "MATERIAL" | "RENDERED") { "lookdev_light" } else if b.str("light") == "MATCAP" { "matcap" } else { "studio_light" }; w.str(a, &format!("display.shading.{f}"), l); }
         if let Some(PropValue::Curves(c)) = s.settings.get("ColorManagedViewSettings").and_then(|b| b.values.get("curve_mapping")) { let x = match w.follow(a, "view_settings.curve_mapping") { Some(x) => x, None => { let x = w.zero("CurveMapping"); w.link(a, "view_settings.curve_mapping", x); x } }; self.curves(&mut w, x, c); w.bits(a, "view_settings.flag", 0, 1, 1); }
-        self.view_layers(&mut w, a);
-        self.nested(&mut w, a, blocks::SCENE, &s.nested, &[], what); self.custom(&mut w, a, "id.properties", &s.custom, what); self.anim(&mut w, a, &s.anim, None, false, what); w
+        let l: Vec<At> = s.markers.iter().map(|m| { let k = w.zero("TimeMarker"); w.str(k, "name", &m.name); w.int(k, "frame", m.frame as i64); w.int(k, "flag", m.select as i64); w.ptr(k, "camera", self.opt(m.camera, DataRef::Object)); k }).collect(); w.list(a, "markers", &l);
+        self.view_layers(&mut w, a, s, which == 0);
+        let layered = |k: &str| k.contains('@'); let nested: BTreeMap<String, PropBag> = s.nested.iter().filter(|x| !layered(x.0)).map(|(k, v)| (k.clone(), v.clone())).collect(); self.nested(&mut w, a, blocks::SCENE, &nested, &[], what); self.custom(&mut w, a, "id.properties", &s.custom, what); self.anim(&mut w, a, &s.anim, None, false, what); w
     }
 
     /// The layers of "_xen:layers" (or the one there is), with each object's selection.
-    fn view_layers(&self, w: &mut Arena<'a>, scene: At) {
-        let s = &self.d.scene; let j: serde_json::Value = s.custom.get("_xen:layers").and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default(); let mut layers = w.items(scene, "view_layers"); layers.truncate(1);
+    fn view_layers(&self, w: &mut Arena<'a>, scene: At, s: &'a Scene, main: bool) {
+        let j: serde_json::Value = s.custom.get("_xen:layers").and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default(); let mut layers = w.items(scene, "view_layers"); layers.truncate(1);
         let list = j["layers"].as_array().cloned().unwrap_or_else(|| vec![serde_json::Value::Null]); while layers.len() < list.len() { layers.push(w.template("ViewLayer")); }
         let names = |k: &str| -> HashSet<&str> { self.state[k].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect() }; let (picked, hidden) = (names("selected"), names("hidden")); let mut objects = vec![]; let mut seen = HashSet::new(); let mut todo = vec![s.root];
         let mut visited = HashSet::new(); while let Some(i) = todo.pop() { if !visited.insert(i) { continue; } if let Some(c) = self.d.collections.get(i) { objects.extend(c.objects.iter().filter(|o| seen.insert(**o) && self.d.objects.contains(**o)).copied()); todo.extend(c.children.iter().rev()); } }
+        let now = list.iter().position(|l| l["name"] == j["active"] && !l.is_null()).unwrap_or(0);
         for (k, (at, l)) in layers.iter().zip(&list).enumerate() {
+            let part = |k_: &str| if k == now { s.settings.get(k_) } else { s.nested.get(&format!("{k_}@{}", l["name"].as_str().unwrap_or(""))) }; let what = format!("view layer '{}'", l["name"].as_str().unwrap_or("ViewLayer"));
+            if let Some(b) = part("ViewLayer") {
+                self.bag(w, *at, "types/ViewLayer", b, &[], &["use", "material_override", "world_override", "name"], &what); let rows = |k: &str| -> Vec<Vec<String>> { b.values.get(k).and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default() };
+                let a: Vec<At> = rows("_xen:aovs").iter().map(|r| { let x = w.zero("ViewLayerAOV"); w.str(x, "name", r.first().map_or("", |s| s)); w.int(x, "type", (r.get(1).map(String::as_str) != Some("VALUE")) as i64); x }).collect(); w.list(*at, "aovs", &a); let a: Vec<At> = rows("_xen:lightgroups").iter().map(|r| { let x = w.zero("ViewLayerLightgroup"); w.str(x, "name", r.first().map_or("", |s| s)); x }).collect(); w.list(*at, "lightgroups", &a);
+            }
+            if let Some(b) = part("CyclesRenderLayerSettings") { let v: Vec<(String, PropValue)> = b.values.iter().map(|(k, v)| (k.clone(), int_bool(v))).collect(); if !v.is_empty() { self.cycles_group(w, *at, "system_properties", &v, &what); } } if part("ViewLayerEEVEE").is_some_and(|b| !b.values.is_empty()) { self.note(format!("{what}: its EEVEE passes are not written")); }
             if let Some(n) = l["name"].as_str() { w.str(*at, "name", n); } if !l.is_null() { w.bits(*at, "flag", 0, 1, (l["use"] != false) as i64); }
             if let Some((i, _)) = l["override"].as_str().filter(|n| !n.is_empty()).and_then(|n| self.d.materials.iter().find(|m| m.1.name == n)) { w.ptr(*at, "mat_override", self.address(DataRef::Material(i))); }
-            let bases: Vec<At> = objects.iter().map(|&o| { let n = self.d.objects.get(o).map_or("", |o| &o.name); let b = w.zero("Base"); w.ptr(b, "object", self.address(DataRef::Object(o))); w.int(b, "flag", 214 | picked.contains(n) as i64 | ((k == 0 && hidden.contains(n)) as i64) << 8); if k == 0 && self.state["active"] == n { w.link(*at, "basact", b); } b }).collect(); w.list(*at, "object_bases", &bases);
+            let bases: Vec<At> = objects.iter().map(|&o| { let n = self.d.objects.get(o).map_or("", |o| &o.name); let b = w.zero("Base"); w.ptr(b, "object", self.address(DataRef::Object(o))); w.int(b, "flag", 214 | (main && picked.contains(n)) as i64 | ((k == now && main && hidden.contains(n)) as i64) << 8); if main && k == now && self.state["active"] == n { w.link(*at, "basact", b); } b }).collect(); w.list(*at, "object_bases", &bases);
             let root = self.layer_collection(w, s.root, l, 0); if let Some(r) = root { w.list(*at, "layer_collections", &[r]); w.link(*at, "active_collection", r); }
         }
         w.list(scene, "view_layers", &layers);
@@ -462,9 +472,9 @@ impl<'a> Writer<'a> {
     }
 
     fn build(&self, id: usize, j: &Job) -> Arena<'a> {
-        let mut w = match j { Job::Scene => self.scene(id), Job::Keys(r) => self.shape_keys(id, *r), Job::Font(p) => self.font(id, p), Job::Text(i) => self.text(id, *i), Job::Ref(r) => match *r {
+        let mut w = match j { Job::Scene(k) => self.scene(id, *k), Job::Keys(r) => self.shape_keys(id, *r), Job::Font(p) => self.font(id, p), Job::Text(i) => self.text(id, *i), Job::Ref(r) => match *r {
             DataRef::Object(i) => self.object(id, i), DataRef::Mesh(i) => self.mesh(id, i), DataRef::Material(i) => self.material(id, i), DataRef::Image(i) => self.image(id, i), DataRef::Light(i) => self.light(id, i), DataRef::Camera(i) => self.camera(id, i), DataRef::World(i) => self.world(id, i), DataRef::Armature(i) => self.armature(id, i),
-            DataRef::Action(i) => { let a = self.d.actions.get(i).expect("listed"); let (mut w, at) = self.start(id, "AC"); self.action(&mut w, at, i, a); w } DataRef::Curve(i) => self.curve(id, i), DataRef::Collection(i) => self.collection(id, i), DataRef::NodeGroup(i) => self.node_group(id, i), DataRef::Block(i) => self.block(id, i), DataRef::Scene => self.scene(id),
+            DataRef::Action(i) => { let a = self.d.actions.get(i).expect("listed"); let (mut w, at) = self.start(id, "AC"); self.action(&mut w, at, i, a); w } DataRef::Curve(i) => self.curve(id, i), DataRef::Collection(i) => self.collection(id, i), DataRef::NodeGroup(i) => self.node_group(id, i), DataRef::Block(i) => self.block(id, i), DataRef::Scene => self.scene(id, 0),
         } };
         if let Job::Ref(r) = j && self.fake.contains(r) { let a = w.first(); w.bits(a, "id.flag", 0, 512, 512); } w
     }
@@ -495,7 +505,7 @@ fn rebased(doc: &Document, from: &Path, to: &Path) -> Document {
     macro_rules! each { ($($pool:ident $x:ident $body:block)*) => { $(for i in d.$pool.iter().map(|x| x.0).collect::<Vec<_>>() { if let Some($x) = d.$pool.get_mut(i) $body })* } }
     each!(images m { if let Some(t) = turn(&m.filepath) { m.filepath = t; } } blocks b { bag(&mut b.props); } objects o { for m in &mut o.modifiers { bag(&mut m.props); m.nested.values_mut().for_each(bag); } }
         curves c { if c.kind == "FONT" { let body = c.props.values.get("body").cloned(); bag(&mut c.props); if let Some(t) = body { c.props.values.insert("body".into(), t); } } });
-    d.scene.settings.values_mut().for_each(bag); d
+    for s in std::iter::once(&mut d.scene).chain(&mut d.other_scenes) { s.settings.values_mut().for_each(bag); } d
 }
 pub fn save_bytes(doc: &Document, opt: &SaveOptions) -> Result<(Vec<u8>, Vec<String>)> { with_file(doc, |p| if opt.compress { packed(p).map(|v| v.concat()).unwrap_or_default() } else { p.concat() }) }
 
@@ -515,8 +525,8 @@ fn fakes(d: &Document, state: &serde_json::Value) -> HashSet<DataRef> {
 }
 fn with_file<T>(doc: &Document, f: impl FnOnce(&[Cow<[u8]>]) -> T) -> Result<(T, Vec<String>)> {
     let state: serde_json::Value = doc.scene.custom.get("_xen:state").and_then(|s| serde_json::from_str(s.as_str()?).ok()).unwrap_or_default(); let texts: Vec<(String, String, bool)> = state["texts"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v["text"].as_str().or(v.as_str()).unwrap_or("").to_string(), v["module"] == true)).collect();
-    let mut jobs: Vec<(Job, &'static str, String)> = vec![(Job::Scene, "SC", doc.scene.name.clone())]; let mut fonts: Vec<String> = vec![];
-    macro_rules! all { ($($pool:ident $k:ident),*) => { $(for (i, x) in doc.$pool.iter() { let r = DataRef::$k(i); if r == DataRef::Collection(doc.scene.root) { continue; } jobs.push((Job::Ref(r), code(doc, r), x.name.clone())); })* } }
+    let mut jobs: Vec<(Job, &'static str, String)> = std::iter::once(&doc.scene).chain(&doc.other_scenes).enumerate().map(|(i, s)| (Job::Scene(i), "SC", s.name.clone())).collect(); let mut fonts: Vec<String> = vec![];
+    macro_rules! all { ($($pool:ident $k:ident),*) => { $(for (i, x) in doc.$pool.iter() { let r = DataRef::$k(i); if std::iter::once(&doc.scene).chain(&doc.other_scenes).any(|s| r == DataRef::Collection(s.root)) { continue; } jobs.push((Job::Ref(r), code(doc, r), x.name.clone())); })* } }
     all!(collections Collection, objects Object, meshes Mesh, curves Curve, blocks Block, armatures Armature, lights Light, cameras Camera, materials Material, node_groups NodeGroup, worlds World, actions Action);
     for (i, x) in doc.images.iter() { if x.source != "VIEWER" { jobs.push((Job::Ref(DataRef::Image(i)), "IM", x.name.clone())); } }
     for (i, m) in doc.meshes.iter() { if m.shape_keys.as_ref().is_some_and(|k| !k.keys.is_empty()) { jobs.push((Job::Keys(DataRef::Mesh(i)), "KE", "Key".into())); } }
@@ -529,11 +539,11 @@ fn with_file<T>(doc: &Document, f: impl FnOnce(&[Cow<[u8]>]) -> T) -> Result<(T,
     let mut taken: HashMap<&str, HashSet<String>> = HashMap::new(); let mut names = vec![]; let mut notes = vec![];
     for (_, c, n) in &jobs { let t = taken.entry(c).or_default(); let mut s: &str = n; while s.len() > 250 { s = &s[..s.floor_char_boundary(s.len() - 1)]; } let u = unique_name(if s.is_empty() { "Unnamed" } else { s }, |x| t.contains(x)); if u != *n && *c != "KE" { notes.push(format!("'{n}' is called '{u}' in the file: names there are unique and short")); } t.insert(u.clone()); names.push(u); }
     let (mut ids, mut keys, mut font) = (HashMap::new(), HashMap::new(), HashMap::new()); for (i, j) in jobs.iter().enumerate() { match &j.0 { Job::Ref(r) => { ids.insert(*r, i); } Job::Keys(r) => { keys.insert(*r, i); } Job::Font(p) => { font.insert(p.clone(), i); } _ => {} } }
-    let mut w = Writer { d: doc, texts, fake: fakes(doc, &state), state, excluded: doc.scene.custom.get("_xen:layers").and_then(|v| serde_json::from_str::<serde_json::Value>(v.as_str()?).ok()).and_then(|j| Some(j["layers"][0]["exclude"].as_array()?.iter().filter_map(|x| x.as_str().map(String::from)).collect())).unwrap_or_default(), ids, keys, fonts: font, scene: 0, slots: HashMap::new(), names, notes: Mutex::new(notes) }; w.slots = w.find_slots();
+    let mut w = Writer { d: doc, texts, fake: fakes(doc, &state), state, excluded: doc.scene.custom.get("_xen:layers").and_then(|v| serde_json::from_str::<serde_json::Value>(v.as_str()?).ok()).and_then(|j| Some(j["layers"].as_array()?.iter().find(|l| l["name"] == j["active"])?["exclude"].as_array()?.iter().filter_map(|x| x.as_str().map(String::from)).collect())).unwrap_or_default(), ids, keys, fonts: font, scene: 0, slots: HashMap::new(), names, notes: Mutex::new(notes) }; w.slots = w.find_slots();
     let built: Vec<Arena> = jobs.par_iter().enumerate().map(|(i, j)| w.build(i, &j.0)).collect();
     let l = &*LAYOUT; let mut parts: Vec<Cow<[u8]>> = Vec::with_capacity(built.iter().map(|b| b.blocks.len()).sum::<usize>() * 2 + 8); parts.push(l.header.clone().into());
     let head = |code: &[u8; 4], st: u32, old: u64, len: usize, n: usize| -> Vec<u8> { let mut h = Vec::with_capacity(32); h.extend(code); h.extend(st.to_le_bytes()); h.extend(old.to_le_bytes()); h.extend((len as u64).to_le_bytes()); h.extend((n as u64).to_le_bytes()); h };
-    let mut g = Arena::new(jobs.len()); let at = g.template("GLOB"); g.ptr(at, "curscene", base_of(0) + 16); let v = built[0].follow(built[0].first(), "view_layers.first").map_or(0, |v| built[0].to(v)); g.ptr(at, "cur_view_layer", v); g.ptr(at, "curscreen", 0);
+    let mut g = Arena::new(jobs.len()); let at = g.template("GLOB"); g.ptr(at, "curscene", base_of(0) + 16); let layers: serde_json::Value = doc.scene.custom.get("_xen:layers").and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default(); let now = layers["layers"].as_array().and_then(|l| l.iter().position(|l| l["name"] == layers["active"])).unwrap_or(0); let v = built[0].items(built[0].first(), "view_layers").get(now).map_or(0, |v| built[0].to(*v)); g.ptr(at, "cur_view_layer", v); g.ptr(at, "curscreen", 0);
     let glob = g.blocks.swap_remove(0); parts.push(head(b"GLOB", glob.st, g.base, glob.data.len(), 1).into()); parts.push(glob.data);
     for (b, j) in built.into_iter().zip(&jobs) { let (c, base) = (j.1.as_bytes(), b.base); for (i, x) in b.blocks.into_iter().enumerate() { parts.push(head(&if i == 0 { [c[0], c[1], 0, 0] } else { *b"DATA" }, x.st, base + 16 * (i as u64 + 1), x.data.len(), x.count).into()); parts.push(x.data); } }
     parts.push(head(b"DNA1", 0, 8, l.dna.len(), 1).into()); parts.push((&l.dna[..]).into()); parts.push(head(b"ENDB", 0, 0, 0, 0).into());

@@ -50,7 +50,7 @@ fn check(want: &J, d: &Document, least: usize) {
 #[test]
 fn what_is_skipped_is_named() {
     let (_, notes) = scene();
-    for w in ["line style 'LineStyle' is not imported", "collection 'Excluded' is excluded", "changed back/amplitude/period", "muted link", "curve 'Styled': body_format", "curve 'Colour 1': body_format"] { assert!(notes.iter().any(|n| n.contains(w)), "no note about {w}: {notes:#?}"); }
+    for w in ["line style 'LineStyle' is not imported", "collection 'Excluded' is excluded", "muted link", "curve 'Styled': body_format", "curve 'Colour 1': body_format"] { assert!(notes.iter().any(|n| n.contains(w)), "no note about {w}: {notes:#?}"); }
     for w in ["Plain", "Colour 0"] { assert!(!notes.iter().any(|n| n.contains(&format!("'{w}': body_format"))), "{w} has no letter styles"); }
 }
 

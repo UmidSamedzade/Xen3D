@@ -211,5 +211,24 @@ def dump(path, out):
     put('scene', [sc.name, sc.frame_current + sc.frame_subframe, sc.camera, sc.world]); custom('scene', sc)
     for t, o in (('Scene', sc), ('RenderSettings', sc.render), ('BakeSettings', sc.render.bake), ('ImageFormatSettings', sc.render.image_settings), ('CyclesRenderSettings', sc.cycles), ('EEVEE', sc.eevee), ('ColorManagedViewSettings', sc.view_settings), ('ColorManagedDisplaySettings', sc.display_settings), ('UnitSettings', sc.unit_settings), ('SceneDisplay', sc.display), ('View3DShading', sc.display.shading)):
         props('scene.' + t, o, 'types', t, ID_SKIP + ('camera', 'world', 'frame_current', 'frame_float', 'frame_subframe', 'frame_current_final', 'frame_preview_start', 'frame_preview_end', 'annotation', 'active_clip', 'background_set', 'compositing_node_group', 'use_nodes', 'sync_mode', 'white_balance_whitepoint', 'threads', 'keying_sets', 'node_tree', 'asset_data'))
+    # Details kept apart, so that older facts stay as they were.
+    fl = lambda v: [y for x in v for y in (fl(x) if isinstance(x, (list, tuple)) else [x])]; bits = lambda *b: sum(1 << i for i, x in enumerate(b) if x)
+    for c in D.curves:
+        if c.bl_rna.identifier != 'SurfaceCurve': continue
+        for i, s in enumerate(c.splines):
+            put(f'surface/{c.name}.{i}', [s.type, s.point_count_u, s.point_count_v, s.use_cyclic_u, s.use_cyclic_v, s.order_u, s.order_v, s.use_endpoint_u, s.use_endpoint_v, s.use_bezier_u, s.use_bezier_v, s.resolution_u, s.resolution_v, s.use_smooth, s.material_index])
+            put(f'surface/{c.name}.{i}.points', [x for p in s.points for x in (*p.co, p.radius, p.tilt, bits(0, p.select, 0, p.hide))])
+    for a in D.actions:
+        put(f'more/{a.name}', [a.use_cyclic, sorted(s.identifier for s in a.slots), len(a.layers), *[x for m in a.pose_markers for x in (m.name, m.frame, m.select)]])
+        for i, c in enumerate(c for l in a.layers for s in l.strips for b in s.channelbags for c in b.fcurves):
+            put(f'more/{a.name}.{i}', [c.select, c.lock, c.hide, c.color_mode, *(c.color if c.color_mode == 'CUSTOM' else ())]); put(f'more/{a.name}.{i}.keys', [x for p in c.keyframe_points for x in (p.type, p.back, p.amplitude, p.period, bits(p.select_left_handle, p.select_control_point, p.select_right_handle))])
+    for o in D.objects:
+        if o.animation_data:
+            put(f'more/object {o.name}.drivers', [x for c in o.animation_data.drivers for x in (c.driver.use_self, *(m.type for m in c.modifiers))]); put(f'more/object {o.name}.tracks', [x for t in o.animation_data.nla_tracks for x in (t.select, t.lock)])
+    for a in D.armatures: put(f'more/armature {a.name}', sorted([c.name, c.parent.name if c.parent else '', c.is_visible, c.is_solo] for c in a.collections_all))
+    for s in D.scenes:
+        k = f'scenes/{s.name}'; put(k, fl([s.frame_current, s.camera, s.world, s.render.resolution_x, s.cycles.samples, sorted(o.name for o in s.collection.all_objects), len(s.animation_data.action.layers[0].strips[0].channelbags[0].fcurves) if s.animation_data and s.animation_data.action else 0])); put(k + '.markers', sorted([m.frame, m.name, m.select, m.camera.name if m.camera else ''] for m in s.timeline_markers))
+        for l in s.view_layers:
+            q = f'{k}/{l.name}'; put(q, fl([l.use, l.cycles.use_denoising, l.cycles.pass_debug_sample_count, [[a.name, a.type] for a in l.aovs], [g.name for g in l.lightgroups]])); props(q, l, 'types', 'ViewLayer', ('name', 'use', 'material_override', 'world_override', 'active_layer_collection', 'active_aov_index', 'active_lightgroup_index'))
     BIN.close(); json.dump({'facts': F, 'arrays': ARR}, open(out + '.json', 'w', encoding='utf8'), allow_nan=False, separators=(',', ':')); print('FACTS', len(F), len(ARR), '%.3f s to load' % F['load_seconds'], os.path.basename(out), flush=True)
 for p, o in zip(A[1::2], A[2::2]): dump(p, o)
