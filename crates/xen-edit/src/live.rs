@@ -36,6 +36,8 @@ impl<'a> Live<'a> {
     pub fn vf(&self, v: u32) -> SmallVec<[u32; 8]> { let mut o: SmallVec<[u32; 8]> = SmallVec::new(); for &e in &self.ve[v as usize] { for &f in &self.ef[e as usize] { if !o.contains(&f) { o.push(f); } } } o }
     pub fn p(&self, v: u32) -> DVec3 { self.co[v as usize].as_dvec3() }
     pub fn normal(&self, f: u32) -> DVec3 { newell(self.faces[f as usize].iter().map(|c| self.co[c.v as usize])).normalize_or_zero() }
+    /// Faces count by the angle they have at the vertex.
+    pub fn vert_normal(&self, v: u32) -> DVec3 { self.vf(v).iter().map(|&f| { let r = &self.faces[f as usize]; let n = r.len(); let i = self.at(f, v).unwrap_or(0); let d = |j: usize| (self.p(r[j].v) - self.p(v)).normalize_or_zero(); self.normal(f) * d((i + n - 1) % n).angle_between(d((i + 1) % n)) }).filter(|n| n.is_finite()).sum::<DVec3>().normalize_or_zero() }
     pub fn area(&self, f: u32) -> f64 { newell(self.faces[f as usize].iter().map(|c| self.co[c.v as usize])).length() * 0.5 }
     pub fn center(&self, f: u32) -> DVec3 { let r = &self.faces[f as usize]; r.iter().map(|c| self.p(c.v)).sum::<DVec3>() / r.len() as f64 }
     pub fn len(&self, e: u32) -> f64 { let [a, b] = self.ends[e as usize]; self.p(a).distance(self.p(b)) }
@@ -79,6 +81,7 @@ impl<'a> Live<'a> {
         let (mut keep, mut new) = (run(i, j), run(j, i)); let l = keep.len() - 1; keep[l].from = r[j].from; new[0].from = Self::like(new[0].from); let l = new.len() - 1; new[l].from = Self::like(new[l].from); let g = self.faces.len() as u32;
         for c in &new[..new.len() - 1] { for x in self.ef[c.e as usize].iter_mut() { if *x == f { *x = g; } } } self.ef[e as usize].extend([f, g]); let like = self.face_like(f); self.faces[f as usize] = keep; self.faces.push(new); self.f_on.push(true); self.f_from.push(like); (g, e)
     }
+    pub fn edge_after(&mut self, e: u32, other: u32) { self.e_from[e as usize] = self.e_from[other as usize]; }
     pub fn set_edge_from(&mut self, e: u32, code: u32) { self.e_from[e as usize] = code; }
     /// Joins the two faces of an edge into the first, over all the edges in a row that they share there; vertices left without an edge go
     /// too. None when the outline would touch itself or there are not two faces.

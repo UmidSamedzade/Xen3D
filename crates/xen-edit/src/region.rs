@@ -67,21 +67,28 @@ pub fn dissolve_verts(m: &mut Mesh, verts: &[u32], face_split: bool, tear: bool)
 pub fn dissolve_edges(m: &mut Mesh, edges: &[u32], use_verts: bool, face_split: bool, angle: f32, quads: bool) -> Result<Geom> {
     flags(m.edges_len(), edges, "edge")?; if !use_verts { return xen_mesh::ops::dissolve_edges(m, edges, false).map(|_| Geom::default()); }
     run(m, |l| {
-        let mut ends: Vec<u32> = edges.iter().flat_map(|&e| l.ends[e as usize]).collect(); ends.sort_unstable(); ends.dedup(); let mut many: Vec<bool> = ends.iter().map(|&v| l.ve[v as usize].len() != 2).collect(); let on: std::collections::HashSet<u32> = edges.iter().copied().collect();
-        if face_split { for &v in &ends { // a vertex that will go: cut off its corner in the faces beside the edges
-            let left = l.ve[v as usize].iter().filter(|e| !on.contains(e)).count(); if left != 2 { continue; } for f in l.vf(v) { let n = l.faces[f as usize].len(); if n < 4 { continue; } let Some(i) = l.at(f, v) else { continue }; let (a, b) = ((i + n - 1) % n, (i + 1) % n); let r = &l.faces[f as usize]; if on.contains(&r[i].e) == on.contains(&r[a].e) { continue; } let (x, y) = (r[a].v, r[b].v); if l.find(x, y).is_none() { l.split_face(f, a, b); } } } }
-        // Preserving quads: right-angled corners in a flat place stay; on a fold every vertex left with two edges goes. Found by comparing: 45 degrees part both.
-        let flat: Vec<bool> = ends.iter().map(|&v| { let n: Vec<DVec3> = l.vf(v).iter().map(|&f| l.normal(f)).collect(); quads && n.iter().enumerate().all(|(i, a)| n[..i].iter().all(|b| a.dot(*b) > std::f64::consts::FRAC_1_SQRT_2)) }).collect();
+        let mut ends: Vec<u32> = edges.iter().flat_map(|&e| l.ends[e as usize]).collect(); ends.sort_unstable(); ends.dedup(); let mut on = vec![false; l.ends.len()]; for &e in edges { on[e as usize] = true; }
+        let left = |l: &Live, v: u32| l.ve[v as usize].iter().filter(|&&e| on.get(e as usize) != Some(&true)).count();
+        // Which vertices may go, and the pairs of edges that must not remain: with two edges or more taken out, a corner of a face stays.
+        struct End { may: bool, corners: SmallVec<[(u32, u32); 4]> }
+        let plan: Vec<End> = ends.iter().map(|&v| {
+            let all = &l.ve[v as usize]; let mine: SmallVec<[u32; 4]> = all.iter().copied().filter(|&e| on[e as usize]).collect(); let lone = |e: u32| quads && l.ef[e as usize].iter().all(|&f| l.faces[f as usize].len() == 3);
+            let corners = if mine.len() > 1 && all.iter().all(|&e| l.ef[e as usize].len() == 2) { l.vf(v).iter().filter_map(|&f| { let i = l.at(f, v)?; let r = &l.faces[f as usize]; Some((r[i].e, r[(i + r.len() - 1) % r.len()].e)) }).collect() } else { SmallVec::new() };
+            End { may: all.len() != 2 && mine.iter().any(|&e| l.ef[e as usize].len() == 2) && !(mine.len() == 1 && lone(mine[0])), corners }
+        }).collect();
+        if face_split { // cut off the corners of the faces round a vertex that will go, unless the one beside it goes as well
+            let few: Vec<bool> = (0..l.ve.len() as u32).map(|v| left(l, v) < 3).collect();
+            for &v in ends.iter().filter(|&&v| few[v as usize]) { for f in l.vf(v) { let r = &l.faces[f as usize]; let n = r.len(); if n < 4 { continue; } let Some(i) = l.at(f, v) else { continue }; let (a, b) = ((i + n - 1) % n, (i + 1) % n); let (x, y) = (r[a].v, r[b].v); if !few[x as usize] && !few[y as usize] && l.find(x, y).is_none() { l.split_face(f, a, b); } } }
+        }
         let mut whole = vec![]; for &e in edges { if l.e_on[e as usize] && l.ef[e as usize].len() == 2 { whole.extend(l.join(e)); } }
         let turn = |l: &Live, v: u32| { let [a, b] = [l.ve[v as usize][0], l.ve[v as usize][1]].map(|e| l.other(e, v)); (l.p(v) - l.p(a)).normalize_or_zero().dot((l.p(b) - l.p(v)).normalize_or_zero()).clamp(-1.0, 1.0).acos() };
-        let go: Vec<bool> = ends.iter().enumerate().map(|(i, &v)| l.v_on[v as usize] && l.ve[v as usize].len() == 2 && std::mem::take(&mut many[i]) && !(flat[i] && turn(l, v) > std::f64::consts::FRAC_PI_4)).collect();
-        for (&v, go) in ends.iter().zip(go) { if go && l.v_on[v as usize] && l.ve[v as usize].len() == 2 && turn(l, v) < angle as f64 { l.melt(v); } }
+        for (&v, p) in ends.iter().zip(&plan) { let two = |l: &Live| l.v_on[v as usize] && l.ve[v as usize].len() == 2; if !p.may || !two(l) { continue; } let (a, b) = (l.ve[v as usize][0], l.ve[v as usize][1]); if !p.corners.iter().any(|&c| c == (a, b) || c == (b, a)) && turn(l, v) <= angle as f64 + 1e-6 { if on.get(b as usize) == Some(&true) && on.get(a as usize) != Some(&true) { l.edge_after(a, b); } l.melt(v); } } // chosen if either half was
         whole.sort_unstable(); whole.dedup(); whole.retain(|&f| l.f_on[f as usize]); Ok(Geom::faces(whole))
     })
 }
 /// Cuts a straight way over the surface between two vertices, in the plane through them along their normals. Returns the edges of the way.
 pub fn connect_path(l: &mut Live, a: u32, b: u32) -> Option<Vec<u32>> {
-    let nor = |l: &Live, v: u32| l.vf(v).iter().map(|&f| l.normal(f)).sum::<DVec3>().normalize_or_zero(); let way = l.p(b) - l.p(a); if way == DVec3::ZERO { return None; } if let Some(e) = l.find(a, b) { return Some(vec![e]); }
+    let nor = Live::vert_normal; let way = l.p(b) - l.p(a); if way == DVec3::ZERO { return None; } if let Some(e) = l.find(a, b) { return Some(vec![e]); }
     let mut n = way.cross(nor(l, a) + nor(l, b)); if n.length() < 1e-9 * way.length() { n = way.any_orthonormal_vector(); } let n = n.normalize(); let o = l.p(a); let eps = way.length() * 1e-6; let far = |l: &Live, v: u32| { let d = (l.p(v) - o).dot(n); if d.abs() < eps { 0.0 } else { d } };
     #[derive(Clone, Copy, PartialEq)] enum At { V(u32), E(u32, f64) } // a stop: a vertex, or a place on an edge measured from its first end
     let place = |l: &Live, s: At| match s { At::V(v) => l.p(v), At::E(e, t) => { let [a, b] = l.ends[e as usize]; l.p(a).lerp(l.p(b), t) } };

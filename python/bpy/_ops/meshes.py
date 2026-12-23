@@ -58,7 +58,6 @@ def _(steps=10, offset=(0, 0, 0), scale_offset=1.0):
         _extrude(); p = _co(m).copy(); v = _get(m, SELS[0]).astype(bool); p[v] += d; X.mesh_assign(m, 'v.co', p.astype('f4').ravel())
 @op('mesh.inset', 'EDIT_MESH')
 def _(use_boundary=True, use_even_offset=True, use_relative_offset=False, use_edge_rail=False, thickness=0.0, depth=0.0, use_outset=False, use_select_inset=False, use_individual=False, use_interpolate=True, **k):
-    if use_edge_rail: raise RuntimeError('not supported by Xen3D: mesh.inset with use_edge_rail')
     m = _mesh(); f = _picked(m, SELS[2])
     if not len(f): return NO
     n = 'inset_individual' if use_individual else 'inset_region'; more = {} if use_individual else {'use_boundary': use_boundary, 'use_outset': use_outset, 'use_edge_rail': use_edge_rail}
@@ -94,11 +93,11 @@ def _(use_verts=True, angle_threshold=math.pi, use_face_split=False, use_preserv
 @op('mesh.dissolve_faces', 'EDIT_MESH')
 def _(use_verts=False): m = _mesh(); f = _picked(m, SELS[2]); return _do('dissolve_faces', m, faces=f, use_verts=use_verts) and None if len(f) else NO
 @op('mesh.dissolve_mode', 'EDIT_MESH')
-def _(use_verts=False, use_face_split=False, use_boundary_tear=False, angle_threshold=math.pi, use_preserve_quads=True):
+def _(use_verts=None, use_face_split=False, use_boundary_tear=False, angle_threshold=math.pi, use_preserve_quads=True):
     d = _low()
     if d == 0: return _impl['mesh.dissolve_verts'](use_face_split, use_boundary_tear)
-    if d == 1: return _impl['mesh.dissolve_edges'](use_verts, angle_threshold, use_face_split, use_preserve_quads)
-    return _impl['mesh.dissolve_faces'](use_verts)
+    if d == 1: return _impl['mesh.dissolve_edges'](use_verts is not False, angle_threshold, use_face_split, use_preserve_quads)
+    return _impl['mesh.dissolve_faces'](bool(use_verts))
 @op('mesh.delete_edgeloop', 'EDIT_MESH')
 def _(use_face_split=True):
     m = _mesh(); e = _picked(m, SELS[1])
@@ -157,8 +156,7 @@ def _(direction='NEGATIVE_X', threshold=0.05, factor=0.5, use_center=True, use_t
 def _(number_cuts=1, smoothness=0.0, ngon=True, quadcorner='STRAIGHT_CUT', fractal=0.0, fractal_along_normal=0.0, seed=0):
     m = _mesh(); e = _picked(m, SELS[1])
     if not len(e): return NO
-    if fractal: raise RuntimeError('not supported by Xen3D: mesh.subdivide with fractal')
-    old = _picked(m, SELS[0]); v, _, _, _ = _do('subdivide_edges', m, edges=e, cuts=number_cuts, smooth=smoothness, use_grid_fill=True, use_only_quads=False, use_single_edge=not ngon, quad_corner_type='INNERVERT' if not ngon and quadcorner == 'STRAIGHT_CUT' else quadcorner); _unpick(m); s = np.zeros(X.mesh_counts(m)[0], bool); s[old] = True; s[np.asarray(v, 'i8')] = True; X.mesh_assign(m, SELS[0], s); _raise(m)
+    old = _picked(m, SELS[0]); v, _, _, _ = _do('subdivide_edges', m, edges=e, cuts=number_cuts, smooth=smoothness, fractal=fractal, along_normal=fractal_along_normal, seed=seed, use_grid_fill=True, use_only_quads=False, use_single_edge=not ngon, quad_corner_type='INNERVERT' if not ngon and quadcorner == 'STRAIGHT_CUT' else quadcorner); _unpick(m); s = np.zeros(X.mesh_counts(m)[0], bool); s[old] = True; s[np.asarray(v, 'i8')] = True; X.mesh_assign(m, SELS[0], s); _raise(m)
 @op('mesh.poke', 'EDIT_MESH')
 def _(offset=0.0, use_relative_offset=False, center_mode='MEDIAN_WEIGHTED'): m = _mesh(); f = _picked(m, SELS[2]); return NO if not len(f) else _pick_only(m, *(lambda r: (r[0], r[1], r[2]))(_do('poke', m, faces=f, offset=offset, use_relative_offset=use_relative_offset, center_mode=center_mode.replace('MEDIAN', 'MEAN'))))
 @op('mesh.bisect', 'EDIT_MESH')
@@ -171,7 +169,7 @@ def _(plane_co=(0, 0, 0), plane_no=(0, 0, 0), use_fill=False, clear_inner=False,
 @op('mesh.vert_connect', 'EDIT_MESH')
 def _():
     m = _mesh(); v = _picked(m, SELS[0]); n = X.mesh_counts(m); _do('connect_vert_pair' if len(v) == 2 else 'connect_verts', m, verts=v)
-    if X.mesh_counts(m)[1] == n[1]: return NO
+    if X.mesh_counts(m)[1] == n[1]: return NO if len(v) == 2 else None
     _step('flush')
 @op('mesh.vert_connect_path', 'EDIT_MESH')
 def _():
@@ -189,7 +187,7 @@ def _(angle_limit=0.0872665): m = _mesh(); _do('connect_verts_nonplanar', m, fac
 def _(use_ccw=False):
     m = _mesh(); e = _picked(m, SELS[1])
     if not len(e): raise RuntimeError('Error: Could not find any selected edges that can be rotated')
-    _, e, _, _ = _do('rotate_edges', m, edges=e, use_ccw=use_ccw); _pick_only(m, e=e)
+    n = _do('rotate_edges', m, edges=e, use_ccw=use_ccw)[1]; _pick_only(m, e=np.r_[_picked(m, SELS[1]), n].astype(int))
 @op('mesh.beautify_fill', 'EDIT_MESH')
 def _(angle_limit=math.pi):
     m = _mesh(); f = _get(m, SELS[2]).astype(bool)

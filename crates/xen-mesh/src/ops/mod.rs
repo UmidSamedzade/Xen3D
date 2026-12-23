@@ -48,10 +48,19 @@ pub struct BridgeOptions { /// Pair loops 0-1, 2-3 ... instead of a chain 0-1-2.
     pub cyclic: bool, pub merge: bool, pub merge_factor: f32, pub twist_offset: i32 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SubdivideOptions { pub cuts: u32, /// Fill fully selected quads and triangles with a grid (Blender's use_grid_fill).
-    pub grid_fill: bool, pub smooth: f32, /// Only divide quads and triangles; the rest keep their shape and get the new vertices.
+    pub grid_fill: bool, /// Bends the new vertices out over arcs that leave the ends square to their normals: 1 is the full arc.
+    pub smooth: f32, pub falloff: Falloff, /// Random shifts, as a part of each edge's length; `along_normal`: 1 moves along the normal only.
+    pub fractal: f32, pub along_normal: f32, pub seed: i32, /// Only divide quads and triangles; the rest keep their shape and get the new vertices.
     pub only_quads: bool, /// Cut faces that have one selected edge as well.
     pub single_edge: bool, /// How a quad with two divided sides that meet is cut.
     pub corner: QuadCorner }
+/// How much further out the middle goes than the ends; `Linear` adds nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Falloff { #[default] Smooth, Sphere, Root, Sharp, Linear, InverseSquare }
+impl Falloff {
+    pub fn from_name(s: &str) -> Option<Self> { Some(match s { "SMOOTH" => Self::Smooth, "SPHERE" => Self::Sphere, "ROOT" => Self::Root, "SHARP" => Self::Sharp, "LINEAR" => Self::Linear, "INVERSE_SQUARE" => Self::InverseSquare, _ => return None }) }
+    pub fn at(self, x: f64) -> f64 { match self { Self::Smooth => x * x * (3.0 - 2.0 * x), Self::Sphere => (x * (2.0 - x)).max(0.0).sqrt(), Self::Root => x.max(0.0).sqrt(), Self::Sharp => x * x, Self::Linear => x, Self::InverseSquare => x * (2.0 - x) } }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum QuadCorner { #[default] Straight, Inner, Path, Fan }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -36,14 +36,13 @@ pub fn laplacian(m: &Mesh, p: &PropBag) -> Result<Mesh> {
     let rows: Vec<(f64, Vec<(u32, f64)>)> = {
         let mut l: Vec<std::collections::BTreeMap<u32, f64>> = vec![Default::default(); n]; let mut area = vec![0.0; n]; let mut span = vec![0.0; n];
         let mut tri = |a: u32, b: u32, c: u32, k: f64| {
-            let q = [a, b, c].map(|i| x[i as usize]); let ar = (q[1] - q[0]).cross(q[2] - q[0]).length() * 0.5; if ar < 1e-12 { return; }
+            let q = [a, b, c].map(|i| x[i as usize]); let ar = (q[1] - q[0]).cross(q[2] - q[0]).length() * 0.5; if ar < 1e-12 { return; } for v in [a, b, c] { area[v as usize] += ar * k; }
             for i in 0..3 { let (o, s, t) = (q[i], (i + 1) % 3, (i + 2) % 3); let cot = (q[s] - o).dot(q[t] - o) / (4.0 * ar) * k; let (u, v) = ([a, b, c][s], [a, b, c][t]); *l[u as usize].entry(v).or_default() += cot; *l[v as usize].entry(u).or_default() += cot; }
         };
         for f in &quads {
             // A quad counts as both its splits, a third each (measured from Blender's results).
             if f.len() == 4 { for t in [[0, 1, 2], [0, 2, 3], [0, 1, 3], [1, 2, 3]] { tri(f[t[0]], f[t[1]], f[t[2]], 1.0 / 3.0); } } else { for i in 1..f.len() - 1 { tri(f[0], f[i], f[i + 1], 1.0); } }
         }
-        for (f, r) in quads.iter().enumerate() { let a = m.face_area(f) * if r.len() == 4 { 0.5 } else { 1.0 }; for &v in *r { area[v as usize] += a; } }
         for e in &m.edges { if rim[e[0] as usize] && rim[e[1] as usize] { let d = x[e[0] as usize].distance(x[e[1] as usize]).max(1e-12); for &v in e { span[v as usize] += 1.0 / d; } } }
         // Rows: lambda * w_ij / (sum, or 4 areas); on the border a curve's Laplacian along it.
         (0..n).map(|i| {

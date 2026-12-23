@@ -46,13 +46,6 @@ pub fn inset_region(m: &mut Mesh, faces: &[u32], o: &InsetOptions) -> Result<Vec
     for e in 0..ne as u32 { for &c in ec.row(e) { let f = face[c as usize]; if !on[f as usize] { continue; } let n = next_corner(m, f, c); let (a, z) = (pos(m.corner_vert[c as usize]), pos(m.corner_vert[n as usize])); let d = z - a;
         if cut[e as usize] { let t = fnorm[f as usize].cross(d).normalize_or_zero(); for x in [c, n] { let r = root(&mut p, x) as usize; fans[r].get_or_insert_default().edges.push((t, fnorm[f as usize], d.length())); } }
         else if ec.row(e).len() == 1 { for (x, d) in [(c, d), (n, -d)] { let r = root(&mut p, x) as usize; fans[r].get_or_insert_default().free.push(d.normalize_or_zero()); } } } }
-    // Depth moves the whole chosen region along its own vertex normals.
-    let mut rise = vec![DVec3::ZERO; m.verts_len()]; let mut deep = vec![false; m.verts_len()];
-    if o.depth != 0.0 {
-        let mut n = vec![DVec3::ZERO; m.verts_len()]; let mut len = vec![(0.0, 0u32); m.verts_len()]; for f in 0..m.faces_len() { if chosen[f] || o.outset { let r = m.face(f); for c in r.clone() { let v = m.corner_vert[c] as usize; n[v] += fnorm[f] * m.corner_angle(&r, c) as f64; if chosen[f] { deep[v] = true; } let w = m.corner_vert[next_corner(m, f as u32, c as u32) as usize]; len[v].0 += pos(v as u32).distance(pos(w)); len[v].1 += 1; } } }
-        for v in &mut n { *v = v.normalize_or_zero(); } let mut shell = vec![(0.0, 0.0); m.verts_len()]; if o.even_offset { for f in 0..m.faces_len() { if chosen[f] || o.outset { let r = m.face(f); for c in r.clone() { let v = m.corner_vert[c] as usize; let a = m.corner_angle(&r, c) as f64; shell[v].0 += a; shell[v].1 += a * n[v].dot(fnorm[f]); } } } }
-        for v in 0..n.len() { if deep[v] { let k = if o.even_offset && shell[v].1 > 1e-6 { shell[v].0 / shell[v].1 } else { 1.0 }; let s = if o.relative_offset { len[v].0 / len[v].1.max(1) as f64 } else { 1.0 }; rise[v] = n[v] * k * o.depth as f64 * s; } }
-    }
     let src = std::mem::take(m); let nv = src.verts_len(); let mut b = Builder::with_verts(&src); let mut of = vec![NONE; nc]; let mut flat: Vec<Vec3> = src.positions.clone();
     for c in 0..nc as u32 {
         if !on[face[c as usize] as usize] { of[c as usize] = src.corner_vert[c as usize]; continue; } let r = root(&mut p, c) as usize;
@@ -62,12 +55,26 @@ pub fn inset_region(m: &mut Mesh, faces: &[u32], o: &InsetOptions) -> Result<Vec
             let q = (src.positions[v as usize].as_dvec3() + d * o.thickness as f64 * k).as_vec3(); flat.push(q); b.vert(q, copy(v)) } _ => v }; }
         of[c as usize] = of[r];
     }
-    if o.depth != 0.0 { let mut done = vec![false; b.positions.len()]; for c in 0..nc { if chosen[face[c] as usize] { let (n, v) = (of[c] as usize, src.corner_vert[c] as usize); if !std::mem::replace(&mut done[n], true) { b.positions[n] = (b.positions[n].as_dvec3() + rise[v]).as_vec3(); } } } }
     let rims: Vec<u32> = (0..nc as u32).filter(|&c| on[face[c as usize] as usize] && cut[src.corner_edge[c as usize] as usize]).collect();
+    if o.depth != 0.0 { sink(&src, o, &chosen, &fnorm, &face, &of, &rims, &mut b); }
     // The still side keeps the old edge; the moving side's copy is new.
     for (i, e) in src.edges.iter().enumerate() { let r = ec.row(i as u32); let moving = r.iter().find(|&&c| on[face[c as usize] as usize]); let mut from = i as u32; if moving.is_none() || cut[i] { b.edge(e[0], e[1], from); from = copy(from); } if let Some(&c) = moving { let n = next_corner(&src, face[c as usize], c); b.edge(of[c as usize], of[n as usize], from); } }
     let mut code: Vec<u32> = (0..nc as u32).collect(); if o.interpolate { for c in 0..nc { if of[c] as usize >= nv { code[c] = at(&mut b, &src, face[c] as usize, flat[of[c] as usize]); } } }
     for f in 0..src.faces_len() { b.face(f as u32, src.face(f).map(|c| (of[c], code[c]))); }
     let mut out = vec![]; for c in rims { let f = face[c as usize]; let n = next_corner(&src, f, c); out.push(b.face(copy(f), [(src.corner_vert[c as usize], c), (src.corner_vert[n as usize], n), (of[n as usize], code[n as usize]), (of[c as usize], code[c as usize])])); }
     *m = b.finish(); Ok(out)
+}
+/// Moves the chosen region along its normals. On the rim these are of the faces beside the cut edges, inside of all faces by their angles.
+#[allow(clippy::too_many_arguments)]
+fn sink(src: &Mesh, o: &InsetOptions, chosen: &[bool], fnorm: &[DVec3], face: &[u32], of: &[u32], rims: &[u32], b: &mut Builder) {
+    let nv = b.positions.len(); let p = |v: u32| b.positions[v as usize].as_dvec3(); let mut deep = vec![false; nv]; for c in 0..of.len() { if chosen[face[c] as usize] { deep[of[c] as usize] = true; } }
+    let (mut n, mut edge) = (vec![DVec3::ZERO; nv], vec![DVec3::ZERO; nv]); for f in 0..src.faces_len() { if chosen[f] { let r = src.face(f); for c in r.clone() { n[of[c] as usize] += fnorm[f] * src.corner_angle(&r, c) as f64; } } }
+    // Each rim as (still, still, moved, moved) with the face it was cut from.
+    let quads: Vec<([u32; 4], usize)> = rims.iter().map(|&c| { let f = face[c as usize]; let k = next_corner(src, f, c) as usize; let c = c as usize; ([src.corner_vert[c], src.corner_vert[k], of[k], of[c]], f as usize) }).collect();
+    for (q, f) in &quads { for v in if o.outset { [q[0], q[1]] } else { [q[2], q[3]] } { edge[v as usize] += fnorm[*f]; } }
+    for v in 0..nv { if edge[v] != DVec3::ZERO { n[v] = edge[v]; } n[v] = n[v].normalize_or_zero(); }
+    let mut shell = vec![(0.0, 0.0); nv]; let mut len = vec![(0.0, 0u32); nv]; let mut add = |r: &[u32], f: usize| { let k = r.len(); for i in 0..k { let v = r[i] as usize; if !deep[v] { continue; } let (x, y) = (p(r[(i + k - 1) % k]) - p(r[i]), p(r[(i + 1) % k]) - p(r[i])); let a = x.cross(y).length().atan2(x.dot(y)); let c = n[v].dot(fnorm[f]).abs().max(1e-6); shell[v].0 += a; shell[v].1 += a / c; } };
+    let mut row = vec![]; for f in 0..src.faces_len() { if !chosen[f] && !o.outset { continue; } row.clear(); row.extend(src.face(f).map(|c| of[c])); add(&row, f); } for (q, f) in &quads { add(q, *f); }
+    if o.relative_offset { for f in 0..src.faces_len() { if chosen[f] { let r = src.face(f); for c in r { let w = next_corner(src, f as u32, c as u32) as usize; let d = src.positions[src.corner_vert[c] as usize].as_dvec3().distance(src.positions[src.corner_vert[w] as usize].as_dvec3()); for v in [of[c], of[w]] { len[v as usize].0 += d; len[v as usize].1 += 1; } } } } }
+    for v in 0..nv { if deep[v] { let k = if o.even_offset && shell[v].0 > 1e-6 { shell[v].1 / shell[v].0 } else { 1.0 }; let s = if o.relative_offset { len[v].0 / len[v].1.max(1) as f64 } else { 1.0 }; b.positions[v] = (b.positions[v].as_dvec3() + n[v] * (k * o.depth as f64 * s)).as_vec3(); } }
 }

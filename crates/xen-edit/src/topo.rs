@@ -39,13 +39,19 @@ pub fn connect_concave(l: &mut Live, faces: &[u32]) -> Result<Geom> {
     }
     Ok(out)
 }
-/// Cuts faces that bend by more than the angle, along the corner pair that leaves the flattest halves; halves are looked at again.
+/// How far a run of a face's vertices goes up and down along its own normal, and that normal. Single precision with these steps on purpose: both
+/// cuts of a quad leave triangles, where this is zero but for rounding, and the rounding picks the same one as Blender does.
+fn waver(p: &[Vec3], run: impl Iterator<Item = usize> + Clone) -> (f32, DVec3) {
+    let r: SmallVec<[Vec3; 8]> = run.map(|i| p[i]).collect(); let Some(&last) = r.last() else { return (0.0, DVec3::ZERO) }; let (mut n, mut a) = (Vec3::ZERO, last); for &b in &r { n += Vec3::new((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)); a = b; }
+    let dot = |a: Vec3, b: Vec3| a.x * b.x + a.y * b.y + a.z * b.z; let l = dot(n, n); let u = if l > 0.0 { n * (1.0 / l.sqrt()) } else { Vec3::ZERO }; let mut prev = dot(last, u); let mut s = 0.0; for &b in &r { let q = dot(b, u); s += (q - prev).abs(); prev = q; } (s, n.as_dvec3())
+}
+/// Cuts faces along the corner pair that leaves the flattest halves, where these meet at more than the angle; halves are looked at again.
 pub fn connect_nonplanar(l: &mut Live, faces: &[u32], limit: f64) -> Result<Geom> {
     let mut out = Geom::default(); let mut todo = faces.to_vec();
     while let Some(f) = todo.pop() {
-        let p: Vec<DVec3> = l.faces[f as usize].iter().map(|c| l.p(c.v)).collect(); let n = p.len(); if n < 4 { continue; } let mut best: Option<(f64, usize, usize)> = None; let mut worst = 0.0f64;
-        for i in 0..n { for j in i + 2..n { if i == 0 && j == n - 1 { continue; } let part = |a: usize, b: usize| { let k = (b + n - a) % n + 1; unit((0..k).map(|t| p[(a + t) % n].cross(p[(a + (t + 1) % k) % n])).sum()) }; let d = angle(part(i, j), part(j, i)); worst = worst.max(d); if best.is_none_or(|b| d < b.0) && l.find(l.faces[f as usize][i].v, l.faces[f as usize][j].v).is_none() { best = Some((d, i, j)); } } }
-        if let Some((_, i, j)) = best && worst > limit { let (g, e) = l.split_face(f, i, j); out.edges.push(e); out.faces.extend([f, g]); todo.extend([f, g]); }
+        let p: Vec<Vec3> = l.faces[f as usize].iter().map(|c| l.co[c.v as usize]).collect(); let n = p.len(); if n < 4 { continue; } let mut best: Option<(f32, usize, usize, f64)> = None;
+        for i in 0..n { for j in i + 2..n { if i == 0 && j == n - 1 { continue; } let (x, a) = waver(&p, i..=j); let (y, b) = waver(&p, (j..n).chain(0..=i)); let d = x + y; if best.is_none_or(|b| d < b.0) { best = Some((d, i, j, angle(unit(a), unit(b)))); } } }
+        if let Some((_, i, j, turn)) = best && turn > limit && l.find(l.faces[f as usize][i].v, l.faces[f as usize][j].v).is_none() { let (g, e) = l.split_face(f, i, j); out.edges.push(e); out.faces.extend([f, g]); todo.extend([f, g]); }
     }
     out.faces.sort_unstable(); out.faces.dedup(); Ok(out)
 }
