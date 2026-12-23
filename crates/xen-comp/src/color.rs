@@ -82,7 +82,7 @@ impl<'a> Ev<'a> {
             }
             "CurveRGB" => { let (c, f, lo, hi) = get!("Image", "Fac", "Black Level", "White Level"); let t = rgb_curves(&curves(n, "mapping", || line(4, 0.0))); single(Self::pix(Color, [&c, &f, &lo, &hi], |[c, f, lo, hi]| rgb(|i| { let v = (c[i] - lo[i]) / (hi[i] - lo[i]).max(1e-5); c[i] * (1.0 - f[0]) + t[i].at(t[3].at(v)) * f[0] }, c[3]))) }
             "HueCorrect" => {
-                let (c, f) = get!("Image", "Fac"); let m = curves(n, "mapping", hue_curves); let t: Vec<Curve> = (0..3).map(|i| wrapped(m.curves.get(i).map_or(&[], |c| c))).collect();
+                let (c, f) = get!("Image", "Fac"); let m = curves(n, "mapping", hue_curves); let t: std::vec::Vec<Curve> = (0..3).map(|i| wrapped(m.curves.get(i).map_or(&[], |c| c))).collect();
                 single(Self::pix(Color, [&c, &f], |[c, f]| { let h = rgb_to_hsv(c); let g = |i: usize| t[i].at(h[0]); let o = hsv_to_rgb([(h[0] + g(0) - 0.5).rem_euclid(1.0), (h[1] * g(1) * 2.0).clamp(0.0, 1.0), h[2] * g(2) * 2.0]); rgb(|i| c[i] * (1.0 - f[0]) + o[i] * f[0], c[3]) }))
             }
             "Levels" => {

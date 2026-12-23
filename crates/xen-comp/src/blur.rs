@@ -1,5 +1,5 @@
 //! Nodes that gather over neighbours: blurs, filters, dilation, distances.
-use crate::{eval::*, image::*};
+use crate::{eval::*, glare::{convolve, convolve_border}, image::*};
 use rayon::prelude::*;
 use std::sync::Arc;
 use xen_core::Result;

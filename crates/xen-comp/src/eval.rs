@@ -12,7 +12,10 @@ pub struct Layer { pub scene: u32, pub name: String, pub size: [usize; 2], pub p
 /// What a tree can ask for besides its own values.
 pub struct Env<'a> {
     pub doc: &'a Document, /// Pixels of the picture being made.
-    pub size: [usize; 2], pub frame: f32, pub fps: f32, pub layers: Vec<Layer>, /// Values of the Group Input node, by socket.
+    pub size: [usize; 2], /// The render's resolution percentage, 0..1.
+    pub percentage: f32, /// The scene camera: focal length and sensor width in metres, distance in focus.
+    pub camera: Option<[f32; 3]>, /// First and last frame, place, turn and size of the strip whose modifier runs the tree.
+    pub strip: Option<[f32; 7]>, pub frame: f32, pub fps: f32, pub layers: Vec<Layer>, /// Values of the Group Input node, by socket.
     pub inputs: Vec<Value>, /// The frame of an image, linear and premultiplied: one layer unless the file has several.
     pub image: &'a (dyn Fn(Id<Image>, &Node) -> Result<Vec<Layer>> + Sync), /// A picture denoised with albedo and normal.
     pub denoise: &'a (dyn Fn(&Value, Option<&Value>, Option<&Value>, bool) -> Result<Vec<P>> + Sync), /// Text as a mask: string, font, size, wrap width.
@@ -89,6 +92,7 @@ impl<'a> Ev<'a> {
         let s = &at.node.inputs[i]; let want = ty(&s.kind); let v = match self.linked(at.f, at.name, i)? { Some(v) => v, None => return Ok(literal(s)) }; Ok(if s.kind == "CUSTOM" { v } else { v.to(want) })
     }
     pub fn is_linked(&self, at: At<'a>, key: &str) -> bool { at.node.input_index(key).is_some_and(|i| self.frames[at.f].tree.source(at.name, i).is_some()) }
+    pub fn is_linked_at(&self, at: At<'a>, i: usize) -> bool { self.frames[at.f].tree.source(at.name, i).is_some() }
     fn linked(&mut self, f: usize, name: &str, i: usize) -> Result<Option<Value>> { let t = self.frames[f].tree; let Some(l) = t.source(name, i) else { return Ok(None) }; if !t.nodes.contains_key(&l.from_node) { return Ok(None); } self.output(f, &l.from_node, l.from_socket).map(Some) }
     /// Input by identifier or name.
     pub fn get(&mut self, at: At<'a>, key: &str) -> Result<Value> { let i = at.node.input_index(key).ok_or_else(|| XenError::invalid(format!("{} has no input '{key}'", at.node.idname)))?; self.input(at, i) }

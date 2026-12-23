@@ -1,7 +1,7 @@
 //! Nodes shared with materials: Mix, curves and Gamma here because they carry alpha, the rest through the shader compiler.
 use crate::{eval::*, image::*};
 use rayon::prelude::*;
-use xen_core::{glam::{Vec2, Vec3, Vec4}, nodes::{Link, Node, NodeTree}, value::{CurveMap, CurvePoint, PropValue}, Document, Material, Result, XenError};
+use xen_core::{glam::{Vec2, Vec3, Vec4}, nodes::{Link, Node, NodeTree}, value::{CurveMap, CurvePoint, PropValue}, Document, Material, Result};
 use xen_shade::{ramp::Curve, AttributeRef, Closures, Hit, Host, ObjectInfo, Program};
 
 /// Inputs of the node come as mesh attributes; `Hit::prim` is the pixel.
