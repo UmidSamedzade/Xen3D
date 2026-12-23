@@ -87,6 +87,11 @@ Rigging, keyframes, constraint operators, particles, cloth, fluids and rigid bod
 `is not part of Xen3D Lite`. Do not look for a way round it: do that step elsewhere, or drop it. Anything else unsupported raises
 `not supported by Xen3D: ...` with the name of what is missing.
 
+## Known differences from Blender
+- Element numbers may differ after booleans, and on UV spheres made by `bmesh.ops.create_uvsphere`. Choose elements by position, angle or name, never by a number copied from Blender.
+- Bake margins of type `ADJACENT_FACES` differ from Blender's in a few pixels outside the islands.
+- `python/tests` of the project compares about 5,300 facts for this edition with Blender 5.2.1; about 95 % agree within tolerance, the rest are listed there.
+
 ## MCP
 `XEN mcp` serves the Model Context Protocol on stdin/stdout and keeps one document open between calls, so there is no start-up at all.
 ```
