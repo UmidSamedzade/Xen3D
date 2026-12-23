@@ -1,67 +1,29 @@
-"""`bmesh.types`: elements are light references (mesh, slot); the data lies in the native core."""
-import weakref
+"""`bmesh.types`: elements are light native references (mesh, slot), with their rarer methods added here; the data lies in the native core."""
 import _xen3d as X
 from mathutils import Vector, Matrix
 from mathutils.kdtree import KDTree  # noqa: F401
 
 
+def _adds(t):
+    """The class's functions go onto the native class, which has the rest."""
+    def put(c): [setattr(t, k, v) for k, v in vars(c).items() if k not in ('__module__', '__dict__', '__weakref__', '__doc__', '__qualname__', '__firstlineno__', '__static_attributes__')]; return t
+    return put
+_Seq = X.BMElemSeq
+
+
+@_adds(X.BMElem)
 class _Elem:
-    __slots__ = ('_b', '_i', '__weakref__'); _d = 0; _hid = ''; _sel = ''; _hide = ''; _tag = ''
-    def __init__(self, b, i): self._b, self._i = b, i
-    def __eq__(self, o): return self is o or type(o) is type(self) and o._i == self._i and o._b is self._b
-    def __hash__(self): return self._hash()
-    def _hash(self): return id(self)
-    is_valid = property(lambda self: self._b._c is not None and self._i >= 0 and self._b._c.alive(self._d, self._i))
-    def _live(self):
-        c = self._b._c
-        if c is None or self._i < 0: raise ReferenceError(f'BMesh data of type {type(self).__name__} has been removed')
-        return c
-    @property
-    def index(self): v = self._live().get_attr(self._hid, self._i); return -1 if v is None else v
-    @index.setter
-    def index(self, v): self._live().set_attr(self._hid, self._i, int(v), self._d)
-    def _flag(self, n): return bool(self._live().get_attr(n, self._i))
-    def _put(self, n, v):
-        if v or self._live().get_attr(n, self._i) is not None: self._live().set_attr(n, self._i, bool(v), self._d)
-    select = property(lambda self: self._flag(self._sel), lambda self, v: self.select_set(v)); hide = property(lambda self: self._flag(self._hide), lambda self, v: self._put(self._hide, v)); tag = property(lambda self: self._flag(self._tag), lambda self, v: self._put(self._tag, v))
-    def select_set(self, v): self._put(self._sel, v)
-    def hide_set(self, v): self._put(self._hide, v)
-    def __getitem__(self, layer): return layer._get(self)
-    def __setitem__(self, layer, v): layer._set(self, v)
-    def __delitem__(self, layer): layer._del(self)
     def copy_from(self, o):
         """All layer values of another element of the same kind."""
         c = self._live()
-        for n, k in c.layers(self._d): c.set_attr(n, self._i, o._b._c.get_attr(n, o._i))
+        for n, k in c.layers(self._d): c.set_attr(n, self._i, o._live().get_attr(n, o._i))
         for n in (self._sel, self._hide): n and self._put(n, o._flag(n))
-    def __repr__(self): return f'<{type(self).__name__}({id(self):#x}), index={self.index}>' if self.is_valid else f'<{type(self).__name__} dead at {id(self):#x}>'
-    def _near(self, what, kind):
-        b = self._b; w = b._w[kind]; out = []
-        for i in self._live().near(what, self._i):
-            r = w.get(i); e = r() if r is not None else None; out.append(e if e is not None and e._i == i else b._e(kind, i))
-        return out
 
 
-class _Seq(tuple):
-    """What Blender's BMElemSeq offers over a fixed list."""
-    def index_update(self): [setattr(e, 'index', i) for i, e in enumerate(self)]
-
-
-class BMVert(_Elem):
-    __slots__ = (); _d = 0; _hid = '_xen:iv'; _sel = '.select_vert'; _hide = '.hide_vert'; _tag = '_xen:tv'
-    def _mu_get(self, k): return self._live().co(self._i)
-    def _mu_set(self, k, v): self._live().set_co(self._i, list(v))
-    @property
-    def co(self): return X.owned('Vector', self, 'co', self._live().co(self._i))
-    @co.setter
-    def co(self, v): self._live().set_co(self._i, list(v))
-    @property
-    def normal(self): return Vector(self._live().vert_normal(self._i))
-    @normal.setter
-    def normal(self, v): pass  # kept by the geometry
+@_adds(X.BMVert)
+class BMVert:
     def normal_update(self): pass
-    link_edges = property(lambda self: _Seq(self._near('ve', 1))); link_faces = property(lambda self: _Seq(self._near('vf', 2))); link_loops = property(lambda self: _Seq(self._near('vl', 3)))
-    is_wire = property(lambda self: bool(e := self.link_edges) and all(x.is_wire for x in e)); is_boundary = property(lambda self: any(e.is_boundary for e in self.link_edges))
+    is_wire = property(lambda self: len(e := self.link_edges) > 0 and all(x.is_wire for x in e)); is_boundary = property(lambda self: any(e.is_boundary for e in self.link_edges))
     @property
     def is_manifold(self):
         """One closed or open fan of faces, no loose edges."""
@@ -89,17 +51,11 @@ class BMVert(_Elem):
     def copy_from_face_interp(self, face): pass
 
 
-class BMEdge(_Elem):
-    __slots__ = (); _d = 1; _hid = '_xen:ie'; _sel = '.select_edge'; _hide = '.hide_edge'; _tag = '_xen:te'
-    verts = property(lambda self: _Seq(self._near('ev', 0))); link_faces = property(lambda self: _Seq(self._near('ef', 2))); link_loops = property(lambda self: _Seq(self._near('el', 3)))
-    seam = property(lambda self: self._flag('uv_seam'), lambda self, v: self._put('uv_seam', v)); smooth = property(lambda self: not self._flag('sharp_edge'), lambda self, v: self._put('sharp_edge', not v))
-    def _n(self): return self._live().count('el', self._i)
-    is_manifold = property(lambda self: self._n() == 2); is_boundary = property(lambda self: self._n() == 1); is_wire = property(lambda self: self._n() == 0)
+@_adds(X.BMEdge)
+class BMEdge:
     @property
     def is_contiguous(self): l = self.link_loops; return len(l) == 2 and l[0].vert != l[1].vert
     is_convex = property(lambda self: self.calc_face_angle_signed(0.0) > 0)
-    def other_vert(self, v): a, b = self.verts; return b if v == a else a if v == b else None
-    def calc_length(self): a, b = self.verts; return (a.co - b.co).length
     def calc_face_angle(self, fallback=None):
         f = self.link_faces
         if len(f) != 2:
@@ -114,21 +70,12 @@ class BMEdge(_Elem):
         a, b = l[0].face.normal, l[1].face.normal; ang = a.angle(b, 0.0); d = l[0].link_loop_next.vert.co - l[0].vert.co; return ang if a.cross(b).dot(d) >= 0 else -ang
     def calc_tangent(self, loop): d = loop.link_loop_next.vert.co - loop.vert.co; return loop.face.normal.cross(d).normalized()
     def normal_update(self): pass
-    def select_set(self, v): self._put(self._sel, v); [x._put(x._sel, v) for x in self.verts if v or not any(e.select for e in x.link_edges)]
 
 
-class BMFace(_Elem):
-    __slots__ = (); _d = 2; _hid = '_xen:if'; _sel = '.select_poly'; _hide = '.hide_poly'; _tag = '_xen:tf'
+@_adds(X.BMFace)
+class BMFace:
     uv_select = property(lambda self: self._flag('.uv_select_face'), lambda self, v: self._put('.uv_select_face', v))
     def uv_select_set(self, v): self.uv_select = v; [l.uv_select_edge_set(v) for l in self.loops]
-    verts = property(lambda self: _Seq(self._near('fv', 0))); edges = property(lambda self: _Seq(self._near('fe', 1))); loops = property(lambda self: _Seq(self._near('fl', 3)))
-    @property
-    def normal(self): return Vector(self._live().face_info(self._i)[0])
-    @normal.setter
-    def normal(self, v): pass
-    material_index = property(lambda self: self._live().get_attr('material_index', self._i) or 0, lambda self, v: self._live().set_attr('material_index', self._i, int(v), 2)); smooth = property(lambda self: not self._flag('sharp_face'), lambda self, v: self._put('sharp_face', not v))
-    def calc_area(self): return self._live().face_info(self._i)[2]
-    def calc_center_median(self): return Vector(self._live().face_info(self._i)[1])
     def calc_center_bounds(self): c = [v.co for v in self.verts]; return Vector([(min(x) + max(x)) / 2 for x in zip(*c)])
     def calc_center_median_weighted(self): e = self.edges; w = [x.calc_length() for x in e]; v = self.verts; n = len(v); return sum((v[i].co * (w[i - 1] + w[i]) for i in range(n)), Vector((0, 0, 0))) / (2 * sum(w))
     def calc_perimeter(self): return sum(e.calc_length() for e in self.edges)
@@ -137,14 +84,11 @@ class BMFace(_Elem):
     def normal_flip(self): self._live().flip(self._i)
     def copy(self, verts=True, edges=True):
         vs = [self._b.verts.new(v.co, v) for v in self.verts] if verts else self.verts; return self._b.faces.new(vs, self)
-    def select_set(self, v): self._put(self._sel, v); [x._put(x._sel, v) for x in self.edges if v or not any(f.select for f in x.link_faces)]; [x._put(x._sel, v) for x in self.verts if v or not any(e.select for e in x.link_edges)]
 
 
-class BMLoop(_Elem):
-    __slots__ = (); _d = 3; _hid = '_xen:il'; _tag = '_xen:tl'; _sel = '.select_loop'
-    def _one(self, w, k): return self._b._e(k, self._live().near(w, self._i))
-    vert = property(lambda self: self._one('lv', 0)); edge = property(lambda self: self._one('le', 1)); face = property(lambda self: self._one('lf', 2)); link_loop_next = property(lambda self: self._one('ln', 3)); link_loop_prev = property(lambda self: self._one('lp', 3)); link_loop_radial_next = property(lambda self: self._one('lr', 3))
-    link_loop_radial_prev = property(lambda self: (l := self.edge.link_loops)[l.index(self) - 1]); link_loops = property(lambda self: _Seq(l for l in self.edge.link_loops if l != self))
+@_adds(X.BMLoop)
+class BMLoop:
+    link_loop_radial_prev = property(lambda self: (l := list(self.edge.link_loops))[l.index(self) - 1]); link_loops = property(lambda self: _Seq(l for l in self.edge.link_loops if l != self))
     def calc_angle(self): c = self.vert.co; return (self.link_loop_prev.vert.co - c).angle(self.link_loop_next.vert.co - c, 0.0)
     def calc_normal(self): c = self.vert.co; n = (c - self.link_loop_prev.vert.co).cross(self.link_loop_next.vert.co - c); return n.normalized() if n.length else self.face.normal
     def calc_tangent(self): c = self.vert.co; d = (self.link_loop_prev.vert.co - c).normalized() + (self.link_loop_next.vert.co - c).normalized(); return d.normalized()
@@ -156,14 +100,7 @@ _KINDS = (BMVert, BMEdge, BMFace, BMLoop)
 
 
 # ---- layers ----
-class BMLoopUV:
-    __slots__ = ('_e', '_n')
-    def __init__(self, e, n): self._e, self._n = e, n
-    def _mu_get(self, k): return self._e._live().get_attr(self._n, self._e._i)
-    def _mu_set(self, k, v): self._e._live().set_attr(self._n, self._e._i, list(v))
-    uv = property(lambda self: X.owned('Vector', self, 'uv', self._mu_get('')), lambda self, v: self._mu_set('', v))
-    pin_uv = property(lambda self: bool(self._e._live().get_attr('.pn.' + self._n, self._e._i)), lambda self, v: self._e._live().set_attr('.pn.' + self._n, self._e._i, bool(v), 3))
-    select = select_edge = property(lambda self: self._e.face.select, lambda self, v: None)
+BMLoopUV = X.BMLoopUV
 
 
 class BMDeformVert:
@@ -269,17 +206,17 @@ class _ElemSeq:
         return self._b._c
     def __len__(self): return self._core().len(self._d)
     def __bool__(self): return len(self) > 0
-    def __iter__(self): b, d = self._b, self._d; return iter([b._e(d, i) for i in self._core().ids(d)])
+    def __iter__(self): return iter(self._b._all(self._d))
     def __getitem__(self, k):
-        if isinstance(k, slice): return [self._b._e(self._d, i) for i in self._core().ids(self._d)[k]]
+        if isinstance(k, slice): return self._b._all(self._d)[k]
         if not self._table: raise IndexError('BMElemSeq[index]: outdated internal index table, run ensure_lookup_table() first')
         i = self._ids(); n = len(i)
         if not -n <= k < n: raise IndexError(f'BMElemSeq[index]: index {k} out of range')
         return self._b._e(self._d, i[k])
     def _ids(self):
-        if self._table is True: self._table = self._core().ids(self._d)
+        if self._table is True: self._table = self._core().all(self._d)
         return self._table
-    def __contains__(self, e): return isinstance(e, _KINDS[self._d]) and e._b is self._b and e.is_valid
+    def __contains__(self, e): return type(e) is _KINDS[self._d] and e._b is self._b and e.is_valid
     def ensure_lookup_table(self): self._table = True
     def index_update(self): self._core().number(self._d)
     def sort(self, key=None, reverse=False): raise X.Error('not supported by Xen3D: sorting BMesh elements')
@@ -314,33 +251,16 @@ class BMLoopSeq:
     def __len__(self): return self._b._c.len(3)
 
 
-class BMesh:
+class BMesh(X.BMeshBase):
     """Made by `bmesh.new()` or `bmesh.from_edit_mesh()`."""
     def __init__(self, mesh=None, use_operators=True):
-        self._c = X.BMeshCore(mesh); self._w = ({}, {}, {}, {}); self._groups = bool(mesh is not None and X.group_names(mesh)); self._me = None; self.select_history = SelHistory(); self.select_mode = {'VERT'}
+        self._c = X.BMeshCore(mesh); self._groups = bool(mesh is not None and X.group_names(mesh)); self._me = None; self.select_history = SelHistory(); self.select_mode = {'VERT'}
         self.verts, self.edges, self.faces, self.loops = BMVertSeq(self), BMEdgeSeq(self), BMFaceSeq(self), BMLoopSeq(self)
-    def _e(self, d, i):
-        """The one wrapper of a slot while anyone holds it, so `is` and dict keys work."""
-        w = self._w[d]; r = w.get(i); e = r() if r is not None else None
-        if e is None or e._i != i: e = _KINDS[d](self, i); w[i] = weakref.ref(e)
-        return e
     def _stale(self): self.verts._table = self.edges._table = self.faces._table = False
     def _moved(self, maps):
-        """Wrappers follow their elements to new slots; those of removed elements die."""
+        """Elements follow to their new slots; removed ones die."""
         if maps is None: return
-        for d in range(3):
-            t = maps[d]; new = {}
-            for i, r in self._w[d].items():
-                e = r()
-                if e is None or e._i < 0: continue
-                j = t[i] if i < len(t) else 0xffffffff
-                if j == 0xffffffff: e._i = -1
-                else: e._i = j; new[j] = r
-            self._w[d].clear(); self._w[d].update(new)
-        for r in self._w[3].values():
-            e = r()
-            if e is not None: e._i = -1
-        self._w[3].clear(); self._stale()
+        self._follow(maps); self._stale()
     is_valid = property(lambda self: self._c is not None); is_wrapped = property(lambda self: self._me is not None)
     def _mesh(self): m, t = self._c.finish(); self._moved(t); return m
     def from_mesh(self, mesh, face_normals=True, vertex_normals=True, use_shape_key=False, shape_key_index=0):
@@ -353,8 +273,8 @@ class BMesh:
         for i, n in enumerate(names):
             if i >= len(X.group_names(mesh)): X.group_new(mesh, n)
             elif X.group_names(mesh)[i] != n: X.group_rename(mesh, i, n)
-    def free(self): self._c = None
-    def clear(self): self._c = X.BMeshCore(); [[setattr(e, '_i', -1) for r in w.values() if (e := r()) is not None] for w in self._w]; [w.clear() for w in self._w]; self._stale()
+    def free(self): self._c = None; self.select_history.clear()
+    def clear(self): self._c = X.BMeshCore(); self._follow(([], [], [])); self._stale()
     def copy(self): b = BMesh(); b._c = self._c.clone_core(); b._groups = self._groups; return b
     def normal_update(self): pass
     def transform(self, matrix, filter=None): self._c.transform(matrix, None if not filter else [v._i for v in self.verts if all(getattr(v, {'SELECT': 'select', 'HIDE': 'hide', 'TAG': 'tag'}[f]) for f in filter)])
