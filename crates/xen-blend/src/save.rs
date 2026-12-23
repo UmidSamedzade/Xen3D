@@ -276,6 +276,7 @@ impl<'a> Writer<'a> {
     fn curve(&self, id: usize, i: Id<Curve>) -> Arena<'a> {
         let c: &'a Curve = self.d.curves.get(i).expect("listed"); let what = format!("curve '{}'", c.name); let font = c.kind == "FONT"; if c.kind == "HAIR" { return self.hair(id, i, c, &what); }
         let (mut w, a) = self.start(id, if font { "CUF" } else { "CU" }); self.head(&mut w, a, id, "CU");
+        w.int(a, "type", LAYOUT.object_type(match c.kind.as_str() { "FONT" => "FONT", "SURFACE" => "SURFACE", _ => "CURVE" }));
         self.bag(&mut w, a, &c.props.schema, &c.props, &[], &["fill_mode", "text_boxes", "bevel_object", "body", "font", "font_bold", "font_italic", "font_bold_italic", "bevel_profile"], &what); w.ptr(a, "bevobj", self.opt(c.bevel_object, DataRef::Object)); let flat = c.props.str("dimensions") != "3D"; let fill = if flat { "parts/Fill2D" } else { "parts/Fill3D" };
         let f = c.props.str("fill_mode"); if map::value_of(fill, "fill_mode", f).is_some() { map::write_one(&mut w, a, fill, "fill_mode", f); }
         self.materials(&mut w, a, &c.materials); if c.props.str("bevel_mode") == "PROFILE" { let b = w.template("CurveProfile"); w.link(a, "bevel_profile", b); if let Some(PropValue::Curves(p)) = c.props.values.get("bevel_profile") { self.profile(&mut w, b, p); } }
@@ -429,6 +430,8 @@ impl<'a> Writer<'a> {
         let a = w.template("SC"); let root = w.get_ptr(a, "master_collection"); let r = ((root - w.base) / 16 - 1) as usize; if r != 1 { swap(&mut w, 1, r); } self.head(&mut w, a, id, "SC"); w.str(a, "id.name", &format!("SC{}", self.names[id]));
         let m = w.follow(a, "master_collection").expect("in the template"); w.str(m, "id.name", "GRScene Collection"); w.int(m, "id.flag", EMBEDDED); w.ptr(m, "owner_id", w.address(0)); if let Some(c) = d.collections.get(s.root) { self.collection_parts(&mut w, m, c, "the scene's collection"); }
         w.ptr(a, "camera", self.opt(s.camera, DataRef::Object)); w.ptr(a, "world", self.opt(s.world, DataRef::World)); w.ptr(a, "compositing_node_group", self.opt(s.compositor, DataRef::NodeGroup));
+        // Time remapping works by the quotient, which Blender keeps beside its parts.
+        let r = s.get("RenderSettings"); w.f32s(a, "r.framelen", &[r.f32("frame_map_old").max(1.0) / r.f32("frame_map_new").max(1.0)]);
         w.int(a, "r.cfra", s.frame.floor() as i64); w.f32s(a, "r.subframe", &[s.frame - s.frame.floor()]);
         for (k, b) in s.settings.iter().filter(|x| !matches!(x.0.as_str(), "ViewLayer" | "CyclesRenderLayerSettings" | "ViewLayerEEVEE")) {
             if k == "CyclesRenderSettings" {
