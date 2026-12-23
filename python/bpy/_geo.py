@@ -291,7 +291,7 @@ class NodesModifier:
     def node_group(self, g):
         if g is not None: D._need(g, 'GeometryNodeTree', 'bpy_struct: item.attr = val: NodesModifier.node_group')
         self._set('node_group', g)
-    properties = property(_Interface); node_warnings = ()
+    properties = property(_Interface); node_warnings = property(lambda self: _warnings(self))
     def _sock(self, k): g = self.node_group; return next((s for s in _Side(self, 'INPUT')._socks() if s.identifier == k), None) if g else None
     def __getitem__(self, k):
         v = self._get(k)
@@ -413,3 +413,76 @@ def _matrices(m, n):
     return np.stack(c, 2).tobytes()
 _data = D.Attribute.data.fget
 D.Attribute.data = property(lambda self: _Data(lambda: _matrices(self._m, self._n), 'FLOAT4X4') if self.data_type == 'FLOAT4X4' else _data(self))
+
+
+# ---- warnings and copies ----
+class _Warning:
+    def __init__(self, t, m): self.type, self.message = t, m
+    def __repr__(self): return f'<GeometryNodesModifierWarning {self.type}: {self.message}>'
+def _warnings(m):
+    """What the nodes said in the last evaluation, as (type, message)."""
+    o = m.id_data; r = []
+    for t in X.modifier_notes(S.doc, o._h, False):
+        if (at := f"modifier '{m.name}': ") not in t and t.count("modifier '"): continue
+        t = t.split(at, 1)[-1]; k = re.match(r"node '.*?': (ERROR|WARNING|INFO): (.*)", t, re.S); r.append(_Warning(k[1], k[2]) if k else _Warning('WARNING', t))
+    return r
+
+class _Shown:
+    """A part of what nodes made, seen as an object: the instancer's name and settings, but its own data, type and place."""
+    def __init__(self, o, kind, data, m): self._o, self.type, self.data, self.matrix_world = o, kind, data, m
+    def __getattr__(self, n): return getattr(self._o, n)
+    original = property(lambda self: self._o.original); is_evaluated = True
+    def evaluated_get(self, depsgraph): return self
+    def to_mesh(self, preserve_all_data_layers=False, depsgraph=None):
+        if self.type != 'MESH': raise RuntimeError(f'Error: Object does not have geometry data')
+        return self.data
+    def to_mesh_clear(self): pass
+    @property
+    def material_slots(self):
+        l = [type('MaterialSlot', (), {'material': m, 'name': m.name if m else '', 'link': 'DATA', 'slot_index': i})() for i, m in enumerate(self.data.materials)]; return _Named(l)
+    def __repr__(self): return f'<{self.type} of nodes on {self._o.name!r}>'
+class DepsgraphInstance:
+    """One thing as drawn: an object itself, or a copy that a collection or nodes put somewhere."""
+    show_self = True; show_particles = False; particle_system = None; orco = Vector(); uv = Vector((0, 0))
+    def __init__(self, o, m, parent=None, ids=()):
+        self.object, self.matrix_world, self.parent, self.is_instance = o, m, parent, parent is not None; self.instance_object = o if parent is not None else None; self.persistent_id = (tuple(ids) + (2147483647,) * 8)[:8] if parent is not None else (0,) * 8
+    @property
+    def random_id(self):
+        if not self.is_instance: return 0
+        h = 0
+        for i in self.persistent_id: h = (h * 1000003 ^ i * 2654435761 & 0xffffffff) & 0xffffffff
+        h ^= h >> 15; return h * 2246822519 & 0xffffffff
+class Instances:
+    """Everything the depsgraph shows, worked out while it is walked."""
+    def __init__(self, dg): self._dg = dg; self._n = None
+    def __iter__(self):
+        import numpy as np
+        d = self._dg._eval_doc(); r = self._dg._r
+        def geometry(o, g, m, top, ids, own):
+            if not own and g.mesh is not None and (len(g.mesh.vertices) or not (g.curves or g.pointcloud)): yield DepsgraphInstance(_Shown(o, 'MESH', g.mesh, m), m, top, (0, *ids))
+            for kind, p in (('CURVE' if own else 'CURVES', g.curves), ('POINTCLOUD', g.pointcloud), ('VOLUME', g.volume)):
+                if p is not None and not (own and o.type in ('CURVES', 'POINTCLOUD', 'VOLUME') and o.type == kind.replace('CURVE', 'CURVES')): yield DepsgraphInstance(_Shown(o, kind, p, m), m, top, (0, *ids))
+            a, b = g._g.copies(); a = np.frombuffer(a, 'f4').reshape(-1, 4, 4); b = np.frombuffer(b, 'u4')
+            if not len(b): return
+            refs = g.instance_references(); w = np.array(m) @ a.astype('f8')
+            for i, k in enumerate(b): yield from shown(o, refs[k], Matrix(w[i].tolist()), top, (i, *ids))
+        def shown(o, x, m, top, ids):
+            if isinstance(x, GeometrySet): yield from geometry(o, x, m, top, ids, False)
+            elif x is None: return
+            elif hasattr(x, 'instance_offset'):
+                m = m @ Matrix.Translation(-Vector(x.instance_offset))
+                for i, k in enumerate(x.all_objects):
+                    if not (k.hide_render if r else k.hide_viewport): e = wrap(d, k._h); yield from shown(o, e, m @ k.matrix_world, top, (i, *ids))
+            else:
+                e = wrap(d, x._h)
+                if e.type != 'EMPTY': yield DepsgraphInstance(e, m, top, ids)
+                yield from copies(e, m, top, ids)
+        def copies(o, m, top, ids):
+            if len(ids) > 32: return
+            if any(k.type == 'NODES' for k in o.modifiers): yield from geometry(o, GeometrySet(X.evaluate_geometry(S.doc, o._h, r), d), m, top, ids, True)
+            if o.instance_type == 'COLLECTION' and o.instance_collection: yield from shown(o, o.instance_collection, m, top, ids)
+        for o in self._dg.objects: m = o.matrix_world.copy(); yield DepsgraphInstance(o, m); yield from copies(o, m, o, ())
+    def __len__(self):
+        if self._n is None: self._n = sum(1 for _ in self)
+        return self._n
+    def __getitem__(self, i): l = list(self); return l[i]

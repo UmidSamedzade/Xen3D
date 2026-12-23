@@ -17,7 +17,10 @@ fn node<'a>(d: &'a Document, id: Option<DataRef>, n: &str) -> PyResult<&'a Node>
 #[pyfunction] fn node_lists(idname: &str) -> Vec<&'static str> { geonodes::lists(idname).to_vec() }
 #[pyfunction] fn node_refresh(t: &Bound<'_, Struct>, name: &str) -> PyResult<()> { write(t, |d, id, _| { tree_m(d, id)?.refresh(name); Ok(()) }) }
 /// One character a socket, inputs and outputs: '1' where it is in use with these settings.
-#[pyfunction] fn node_enabled(t: &Bound<'_, Struct>, name: &str) -> PyResult<(String, String)> { let s = t.get(); let st = s.doc.bind(t.py()).get().read(); let n = node(&st.doc, s.id, name)?; let (i, o) = geonodes::disabled(n); let f = |s: &[nodes::Socket], off: &[String]| s.iter().map(|s| if off.contains(&s.identifier) { '0' } else { '1' }).collect(); Ok((f(&n.inputs, i), f(&n.outputs, o))) }
+#[pyfunction] fn node_enabled(t: &Bound<'_, Struct>, name: &str) -> PyResult<(String, String)> { let s = t.get(); let st = s.doc.bind(t.py()).get().read(); let n = node(&st.doc, s.id, name)?; let (i, o) = geonodes::disabled(n); let f = |s: &[nodes::Socket], off: &[String]| s.iter().map(|s| if off.contains(&s.identifier) { '0' } else { '1' }).collect(); let mut outs = f(&n.outputs, o);
+    // The element of a zone is there for every domain but corners, which its other end knows.
+    if n.idname == "GeometryNodeForeachGeometryElementInput" && let Some(p) = n.props.values.get("paired_output").and_then(|p| p.as_str()) && let Some(p) = tree_ref(&st.doc, s.id).and_then(|t| t.nodes.get(p)) { outs = n.outputs.iter().map(|s| if s.identifier == "Element" && p.props.str("domain") == "CORNER" { '0' } else { '1' }).collect(); }
+    Ok((f(&n.inputs, i), outs)) }
 #[pyfunction] fn socket_multi(idname: &str, identifier: &str) -> bool { geonodes::is_multi(idname, identifier) }
 /// The choices of a menu socket, also where the user's Menu Switch behind it decides.
 #[pyfunction] fn socket_menu(t: &Bound<'_, Struct>, name: &str, identifier: &str) -> PyResult<Vec<String>> {
@@ -73,6 +76,8 @@ impl GeoSet {
     }
     /// What the copies are of: a handle of an object or collection, or a geometry.
     fn refs(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> { self.g.inst.iter().flat_map(|i| &i.refs).map(|r| Ok(match r { Ref::Object(o) => handle(DataRef::Object(*o)).into_pyobject(py)?.into_any().unbind(), Ref::Collection(c) => handle(DataRef::Collection(*c)).into_pyobject(py)?.into_any().unbind(), Ref::Geo(g) => Py::new(py, GeoSet { g: g.clone() })?.into_any() })).collect() }
+    /// Of every copy its matrix by rows, and which reference it shows.
+    fn copies<'p>(&self, py: Python<'p>) -> (Bound<'p, PyBytes>, Bound<'p, PyBytes>) { let i = self.g.inst.as_deref(); let m: Vec<f32> = i.map(|i| i.mats.iter().flat_map(|m| m.transpose().to_cols_array()).collect()).unwrap_or_default(); (PyBytes::new(py, bytes(&m)), PyBytes::new(py, bytemuck::cast_slice(i.map_or(&[][..], |i| &i.of)))) }
     fn materials(&self, part: &str) -> Vec<Option<i64>> { let g = &self.g; match part { "points" => g.points.as_ref().map(|p| &p.materials), "curves" => g.curves.as_ref().map(|p| &p.materials), _ => g.mesh.as_ref().map(|p| &p.materials) }.into_iter().flatten().map(|m| m.map(|m| handle(DataRef::Material(m)))).collect() }
     /// Volume grids: name, size, channels, background, matrix by rows.
     #[allow(clippy::type_complexity)]
@@ -88,8 +93,11 @@ fn bytes(v: &[f32]) -> &[u8] { bytemuck::cast_slice(v) }
 fn evaluate_geometry(d: &Bound<'_, Doc>, h: i64, render: bool) -> PyResult<GeoSet> {
     let id = object_id(h)?; let doc = d.get().read().doc.clone(); let (g, r) = d.py().detach(move || xen_eval::geo::evaluate_geometry(&doc, id, &xen_eval::EvalOptions { frame: doc.scene.frame, render })).map_err(err)?; warn(d.py(), &r.problems)?; Ok(GeoSet { g: Arc::new(g) })
 }
+/// What the modifiers of an object had to say.
+#[pyfunction]
+fn modifier_notes(d: &Bound<'_, Doc>, h: i64, render: bool) -> PyResult<Vec<String>> { let id = object_id(h)?; let doc = d.get().read().doc.clone(); let (_, r) = d.py().detach(move || xen_eval::geo::evaluate_geometry(&doc, id, &xen_eval::EvalOptions { frame: doc.scene.frame, render })).map_err(err)?; Ok(r.problems) }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } }
-    f!(node_items node_items_set node_lists node_refresh node_enabled socket_multi socket_menu interface_menu interface_more interface_order evaluate_geometry); m.add_class::<GeoSet>()
+    f!(node_items node_items_set node_lists node_refresh node_enabled socket_multi socket_menu interface_menu interface_more interface_order evaluate_geometry modifier_notes); m.add_class::<GeoSet>()
 }

@@ -4,7 +4,7 @@ use xen_core::*;
 pub mod attrs;
 mod curve;
 mod curve_ops;
-//M mod files;
+mod files;
 mod func;
 pub mod inputs;
 mod inst;
@@ -24,8 +24,7 @@ pub fn exec(n: &mut N) -> Result<()> {
     let id = n.node.idname.as_str(); if n.node.mute && !matches!(id, "NodeGroupInput" | "NodeReroute") { return muted(n); }
     if flow(n, id)? || func::run(n, id)? || inputs::run(n, id)? || text::run(n, id)? || tex::run(n, id)? { return Ok(()); }
     // From here on lists and grids are values of their own.
-    //M if attrs::run(n, id)? || prims::run(n, id)? || topo::run(n, id)? || sample::run(n, id)? || mesh::run(n, id)? || mesh_ops::run(n, id)? || inst::run(n, id)? || curve::run(n, id)? || curve_ops::run(n, id)? || points::run(n, id)? || volume::run(n, id)? || lists::run(n, id)? || zones::run(n, id)? || files::run(n, id)? { return Ok(()); }
-    if attrs::run(n, id)? || prims::run(n, id)? || topo::run(n, id)? || sample::run(n, id)? || mesh::run(n, id)? || mesh_ops::run(n, id)? || inst::run(n, id)? || curve::run(n, id)? || curve_ops::run(n, id)? || points::run(n, id)? || volume::run(n, id)? || lists::run(n, id)? || zones::run(n, id)? { return Ok(()); }
+    if attrs::run(n, id)? || prims::run(n, id)? || topo::run(n, id)? || sample::run(n, id)? || mesh::run(n, id)? || mesh_ops::run(n, id)? || inst::run(n, id)? || curve::run(n, id)? || curve_ops::run(n, id)? || points::run(n, id)? || volume::run(n, id)? || lists::run(n, id)? || zones::run(n, id)? || files::run(n, id)? { return Ok(()); }
     Err(XenError::unsupported(format!("the node type {id}")))
 }
 

@@ -27,6 +27,7 @@ def compare(p, q, at=''):
         if not isinstance(x, dict):
             if x != y: o.append(f'{at}{k}: {x} here {y}')
             continue
+        if 'attributes' not in x: o += compare(x, y, f'{at}{k}: '); continue  # several results in one case
         for s in x:
             if s == 'attributes': continue
             if s == 'references':

@@ -196,13 +196,10 @@ class Depsgraph:
     @property
     def objects(self): d = self._eval_doc(); return [o for h in d.scene_objects() if (o := wrap(d, h)) and h not in S.hidden and not (o.hide_render if self._r else o.hide_viewport)]
     ids = property(lambda self: self.objects); updates = property(lambda self: [])
-    object_instances = property(lambda self: [Instance(o) for o in self.objects])
+    object_instances = property(lambda self: __import__('bpy')._geo.Instances(self))
     def id_eval_get(self, id): return id.evaluated_get(self)
     def id_type_updated(self, t): return True
     def debug_tag_update(self): pass
-class Instance:
-    is_instance = False; show_self = True; show_particles = False; parent = instance_object = particle_system = None; persistent_id = (0,) * 8; random_id = 0
-    def __init__(self, o): self.object = o; self.matrix_world = o.matrix_world.copy()
 def depsgraph(render=False): return Depsgraph(bool(render))
 
 
