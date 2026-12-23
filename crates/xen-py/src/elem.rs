@@ -1,5 +1,6 @@
 //! Vertices, edges, faces and loops of a BMesh as Python holds them: light references (mesh, slot), one object to a slot for as long as anyone
 //! has it, so that `is` and dict keys work. What scripts do in loops over a mesh is here; the rest is added in python/bmesh/types.py.
+#![allow(non_snake_case)] // `_c` and `_i` are what Python calls them
 use crate::{bm::{BMeshCore, Core, numbers}, mu::{self, Nums, Owner, Vector, lock}};
 use pyo3::{exceptions::*, ffi, prelude::*, types::*};
 use std::sync::{Arc, Mutex, atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed}};

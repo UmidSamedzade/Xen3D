@@ -157,7 +157,7 @@ impl BMeshCore {
     fn shapes(&self) -> Vec<String> { core!(self).m.shape_keys.as_ref().map(|k| k.keys.iter().map(|k| k.name.clone()).collect()).unwrap_or_default() }
     #[pyo3(signature = (name, v, set=None))] fn shape_co(&self, name: &str, v: u32, set: Option<[f32; 3]>) -> PyResult<[f32; 3]> { let mut c = core_mut!(self); let i = c.ok(0, v)?; let k = c.m.shape_keys.as_mut().and_then(|k| k.keys.iter_mut().find(|k| k.name == name)).ok_or_else(|| PyKeyError::new_err("no such shape key"))?; if let Some(s) = set { k.positions[i] = s.into(); } Ok(k.positions[i].to_array()) }
     fn transform(&self, m: &Bound<'_, PyAny>, only: Option<&Bound<'_, PyAny>>) -> PyResult<()> { let x = mat4(m)?; let only = only.map(numbers).transpose()?; let mut c = core_mut!(self); match only { None => c.m.positions.iter_mut().for_each(|p| *p = x.transform_point3(*p)), Some(v) => for i in v { let i = c.ok(0, i)?; c.m.positions[i] = x.transform_point3(c.m.positions[i]); } } Ok(()) }
-    fn volume(&self) -> (f64, Maps) { let mut c = core!(self); let t = c.compact(); (c.m.volume(), maps(t)) }
+    fn volume(&self) -> (f64, Maps) { let mut c = core!(self); let t = c.compact(); (xen_core::tessellate::volume_from_origin(&c.m), maps(t)) }
     /// Triangles as loop triples, over live faces.
     fn tris<'p>(&self, py: Python<'p>) -> (Bound<'p, PyAny>, Maps) { let mut c = core!(self); let t = c.compact(); (c.m.loop_tris().iter().flat_map(|t| t.corners).collect::<Vec<u32>>().into_pyarray(py).into_any(), maps(t)) }
     /// Bevels the given edges (or vertices); options are the BEVEL modifier's properties. Returns the slot tables and the new faces.
