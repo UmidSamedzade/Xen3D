@@ -43,12 +43,15 @@ def _main():
     import os
     # A Python that ignores the environment, as the packaged one does, is told here where scripts keep their modules.
     more = [here] + ([p for p in os.environ.get('PYTHONPATH', '').split(os.pathsep) if p] if sys.flags.ignore_environment else [])
-    old = {os.path.normcase(os.path.abspath(p)) for p in sys.path[1:]}
-    sys.path[:1] = [p for i, p in enumerate(more) if os.path.normcase(os.path.abspath(p)) not in old and p not in more[:i]]
-    if sys.argv[1:2] == ['-c']: exec(compile(sys.argv[2], '<xen>', 'exec'), {'__name__': '__main__'}); return 0
-    if sys.argv[1:2] == ['-file']:
-        with open(sys.argv[2], 'rb') as f: code = compile(f.read(), sys.argv[2], 'exec')
-        exec(code, {'__name__': '__main__', '__file__': sys.argv[2]}); return 0
+    norm = lambda p: os.path.normcase(os.path.abspath(p))
+    if sys.path and norm(sys.path[0]) == norm(here): del sys.path[0]  # Python puts the script's folder first, unless it is the packaged one
+    old = {norm(p) for p in sys.path}; sys.path[:0] = [p for i, p in enumerate(more) if norm(p) not in old and p not in more[:i]]
+    kind = sys.argv[1] if sys.argv[1:] else ''
+    if kind in ('-c', '-file') and len(sys.argv) > 2:  # sys.argv is then as Python itself sets it
+        text = sys.argv[2]; name = '<string>' if kind == '-c' else text; sys.argv[:3] = ['-c' if kind == '-c' else text]
+        if kind == '-file':
+            with open(name, 'rb') as f: text = f.read()
+        exec(compile(text, name, 'exec'), {'__name__': '__main__', '__file__': name} if kind == '-file' else {'__name__': '__main__'}); return 0
     from xen3d import runner
     return runner.main(sys.argv[1:])
 
