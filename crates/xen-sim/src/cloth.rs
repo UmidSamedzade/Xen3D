@@ -37,9 +37,9 @@ impl Cloth {
                 // The neighbours of both ends in each face.
                 let (a1, b1) = (turn(fa, ca, la - 1), turn(fa, ca, 2)); let (p, q) = (turn(fb, cb, lb - 1), turn(fb, cb, 2)); let (a2, b2) = if same { (p, q) } else { (q, p) };
                 if linear { for (x, y) in [(a1, a2), (b1, b2)] { if x != y && done.insert((x.min(y), x.max(y))) { let k = within("bending_stiffness", "bending_stiffness_max", &gb, &[x, y]) / mean; f.springs.push(Spring { a: x, b: y, rest: len(x, y), pull: k, push: k, damp: s.f32("bending_damping"), most: any }); } } continue; }
-                // Corners across from each other, so that the pair looks the same from either side.
-                let (c, d) = (b1, a2); if c == d || c == a || d == b { continue; } let mean_area = 0.5 * (area[fa as usize] + area[fb as usize]); let v = [a, b, c, d]; let Some((rest, _)) = fold(v.map(|v| shape[v as usize])) else { continue };
-                f.hinges.push(Hinge { v, rest, stiff: 0.05 * within("bending_stiffness", "bending_stiffness_max", &gb, &v) * mean_area, damp: 0.05 * s.f32("bending_damping") * mean_area });
+                // Both ends' corners, each for half: with quads one pair alone would let the strip twist.
+                let mean_area = 0.5 * (area[fa as usize] + area[fb as usize]); let mut pairs = vec![(a1, a2), (b1, b2)]; pairs.retain(|(c, d)| c != d); pairs.dedup(); let part = 0.05 * mean_area / pairs.len().max(1) as f32;
+                for (c, d) in pairs { let v = [a, b, c, d]; let Some((rest, _)) = fold(v.map(|v| shape[v as usize])) else { continue }; f.hinges.push(Hinge { v, rest, stiff: part * within("bending_stiffness", "bending_stiffness_max", &gb, &v), damp: part * s.f32("bending_damping") }); }
             }
         }
         if s.bool("use_internal_springs") { inner(mesh, &shape, s, named("vertex_group_intern"), mean, &mut f)?; }

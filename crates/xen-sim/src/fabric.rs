@@ -88,17 +88,20 @@ impl Fabric {
             if fixed[i] { return; } let mut d = sym(own(i), 0.0, Vec3::ZERO); for &(_, k) in &link[links[i] as usize..links[i + 1] as usize] { add(&mut d, &sp[k as usize].1); } for &(k, c) in &hlink[hlinks[i] as usize..hlinks[i + 1] as usize] { let q = &hi[k as usize]; add(&mut d, &sym(0.0, q.2, q.0[c as usize])); } *m = invert(&d);
         });
         let held = &self.net.held; let free = |i: usize, v: Vec3| if fixed[i] { Vec3::ZERO } else { v - held[i] * held[i].dot(v) };
-        let mut turn = vec![0f32; hi.len()]; let mut apply = |x: &[Vec3], y: &mut [Vec3]| {
-            turn.par_iter_mut().enumerate().with_min_len(512).for_each(|(k, t)| { let (g, _, s) = &hi[k]; let v = &self.hinges[k].v; *t = s * (0..4).map(|c| g[c].dot(x[v[c] as usize])).sum::<f32>(); });
-            let turn = &turn; each(y, |i, y| { if fixed[i] { *y = Vec3::ZERO; return; } let xi = x[i]; let mut s = xi * own(i); for &(o, k) in &link[links[i] as usize..links[i + 1] as usize] { s += mul(&sp[k as usize].1, xi - x[o as usize]); } for &(k, c) in &hlink[hlinks[i] as usize..hlinks[i + 1] as usize] { s += hi[k as usize].0[c as usize] * turn[k as usize]; } *y = free(i, s); });
+        let mut turn = vec![0f32; hi.len()]; let hinges = &self.hinges;
+        // y = matrix * x, and x . y with it: few and large parallel pieces, since every one costs a wait.
+        let mut apply = |x: &[Vec3], y: &mut [Vec3]| -> f64 {
+            turn.par_chunks_mut(CHUNK * 2).enumerate().for_each(|(c, t)| for (k, t) in t.iter_mut().enumerate() { let k = k + c * CHUNK * 2; let (g, _, s) = &hi[k]; let v = &hinges[k].v; *t = s * (0..4).map(|c| g[c].dot(x[v[c] as usize])).sum::<f32>(); });
+            let turn = &turn; let s: Vec<f64> = y.par_chunks_mut(CHUNK).enumerate().map(|(c, o)| { let mut sum = 0.0; for (k, y) in o.iter_mut().enumerate() { let i = c * CHUNK + k; if fixed[i] { *y = Vec3::ZERO; continue; } let xi = x[i]; let mut s = xi * own(i); for &(o, k) in &link[links[i] as usize..links[i + 1] as usize] { s += mul(&sp[k as usize].1, xi - x[o as usize]); } for &(k, c) in &hlink[hlinks[i] as usize..hlinks[i + 1] as usize] { s += hi[k as usize].0[c as usize] * turn[k as usize]; } *y = free(i, s); sum += y.dot(xi) as f64; } sum }).collect(); s.iter().sum()
         };
         // Conjugate gradients from the last step's answer. What must move so (fixed points) is put in first.
         let mut dv = std::mem::take(&mut self.net.last); each(&mut dv, |i, d| *d = if fixed[i] { (target[i] - pos[i]) / h - vel[i] } else { free(i, *d) });
         let mut ax = vec![Vec3::ZERO; n]; apply(&dv, &mut ax); let mut r = rhs.clone(); each(&mut r, |i, r| *r = if fixed[i] { Vec3::ZERO } else { free(i, *r) - ax[i] });
-        let mut z = vec![Vec3::ZERO; n]; each(&mut z, |i, z| *z = free(i, mul(&inv[i], r[i]))); let mut p = z.clone(); let mut rz = dot(&r, &z); each(&mut ax, |i, a| *a = free(i, mul(&inv[i], free(i, rhs[i])))); let full = dot(&rhs, &ax).abs().max(1e-30); let stop = full * 1e-7;
+        let mut z = vec![Vec3::ZERO; n]; each(&mut z, |i, z| *z = free(i, mul(&inv[i], r[i]))); let mut p = z.clone(); let mut rz = dot(&r, &z); each(&mut ax, |i, a| *a = free(i, mul(&inv[i], free(i, rhs[i])))); let stop = dot(&rhs, &ax).abs().max(1e-30) * 1e-6;
         for _ in 0..400 {
-            if rz.is_nan() || rz <= stop { break; } apply(&p, &mut ax); let pa = dot(&p, &ax); if pa.is_nan() || pa <= 0.0 { break; } let a = (rz / pa) as f32;
-            each(&mut dv, |i, d| if !fixed[i] { *d += p[i] * a; }); each(&mut r, |i, r| *r -= ax[i] * a); each(&mut z, |i, z| *z = free(i, mul(&inv[i], r[i]))); let next = dot(&r, &z); let b = (next / rz) as f32; rz = next; each(&mut p, |i, p| *p = z[i] + *p * b);
+            if rz.is_nan() || rz <= stop { break; } let pa = apply(&p, &mut ax); if pa.is_nan() || pa <= 0.0 { break; } let a = (rz / pa) as f32;
+            let next: Vec<f64> = dv.par_chunks_mut(CHUNK).zip(r.par_chunks_mut(CHUNK)).zip(z.par_chunks_mut(CHUNK)).enumerate().map(|(c, ((dv, r), z))| { let mut s = 0.0; for k in 0..dv.len() { let i = c * CHUNK + k; if fixed[i] { continue; } dv[k] += p[i] * a; r[k] -= ax[i] * a; z[k] = free(i, mul(&inv[i], r[k])); s += r[k].dot(z[k]) as f64; } s }).collect();
+            let next: f64 = next.iter().sum(); let b = (next / rz) as f32; rz = next; each(&mut p, |i, p| *p = z[i] + *p * b);
         }
         // What presses a held point against its surface; without pressure it is let go.
         let press: Vec<f32> = if self.net.held.iter().any(|h| *h != Vec3::ZERO) { let keep = std::mem::replace(&mut self.net.held, vec![Vec3::ZERO; n]); let mut ax = vec![Vec3::ZERO; n]; let hi = &hi; let turn: Vec<f32> = hi.iter().zip(&self.hinges).map(|((g, _, s), q)| s * (0..4).map(|c| g[c].dot(dv[q.v[c] as usize])).sum::<f32>()).collect();

@@ -105,14 +105,22 @@ impl Contacts {
         let share = |i: u32| (at[i as usize + 1] - at[i as usize]) as f32 * inv[i as usize]; let mut push = vec![(0f32, Vec3::ZERO); pairs.len()]; let base = v.to_vec();
         // A point's own weight is dealt out among its contacts; each then sees a lighter point, and the sum stays right.
         let den: Vec<f32> = pairs.par_iter().with_min_len(CHUNK).map(|p| (0..4).map(|k| p.w[k] * p.w[k] * share(p.v[k])).sum()).collect(); let touched: Vec<u32> = (0..n as u32).filter(|i| at[*i as usize + 1] > at[*i as usize]).collect();
-        for _ in 0..rule.rounds {
-            let now = &*v; push.par_iter_mut().zip(&pairs).zip(&den).with_min_len(CHUNK).for_each(|((q, p), d)| {
+        // What would still pass or nearly touch at the end of the step.
+        let tight = |p: &Pair, now: &[Vec3], room: f32| p.gap > -room * 4.0 && { let u = (0..4).map(|k| now[p.v[k] as usize] * p.w[k]).sum::<Vec3>() - p.by; p.gap + u.dot(p.n) * h < -room }; let room = rule.own.map_or(rule.gap, |o| o.0).max(1e-5) * 0.6; let most = if rule.own.is_some() { rule.rounds * 12 } else { rule.rounds };
+        for round in 0..most {
+            if round >= rule.rounds && round % 8 == 0 && !pairs.par_iter().with_min_len(CHUNK).any(|p| tight(p, v, room)) { break; } let now = &*v; push.par_iter_mut().zip(&pairs).zip(&den).with_min_len(CHUNK).for_each(|((q, p), d)| {
                 if *d <= 0.0 { return; } let u = (0..4).map(|k| now[p.v[k] as usize] * p.w[k]).sum::<Vec3>() - p.by; let un = u.dot(p.n); // Too near: brought out over a few steps, not at once.
                 let want = if p.gap >= 0.0 { -p.gap / h } else { (-p.gap * 0.3 / h).min(0.05 / h.max(0.05)) }; let l = (q.0 + (want - un) / d).clamp(0.0, if rule.most.is_finite() { rule.most / d } else { f32::MAX }); q.0 = l;
                 let held = if p.lone && !press.is_empty() { press[p.v[0] as usize].max(0.0) / d.max(1e-20) } else { 0.0 }; let side = q.1 - (u - p.n * un) / d; let most = p.rub * (l + held); let s = side.length(); q.1 = if s > most { side * (most / s) } else { side };
             });
             let new: Vec<Vec3> = touched.par_iter().with_min_len(CHUNK).map(|&i| { let i = i as usize; let mut s = Vec3::ZERO; for &(p, k) in &of[at[i] as usize..at[i + 1] as usize] { let (l, t) = push[p as usize]; s += (pairs[p as usize].n * l + t) * pairs[p as usize].w[k as usize]; } base[i] + s * inv[i] }).collect(); for (i, x) in touched.iter().zip(new) { v[*i as usize] = x; }
         }
+        // Where that did not settle, the points concerned go on together, which cannot cross (after Bridson's rigid impact zones).
+        if rule.own.is_some() { for _ in 0..6 {
+            let bad: Vec<&Pair> = pairs.iter().filter(|p| !p.lone && p.w[2] != 0.0 && tight(p, v, room)).collect(); if bad.is_empty() { break; } let mut up: std::collections::BTreeMap<u32, u32> = Default::default(); fn top(up: &mut std::collections::BTreeMap<u32, u32>, mut i: u32) -> u32 { while let Some(&j) = up.get(&i) { if j == i { break; } i = j; } up.entry(i).or_insert(i); i }
+            for p in bad { for k in 1..4 { let (a, b) = (top(&mut up, p.v[0]), top(&mut up, p.v[k])); if a != b { up.insert(a.max(b), a.min(b)); } } } let all: Vec<u32> = up.keys().copied().collect(); let mut sum: std::collections::BTreeMap<u32, (Vec3, f32)> = Default::default(); let mut lead = vec![];
+            for i in all { let t = top(&mut up, i); lead.push((i, t)); let m = if inv[i as usize] > 0.0 { 1.0 / inv[i as usize] } else { 1e6 }; let e = sum.entry(t).or_default(); e.0 += v[i as usize] * m; e.1 += m; } for (i, t) in lead { if inv[i as usize] > 0.0 { let (s, m) = sum[&t]; v[i as usize] = s / m; } }
+        } }
         for (p, q) in pairs.iter().zip(&push) { if p.lone { let i = p.v[0] as usize; let pressed = press.get(i).copied().unwrap_or(0.0); if (q.0 > 0.0 || pressed > 0.0) && p.gap < rule.gap * 0.5 + 1e-4 && hold[i] == Vec3::ZERO { hold[i] = p.n; } } } hold
     }
 }

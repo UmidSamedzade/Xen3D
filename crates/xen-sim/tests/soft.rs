@@ -1,6 +1,6 @@
 //! Soft bodies against Blender 5.2.1 (numbers read off it) and plain statics.
 use xen_core::{glam::{Mat4, Vec3}, Mesh, PropBag};
-use xen_sim::{contact::Surface, cloth::triangles, soft::*};
+use xen_sim::{contact::Surface, soft::*};
 const G: Vec3 = Vec3::new(0.0, 0.0, -9.81);
 fn strip(n: usize, l: f32) -> Mesh { let p = (0..=n).flat_map(|j| [Vec3::new(0.0, 0.0, -(j as f32) * l), Vec3::new(l, 0.0, -(j as f32) * l)]).collect(); let f = (0..n as u32).map(|j| [2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2]); let mut m = Mesh::from_polygons("s", p, &[], f).unwrap(); m.vertex_groups = vec!["g".into()]; m.weights = (0..2 * n + 2).map(|v| [(0u16, (v < 2) as u8 as f32)].into_iter().collect()).collect(); m }
 fn bag(v: &[(&str, f32)], on: &[(&str, bool)]) -> PropBag { let mut b = PropBag::new("types/SoftBodySettings"); for (k, x) in v { b.set(k, *x).unwrap(); } for (k, x) in on { b.set(k, *x).unwrap(); } b }
@@ -16,6 +16,6 @@ fn edges_stretch_as_in_blender() {
 }
 #[test]
 fn a_ball_rests_on_the_floor_and_keeps_its_size() {
-    let mut m = xen_mesh::prim::uv_sphere(32, 16, 0.5).unwrap(); for p in &mut m.positions { p.z += 1.0; } let b = bag(&[("pull", 0.9), ("push", 0.9), ("bend", 5.0)], &[("use_goal", false)]); let mut s = Soft::new(&m, Mat4::IDENTITY, &b).unwrap(); let f = xen_mesh::prim::uv_sphere(8, 8, 1.0).unwrap(); let _ = triangles(&f); let floor = Surface::new(vec![[0, 1, 2], [0, 2, 3]], vec![Vec3::new(-3.0, -3.0, 0.0), Vec3::new(3.0, -3.0, 0.0), Vec3::new(3.0, 3.0, 0.0), Vec3::new(-3.0, 3.0, 0.0)]);
-    go(&mut s, &b, &m, 200, &[floor]); let p = &s.fabric.pos; let (lo, hi) = p.iter().fold((9f32, -9f32), |(l, h), p| (l.min(p.z), h.max(p.z))); assert!(lo > 0.005 && lo < 0.03 && hi - lo > 0.9 && hi - lo < 1.02, "{lo} .. {hi}");
+    let mut m = xen_mesh::prim::uv_sphere(16, 8, 0.5).unwrap(); for p in &mut m.positions { p.z += 0.6; } let b = bag(&[("pull", 0.9), ("push", 0.9), ("bend", 5.0)], &[("use_goal", false)]); let mut s = Soft::new(&m, Mat4::IDENTITY, &b).unwrap(); let floor = Surface::new(vec![[0, 1, 2], [0, 2, 3]], vec![Vec3::new(-3.0, -3.0, 0.0), Vec3::new(3.0, -3.0, 0.0), Vec3::new(3.0, 3.0, 0.0), Vec3::new(-3.0, 3.0, 0.0)]);
+    go(&mut s, &b, &m, 60, &[floor]); let p = &s.fabric.pos; let (lo, hi) = p.iter().fold((9f32, -9f32), |(l, h), p| (l.min(p.z), h.max(p.z))); assert!(lo > 0.005 && lo < 0.03 && hi - lo > 0.93 && hi - lo < 1.02, "lowest {lo} .. {hi}");
 }

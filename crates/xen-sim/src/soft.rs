@@ -19,10 +19,8 @@ impl Soft {
             let (pull, push, damp) = (stiff(s.f32("pull")), stiff(s.f32("push")), s.f32("damping")); let mut have: HashSet<(u32, u32)> = HashSet::new(); let mut add = |f: &mut Fabric, a: u32, b: u32, pull: f32, push: f32, k: f32| { if a == b || !have.insert((a.min(b), a.max(b))) { return; } let (l, w) = (len(a, b), scale(a, b)); f.springs.push(Spring { a, b, rest: l * k, pull: pull * w / l, push: push * w / l, damp: damp * w, most: f32::INFINITY }); };
             for e in &mesh.edges { add(&mut f, e[0], e[1], pull, push, k); }
             if s.bool("use_stiff_quads") { let c = 0.7 * s.f32("shear"); for q in mesh.iter_faces().filter(|q| q.len() == 4) { add(&mut f, q[0], q[2], pull * c, push * c, 1.0); add(&mut f, q[1], q[3], pull * c, push * c, 1.0); } }
-            // Bending: from each vertex to those two edges away.
-            let bend = s.f32("bend"); if bend > 0.0 { let b = stiff((bend * 0.1).min(0.99)) * 10.0; let mut next: Vec<Vec<u32>> = vec![vec![]; n]; for e in &mesh.edges { next[e[0] as usize].push(e[1]); next[e[1] as usize].push(e[0]); } for v in 0..n { for (i, a) in next[v].iter().enumerate() { for c in &next[v][i + 1..] {
-                // Only what runs on straight enough to be bent.
-                if (pos[*a as usize] - pos[v]).normalize_or_zero().dot((pos[*c as usize] - pos[v]).normalize_or_zero()) < -0.5 { add(&mut f, *a, *c, b, b, 1.0); } } } } }
+            // Bending: between all vertices two edges apart.
+            let bend = 1.1 * s.f32("bend"); if bend > 0.0 { let mut next: Vec<Vec<u32>> = vec![vec![]; n]; for e in &mesh.edges { next[e[0] as usize].push(e[1]); next[e[1] as usize].push(e[0]); } for v in &next { for (i, a) in v.iter().enumerate() { for c in &v[i + 1..] { add(&mut f, *a, *c, bend, bend, 1.0); } } } }
         }
         f.tris = triangles(mesh); if s.bool("use_self_collision") && !mesh.edges.is_empty() { let mean = mesh.edges.iter().map(|e| pos[e[0] as usize].distance(pos[e[1] as usize])).sum::<f32>() / mesh.edges.len() as f32; f.own = Some((mean * s.f32("ball_size").max(0.01) * 0.5, 0.05)); }
         f.friction = 0.01; f.rounds = 2; f.impulse = f32::INFINITY; let volume = volume(&pos, &f.tris); let rest = f.springs.iter().map(|s| s.rest).collect(); f.pos = pos.clone(); f.link(); Ok(Self { fabric: f, target: pos, rest, volume })
