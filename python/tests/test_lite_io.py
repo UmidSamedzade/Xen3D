@@ -155,6 +155,8 @@ def test_shape_key_interpolation():
 def test_cage_fits_the_part():
     base = M.box((1, 1, .1)); low = uv.smart(base, margin=.008); hi = M.union(base, M.transform(M.box((.5, .5, .13)), move=(0, 0, .015))); s = x.Scene(); s.add('Low', low); s.add('High', hi, materials=[x.Material('p', '#ffffff')])
     r, t = said(bake.bake, s, 'Low', 'High', 'normal', size=128); assert not t and r['normal']['inward'] == 0, t; near(bake.reach(s, 'Low', 'High'), .03 * 1.15, 1e-3); r, t = said(bake.bake, s, 'Low', ['High'], ('normal',), size=128, cage_extrusion=.01); assert 'cage_extrusion' in t and r['normal']['inward'] > 100
+    big = x.Scene(); k = np.diag([.1, .1, .1, 1.]).tolist(); big.add('Low', low, matrix=k); big.add('High', hi, matrix=k); r, t = said(bake.bake, big, 'Low', 'High', 'normal', size=128); assert not t and r['normal']['inward'] == 0, t  # metres also on a scaled object
+    slot = M.cut(M.box((.02, .02, .02)), M.transform(M.box((.01, .04, .02)), move=(0, 0, .006))); s.add('Slot', uv.smart(slot)); s.add('Fine', slot); assert 'another wall' in said(bake.bake, s, 'Slot', 'Fine', 'normal', size=64, cage_extrusion=.02)[1]
     s.add('Bare', base); r, t = said(bake.bake, s, 'Low', 'Bare', ('color', 'roughness'), size=64); assert 'Bare' in t and 'no material' in t; c = r['color']['pixels']; near(c[..., 0].max(), .8, .02); near(r['roughness']['pixels'][..., 0].max(), .5, .02)
 def test_orm_of_two_sizes():
     p = lambda n, v: bake.Map(pixels=np.full((n, n, 4), v, 'f4')); o = bake.orm({'ao': p(4, .2), 'roughness': p(8, .6)}); assert o.shape == (8, 8, 4); near(o[0, 0], (51, 153, 0, 255)); raises(lambda: bake.orm({}), 'ao')

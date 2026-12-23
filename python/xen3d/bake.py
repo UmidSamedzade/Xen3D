@@ -42,7 +42,7 @@ def bake(scene: Scene, low: Any, high: Any = None, maps: str | Sequence[str] = (
                     for k in q.material_slots: k.material = c
         if kind == 'metallic': _as_emission(s, hi or [lo], 'Metallic')
         if kind == 'color': _as_emission(s, hi or [lo], 'Base Color')
-        t = 'EMIT' if kind == 'color' else KINDS[kind]; r = s.settings.render.bake; r.use_selected_to_active = bool(hi); r.margin = o['margin']; r.cage_extrusion = o['cage_extrusion']; r.max_ray_distance = o['max_ray_distance']; r.normal_space = 'OBJECT' if kind == 'object_normal' else 'TANGENT'; r.use_cage = cage is not None; s.settings.cycles.samples = o['samples']
+        t = 'EMIT' if kind == 'color' else KINDS[kind]; r = s.settings.render.bake; r.use_selected_to_active = bool(hi); r.margin = o['margin']; r.cage_extrusion = o['cage_extrusion'] / max(abs(lo.matrix_world.determinant()) ** (1 / 3), 1e-9); r.max_ray_distance = o['max_ray_distance']; r.normal_space = 'OBJECT' if kind == 'object_normal' else 'TANGENT'; r.use_cage = cage is not None; s.settings.cycles.samples = o['samples']
         if cage is not None: r.cage_object = s[scene._o(cage).name]
         w, h = o['size'] if isinstance(o['size'], tuple) else (o['size'], o['size']); s.doc.update(); px, hit, st = X.bake(s.doc, t, lo._h, [x._h for x in hi] + [lo._h], w, h, None, uv_map)
         if st[1] == 0: raise Error(f"baking '{kind}' covered nothing: {'the rays hit no high mesh; raise cage_extrusion' if hi else 'the UV map lies outside the unit square'}")

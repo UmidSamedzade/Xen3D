@@ -102,6 +102,7 @@ constraints, modifiers, lights, cameras). An existing .blend is never overwritte
   xen convert rig.xen rig.blend",
         "bake" => "xen bake FILE --low OBJECT [--high A,B] [--maps normal,ao,emit,diffuse,roughness,position] [--size 2048]
   [--extrusion METRES] [--ray METRES] [--margin PX] [--samples N] [--exr] --out DIR
+  Without --extrusion the rays start a little further out than the high meshes stand off the low one.
 
   xen bake gun.xen --low gun_low --high gun_high --maps normal,ao --size 2048 --extrusion 0.0005 --out textures",
         "view" => "xen view FILE

@@ -16,7 +16,7 @@ fn main() {
         let scene = EvalScene { frame: 1.0, instances: vec![], lights: vec![], camera: None, doc: Arc::new(doc) };
         let t = std::time::Instant::now();
         match xen_fbx::export(&scene.doc, &scene, &[], format!("{}/{name}.fbx", args[1]), &save) {
-            Ok(()) => println!("OK {name} export {:.3} s", t.elapsed().as_secs_f64()),
+            Ok(_) => println!("OK {name} export {:.3} s", t.elapsed().as_secs_f64()),
             Err(e) => println!("FAIL {name} export: {e}"),
         }
     }

@@ -327,3 +327,12 @@ fn every_compatible_action_is_a_take_in_blender_order() {
     // Object "b" playing the other object's action moves to 2 units, in centimetres.
     assert!((baked(&scene, "b|alpha", "b", "Lcl Translation", 0).last().unwrap().1 - 200.0).abs() < 1e-3);
 }
+
+/// A lost picture is told, not left out in silence; an unknown way with paths is refused.
+#[test]
+fn missing_pictures_are_told() {
+    let dir = folder("lost"); let file = dir.join("a.fbx"); let mut doc = Document::new(); let mut i = Image::generated("wood", 1, 1, [0.0; 4], false); i.source = "FILE".into(); i.filepath = "//nowhere/wood.png".into(); i.pixels = None; let i = doc.images.insert(i);
+    let mut t = NodeTree::default_material(); let x = t.add("ShaderNodeTexImage", None).unwrap(); t.nodes[&x].props.set_raw("image", DataRef::Image(i)); t.link_named(&x, "Color", "Principled BSDF", "Base Color").unwrap();
+    let k = doc.materials.insert(Material { name: "m".into(), tree: t, ..Default::default() }); let mut m = flat_square(); m.materials = vec![Some(k)]; let m = doc.add_mesh(m); let o = doc.add_object("box", ObjectData::Mesh(m));
+    let eval = EvalScene { frame: 1.0, instances: vec![], lights: vec![], camera: None, doc: Arc::new(doc.clone()) }; let notes = export(&doc, &eval, &[o], &file, &FbxExport { path_mode: "COPY".into(), ..Default::default() }).unwrap(); assert!(notes.iter().any(|n| n.contains("wood")), "{notes:?}");
+}

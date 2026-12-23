@@ -286,6 +286,16 @@ shot after.png
     assert_eq!(picture(&d.join("after.png")).0, 1200);
 }
 
+/// A high sheet 30 mm above the low one: found without being told how far it stands out, and too short a reach is said.
+#[test]
+fn bake_reaches_what_stands_out() {
+    let d = dir("bake"); let mut s = String::new();
+    for (n, z) in [("Low", 0.0), ("High", 0.03)] { s += &format!("o {n}\n"); for (x, y) in [(0, 0), (1, 0), (1, 1), (0, 1)] { s += &format!("v {x} {y} {z}\nvt {x} {y}\n"); } let k = if n == "Low" { 1 } else { 5 }; s += &format!("f {0}/{0} {1}/{1} {2}/{2} {3}/{3}\n", k, k + 1, k + 2, k + 3); }
+    std::fs::write(d.join("two.obj"), s).unwrap(); let run = |more: &[&str]| { let o = xen(&d, &[&["bake", "two.obj", "--low", "Low", "--high", "High", "--maps", "normal", "--size", "32", "--out", "t"][..], more].concat()); assert!(o.status.success(), "{}", text(&o.stderr)); text(&o.stderr) };
+    let t = run(&[]); assert!(t.contains(" 0 missed") && !t.contains("warning"), "{t}");
+    let t = run(&["--extrusion", "0.01"]); assert!(t.contains("warning") && t.contains("--extrusion (10.000 mm)"), "{t}");
+}
+
 #[test]
 fn game_formats_and_free_views() {
     let d = dir("split");
