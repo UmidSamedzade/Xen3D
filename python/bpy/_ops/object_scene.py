@@ -15,7 +15,9 @@ def _geo(o):
     """World-space corners of what an object covers: its evaluated vertices, else its origin."""
     m = o.matrix_world
     if o.type in ('MESH', 'CURVE', 'SURFACE', 'FONT'):
-        me = o.evaluated_get(_ctx().evaluated_depsgraph_get()).to_mesh(); v = X.mesh_array(me, 'v.co').reshape(-1, 3)
+        # A mesh that nothing deforms is read as it is: evaluating one object at a time is what makes thousands slow.
+        plain = o.type == 'MESH' and not len(o.modifiers) and not o.data.shape_keys
+        me = o.data if plain else o.evaluated_get(_ctx().evaluated_depsgraph_get()).to_mesh(); v = X.mesh_array(me, 'v.co').reshape(-1, 3)
         if len(v): a = np.array(m, 'f8'); return v.astype('f8') @ a[:3, :3].T + a[:3, 3]
     return np.array([m.to_translation()], 'f8')
 
@@ -239,8 +241,9 @@ def _named(name):
     if c is None: raise RuntimeError(f"Error: Collection '{name}' not found")
     return c
 def _link(c, objects):
+    have = {o._h for o in c.objects}
     for o in objects:
-        if o.name not in c.objects: c.objects.link(o)
+        if o._h not in have: c.objects.link(o); have.add(o._h)
 @op('collection.create')
 def _(name='Collection'):
     if not _sel(): return NO

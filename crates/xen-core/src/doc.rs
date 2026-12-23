@@ -343,7 +343,7 @@ impl Document {
     pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
     /// Copy on write: evaluated scenes that share the mesh are not disturbed.
     pub fn mesh_mut(&mut self, id: Id<Arc<Mesh>>) -> Option<&mut Mesh> { self.meshes.get_mut(id).map(Arc::make_mut) }
-    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_name(&m.name, |s| self.meshes.iter().any(|x| x.1.name == s)); self.meshes.insert(Arc::new(m)) }
+    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_among(&m.name, || self.meshes.iter().map(|x| x.1.name.as_str())); self.meshes.insert(Arc::new(m)) }
     /// Adds the object under a unique name and links it to the scene's root collection.
     pub fn add_object(&mut self, name: &str, data: ObjectData) -> Id<Object> {
         let name = unique_name(name, |s| self.objects.iter().any(|x| x.1.name == s));
@@ -391,6 +391,12 @@ impl Document {
 }
 
 /// Blender's naming: "Cube", "Cube.001", "Cube.002" ...
+/// `unique_name` against a list of names: one pass over it however many numbers are already in use.
+pub fn unique_among<'a, I: Iterator<Item = &'a str>>(base: &str, names: impl Fn() -> I) -> String {
+    if !names().any(|n| n == base) { return base.into(); }
+    let used: std::collections::HashSet<&str> = names().collect();
+    unique_name(base, |s| used.contains(s))
+}
 pub fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(base) { return base.into(); }
     let stem = match base.rsplit_once('.') { Some((a, n)) if n.len() >= 3 && n.bytes().all(|c| c.is_ascii_digit()) => a, _ => base };

@@ -509,7 +509,7 @@ impl Doc {
     fn image_from_file(&self, name: &str, path: &str) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, 0, 0, [0.0; 4], false); m.source = "FILE".into(); m.filepath = path.into(); m.pixels = None; handle(DataRef::Image(d.images.insert(m))) }
     fn copy(&self, h: i64) -> PyResult<i64> {
         let mut st = self.write(); let d = &mut st.doc; let gone = || PyReferenceError::new_err("datablock has been removed");
-        macro_rules! c { ($p:ident, $i:expr, $v:ident) => {{ let mut x = d.$p.get($i).ok_or_else(gone)?.clone(); x.name = unique_name(&x.name, |s| d.$p.iter().any(|y| y.1.name == s)); DataRef::$v(d.$p.insert(x)) }} }
+        macro_rules! c { ($p:ident, $i:expr, $v:ident) => {{ let mut x = d.$p.get($i).ok_or_else(gone)?.clone(); x.name = unique_among(&x.name, || d.$p.iter().map(|y| y.1.name.as_str())); DataRef::$v(d.$p.insert(x)) }} }
         Ok(handle(match data_ref(h)? { DataRef::Scene => return Err(PyTypeError::new_err("a scene cannot be copied")), DataRef::Mesh(i) => { let m = d.meshes.get(i).ok_or_else(gone)?.as_ref().clone(); DataRef::Mesh(d.add_mesh(m)) } DataRef::Object(i) => c!(objects, i, Object), DataRef::Material(i) => c!(materials, i, Material), DataRef::Image(i) => c!(images, i, Image), DataRef::Light(i) => c!(lights, i, Light), DataRef::Camera(i) => c!(cameras, i, Camera), DataRef::World(i) => c!(worlds, i, World), DataRef::Armature(i) => c!(armatures, i, Armature), DataRef::Action(i) => c!(actions, i, Action), DataRef::Curve(i) => c!(curves, i, Curve), DataRef::Collection(i) => c!(collections, i, Collection), DataRef::NodeGroup(i) => c!(node_groups, i, NodeGroup), DataRef::Block(i) => { let mut x = d.blocks.get(i).ok_or_else(gone)?.clone(); x.name = unique_name(&x.name, |s| d.blocks.iter().any(|y| y.1.kind == x.kind && y.1.name == s)); DataRef::Block(d.blocks.insert(x)) } }))
     }
     /// Renames; the name is made unique as Blender does.
@@ -577,6 +577,13 @@ impl Doc {
         let uid = new.uid; d.other_scenes.push(new); uid
     }
     fn current_scene(&self) -> u32 { self.read().doc.scene.uid }
+    /// Whether an object is in a scene, without listing the scene.
+    #[pyo3(signature = (h, uid=None))]
+    fn in_scene(&self, h: i64, uid: Option<u32>) -> PyResult<bool> {
+        fn has(d: &Document, c: Id<Collection>, o: Id<Object>, depth: u32) -> bool { d.collections.get(c).is_some_and(|c| c.objects.contains(&o) || depth < 64 && c.children.iter().any(|&k| has(d, k, o, depth + 1))) }
+        let DataRef::Object(o) = data_ref(h)? else { return Ok(false) }; let st = self.read(); let d = &st.doc;
+        Ok(has(d, uid.and_then(|u| d.other_scenes.iter().find(|s| s.uid == u)).map_or(d.scene.root, |s| s.root), o, 0))
+    }
     fn scene_activate(&self, uid: u32) -> PyResult<()> {
         let mut st = self.write(); let d = &mut st.doc; if d.scene.uid == uid { return Ok(()); }
         let i = d.other_scenes.iter().position(|s| s.uid == uid).ok_or_else(|| PyReferenceError::new_err("that scene has been removed"))?;

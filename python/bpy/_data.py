@@ -136,7 +136,7 @@ class Object:
 
     # Selection and visibility.
     def select_set(self, state, view_layer=None):
-        if self._h not in _scene.layer_objects(self._doc): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
+        if not _scene.in_layer(self._doc, self._h): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
         if state: S.selected[self._h] = True
         else: S.selected.pop(self._h, None)
     def select_get(self, view_layer=None): return self._h in S.selected
@@ -144,7 +144,7 @@ class Object:
         if state: S.hidden.add(self._h); S.selected.pop(self._h, None)
         else: S.hidden.discard(self._h)
     def hide_get(self, view_layer=None): return self._h in S.hidden
-    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and self._h in _scene.layer_objects(self._doc)
+    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and _scene.in_layer(self._doc, self._h)
     def holdout_get(self, view_layer=None): return self.is_holdout or self._h in _scene.layer_flagged('holdout', view_layer)
     def indirect_only_get(self, view_layer=None): return self._h in _scene.layer_flagged('indirect', view_layer)
     def visible_in_viewport_get(self, viewport=None): return self.visible_get()
@@ -923,6 +923,20 @@ def node_tree(o): return sub(cls('ShaderNodeTree'), o, (), _holder=o)
 
 @impl('NodeTree')
 class NodeTree:
+    def get_output_node(self, target='ALL'):
+        """The output node an engine uses: of its own kind before the general one, the active one first."""
+        if target not in ('ALL', 'EEVEE', 'CYCLES'): raise TypeError(f'bpy_struct: function get_output_node: enum "{target}" not found in (\'ALL\', \'EEVEE\', \'CYCLES\')')
+        outs = [n for n in self.nodes if n.bl_idname in ('ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld', 'ShaderNodeOutputLight') and n.target in ('ALL', target)]
+        return max(outs, key=lambda n: (n.target == target, n.is_active_output), default=None)
+    def contains_tree(self, sub_tree):
+        seen, todo = set(), [self]
+        while todo:
+            t = todo.pop()
+            if t == sub_tree: return True
+            for n in t.nodes:
+                g = getattr(n, 'node_tree', None) if n.bl_idname.endswith('Group') else None
+                if g is not None and g.name not in seen: seen.add(g.name); todo.append(g)
+        return False
     @property
     def name(self): return self._get('name') if kind_of(self._h) == 'NodeGroup' else 'Shader Nodetree'
     @name.setter

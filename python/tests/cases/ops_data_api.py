@@ -10,3 +10,8 @@ for i, (shift, rot, res) in enumerate((((0, 0), (1.1, 0, .8), (1920, 1080)), ((.
     fact('fit persp %d' % i, fit('PERSP', shift, rot, res)); fact('fit ortho %d' % i, fit('ORTHO', shift, rot, (500, 500)))
 O.wm.read_factory_settings(); o = D.objects['Cube']
 fact('em', [o.update_from_editmode(), o.local_view_get(None) if False else False])
+O.wm.read_factory_settings(); t = D.materials['Material'].node_tree; g = D.node_groups.new('G', 'ShaderNodeTree'); inner = D.node_groups.new('H', 'ShaderNodeTree'); g.nodes.new('ShaderNodeGroup').node_tree = inner
+n = t.nodes.new('ShaderNodeGroup'); n.node_tree = g
+fact('tree', [t.contains_tree(g), t.contains_tree(inner), g.contains_tree(t), inner.contains_tree(g)])
+c = t.nodes.new('ShaderNodeOutputMaterial'); c.target = 'CYCLES'; c.name = 'Cy'
+fact('output', [t.get_output_node(k).name for k in ('ALL', 'EEVEE', 'CYCLES')])

@@ -132,7 +132,7 @@ class SceneObjects(bpy_prop_collection):
     def _items(self): return [wrap(self._d, h) for h in self._d.scene_objects(self._u)]
 
 
-from ._layers import ViewLayers, ViewLayer, LayerColl, LayerObjects, view_layer, active_collection, layer_objects, layer_flagged  # noqa: E402
+from ._layers import ViewLayers, ViewLayer, LayerColl, LayerObjects, view_layer, active_collection, layer_objects, layer_flagged, in_layer  # noqa: E402
 
 
 def selected(): order = layer_objects(); return [wrap(S.doc, h) for h in order if h in S.selected]

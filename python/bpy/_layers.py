@@ -47,6 +47,10 @@ def layer_objects(doc=None, uid=None, name=None):
     if doc is not S.doc: return doc.scene_objects(uid)
     out = excluded(doc, uid, name); all_ = doc.scene_objects(uid)
     return [h for h in all_ if h not in out] if out else all_
+def in_layer(doc, h):
+    """Whether the current view layer has the object."""
+    if not doc.in_scene(h): return False
+    return doc is not S.doc or h not in excluded(doc)
 def layer_flagged(what, layer=None):
     names = layer_of(layer._name if layer is not None else None, layer._u if layer is not None else None)[what]
     return _inside(names) if names else set()

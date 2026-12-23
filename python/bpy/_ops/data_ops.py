@@ -45,7 +45,7 @@ def _to_domain(m, v, old, new):
     ev = X.mesh_array(m, 'e.vertices').reshape(-1, 2).astype('i8')
     corner = {'CORNER': None, 'POINT': cv, 'EDGE': ce, 'FACE': cf}
     def mean(index, values, n):
-        out = np.zeros((n, values.shape[1])); np.add.at(out, index, values); c = np.bincount(index, minlength=n); return out / np.maximum(c, 1)[:, None]
+        out = np.stack([np.bincount(index, values[:, k], n) for k in range(values.shape[1])], 1); c = np.bincount(index, minlength=n); return out / np.maximum(c, 1)[:, None]
     if old == 'POINT' and new == 'EDGE': return v[ev].mean(1)
     if old == 'EDGE' and new == 'POINT': return mean(ev.ravel(), np.repeat(v, 2, axis=0), counts['POINT'])
     at_corners = v if old == 'CORNER' else v[corner[old]]
