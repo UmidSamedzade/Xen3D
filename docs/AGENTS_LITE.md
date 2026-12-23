@@ -82,7 +82,7 @@ m.place(what, origin, z=(0, 0, 1), x=None)                         a part modell
 m.turn(what, angle, axis=(0, 0, 1), about=(0, 0, 0))               mesh or list turned about an axis anywhere: a lid on its hinge
 m.stand(what, bend=None, lean=0, of=None)                          a plate upright (y becomes height), curved in plan with radius `bend`, leaning back; with
                                                                    [(x, height), ...] instead of the plate: where these points went, to aim bars at (of=the flat plate)
-m.on(mesh, x, y, below=None)                                       (point, normal) of the surface above x, y: m.place(knob, *m.on(lid, .02, 0)) seats it there
+m.on(mesh, x, y, below=None)                                       (point, normal) of the surface over x, y: give both to `place` to seat a part on a curved skin
 m.along(a, b, t=None, x=None, y=None, z=None)                      point of a line at a fraction, or where it reaches an x, y or z
 m.array(mesh, count, step)  m.radial(mesh, count, axis="Z")  m.join(meshes)  m.deform(mesh, fn)      fn: (n, 3) array to (n, 3) array
 m.mirror(mesh, axis="X")                                           the mesh AND its mirror image as one; the image alone: transform(mesh, scale=(-1, 1, 1))
