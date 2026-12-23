@@ -277,13 +277,13 @@ def test_guide_matches():
 
 
 def test_triangle_limit():
-    "Close under the limit, small things coarser before the outlines of large ones, and never a failure because of a facet size the build chose itself."
+    "Close under the limit, things rounder than the tolerance asks for coarser before large outlines, and never a failure because of a facet size the build chose itself."
     from xen3d import build
     import contextlib, io as txt
     d = tempfile.mkdtemp(); p = os.path.join(d, 'many.py'); body = """import xen3d as x
 from xen3d import mesh as m
 s = x.Scene(); s.add('Big', m.revolve([(0, 0), (.1, 0, .02), (.08, .1, '~'), (.1, .2)], wall=.004))
-s.add('Small', m.join([m.transform(m.sphere(.004), move=(.12 + .01 * i, 0, 0)) for i in range(20)]))
+s.add('Small', m.join([m.transform(m.sphere(.001), move=(.12 + .003 * i, 0, 0)) for i in range(40)]))
 """
     def made(text, *a):
         open(p, 'w').write(text); o, e = txt.StringIO(), txt.StringIO()
