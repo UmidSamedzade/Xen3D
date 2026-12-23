@@ -120,5 +120,5 @@ pub(crate) fn mesh(t: &Track, m: &Modifier, frame: f32, now: &Made) -> Result<Op
             _ => { let normals = now.mesh.vertex_normals(); let wave = set.str("surface_type") == "WAVE"; let k = if wave { 1.0 } else { -set.f32("displace_factor") }; if set.str("displace_type") == "DEPTH" && !wave { let l = set.str("output_name_a"); let l = if l.is_empty() { "dp_depth" } else { l }; o.attributes.insert(l.into(), Attribute { domain: Domain::Point, data: AttrData::Float(h.to_vec()) }); continue; } o.positions.par_iter_mut().zip(&normals).zip(h).for_each(|((p, n), h)| *p += *n * (*h * k)); }
         }
     }
-    let o = Arc::new(o); Ok(Some(Made { key: cache::name(&o), mesh: o }))
+    let o = Arc::new(o); Ok(Some(Made { key: cache::name(&o), mesh: o, volumes: None }))
 }

@@ -32,7 +32,7 @@ fn finite(i: usize, s: &Spline) -> Result<()> { if s.points.iter().any(|p| !p.co
 pub fn curve_to_mesh(c: &Curve, bevel: Option<&Curve>) -> Result<Mesh> { curve_to_mesh_with(c, &Refs { bevel, ..Default::default() }) }
 /// [`curve_to_mesh`] with a taper object too.
 pub fn curve_to_mesh_with(c: &Curve, refs: &Refs) -> Result<Mesh> {
-    let bevel = refs.bevel; if c.kind == "HAIR" { return Err(XenError::unsupported("meshes from hair curves")); }
+    if c.kind == "SURFACE" { return crate::surface::surface_to_mesh(c); } let bevel = refs.bevel; if c.kind == "HAIR" { return Err(XenError::unsupported("meshes from hair curves")); }
     want(&c.props, "twist_mode", &["MINIMUM", "Z_UP"])?; want(&c.props, "bevel_mode", &["ROUND", "OBJECT"])?;
     let mut lines = vec![]; for (i, s) in c.splines.iter().enumerate() { finite(i, s)?; lines.push(sample(s)?); }
     skin(&c.name, lines, &c.props, profile(&c.props, bevel)?, taper(&c.props, refs.taper)?, &c.materials)

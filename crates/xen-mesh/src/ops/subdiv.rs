@@ -36,7 +36,17 @@ pub fn subdivide_edges(m: &mut Mesh, edges: &[u32], opt: &SubdivideOptions) -> R
         } else {
             let n = ring.len(); let pt = |s: usize, j: usize| start[s] + j; // j-th new point of side s, from 1
             let ladder = |a: usize, z: usize| (1..=k).map(move |j| (pt(a, j), pt(z, k + 1 - j))); let mut ch: Vec<(usize, usize)> = vec![]; let small = l < 5 || !opt.only_quads;
+            if small && l == 4 && sel.len() == 2 && (sel[1] - sel[0]) % 2 == 1 && opt.corner == QuadCorner::Inner {
+                // From the shared corner outwards: a new point in the middle of each rung, the last tied to the opposite corner.
+                let (a, z) = if sel[0] == 0 && sel[1] == 3 { (3, 0) } else { (sel[0], sel[1]) }; let far = ring[start[(z + 2) % 4]]; let mut from = f as u32;
+                let mids: Vec<(u32, u32)> = (1..=k).map(|j| { let (p, q) = (ring[pt(a, j)], ring[pt(z, k + 1 - j)]); let at = (b.positions[p.0 as usize].as_dvec3() + b.positions[q.0 as usize].as_dvec3()) * 0.5; let t = (j as f64 * step) as f32; let (c0, c1, c2) = (a, (a + 1) % 4, (z + 1) % 4); let w = [(c0, 0.5 * (1.0 - t)), (c1, t), (c2, 0.5 * (1.0 - t))]; let vm = b.vmix(w.iter().map(|&(c, x)| (src.corner_vert[r.start + c], x)).collect()); let cm = b.cmix(w.iter().map(|&(c, x)| (cd(c), x)).collect()); (b.vert(at.as_vec3(), vm), cm) }).collect();
+                let mut put = |b: &mut Builder, l: &[(u32, u32)]| { b.face(from, l.iter().copied()); from = copy(f as u32); };
+                put(&mut b, &[ring[start[a]], ring[pt(a, 1)], mids[0], far]); put(&mut b, &[far, mids[0], ring[pt(z, k)], ring[start[(z + 1) % 4]]]);
+                for j in 1..k { put(&mut b, &[ring[pt(a, j)], ring[pt(a, j + 1)], mids[j], mids[j - 1]]); put(&mut b, &[mids[j - 1], mids[j], ring[pt(z, k - j)], ring[pt(z, k + 1 - j)]]); } put(&mut b, &[ring[pt(a, k)], ring[start[z]], ring[pt(z, 1)], mids[k - 1]]);
+                inside.push((nf, b.face_from.len() as u32)); continue;
+            }
             if small { match (l, sel.len()) {
+                (4, 2) if (sel[1] - sel[0]) % 2 == 1 && opt.corner != QuadCorner::Straight => { let (a, z) = if sel[1] - sel[0] == 3 { (3, 0) } else { (sel[0], sel[1]) }; let far = start[(z + 1) % 4]; if opt.corner == QuadCorner::Path { ch.extend(ladder(a, z)); ch.push((start[a], far)); } else { let o = start[(a + 3) % 4]; ch.extend((1..=k).map(|j| (pt(a, j), o))); ch.extend((1..=k).map(|j| (pt(z, j), o))); } }
                 (_, 2) => ch.extend(ladder(sel[0], sel[1])),
                 // Three sides of a quad: the ladder between the outer two, and the middle one's ends tied in.
                 (4, 3) => { let gap = (0..4).find(|i| !sel.contains(i)).unwrap_or(0); let (p, q, s) = ((gap + 1) % 4, (gap + 2) % 4, (gap + 3) % 4); ch.extend(ladder(p, s)); ch.push((pt(p, k), pt(q, 1))); ch.push((pt(q, k), pt(s, 1))); }

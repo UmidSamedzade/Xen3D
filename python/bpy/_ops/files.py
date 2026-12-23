@@ -100,16 +100,6 @@ def _(filepath='', use_selection=False, export_format='GLB', **k):
     if rest: import sys; print(f"xen3d: export_scene.gltf ignores {', '.join(sorted(rest))}", file=sys.stderr)
     e = os.path.splitext(filepath)[1].lower(); w = '.glb' if export_format == 'GLB' else '.gltf'
     _write('gltf', filepath if e == w else (os.path.splitext(filepath)[0] if e in ('.glb', '.gltf') else filepath) + w, use_selection, export_format=export_format, **{x: v for x, v in k.items() if x in _GLTF})
-@op('object.shape_key_add', 'ACTIVE')
-def _(from_mix=True): o = _active(); k = o.shape_key_add(from_mix=from_mix); o.active_shape_key_index = o.data.shape_keys.key_blocks.find(k.name)
-@op('object.shape_key_remove', 'ACTIVE')
-def _(all=False, apply_mix=False):
-    o = _active()
-    if all:
-        if apply_mix: m = X.eval_mesh(S.doc, o._h) if not len(o.modifiers) else None
-        if apply_mix and m is None: raise RuntimeError('not supported by Xen3D: shape_key_remove(all=True, apply_mix=True) on an object with modifiers')
-        o.shape_key_clear(); apply_mix and X.mesh_assign(o.data, 'v.co', X.mesh_array(m, 'v.co'))
-    elif o.active_shape_key: o.shape_key_remove(o.active_shape_key)
 @op('export_scene.fbx')
 def _(filepath='', use_selection=False, object_types=None, **k):
     for x in ('use_metadata', 'path_mode', 'batch_mode', 'use_batch_own_dir', 'bake_anim_use_all_bones', 'bake_anim_force_startend_keying', 'bake_anim_use_nla_strips', 'use_mesh_modifiers_render', 'prioritize_active_color') : x != 'path_mode' and k.pop(x, None)

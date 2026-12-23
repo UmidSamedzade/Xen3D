@@ -81,7 +81,7 @@ pub(crate) fn modifier(f: &Frame, id: Id<Object>, m: &Modifier, now: &Made, done
     }
     if !matches!(m.kind.as_str(), "CLOTH" | "SOFT_BODY") { return Ok(None); }
     let Some(pos) = points(t, f.frame())? else { return Ok(None) }; if pos.len() != now.mesh.verts_len() { return Err(XenError::invalid(format!("its cache is of {} vertices and the mesh has {}; free the cache or go back to frame {}", pos.len(), now.mesh.verts_len(), range.start))); }
-    let inv = own.as_dmat4().inverse(); let mut mesh = (*now.mesh).clone(); mesh.positions = pos.iter().map(|p| inv.transform_point3(p.as_dvec3()).as_vec3()).collect(); let mesh = Arc::new(mesh); t.shape = Some((mesh.clone(), own)); Ok(Some(Made { key: cache::name(&mesh), mesh }))
+    let inv = own.as_dmat4().inverse(); let mut mesh = (*now.mesh).clone(); mesh.positions = pos.iter().map(|p| inv.transform_point3(p.as_dvec3()).as_vec3()).collect(); let mesh = Arc::new(mesh); t.shape = Some((mesh.clone(), own)); Ok(Some(Made { key: cache::name(&mesh), mesh, volumes: None }))
 }
 /// Points at a frame, between two mixed. None: nothing is known that early.
 fn points(t: &Track, frame: f32) -> Result<Option<Vec<Vec3>>> {

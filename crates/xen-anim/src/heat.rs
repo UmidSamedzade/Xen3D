@@ -46,7 +46,7 @@ impl Shade {
 }
 
 /// Orders vertices so that a factor of their matrix stays sparse: halves first, then the line between them, and so on within each half.
-fn dissect(v: &mut [u32], pos: &[DVec3], start: &[u32], col: &[u32], side: &mut [u32], mark: &mut u32) {
+pub(crate) fn dissect(v: &mut [u32], pos: &[DVec3], start: &[u32], col: &[u32], side: &mut [u32], mark: &mut u32) {
     if v.len() <= 48 { return; } let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY); for i in v.iter() { lo = lo.min(pos[*i as usize]); hi = hi.max(pos[*i as usize]); }
     let d = hi - lo; let a = if d.x >= d.y && d.x >= d.z { 0 } else if d.y >= d.z { 1 } else { 2 }; let h = v.len() / 2; v.select_nth_unstable_by(h, |x, y| pos[*x as usize][a].total_cmp(&pos[*y as usize][a]).then(x.cmp(y)));
     *mark += 1; for i in &v[..h] { side[*i as usize] = *mark; } let (l, r) = v.split_at_mut(h);
@@ -54,12 +54,12 @@ fn dissect(v: &mut [u32], pos: &[DVec3], start: &[u32], col: &[u32], side: &mut 
     let k = own.len(); r[..k].copy_from_slice(&own); r[k..].copy_from_slice(&line); dissect(l, pos, start, col, side, mark); dissect(&mut r[..k], pos, start, col, side, mark);
 }
 /// A symmetric matrix as L D L', columns of L below the diagonal. Row by row along the elimination tree (T. Davis, "Algorithm 849", 2005).
-struct Factor { begin: Vec<usize>, row: Vec<u32>, val: Vec<f64>, diag: Vec<f64> }
+pub(crate) struct Factor { begin: Vec<usize>, row: Vec<u32>, val: Vec<f64>, diag: Vec<f64> }
 /// Entries of L beyond which its memory (12 bytes each) is not worth it.
 const MOST: usize = 60_000_000;
 impl Factor {
     /// None: too large, or not positive definite.
-    fn new(diag: &[f64], rows: &dyn Fn(usize) -> (std::ops::Range<usize>, usize), to: &[u32], by: &[f64], most: usize) -> Option<Self> {
+    pub(crate) fn new(diag: &[f64], rows: &dyn Fn(usize) -> (std::ops::Range<usize>, usize), to: &[u32], by: &[f64], most: usize) -> Option<Self> {
         const NONE: u32 = u32::MAX; let n = diag.len(); let (mut up, mut seen, mut count) = (vec![NONE; n], vec![NONE; n], vec![0usize; n]); let mut total = 0;
         for k in 0..n { seen[k] = k as u32; let (r, o) = rows(k); for j in &to[r] { let mut i = *j as usize - o; if i > k { continue; } while seen[i] != k as u32 { if up[i] == NONE { up[i] = k as u32; } count[i] += 1; total += 1; seen[i] = k as u32; i = up[i] as usize; } } if total > most { return None; } }
         let mut begin = Vec::with_capacity(n + 1); begin.push(0); for c in &count { begin.push(begin[begin.len() - 1] + c); } let (mut row, mut val, mut d) = (vec![0u32; total], vec![0.0; total], vec![0.0; n]);
@@ -73,7 +73,7 @@ impl Factor {
         Some(Self { begin, row, val, diag: d })
     }
     /// Solves for four right sides at once.
-    fn solve(&self, x: &mut [[f64; 4]]) {
+    pub(crate) fn solve(&self, x: &mut [[f64; 4]]) {
         let n = self.diag.len(); let col = |j: usize| { let r = self.begin[j]..self.begin[j + 1]; self.row[r.clone()].iter().zip(&self.val[r]) };
         for j in 0..n { let v = x[j]; if v == [0.0; 4] { continue; } for (i, l) in col(j) { let t = &mut x[*i as usize]; for q in 0..4 { t[q] -= l * v[q]; } } }
         for j in (0..n).rev() { let mut v = x[j].map(|a| a / self.diag[j]); for (i, l) in col(j) { let t = &x[*i as usize]; for q in 0..4 { v[q] -= l * t[q]; } } x[j] = v; }

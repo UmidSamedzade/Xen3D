@@ -47,7 +47,7 @@ pub(crate) fn solve(ev: &mut Evaluator, o: Id<Object>, arm: &ArmInfo, tree: &Tre
     for &(seg, owner, n) in &tree.effectors {
         let name = &arm.bones[owner].name; let cons = ev.bone_constraints(o, name)?; let Some(c) = cons.get(n) else { continue }; if c.mute || c.influence <= 0.0 { continue; }
         let wrap = |e: XenError| match e { XenError::NotFound(m) => XenError::NotFound(format!("IK constraint '{}' of bone '{name}': {m}", c.name)), e => e };
-        if c.props.str("ik_type") == "DISTANCE" { ev.problem(XenError::unsupported(format!("IK constraint '{}' of bone '{name}' with ik_type DISTANCE", c.name)))?; continue; }
+        // The type of the constraint, its limit mode, locks and reference axis are for the iTaSC solver; the standard one leaves them out (measured).
         let Some(t) = c.props.object("target") else { continue }; let sub = c.props.str("subtarget").to_string(); let k = c.influence as f64;
         let m = inv * constraint::at_matrix(ev, t, &sub).map_err(wrap)?; let tip = &now[seg]; let end = loc(tip) + tip.y_axis.truncate() * arm.bones[tree.bones[seg]].length; let (mut goal, mut rot) = (loc(&m), rot_size(&m3(&m)).0);
         let pole = match c.props.object("pole_target") { Some(p) => { let s = c.props.str("pole_subtarget").to_string(); Some((loc(&(inv * constraint::at_matrix(ev, p, &s).map_err(wrap)?)), c.props.f32("pole_angle") as f64)) } None => None };
@@ -75,12 +75,12 @@ pub(crate) fn solve(ev: &mut Evaluator, o: Id<Object>, arm: &ArmInfo, tree: &Tre
     for s in &mut segs { s.length /= unit; s.start /= unit; } for g in &mut goals { if let Some(p) = &mut g.position { p.0 /= unit; } if let Some(p) = &mut g.pole { p.0 /= unit; } }
     let whole = iterate(&mut segs, &goals, iterations);
     for s in &mut segs { s.length *= unit; s.start *= unit; s.extra *= unit; }
-    // Each bone turns by the change of its own rotation; its scale and shear stay as they were.
+    // Each bone turns by the change of its own rotation, before its own scale.
     let k = goals.iter().map(|g| g.influence).fold(1.0, f64::min); let mut out: Vec<DMat4> = Vec::with_capacity(segs.len()); let mut shift: Vec<DVec3> = Vec::with_capacity(segs.len());
     for (i, s) in segs.iter().enumerate() {
         let mut d = match s.parent { Some(_) => before[i].transpose() * s.turn, None => (s.rest * before[i]).transpose() * whole * s.rest * s.turn };
         if k < 1.0 { d = DMat3::from_quat(xen_core::glam::DQuat::IDENTITY.slerp(quat(&d), k)); }
-        let m = match s.parent { Some(p) => out[p] * now[p].inverse() * now[i], None => now[i] } * DMat4::from_mat3(d);
+        let m = match s.parent { Some(p) => out[p] * now[p].inverse() * now[i], None => now[i] } * { let z = sizes(&m3(&now[i])); let z = if z.min_element() > 1e-9 { z } else { DVec3::ONE }; DMat4::from_mat3(scale_cols(&(DMat3::from_diagonal(DVec3::ONE / z) * d), z)) };
         shift.push(match s.parent { Some(p) => shift[p] + m3(&out[p]).y_axis.normalize_or_zero() * segs[p].extra * k, None => DVec3::ZERO }); out.push(m);
     }
     for (i, s) in segs.iter().enumerate() { let y = if s.length > 0.0 { 1.0 + s.extra * k / s.length } else { 1.0 }; if y != 1.0 || shift[i] != DVec3::ZERO { out[i] = compose(scale_cols(&m3(&out[i]), DVec3::splat(y)), loc(&out[i]) + shift[i]); } }

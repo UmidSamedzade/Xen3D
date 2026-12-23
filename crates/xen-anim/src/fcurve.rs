@@ -1,17 +1,13 @@
 //! F-curve evaluation and automatic handles.
 //! The easing equations are Robert Penner's (BSD-3-Clause, (c) 2001 Robert Penner).
 use std::f64::consts::PI;
-use xen_core::{FCurve, Keyframe};
+use xen_core::{FCurve, KeyMore, Keyframe};
 
 /// The curve's value at `frame`. A curve without keys gives 0; ask `keys.is_empty()` first when that matters.
-pub fn eval_fcurve(c: &FCurve, frame: f32) -> f32 {
-    let mut t = frame as f64;
-    if c.cycles && c.keys.len() > 1 {
-        let (a, b) = (c.keys[0].frame as f64, c.keys[c.keys.len() - 1].frame as f64);
-        // The last key is the first of the next round, except at the very end of the original range.
-        if b > a && !(a..=b).contains(&t) { let r = (t - a).rem_euclid(b - a); t = if r == 0.0 && t > b { b } else { a + r }; }
-    }
-    eval_keys(&c.keys, t, c.extrapolation == "LINEAR") as f32
+pub fn eval_fcurve(c: &FCurve, frame: f32) -> f32 { eval_fcurve_at(c, frame as f64) as f32 }
+pub fn eval_fcurve_at(c: &FCurve, t: f64) -> f64 {
+    let linear = c.extrapolation == "LINEAR"; if !c.cycles && c.modifiers.is_empty() { return eval_keys(&c.keys, t, linear); }
+    crate::fmod::curve(c, t, &|t| eval_keys(&c.keys, t, linear))
 }
 
 /// `linear`: extrapolate along the end slopes instead of holding the end values.
@@ -53,30 +49,29 @@ fn span(a: &Keyframe, b: &Keyframe, t: f64) -> f64 {
             }
             bez(y0, y0 + h1[1], y1 + h2[1], y1, s)
         }
-        kind => y0 + ease(kind, &a.easing, u, c, d),
+        kind => y0 + ease(kind, &a.easing, u, c, d, &a.more),
     }
 }
 
 /// The change from the start value. u in 0..1, `c` the total change, `d` the duration in frames.
-fn ease(kind: &str, easing: &str, u: f64, c: f64, d: f64) -> f64 {
-    // Overshoot 1.70158, amplitude 0.8 and period 4.1 are the defaults of a new key.
+fn ease(kind: &str, easing: &str, u: f64, c: f64, d: f64, more: &KeyMore) -> f64 {
     let out_by_default = matches!(kind, "BACK" | "BOUNCE" | "ELASTIC");
     let e = match easing { "EASE_IN" => 0, "EASE_OUT" => 1, "EASE_IN_OUT" => 2, _ => out_by_default as i32 };
-    if kind == "ELASTIC" { return elastic(e, u, c, d); }
+    if kind == "ELASTIC" { return elastic(e, u, c, d, more); } let over = more.back as f64;
     let f = |x: f64| -> f64 { match kind {
         "SINE" => 1.0 - (x * PI / 2.0).cos(), "QUAD" => x * x, "CUBIC" => x.powi(3), "QUART" => x.powi(4), "QUINT" => x.powi(5),
         "EXPO" => { let m = 2f64.powi(-10); (2f64.powf(10.0 * (x - 1.0)) - m) / (1.0 - m) }
         "CIRC" => 1.0 - (1.0 - x * x).max(0.0).sqrt(),
-        "BACK" => { let s = 1.70158; x * x * ((s + 1.0) * x - s) }
+        "BACK" => { let s = over; x * x * ((s + 1.0) * x - s) }
         "BOUNCE" => { let t = 1.0 - x; 1.0 - if t < 1.0 / 2.75 { 7.5625 * t * t } else if t < 2.0 / 2.75 { let t = t - 1.5 / 2.75; 7.5625 * t * t + 0.75 } else if t < 2.5 / 2.75 { let t = t - 2.25 / 2.75; 7.5625 * t * t + 0.9375 } else { let t = t - 2.625 / 2.75; 7.5625 * t * t + 0.984375 } }
         _ => x,
     } };
-    let g = |x: f64| if kind == "BACK" && e == 2 { let s = 1.70158 * 1.525; x * x * ((s + 1.0) * x - s) } else { f(x) };
+    let g = |x: f64| if kind == "BACK" && e == 2 { let s = over * 1.525; x * x * ((s + 1.0) * x - s) } else { f(x) };
     c * match e { 0 => f(u), 1 => 1.0 - f(1.0 - u), _ => if u < 0.5 { g(2.0 * u) * 0.5 } else { 1.0 - g(2.0 - 2.0 * u) * 0.5 } }
 }
-fn elastic(e: i32, u: f64, c: f64, d: f64) -> f64 {
+fn elastic(e: i32, u: f64, c: f64, d: f64, more: &KeyMore) -> f64 {
     if u <= 0.0 { return 0.0; } if u >= 1.0 { return c; }
-    let (amp, period) = (0.8f64, 4.1f64);
+    let (amp, period) = (more.amplitude as f64, if more.period == 0.0 { d * 0.3 } else { more.period as f64 });
     // Changes larger than the amplitude: scale the wave up and fade it in over the first quarter period, so the ends still meet.
     let small = amp < c.abs(); let s = if small { period / 4.0 } else if c == 0.0 { 0.0 } else { period / (2.0 * PI) * (c / amp).asin() }; let a = if small { c } else { amp };
     let fade = |time: f64, f: f64| { if !small { return f; } let f = f * amp / c.abs(); let x = (time * d).abs(); if x < s.abs() { let l = x / s.abs(); f * l + 1.0 - l } else { f } };
@@ -95,15 +90,30 @@ pub fn recalc_handles(c: &mut FCurve) {
     // A single key keeps the handles it has; only new ones, still on the key, get the usual length.
     if n == 1 { let k = &mut c.keys[0]; let p = [k.frame, k.value]; if computed(&k.handle_left_type) && k.handle_left == p { k.handle_left = [p[0] - 1.0, p[1]]; } if computed(&k.handle_right_type) && k.handle_right == p { k.handle_right = [p[0] + 1.0, p[1]]; } return; }
     let alone = c.auto_smoothing == "NONE"; let lay = |k: &mut [Keyframe], linear: bool| if alone { local(k, linear, ALONE); align(k); } else { smooth(k, linear); };
-    let both = |k: &Keyframe| auto(&k.handle_left_type) && auto(&k.handle_right_type); if !c.cycles || !both(&c.keys[0]) || !both(&c.keys[n - 1]) { lay(&mut c.keys, c.extrapolation == "LINEAR"); return; }
+    let both = |k: &Keyframe| auto(&k.handle_left_type) && auto(&k.handle_right_type); if !crate::fmod::repeats(c) || !both(&c.keys[0]) || !both(&c.keys[n - 1]) { lay(&mut c.keys, c.extrapolation == "LINEAR"); return; }
     // A repeating curve whose end keys are automatic has no ends: solve several rounds of it and keep one from the middle.
     let m = n - 1; let (dx, dy) = (c.keys[m].frame - c.keys[0].frame, c.keys[m].value - c.keys[0].value); let side = 12usize.div_ceil(m); let mut long = Vec::with_capacity((2 * side + 1) * m + 1);
     for r in 0..2 * side + 1 { let f = r as f32 - side as f32; for k in &c.keys[..m] { let mut k = k.clone(); for h in [&mut k.handle_left, &mut k.handle_right] { h[0] += dx * f; h[1] += dy * f; } k.frame += dx * f; k.value += dy * f; long.push(k); } }
     // Where rounds meet, what arrives is the last key's handle and what leaves the first's.
     let joint = [&c.keys[0], &c.keys[m]].iter().any(|k| k.handle_left_type == "AUTO_CLAMPED" || k.handle_right_type == "AUTO_CLAMPED");
-    let (hl, tl, p) = (c.keys[m].handle_left, c.keys[m].handle_left_type.clone(), [c.keys[m].frame, c.keys[m].value]); for r in 0..=2 * side { let k = &mut long[r * m]; k.handle_left = [k.frame + hl[0] - p[0], k.value + hl[1] - p[1]]; k.handle_left_type = tl.clone(); if joint { k.handle_left_type = "AUTO_CLAMPED".into(); k.handle_right_type = "AUTO_CLAMPED".into(); } }
-    let mut end = long[0].clone(); end.frame += dx * (2 * side + 1) as f32; end.value += dy * (2 * side + 1) as f32; long.push(end); lay(&mut long, true);
-    for (i, k) in c.keys.iter_mut().enumerate() { let s = &long[side * m + i]; if computed(&k.handle_left_type) { k.handle_left = [k.frame + s.handle_left[0] - s.frame, k.value + s.handle_left[1] - s.value]; } if computed(&k.handle_right_type) { k.handle_right = [k.frame + s.handle_right[0] - s.frame, k.value + s.handle_right[1] - s.value]; } }
+    // At a peak where rounds meet, one clamped side makes both flat. (`dy` keeps the rounds joined.)
+    let (before, here, after) = (c.keys[m - 1].value - dy, c.keys[0].value, c.keys[1].value); let peak = joint && (before - here) * (after - here) >= 0.0;
+    let mut end = long[0].clone(); end.frame += dx * (2 * side + 1) as f32; end.value += dy * (2 * side + 1) as f32; long.push(end); let (first, last) = (c.keys[0].clone(), c.keys[m].clone());
+    let put = |k: &mut Keyframe, s: &Keyframe| { if computed(&k.handle_left_type) { k.handle_left = [k.frame + s.handle_left[0] - s.frame, k.value + s.handle_left[1] - s.value]; } if computed(&k.handle_right_type) { k.handle_right = [k.frame + s.handle_right[0] - s.frame, k.value + s.handle_right[1] - s.value]; } };
+    let mut solve = |left: &Keyframe, right: &Keyframe, flat: bool| {
+        for r in 0..=2 * side + 1 { let k = &mut long[r * m]; k.handle_left = [k.frame + left.handle_left[0] - left.frame, k.value + left.handle_left[1] - left.value]; k.handle_right = [k.frame + right.handle_right[0] - right.frame, k.value + right.handle_right[1] - right.value];
+            (k.handle_left_type, k.handle_right_type) = if flat { ("AUTO_CLAMPED".into(), "AUTO_CLAMPED".into()) } else { (left.handle_left_type.clone(), right.handle_right_type.clone()) }; }
+        let mut l = long.clone(); lay(&mut l, true); l
+    };
+    if alone {
+        // Without smoothing over the whole curve each end key follows its own types.
+        let l = solve(&first, &first, peak); for (i, k) in c.keys[..m].iter_mut().enumerate() { put(k, &l[side * m + i]); } let l = solve(&last, &last, peak); put(&mut c.keys[m], &l[side * m + m]);
+    } else {
+        let l = solve(&last, &first, joint); for (i, k) in c.keys.iter_mut().enumerate() { put(k, &l[side * m + i]); }
+        // Beyond the ends handles are as long as on the inner side, but for flat ones.
+        let (a, b) = (c.keys[1].frame - c.keys[0].frame, c.keys[m].frame - c.keys[m - 1].frame); let turn = |h: &mut [f32; 2], p: [f32; 2], f: f32| *h = [p[0] + (h[0] - p[0]) * f, p[1] + (h[1] - p[1]) * f];
+        if a > 0.0 && b > 0.0 && !peak { let (l, r) = c.keys.split_at_mut(m); let (k, e) = (&mut l[0], &mut r[0]); if computed(&k.handle_left_type) { turn(&mut k.handle_left, [k.frame, k.value], a / b); } if computed(&e.handle_right_type) { turn(&mut e.handle_right, [e.frame, e.value], b / a); } }
+    }
     align(&mut c.keys);
 }
 fn computed(t: &str) -> bool { t == "VECTOR" || t.starts_with("AUTO") }
@@ -113,7 +123,7 @@ fn auto(t: &str) -> bool { t.starts_with("AUTO") }
 fn at(k: &[Keyframe], i: usize) -> (f64, f64) { (k[i].frame as f64, k[i].value as f64) }
 fn put(a: f64, b: f64) -> [f32; 2] { [a as f32, b as f32] }
 /// How far the computed handles of key i reach to each side: a third of the span, at an end that of the other side.
-fn reach(k: &[Keyframe], i: usize) -> (f64, f64) { let x = k[i].frame as f64; let l = i.checked_sub(1).map(|j| x - k[j].frame as f64); let r = (i + 1 < k.len()).then(|| k[i + 1].frame as f64 - x); (l.or(r).unwrap_or(3.0) / 3.0, r.or(l).unwrap_or(3.0) / 3.0) }
+fn reach(k: &[Keyframe], i: usize) -> (f64, f64) { let x = k[i].frame as f64; let l = i.checked_sub(1).map(|j| x - k[j].frame as f64); let r = (i + 1 < k.len()).then(|| k[i + 1].frame as f64 - x); if let (Some(l), Some(r)) = (l, r) && (l == 0.0 || r == 0.0) { let f = |d: f64| if d == 0.0 { 1.0 } else { d } / 6.0; return (f(l), f(r)); } (l.or(r).unwrap_or(3.0) / 3.0, r.or(l).unwrap_or(3.0) / 3.0) }
 /// The handles each key gets from its neighbours' positions alone. This is all there is with smoothing "None".
 /// `part`: the part of the span that automatic handles reach over.
 fn local(k: &mut [Keyframe], linear: bool, part: f64) {
@@ -156,23 +166,25 @@ fn smooth(k: &mut [Keyframe], linear: bool) {
     while i < n {
         if !free[i] { i += 1; continue; }
         let s = i; while i < n && free[i] { i += 1; } let e = i; let m = e - s; let mut pinned: Vec<Option<f64>> = vec![None; m];
-        for _ in 0..=m {
-            let (mut a, mut b, mut cc, mut d) = (vec![0.0; m], vec![1.0; m], vec![0.0; m], vec![0.0; m]);
-            for j in s..e {
-                let q = j - s; if let Some(p) = pinned[q] { d[q] = p; continue; } let mut diag = 0.0; let (x, y) = at(k, j);
-                for (o, left) in [(j.checked_sub(1), true), ((j + 1 < n).then_some(j + 1), false)] {
-                    let Some(o) = o else { continue };
-                    let (xo, yo) = at(k, o); let h = (xo - x).abs(); if h == 0.0 { continue; } let rise = if left { y - yo } else { yo - y };
-                    if vector(&k[o], left) { diag += 1.5 / h; d[q] += 1.5 * rise / (h * h); }
-                    else if !member[o] { let (u, v) = facing(k, o, left, h); diag += 3.0 * (h - u) / (h * h); d[q] += 3.0 * (rise + if left { -v } else { v }) / (h * h); }
-                    else { diag += 2.0 / h; d[q] += 3.0 * rise / (h * h); if o < s || o >= e { d[q] -= slope[o] / h; } else if left { a[q] = 1.0 / h; } else { cc[q] = 1.0 / h; } }
-                }
-                if diag == 0.0 { d[q] = slope[j]; } else { b[q] = diag; }
+        let (mut a, mut b, mut cc, mut d) = (vec![0.0; m], vec![1.0; m], vec![0.0; m], vec![0.0; m]);
+        for j in s..e {
+            let q = j - s; let mut diag = 0.0; let (x, y) = at(k, j);
+            for (o, left) in [(j.checked_sub(1), true), ((j + 1 < n).then_some(j + 1), false)] {
+                let Some(o) = o else { continue };
+                let (xo, yo) = at(k, o); let h = (xo - x).abs(); if h == 0.0 { continue; } let rise = if left { y - yo } else { yo - y };
+                if vector(&k[o], left) { diag += 1.5 / h; d[q] += 1.5 * rise / (h * h); }
+                else if !member[o] { let (u, v) = facing(k, o, left, h); diag += 3.0 * (h - u) / (h * h); d[q] += 3.0 * (rise + if left { -v } else { v }) / (h * h); }
+                else { diag += 2.0 / h; d[q] += 3.0 * rise / (h * h); if o < s || o >= e { d[q] -= slope[o] / h; } else if left { a[q] = 1.0 / h; } else { cc[q] = 1.0 / h; } }
             }
-            for q in 1..m { let w = a[q] / b[q - 1]; b[q] -= w * cc[q - 1]; d[q] -= w * d[q - 1]; }
-            let mut v = vec![0.0; m]; for q in (0..m).rev() { v[q] = (d[q] - if q + 1 < m { cc[q] * v[q + 1] } else { 0.0 }) / b[q]; }
-            let mut again = false; for q in 0..m { let (lo, hi) = lim[s + q]; if pinned[q].is_none() && (v[q] < lo - 1e-12 || v[q] > hi + 1e-12) { pinned[q] = Some(v[q].clamp(lo, hi)); again = true; } }
-            if !again { slope[s..e].copy_from_slice(&v); break; }
+            if diag == 0.0 { d[q] = slope[j]; } else { b[q] = diag; }
+        }
+        // Keys outside their limits are held there; once their neighbours are, they may be let go again.
+        for _ in 0..4 * m + 4 {
+            let (mut b1, mut d1) = (b.clone(), d.clone()); let off = |x: &[f64], q: usize| if pinned[q].is_some() { 0.0 } else { x[q] };
+            for q in 0..m { if let Some(p) = pinned[q] { b1[q] = 1.0; d1[q] = p; } if q > 0 { let w = off(&a, q) / b1[q - 1]; b1[q] -= w * off(&cc, q - 1); d1[q] -= w * d1[q - 1]; } }
+            let mut v = vec![0.0; m]; for q in (0..m).rev() { v[q] = (d1[q] - if q + 1 < m { off(&cc, q) * v[q + 1] } else { 0.0 }) / b1[q]; }
+            let next: Vec<Option<f64>> = (0..m).map(|q| { let (lo, hi) = lim[s + q]; let x = if pinned[q].is_none() { v[q] } else { (d[q] - if q > 0 { a[q] * v[q - 1] } else { 0.0 } - if q + 1 < m { cc[q] * v[q + 1] } else { 0.0 }) / b[q] }; (x < lo - 1e-12 || x > hi + 1e-12).then(|| x.clamp(lo, hi)) }).collect();
+            let done = next == pinned; slope[s..e].copy_from_slice(&v); if done { break; } pinned = next;
         }
     }
     for i in (0..n).filter(|&i| member[i]) { let (x, y) = at(k, i); let (dl, dr) = reach(k, i); if auto(&k[i].handle_left_type) { k[i].handle_left = put(x - dl, y - slope[i] * dl); } if auto(&k[i].handle_right_type) { k[i].handle_right = put(x + dr, y + slope[i] * dr); } }

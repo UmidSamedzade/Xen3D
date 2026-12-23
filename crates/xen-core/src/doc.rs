@@ -1,4 +1,4 @@
-use crate::{block::*, mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, value::*, Result, XenError};
+use crate::{block::*, mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, shared::Shared, value::*, Result, XenError};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -72,9 +72,9 @@ impl Trs {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct PoseBone { pub trs: Trs, pub constraints: Vec<Constraint>, pub props: PropBag, pub custom: CustomProps }
+pub struct PoseBone { pub trs: Trs, pub constraints: Shared<Vec<Constraint>>, pub props: PropBag, pub custom: CustomProps }
 /// As Blender makes them: at rest, turned by quaternions.
-impl Default for PoseBone { fn default() -> Self { Self { trs: Trs { mode: RotationMode::Quaternion, ..Trs::default() }, constraints: vec![], props: PropBag::new("types/PoseBone"), custom: CustomProps::new() } } }
+impl Default for PoseBone { fn default() -> Self { Self { trs: Trs { mode: RotationMode::Quaternion, ..Trs::default() }, constraints: Shared::default(), props: PropBag::new("types/PoseBone"), custom: CustomProps::new() } } }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -90,7 +90,7 @@ pub struct Object {
     pub modifiers: Vec<Modifier>,
     pub constraints: Vec<Constraint>,
     /// By bone name, for armature objects.
-    pub pose: BTreeMap<String, PoseBone>,
+    pub pose: Shared<BTreeMap<String, PoseBone>>,
     /// Object-linked slots override the mesh's: (slot, material).
     pub material_overrides: BTreeMap<u32, Option<Id<Material>>>,
     /// "types/Object": hide_render, hide_viewport, visible_camera, visible_diffuse, visible_glossy, visible_transmission, visible_shadow, is_holdout, is_shadow_catcher, color ...
@@ -104,7 +104,7 @@ pub struct Object {
 impl Default for Object { fn default() -> Self { Self::new("", ObjectData::Empty) } }
 impl Object {
     pub fn new(name: &str, data: ObjectData) -> Self {
-        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: BTreeMap::new(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), nested: BTreeMap::new(), particles: vec![], anim: AnimData::default(), custom: CustomProps::new() }
+        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: Shared::default(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), nested: BTreeMap::new(), particles: vec![], anim: AnimData::default(), custom: CustomProps::new() }
     }
 }
 
@@ -182,29 +182,35 @@ pub struct Armature { pub name: String, pub bones: Vec<Bone>, pub rest_position:
 impl Default for Armature { fn default() -> Self { Self { props: PropBag::new("types/Armature"), name: Default::default(), bones: Default::default(), rest_position: Default::default(), anim: Default::default(), custom: Default::default() } } }
 impl Armature {
     pub fn bone(&self, name: &str) -> Option<&Bone> { self.bones.iter().find(|b| b.name == name) }
-    /// Stable parents-first order. Bones in a parent cycle, or with a missing parent, become roots.
+    /// Every bone before its children, those right after it. Bones in a parent cycle, or with a missing parent, become roots.
     pub fn sort_bones(&mut self) {
-        let mut left = std::mem::take(&mut self.bones); let mut done = std::collections::HashSet::new();
-        while !left.is_empty() {
-            let names: std::collections::HashSet<String> = left.iter().map(|b| b.name.clone()).collect();
-            let (ready, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|b| b.parent.as_ref().is_none_or(|p| done.contains(p) || !names.contains(p)));
-            left = rest;
-            if ready.is_empty() { left[0].parent = None; continue; }
-            for mut b in ready { if b.parent.as_ref().is_some_and(|p| !done.contains(p)) { b.parent = None; } done.insert(b.name.clone()); self.bones.push(b); }
+        let old = std::mem::take(&mut self.bones); let at: std::collections::HashMap<String, usize> = old.iter().enumerate().map(|(i, b)| (b.name.clone(), i)).collect(); let mut below = vec![vec![]; old.len()]; let mut roots = vec![]; let mut seen = vec![false; old.len()];
+        for (i, b) in old.iter().enumerate() { match b.parent.as_ref().and_then(|p| at.get(p)) { Some(&p) if p != i => below[p].push(i), _ => roots.push(i) } }
+        // Each root with everything under it, as Blender lists them.
+        let mut bones: Vec<Option<Bone>> = old.into_iter().map(Some).collect(); let mut next = 0;
+        loop {
+            let root = if roots.is_empty() { while next < seen.len() && seen[next] { next += 1; } if next == seen.len() { break; } next } else { roots.remove(0) }; if let Some(b) = &mut bones[root] { b.parent = None; } let mut todo = vec![root];
+            while let Some(i) = todo.pop() { if std::mem::replace(&mut seen[i], true) { continue; } if let Some(b) = bones[i].take() { self.bones.push(b); } todo.extend(below[i].iter().rev()); }
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2], pub handle_right: [f32; 2], pub interpolation: String, pub easing: String, pub handle_left_type: String, pub handle_right_type: String }
-impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into() } } }
+pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2], pub handle_right: [f32; 2], pub interpolation: String, pub easing: String, pub handle_left_type: String, pub handle_right_type: String, pub more: KeyMore }
+/// Shape of the easing curves, and what editing needs: which parts are selected (1 left handle, 2 key, 4 right handle) and the kind of key (0 KEYFRAME 1 BREAKDOWN 2 MOVING_HOLD 3 EXTREME 4 JITTER 5 GENERATED).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyMore { pub back: f32, pub amplitude: f32, pub period: f32, pub select: u8, pub kind: u8 }
+impl Default for KeyMore { fn default() -> Self { Self { back: 1.70158, amplitude: 0.8, period: 4.1, select: 0, kind: 0 } } }
+impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into(), more: Default::default() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool, /// How automatic handles are laid: CONT_ACCEL or NONE.
     pub auto_smoothing: String, /// Beside plain `cycles`, which stands for a CYCLES modifier with its default settings.
-    pub modifiers: Vec<FModifier> }
-impl Default for FCurve { fn default() -> Self { Self { modifiers: vec![], auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
+    pub modifiers: Vec<FModifier>, /// What only editing uses: select, lock, hide, color, color_mode.
+    pub ui: CustomProps }
+impl Default for FCurve { fn default() -> Self { Self { modifiers: vec![], ui: CustomProps::new(), auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Action { pub name: String, pub curves: Vec<FCurve>, pub frame_range: Option<[f32; 2]>, pub custom: CustomProps }
@@ -222,8 +228,13 @@ impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".i
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool, /// Beyond `keys`: CONSTANT or LINEAR.
-    pub extrapolation: String }
-impl Default for Driver { fn default() -> Self { Self { extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
+    /// What Python made of an expression that needs Python, at the present frame.
+    #[serde(skip)] pub given: Option<f64>,
+    /// `self` in the expression is the owner of the property.
+    pub use_self: bool,
+    pub extrapolation: String, /// Beside `polynomial`, which stands for a first GENERATOR modifier.
+    pub modifiers: Vec<FModifier> }
+impl Default for Driver { fn default() -> Self { Self { given: None, use_self: false, modifiers: vec![], extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
 /// `blend`: how the action lies over the NLA tracks (REPLACE COMBINE ADD SUBTRACT MULTIPLY); `hold`: HOLD HOLD_FORWARD NOTHING.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -232,13 +243,21 @@ impl Default for AnimData { fn default() -> Self { Self { action: None, action_s
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SplinePoint { pub co: Vec3, pub handle_left: Vec3, pub handle_right: Vec3, pub handle_left_type: String, pub handle_right_type: String, pub w: f32, pub radius: f32, pub tilt: f32 }
-impl Default for SplinePoint { fn default() -> Self { Self { handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: 1.0, radius: 1.0, co: Default::default(), handle_left: Default::default(), handle_right: Default::default(), tilt: Default::default() } } }
+pub struct SplinePoint { pub co: Vec3, pub handle_left: Vec3, pub handle_right: Vec3, pub handle_left_type: String, pub handle_right_type: String, pub w: f32, pub radius: f32, pub tilt: f32, /// Chosen: 1 the left handle, 2 the point, 4 the right handle; 8 hidden.
+    #[serde(skip_serializing_if = "is_zero")] pub flags: u8 }
+fn is_zero(x: &u8) -> bool { *x == 0 }
+impl Default for SplinePoint { fn default() -> Self { Self { handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: 1.0, radius: 1.0, co: Default::default(), handle_left: Default::default(), handle_right: Default::default(), tilt: Default::default(), flags: 0 } } }
 /// `kind`: POLY BEZIER NURBS.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Spline { pub kind: String, pub points: Vec<SplinePoint>, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32, pub smooth: bool, pub material_index: u32 }
-impl Default for Spline { fn default() -> Self { Self { kind: "POLY".into(), order: 4, resolution: 12, smooth: true, points: Default::default(), cyclic: Default::default(), use_endpoint: Default::default(), use_bezier: Default::default(), material_index: Default::default() } } }
+pub struct Spline { pub kind: String, pub points: Vec<SplinePoint>, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32, pub smooth: bool, pub material_index: u32, /// The other direction of a surface's points: `points` holds `count` rows. None for curves.
+    pub across: Option<Across> }
+/// How the rows of a surface follow one another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Across { pub count: u32, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32 }
+impl Default for Across { fn default() -> Self { Self { count: 1, order: 4, resolution: 4, cyclic: false, use_endpoint: false, use_bezier: false } } }
+impl Default for Spline { fn default() -> Self { Self { kind: "POLY".into(), order: 4, resolution: 12, smooth: true, points: Default::default(), cyclic: Default::default(), use_endpoint: Default::default(), use_bezier: Default::default(), material_index: Default::default(), across: None } } }
 /// `kind`: CURVE or FONT ("types/Curve" / "types/TextCurve": dimensions, bevel_depth, extrude, body, size ...) or HAIR.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -294,10 +313,19 @@ pub struct Scene {
     pub compositor: Option<Id<NodeGroup>>,
     /// Animates `settings`, by paths such as "cycles.samples" and "view_settings.exposure".
     pub anim: AnimData,
+    /// Named frames; one with a camera makes it the scene's from there on.
+    pub markers: Vec<Marker>,
     pub custom: CustomProps,
+    /// Which scene of the file this is, for those that hold on to one while another is current.
+    pub uid: u32,
 }
-pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Marker { pub name: String, pub frame: i32, pub select: bool, pub camera: Option<Id<Object>> }
+pub const SCENE_SETTINGS: [&str; 12] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading", "View3DCursor"];
 impl Scene {
+    /// The camera that markers choose at a frame: of the last one passed, before all of them the first.
+    pub fn marker_camera(&self, frame: f32) -> Option<Id<Object>> { let c = || self.markers.iter().filter_map(|m| Some((m.frame, m.camera?))); c().filter(|m| m.0 as f32 <= frame).max_by_key(|m| m.0).or_else(|| c().min_by_key(|m| m.0)).map(|m| m.1) }
     /// `kind` is one of SCENE_SETTINGS.
     pub fn get(&self, kind: &str) -> &PropBag {
         // Files from before a kind existed lack it: Blender's defaults then.
@@ -307,13 +335,16 @@ impl Scene {
 }
 fn plain_settings() -> BTreeMap<String, PropBag> { SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect() }
 /// The scene of a new document, whose root collection is the first one made.
-impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), custom: Default::default() } } }
+impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), markers: vec![], custom: Default::default(), uid: 0 } } }
 
 /// Everything. Always holds a scene.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Document {
+    /// The current scene: the one that is evaluated, rendered and shown.
     pub scene: Scene,
+    /// The file's other scenes; they swap places with `scene` when made current.
+    pub other_scenes: Vec<Scene>,
     pub objects: Pool<Object>, pub meshes: Pool<Arc<Mesh>>, pub materials: Pool<Material>, pub images: Pool<Image>, pub lights: Pool<Light>, pub cameras: Pool<Camera>, pub worlds: Pool<World>,
     pub armatures: Pool<Armature>, pub actions: Pool<Action>, pub curves: Pool<Curve>, pub collections: Pool<Collection>, pub node_groups: Pool<NodeGroup>, pub blocks: Pool<Block>,
     /// The folder "//" paths are relative to, and the file last opened or saved.
@@ -324,7 +355,12 @@ pub struct Document {
     /// What the simulations have come to; copies share it.
     #[serde(skip)]
     pub sims: crate::sim::Sims,
+    /// Datablocks changed by hand after their action was applied at a frame: there they keep the values they have.
+    #[serde(skip)]
+    pub held: Held,
 }
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Held { pub frame: f32, pub owners: std::collections::HashSet<DataRef> }
 /// One value a key, and the time of absolute keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShapeValues { pub values: Vec<f32>, pub eval_time: f32 }
@@ -334,14 +370,14 @@ impl Document {
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new(), sims: Default::default() }
+        Self { scene: Scene { root, ..Default::default() }, other_scenes: vec![], objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new(), held: Held::default(), sims: Default::default() }
     }
     /// Shape-key values of a mesh, animated ones first. None: it has no keys.
     pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }
     pub fn mesh(&self, id: Id<Arc<Mesh>>) -> Option<&Arc<Mesh>> { self.meshes.get(id) }
     /// Copy on write: evaluated scenes that share the mesh are not disturbed.
     pub fn mesh_mut(&mut self, id: Id<Arc<Mesh>>) -> Option<&mut Mesh> { self.meshes.get_mut(id).map(Arc::make_mut) }
-    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_name(&m.name, |s| self.meshes.iter().any(|x| x.1.name == s)); self.meshes.insert(Arc::new(m)) }
+    pub fn add_mesh(&mut self, mut m: Mesh) -> Id<Arc<Mesh>> { m.name = unique_among(&m.name, || self.meshes.iter().map(|x| x.1.name.as_str())); self.meshes.insert(Arc::new(m)) }
     /// Adds the object under a unique name and links it to the scene's root collection.
     pub fn add_object(&mut self, name: &str, data: ObjectData) -> Id<Object> {
         let name = unique_name(name, |s| self.objects.iter().any(|x| x.1.name == s));
@@ -372,13 +408,15 @@ impl Document {
     /// The material a face slot shows on this object.
     pub fn slot_material(&self, o: &Object, mesh: &Mesh, slot: usize) -> Option<Id<Material>> { o.material_overrides.get(&(slot as u32)).copied().unwrap_or_else(|| mesh.materials.get(slot).copied().flatten()) }
     /// Every object reachable from the scene, each once, with whether a collection on every path hides it from renders.
-    pub fn scene_objects(&self) -> Vec<(Id<Object>, bool)> {
+    pub fn scene_objects(&self) -> Vec<(Id<Object>, bool)> { self.objects_under(self.scene.root) }
+    /// The objects in and below a collection, each with whether every way to it is hidden from renders.
+    pub fn objects_under(&self, root: Id<Collection>) -> Vec<(Id<Object>, bool)> {
         fn walk(d: &Document, c: Id<Collection>, hidden: bool, depth: u32, out: &mut indexmap::IndexMap<Id<Object>, bool>) {
             let Some(col) = d.collections.get(c) else { return }; let hidden = hidden || col.hide_render;
             for &o in &col.objects { if d.objects.contains(o) { out.entry(o).and_modify(|h| *h &= hidden).or_insert(hidden); } }
             if depth < 64 { for &k in &col.children { walk(d, k, hidden, depth + 1, out); } }
         }
-        let mut out = indexmap::IndexMap::new(); walk(self, self.scene.root, false, 0, &mut out); out.into_iter().collect()
+        let mut out = indexmap::IndexMap::new(); walk(self, root, false, 0, &mut out); out.into_iter().collect()
     }
     /// Resolves "//" against the document's folder.
     pub fn abspath(&self, p: &str) -> std::path::PathBuf {
@@ -386,6 +424,12 @@ impl Document {
     }
 }
 
+/// `unique_name` against a list of names: one pass over it however many numbers are already in use.
+pub fn unique_among<'a, I: Iterator<Item = &'a str>>(base: &str, names: impl Fn() -> I) -> String {
+    if !names().any(|n| n == base) { return base.into(); }
+    let used: std::collections::HashSet<&str> = names().collect();
+    unique_name(base, |s| used.contains(s))
+}
 /// Blender's naming: "Cube", "Cube.001", "Cube.002" ...
 pub fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(base) { return base.into(); }

@@ -3342,6 +3342,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "xen-core",
+ "xen-shade",
 ]
 
 [[package]]
@@ -3409,6 +3410,16 @@ dependencies = [
  "serde_json",
  "smallvec",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "xen-edit"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde_json",
+ "xen-core",
+ "xen-mesh",
 ]
 
 [[package]]
@@ -3499,8 +3510,11 @@ version = "0.1.0"
 dependencies = [
  "rayon",
  "serde_json",
+ "xen-anim",
  "xen-core",
  "xen-mesh",
+ "xen-sdf",
+ "xen-shade",
 ]
 
 [[package]]
@@ -3521,6 +3535,7 @@ dependencies = [
  "xen-blend",
  "xen-bool",
  "xen-core",
+ "xen-edit",
  "xen-eval",
  "xen-fbx",
  "xen-gpu",

@@ -175,6 +175,8 @@ macro_rules! resolver { ($mod:ident, $Block:ident, $Slot:ident, $get:ident, $ite
 resolver!(shared, Block, Slot, get, iter, values, |o, n: &str| pose_bone(o, n), [], [&]);
 resolver!(exclusive, BlockMut, SlotMut, get_mut, iter_mut, values_mut, |o: &'a mut Object, n: &str| o.pose.entry(n.to_string()).or_insert_with(new_pose_bone), [mut], [&mut]);
 
+/// The place a path without a trailing index leads to.
+pub fn slot<'a>(b: Block<'a>, t: &[Tok]) -> std::result::Result<Slot<'a>, String> { shared::walk(b, t) }
 /// The value at a path. `t` may end with an index into a vector.
 pub fn read(b: Block, t: &[Tok]) -> std::result::Result<PropValue, String> {
     let (t, idx) = split(t); let f = |x: f32| PropValue::Float(x as f64); let v = |x: &[f32]| PropValue::Floats(x.iter().map(|x| *x as f64).collect());
