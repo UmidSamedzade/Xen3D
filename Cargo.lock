@@ -3401,6 +3401,7 @@ version = "0.1.0"
 dependencies = [
  "rayon",
  "xen-core",
+ "xen-shade",
 ]
 
 [[package]]
@@ -3571,6 +3572,7 @@ dependencies = [
  "xen-anim",
  "xen-blend",
  "xen-bool",
+ "xen-comp",
  "xen-core",
  "xen-edit",
  "xen-eval",
