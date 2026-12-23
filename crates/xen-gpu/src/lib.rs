@@ -12,7 +12,7 @@ mod path;
 pub use denoise::denoise;
 pub use path::{bake, prepare, ready, render};
 
-pub use ctx::{GpuInfo, available};
+pub use ctx::{GpuInfo, available, traces};
 #[cfg(test)]
 extern crate self as xen_gpu;
 #[cfg(test)]

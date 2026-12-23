@@ -43,7 +43,7 @@ macro_rules! opts { ($kw:expr, $o:expr, axes: $($a:ident)*; $($f:ident)*) => { $
 }
 
 // ---- rendering and baking ----
-#[pyfunction] fn gpu_devices(py: Python<'_>) -> Vec<(String, String)> { py.detach(xen_gpu::available).map(|g| vec![(g.name, "OPTIX".into())]).unwrap_or_default() }
+#[pyfunction] fn gpu_devices(py: Python<'_>) -> Vec<(String, String)> { py.detach(xen_gpu::available).ok().filter(|g| g.ray_query).map(|g| vec![(g.name, "OPTIX".into())]).unwrap_or_default() }
 /// Path traces the scene with its own settings (`gpu` None: by the scene's device). Returns linear RGBA (rows bottom to top), the picture through the view transform, and seconds taken.
 #[pyfunction]
 #[pyo3(signature = (d, samples=None, width=None, height=None, gpu=None))]
@@ -56,7 +56,7 @@ fn render<'p>(d: &Bound<'p, Doc>, samples: Option<u32>, width: Option<u32>, heig
         let r = doc.scene.get("RenderSettings"); if o.crop.is_some() { let f = |k: &str, n: u32| (r.f32(k).clamp(0.0, 1.0) * n as f32) as u32; o.crop = Some([f("border_min_x", o.width), f("border_min_y", o.height), f("border_max_x", o.width), f("border_max_y", o.height)]); }
         // On the GPU when asked for and there is one; what it cannot do is said and done on the CPU, whose pictures agree.
         let mut gpu = gpu.unwrap_or_else(|| doc.scene.get("CyclesRenderSettings").str("device") == "GPU");
-        if gpu && let Err(e) = xen_gpu::available() { eprintln!("xen3d: rendering on the CPU: {e}"); gpu = false; }
+        if gpu && let Err(e) = xen_gpu::traces() { eprintln!("xen3d: rendering on the CPU: {e}"); gpu = false; }
         let f = if gpu { match xen_gpu::render(&e, &o, &|_| true) { Err(XenError::Unsupported(w)) => { eprintln!("xen3d: rendering on the CPU, because the GPU does not support {w}"); xen_render::render(&e, &o, &|_| true)? } f => f? } } else { xen_render::render(&e, &o, &|_| true)? };
         let px = xen_render::to_display(&f, &view, dither)?; crate::passes::keep(&f, &o, &e); Ok((f, px, notes))
     }).map_err(err)?; crate::bridge::warn(py, &notes.problems)?;
@@ -100,7 +100,7 @@ fn write_float_picture(d: &Bound<'_, Doc>, path: &str, px: &Bound<'_, PyAny>, fo
 /// On the GPU when the scene's device is one; what it cannot do is said and done on the CPU, whose maps agree. `clear` None: as the scene says.
 fn run_bake(doc: &xen_core::Document, kind: &str, active: Id<Object>, selected: &[Id<Object>], t: &mut xen_render::bake::BakeTarget, uv_map: &str, clear: Option<bool>) -> Result<xen_render::bake::BakeStats> {
     let e = xen_eval::evaluate(doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let mut o = xen_render::bake::BakeOptions::from_scene(&e, kind)?; if !uv_map.is_empty() { o.uv_map = uv_map.into(); } if let Some(c) = clear { o.clear = c; }
-    let mut gpu = doc.scene.get("CyclesRenderSettings").str("device") == "GPU"; if gpu && let Err(e) = xen_gpu::available() { eprintln!("xen3d: baking on the CPU: {e}"); gpu = false; }
+    let mut gpu = doc.scene.get("CyclesRenderSettings").str("device") == "GPU"; if gpu && let Err(e) = xen_gpu::traces() { eprintln!("xen3d: baking on the CPU: {e}"); gpu = false; }
     if gpu { match xen_gpu::bake(&e, active, selected, t, &o) { Err(XenError::Unsupported(w)) => eprintln!("xen3d: baking on the CPU, because the GPU does not support {w}"), r => return r } } xen_render::bake::bake(&e, active, selected, t, &o)
 }
 /// Bakes the document `from` into a picture of the document `d`, which keeps its kind of pixels; what is not baked over stays unless `clear`.

@@ -42,8 +42,35 @@ print(len(table), 'modules in start.bin,', round((at + len(t)) / 1e6, 1), 'MB')
 '''
 
 
+def linux(a):
+    """The Linux package can be made on Windows: marks of who may run a file are written into the archive. Without --runtime the user's own Python serves."""
+    import io, tarfile
+    top = os.path.join(a.out, 'Xen3D-Lite-linux'); shutil.rmtree(top, ignore_errors=True); os.makedirs(top, exist_ok=True); src = os.path.join(ROOT, 'python')
+    skip = {os.path.join(src, 'bpy', '_ops', f + '.py') for f in FULL_OPS} | {os.path.join(src, 'xen3d', f) for f in FULL_API}
+    tree(src, os.path.join(top, 'python'), {'dev', 'tests', '__pycache__'}, lambda p: p not in skip and not p.endswith(('.pyd', '.so', '.dll', '.bin')))
+    shutil.copyfile(os.path.join(a.linux, 'xen'), os.path.join(top, 'xen')); shutil.copyfile(os.path.join(a.linux, 'lib_xen3d.so'), os.path.join(top, 'python', '_xen3d.so'))
+    if a.runtime: shutil.copytree(a.runtime, os.path.join(top, 'runtime'))
+    for f in ('LICENSE', 'NOTICE', 'THIRD_PARTY.md'): shutil.copyfile(os.path.join(ROOT, f), os.path.join(top, f))
+    g = open(os.path.join(ROOT, 'docs', 'AGENTS_LITE.md'), encoding='utf-8').read().replace('`xen.exe`', '`xen`').replace('Xen3D-Lite/xen.exe', 'Xen3D-Lite/xen').replace('C:/path/to', '/path/to')
+    if not a.runtime: g = g.replace('Nothing needs installing: Python 3 with\nnumpy is in `runtime/`.', 'It needs Python 3.11 or newer\nwith numpy on the PATH (or named in `XEN_PYTHON`).').replace("`runtime/` has only numpy; set `XEN_PYTHON` to a Python 3.11+ with numpy", "set `XEN_PYTHON` to the Python 3.11+ that has them and numpy")
+    open(os.path.join(top, 'AGENTS.md'), 'w', encoding='utf-8', newline='\n').write(g)
+    home = os.path.expanduser('~'); user = os.path.basename(home).encode(); bad = []
+    for p in (os.path.join(top, 'xen'), os.path.join(top, 'python', '_xen3d.so')):
+        b = open(p, 'rb').read()
+        for h in (home, home.replace('\\', '/')): b = b.replace(h.encode(), h.encode()[:-len(user)] + b'x' * len(user))
+        open(p, 'wb').write(b)
+        if any(m.lower().encode() in b.lower() for m in (home, home.replace('\\', '/'))): bad.append(p)
+    if bad: print('MENTIONS THIS USER:', bad)
+    out = os.path.join(a.out, 'Xen3D-Lite-linux-x64.tar.gz')
+    def mark(t):
+        r = t.name.partition('/')[2]; t.uid = t.gid = 0; t.uname = t.gname = 'root'; t.mode = 0o755 if t.isdir() or r == 'xen' or r.endswith('.so') or '.so.' in r or r.startswith('runtime/bin/') else 0o644; return t
+    with tarfile.open(out, 'w:gz', compresslevel=6) as o: o.add(top, 'Xen3D-Lite', filter=mark)
+    print(out, f'{os.path.getsize(out) / 1e6:.0f} MB'); return 1 if bad else 0
+
+
 def main():
-    p = argparse.ArgumentParser(); p.add_argument('profile', nargs='?', default='dist'); p.add_argument('--out', default=os.path.join(ROOT, 'out', 'package')); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument('profile', nargs='?', default='dist'); p.add_argument('--out', default=os.path.join(ROOT, 'out', 'package')); p.add_argument('--linux', metavar='BUILD', help='package this Linux build of Lite instead, as a .tar.gz'); p.add_argument('--runtime', help='with --linux: a folder with bin/python3 and numpy to put in'); a = p.parse_args()
+    if a.linux: return linux(a)
     if os.name != 'nt': sys.exit('this makes the Windows package; elsewhere use tools/install.py with your own Python')
     built = os.path.join(os.environ.get('CARGO_TARGET_DIR', os.path.join(ROOT, 'target')), a.profile); probe = os.path.join(a.out, 'probe'); shutil.rmtree(probe, ignore_errors=True); os.makedirs(probe)
     shutil.copyfile(os.path.join(built, '_xen3d.dll'), os.path.join(probe, '_xen3d.pyd')); lite = subprocess.run([sys.executable, '-c', 'import _xen3d; print(_xen3d.LITE)'], cwd=probe, env=dict(os.environ, PYTHONPATH=probe), capture_output=True, text=True, check=True).stdout.strip() == 'True'; shutil.rmtree(probe)

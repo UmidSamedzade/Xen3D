@@ -2,7 +2,7 @@
 use crate::cli::{Fail, Res};
 use std::{ffi::OsString, path::{Path, PathBuf}, process::{Command, Stdio}};
 
-const NEEDS: &str = "Xen3D needs Python 3.11 or newer with numpy. Install it from python.org, run `py -m pip install numpy`, or set XEN_PYTHON to such an interpreter";
+const NEEDS: &str = "Xen3D needs Python 3.11 or newer with numpy. Install them (Windows: python.org, then `py -m pip install numpy`; Linux: `python3 -m pip install numpy` or the package python3-numpy), or set XEN_PYTHON to such an interpreter";
 const PROBE: &str = "import sys, numpy\nif sys.version_info < (3, 11): sys.exit(3)\nprint(sys.executable)\nprint(numpy.__file__)";
 
 /// The folder holding bpy/, xen3d/ and _xen3d.

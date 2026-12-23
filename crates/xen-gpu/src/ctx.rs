@@ -28,7 +28,11 @@ pub(crate) struct Ctx {
 
 static CTX: RwLock<Option<Arc<Ctx>>> = RwLock::new(None);
 
-/// Describes the GPU, or says why there is none to use.
+/// The device if it can run the path tracer, or why not.
+pub fn traces() -> Result<GpuInfo> {
+    let g = available()?; if g.ray_query { Ok(g) } else { Err(XenError::unsupported(format!("path tracing on {}: it has no hardware ray queries", g.name))) }
+}
+/// The device in use, if there is one: previews run on any, the path tracer needs `traces`.
 pub fn available() -> Result<GpuInfo> { let c = ctx()?; let (memory, memory_free) = c.memory(); Ok(GpuInfo { memory, memory_free, ..c.info.clone() }) }
 
 /// Opens the device on first use; reopens it after a device loss.
@@ -82,14 +86,15 @@ impl Ctx {
             d.memory_budget_thresholds = wgpu::MemoryBudgetThresholds { for_resource_creation: Some(95), for_device_loss: None };
             let i = wgpu::Instance::new(d); let a = block(i.enumerate_adapters(b)); a.into_iter().map(|a| (i.clone(), a)).collect::<Vec<_>>()
         };
-        let usable = |a: &wgpu::Adapter| !matches!(a.get_info().device_type, wgpu::DeviceType::Cpu) && a.features().contains(F::TEXTURE_BINDING_ARRAY | F::IMMEDIATES);
+        let soft = |a: &wgpu::Adapter| matches!(a.get_info().device_type, wgpu::DeviceType::Cpu); let usable = |a: &wgpu::Adapter| a.features().contains(F::TEXTURE_BINDING_ARRAY | F::IMMEDIATES);
         let mut all = find(wgpu::Backends::VULKAN);
-        if !all.iter().any(|a| usable(&a.1)) { all.extend(find(wgpu::Backends::DX12 | wgpu::Backends::METAL)); }
+        if !all.iter().any(|a| usable(&a.1) && !soft(&a.1)) { all.extend(find(wgpu::Backends::DX12 | wgpu::Backends::METAL)); }
         all.retain(|a| usable(&a.1));
-        let rank = |a: &wgpu::Adapter| (a.features().contains(F::EXPERIMENTAL_RAY_QUERY), a.get_info().device_type == wgpu::DeviceType::DiscreteGpu, a.get_info().backend == wgpu::Backend::Vulkan);
-        let (instance, adapter) = all.into_iter().max_by_key(|a| rank(&a.1)).ok_or_else(|| XenError::unsupported("GPU work on this machine: no hardware GPU with Vulkan, DirectX 12 or Metal was found; use the CPU renderer (xen_render), or install the graphics driver"))?;
+        // A driver that draws on the processor (Mesa's lavapipe on servers) is good enough for previews and comes last.
+        let rank = |a: &wgpu::Adapter| (!soft(a), a.features().contains(F::EXPERIMENTAL_RAY_QUERY), a.get_info().device_type == wgpu::DeviceType::DiscreteGpu, a.get_info().backend == wgpu::Backend::Vulkan);
+        let (instance, adapter) = all.into_iter().max_by_key(|a| rank(&a.1)).ok_or_else(|| XenError::unsupported("GPU work on this machine: no Vulkan, DirectX 12 or Metal driver was found. Final pictures can use the CPU (`--engine cpu`); previews and sheets need a driver: install the graphics card's, or on a machine without one Mesa's software Vulkan (Debian and Ubuntu: `apt install mesa-vulkan-drivers`)"))?;
         let want = F::TEXTURE_BINDING_ARRAY | F::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING | F::PARTIALLY_BOUND_BINDING_ARRAY | F::IMMEDIATES | F::FLOAT32_FILTERABLE | F::TIMESTAMP_QUERY | F::TIMESTAMP_QUERY_INSIDE_PASSES | F::TIMESTAMP_QUERY_INSIDE_ENCODERS | F::EXPERIMENTAL_RAY_QUERY | F::PIPELINE_CACHE | F::SUBGROUP;
-        let features = adapter.features() & want;
+        let mut features = adapter.features() & want; if soft(&adapter) { features.remove(F::EXPERIMENTAL_RAY_QUERY); } // the CPU path tracer is much faster than a pretended GPU
         let i = adapter.get_info();
         // SAFETY: opting in to experimental features only accepts that wgpu's ray-query support may have bugs; there is no memory contract to uphold.
         let experimental_features = unsafe { wgpu::ExperimentalFeatures::enabled() };
