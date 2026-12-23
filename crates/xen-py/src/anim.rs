@@ -171,14 +171,25 @@ fn curve_keys(c: &Bound<'_, Struct>, set: Option<Vec<Key>>, update: bool) -> PyR
 #[pyfunction]
 #[pyo3(signature = (c, frames, keys_only=false))]
 fn curve_sample(c: &Bound<'_, Struct>, frames: Vec<f64>, keys_only: bool) -> PyResult<Vec<f64>> { read(c, |d, id, l| { let mut c = curve(d, id, &at(l)?).ok_or_else(gone)?.clone(); if keys_only { c.modifiers.clear(); c.cycles = false; } Ok(frames.iter().map(|t| xen_anim::fcurve::eval_fcurve_at(&c, *t)).collect()) }) }
+/// Drivers whose expression only Python can work out, with their variables' values at `frame`. `own`: names that the user defined.
+#[pyfunction] fn driver_inputs(any: &Bound<'_, Struct>, own: std::collections::HashSet<String>, frame: f32) -> PyResult<Vec<(Option<i64>, usize, Vec<(String, f64)>)>> {
+    let s = any.get(); let st = s.doc.get().read(); let surfaces = xen_eval::Surfaces::default(); let mut ev = xen_anim::Evaluator::new(&st.doc, frame).lenient(true).with_geometry(&surfaces);
+    Ok(xen_anim::graph::python_drivers(&mut ev, &|n| own.contains(n)).map_err(err)?.into_iter().map(|(r, i, v)| ((r != DataRef::Scene).then(|| crate::doc::handle(r)), i, v)).collect())
+}
+/// Whether anything in the document has drivers.
+#[pyfunction] fn has_drivers(d: &Bound<'_, Doc>) -> bool { xen_anim::graph::has_drivers(&d.get().read().doc) }
+/// The values that Python made of them.
+#[pyfunction] fn driver_given(any: &Bound<'_, Struct>, values: Vec<(Option<i64>, usize, Option<f64>)>) -> PyResult<()> {
+    write(any, |d, _, _| { for (h, i, v) in values { let r = h.map(data_ref).transpose()?; if let Some(x) = anim_mut(d, r).and_then(|a| a.drivers.get_mut(i)) { x.given = v; } } Ok(()) })
+}
 /// Where objects and bones are, and what properties are worth, at many frames, without changing the document: frames are worked out side by side on all cores.
 /// `items` are (object, name, what): "world" and "basis" for objects, "pose", "basis" and "local" (the basis that constraints and IK amount to) for the bone `name`,
 /// "value" for the property whose path is `name`. Gives 16 floats (f64, row by row; the first alone counts for a value) for each item of each frame, and what went wrong.
 #[pyfunction] fn matrices_over<'py>(py: Python<'py>, any: &Bound<'py, Struct>, items: Vec<(i64, String, String)>, frames: Vec<f32>) -> PyResult<(Bound<'py, PyBytes>, Vec<String>)> {
     use rayon::prelude::*;
     let items = items.into_iter().map(|(h, n, w)| match data_ref(h)? { DataRef::Object(i) => Ok((i, n, w)), _ => Err(PyTypeError::new_err("expected objects")) }).collect::<PyResult<Vec<_>>>()?;
-    let s = any.get(); let owner = s.doc.get(); let done: Result<Vec<(Vec<f64>, Vec<String>)>> = py.detach(|| { let st = owner.read(); let doc = &st.doc; frames.par_iter().map(|t| {
-        let surfaces = xen_eval::Surfaces::default(); let mut ev = xen_anim::Evaluator::new(doc, *t).lenient(true).with_geometry(&surfaces); let mut v = Vec::with_capacity(items.len() * 16);
+    let s = any.get(); let owner = s.doc.get(); let done: Result<Vec<(Vec<f64>, Vec<String>)>> = py.detach(|| { let st = owner.read(); let doc = &st.doc; let plans = Default::default(); frames.par_iter().map(|t| {
+        let surfaces = xen_eval::Surfaces::default(); let mut ev = xen_anim::Evaluator::new(doc, *t).lenient(true).with_geometry(&surfaces).sharing(&plans); let mut v = Vec::with_capacity(items.len() * 16);
         for (o, n, w) in &items {
             if w == "value" { v.push(ev.property(Some(DataRef::Object(*o)), n)?); v.extend([0.0; 15]); continue; }
             let m = if n.is_empty() { if w == "basis" { ev.basis(*o)? } else { ev.world(*o)? } } else { let i = ev.bone_index(*o, n)?; match w.as_str() { "basis" => ev.bone_basis(*o, i)?, "local" => ev.bone_local(*o, i)?, _ => ev.bone(*o, i)? } }; v.extend(m.transpose().to_cols_array());
@@ -200,7 +211,7 @@ fn bone_like(a: &Bound<'_, Struct>, name: &str, from_: &str, collections: bool) 
 }) }
 /// Copies a constraint of an object or pose bone to the end of another's stack; its name there.
 #[pyfunction] fn constraint_copy(from_: &Bound<'_, Struct>, name: &str, to: &Bound<'_, Struct>) -> PyResult<String> {
-    let at = |d: &Document, id: Option<DataRef>, l: &Loc| -> Option<Vec<Constraint>> { let Some(DataRef::Object(i)) = id else { return None }; let o = d.objects.get(i)?; Some(match l { Loc::PoseBone(b) => o.pose.get(b).map(|p| p.constraints.clone()).unwrap_or_default(), _ => o.constraints.clone() }) };
+    let at = |d: &Document, id: Option<DataRef>, l: &Loc| -> Option<Vec<Constraint>> { let Some(DataRef::Object(i)) = id else { return None }; let o = d.objects.get(i)?; Some(match l { Loc::PoseBone(b) => o.pose.get(b).map(|p| p.constraints.to_vec()).unwrap_or_default(), _ => o.constraints.clone() }) };
     let mut c = read(from_, |d, id, l| at(d, id, l).and_then(|l| l.into_iter().find(|c| c.name == name)).ok_or_else(|| PyRuntimeError::new_err(format!("constraint '{name}' not found"))))?;
     write(to, |d, id, l| { let Some(DataRef::Object(i)) = id else { return Err(PyTypeError::new_err("expected an object or a pose bone")) }; let o = d.objects.get_mut(i).ok_or_else(gone)?; let v = match l { Loc::PoseBone(b) => &mut o.pose.entry(b.clone()).or_insert_with(xen_anim::path::new_pose_bone).constraints, _ => &mut o.constraints };
         c.name = unique_name(&c.name, |s| v.iter().any(|c| c.name == s)); let n = c.name.clone(); v.push(c); Ok(n) })
@@ -276,10 +287,10 @@ fn anim_settings(o: &Bound<'_, Struct>, set: Option<(bool, f32, String, String)>
 /// The matrix at the end of a bendy bone's segment, in the bone's space, by rows.
 #[pyfunction] fn bone_segment(o: &Bound<'_, Struct>, name: &str, index: usize, rest: bool) -> PyResult<Option<Vec<f64>>> {
     let s = o.get(); let st = s.doc.get().read(); s.check(&st)?; let Some(DataRef::Object(i)) = s.id else { return Err(PyTypeError::new_err("expected an object")) }; let ob = st.doc.objects.get(i).ok_or_else(gone)?; let ObjectData::Armature(a) = ob.data else { return Err(PyTypeError::new_err("expected an armature object")) }; let arm = st.doc.armatures.get(a).ok_or_else(gone)?; let pose = st.pose.get(&i);
-    let Some(b) = xen_anim::bbone::bend(arm, Some(ob), name, &|n| pose.and_then(|p| p.get(n)).map(|m| m.as_dmat4())) else { return Ok(None) }; let l = if rest { &b.rest } else { &b.pose };
+    let Some(b) = xen_anim::bbone::bend(arm, Some(ob), name, &|n| pose.and_then(|p| p.bones.get(n)).map(|m| m.as_dmat4())) else { return Ok(None) }; let l = if rest { &b.rest } else { &b.pose };
     l.get(index).map(|m| Some(m.transpose().to_cols_array().to_vec())).ok_or_else(|| PyIndexError::new_err(format!("Invalid index {index} for B-Bone segments of '{name}'")))
 }
 /// How strongly a bone's envelope holds a point of the armature's space.
 #[pyfunction] fn bone_envelope(a: &Bound<'_, Struct>, name: &str, p: [f64; 3]) -> PyResult<f64> { read(a, |d, id, _| { let Some(DataRef::Armature(i)) = id else { return Err(PyTypeError::new_err("expected an armature")) }; Ok(xen_anim::envelope_falloff(d.armatures.get(i).and_then(|a| a.bone(name)).ok_or_else(gone)?, p.into())) }) }
 
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(curves_order curves_keep curves_drop curves_move bone_like bones_keep constraint_copy matrices_over nla_blank modifiers_json keys_decimate bones_in_order bone_segment bone_envelope place_of curve_find keys_bake markers marker_camera fmodifiers curve_keys curve_sample nla_json nla_names nla_track nla_strip strip_curves strip_now anim_settings path_default); Ok(()) }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(has_drivers driver_inputs driver_given curves_order curves_keep curves_drop curves_move bone_like bones_keep constraint_copy matrices_over nla_blank modifiers_json keys_decimate bones_in_order bone_segment bone_envelope place_of curve_find keys_bake markers marker_camera fmodifiers curve_keys curve_sample nla_json nla_names nla_track nla_strip strip_curves strip_now anim_settings path_default); Ok(()) }

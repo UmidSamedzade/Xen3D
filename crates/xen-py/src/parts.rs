@@ -24,7 +24,7 @@ fn cons_mut<'a>(d: &'a mut Document, id: Option<DataRef>, loc: &Loc) -> PyResult
 #[pyfunction] fn constraint_new(o: &Bound<'_, Struct>, kind: &str) -> PyResult<String> {
     let schema = format!("constraints/{kind}"); if xen_core::schema::type_def(&schema).is_none() { return Err(PyTypeError::new_err(format!("constraint type '{kind}' is not one of {}", xen_core::schema::type_names("constraints").join(", ")))); }
     let base = xen_core::schema::default_of(&schema, "name").and_then(|n| n.as_str()).unwrap_or(kind).to_string();
-    write(o, |d, id, l| { let c = cons_mut(d, id, l)?; let n = unique_name(&base, |s| c.iter().any(|c| c.name == s)); c.push(Constraint { name: n.clone(), kind: kind.into(), mute: false, influence: 1.0, props: PropBag::new(schema), targets: vec![] }); Ok(n) })
+    write(o, |d, id, l| { let c = cons_mut(d, id, l)?; let n = unique_name(&base, |s| c.iter().any(|c| c.name == s)); let mut props = PropBag::new(schema); if kind == "CHILD_OF" && matches!(l, Loc::PoseBone(_)) { props.set("owner_space", PropValue::Str("POSE".into())).map_err(err)?; } c.push(Constraint { name: n.clone(), kind: kind.into(), mute: false, influence: 1.0, props, targets: vec![] }); Ok(n) })
 }
 #[pyfunction] fn constraint_remove(o: &Bound<'_, Struct>, name: &str) -> PyResult<()> { write(o, |d, id, l| { let c = cons_mut(d, id, l)?; let n = c.len(); c.retain(|c| c.name != name); if c.len() == n { return Err(PyRuntimeError::new_err(format!("constraint '{name}' not found"))); } Ok(()) }) }
 #[pyfunction] fn constraint_move(o: &Bound<'_, Struct>, from: usize, to: usize) -> PyResult<()> { write(o, |d, id, l| { let c = cons_mut(d, id, l)?; if from >= c.len() || to >= c.len() { return Err(PyRuntimeError::new_err("constraint index out of range")); } let x = c.remove(from); c.insert(to, x); Ok(()) }) }
@@ -99,7 +99,7 @@ fn arm_mut(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Armature> { m
 #[pyfunction] fn bone_rename(a: &Bound<'_, Struct>, name: &str, to: &str) -> PyResult<String> {
     write(a, |d, id, _| {
         let Some(DataRef::Armature(aid)) = id else { return Err(PyTypeError::new_err("expected an armature")) }; let a = arm_mut(d, id)?; let n = unique_name(to, |s| s != name && a.bones.iter().any(|b| b.name == s)); if n == name { return Ok(n); }
-        for b in &mut a.bones { if b.name == name { b.name.clone_from(&n); } if b.parent.as_deref() == Some(name) { b.parent = Some(n.clone()); } }
+        for b in &mut a.bones { if b.name == name { b.name.clone_from(&n); } if b.parent.as_deref() == Some(name) { b.parent = Some(n.clone()); } for k in ["bbone_custom_handle_start", "bbone_custom_handle_end"] { if b.props.str(k) == name { b.props.set_raw(k, n.as_str()); } } }
         let users: Vec<Id<Object>> = d.objects.iter().filter(|o| o.1.data == ObjectData::Armature(aid)).map(|o| o.0).collect(); let mut meshes = vec![]; let (q, r) = (format!("bones[\"{name}\"]"), format!("bones[\"{n}\"]"));
         let fix = |c: &mut Constraint| { if c.props.object("target").is_some_and(|t| users.contains(&t)) && c.props.str("subtarget") == name { c.props.set_raw("subtarget", n.as_str()); } if c.props.object("pole_target").is_some_and(|t| users.contains(&t)) && c.props.str("pole_subtarget") == name { c.props.set_raw("pole_subtarget", n.as_str()); } for t in &mut c.targets { if t.object.is_some_and(|o| users.contains(&o)) && t.bone == name { t.bone.clone_from(&n); } } };
         let mut actions = vec![];
@@ -141,14 +141,17 @@ fn arm_mut(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut Armature> { m
 fn key_insert(c: &Bound<'_, Struct>, frame: f32, value: f32, interpolation: &str, handle: &str) -> PyResult<usize> {
     write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { let at = c.keys.partition_point(|k| k.frame < frame - 0.01);
         if let Some(k) = c.keys.get_mut(at).filter(|k| (k.frame - frame).abs() <= 0.01) { let dy = value - k.value; k.value = value; k.handle_left[1] += dy; k.handle_right[1] += dy; }
-        else { let interpolation = if at > 0 { c.keys[at - 1].interpolation.clone() } else { interpolation.into() }; c.keys.insert(at, Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation, easing: "AUTO".into(), handle_left_type: handle.into(), handle_right_type: handle.into(), ..Default::default() }); }
+        else { let interpolation = if at > 0 { c.keys[at - 1].interpolation.clone() } else { interpolation.into() }; c.keys.insert(at, Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation, easing: "AUTO".into(), handle_left_type: handle.into(), handle_right_type: handle.into(), more: KeyMore { select: 7, ..Default::default() }, ..Default::default() }); }
         xen_anim::recalc_handles(c); Ok(at)
     }))
 }
 /// Adds `n` blank keys at the end, as `keyframe_points.add`.
 #[pyfunction] fn keys_add(c: &Bound<'_, Struct>, n: usize) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { for _ in 0..n { c.keys.push(Keyframe { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), ..Default::default() }); } Ok(()) })) }
 #[pyfunction] fn key_remove_at(c: &Bound<'_, Struct>, i: usize) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { if i < c.keys.len() { c.keys.remove(i); } Ok(()) })) }
-#[pyfunction] fn curve_update(c: &Bound<'_, Struct>) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { c.keys.sort_by(|a, b| a.frame.total_cmp(&b.frame)); xen_anim::recalc_handles(c); Ok(()) })) }
+/// Sorts the keys and lays their handles. With `merge` the last of keys on one frame stays.
+#[pyfunction]
+#[pyo3(signature = (c, merge=false))]
+fn curve_update(c: &Bound<'_, Struct>, merge: bool) -> PyResult<()> { write(c, |d, id, l| crate::anim::with_curve(d, id, &crate::anim::at_of(l).ok_or_else(gone)?, |c| { c.keys.sort_by(|a, b| a.frame.total_cmp(&b.frame)); if merge { c.keys.dedup_by(|b, a| { let s = b.frame - a.frame <= 0.01; if s { std::mem::swap(a, b); } s }); } xen_anim::recalc_handles(c); Ok(()) })) }
 #[pyfunction] fn curve_eval(c: &Bound<'_, Struct>, frame: f32) -> PyResult<f32> { read(c, |d, id, l| match l { Loc::FCurve(i) => Ok(xen_anim::eval_fcurve(action(d, id).and_then(|a| a.curves.get(*i)).ok_or_else(gone)?, frame)), l => Ok(xen_anim::eval_fcurve(&crate::anim::at_of(l).and_then(|a| crate::anim::curve(d, id, &a)).ok_or_else(gone)?, frame)) }) }
 /// All keys as a flat list of frame, value pairs; pass values to overwrite them.
 #[pyfunction]

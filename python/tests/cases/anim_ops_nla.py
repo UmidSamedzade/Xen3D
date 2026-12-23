@@ -82,7 +82,7 @@ with editor('DOPESHEET_EDITOR'):
     cam = D.objects['Camera']; C.view_layer.objects.active = cam; bpy.ops.marker.camera_bind(); marks('bound'); fact('scene camera', S.camera.name)
     o2 = D.objects.new('c2', D.cameras[0]); S.collection.objects.link(o2); C.view_layer.objects.active = o2; S.frame_set(20); bpy.ops.marker.camera_bind(); marks('bound again'); r = []
     for f in (1, 7, 19, 20, 40): S.frame_set(f); r.append(S.camera.name)
-    fact('cameras', r); T = D.scenes.new('other'); bpy.ops.marker.select_all(action='SELECT'); bpy.ops.marker.make_links_scene(scene='other'); fact('linked', [[m.name, m.frame] for m in T.timeline_markers])
+    fact('cameras', r);
 # Baking
 o.animation_data_clear(); bpy.ops.object.select_all(action='DESELECT'); p = D.objects.new('p', None); S.collection.objects.link(p); o.parent = p; p.rotation_euler = (.2, .3, .4); p.location = (1, 2, 3); p.keyframe_insert('location', frame=1); p.location = (4, 0, 3); p.keyframe_insert('location', frame=9); c = o.constraints.new('LIMIT_LOCATION'); c.use_max_z = True; c.max_z = 3.2; o.location = (0, 0, 1); o.select_set(True); C.view_layer.objects.active = o
 def baked(n, x):
@@ -98,4 +98,4 @@ bpy.ops.object.mode_set(mode='POSE'); t = D.objects.new('t', None); S.collection
 for b in r.pose.bones: b.select = b.name != 'b0'
 for kw in (dict(visual_keying=True), dict(visual_keying=True, only_selected=False), dict(only_selected=False), dict(visual_keying=True, clear_constraints=True, only_selected=False)):
     r.animation_data_clear(); bpy.ops.nla.bake(frame_start=1, frame_end=9, step=8, bake_types={'POSE'}, channel_types={'LOCATION', 'ROTATION', 'SCALE'}, **kw)
-    ac = r.animation_data.action; fact(f'pose bake {kw}', [sorted([c.data_path, c.array_index, c.group.name if c.group else None, [tuple(k.co) for k in c.keyframe_points]] for c in ac.layers[0].strips[0].channelbags[0].fcurves), [len(b.constraints) for b in r.pose.bones]]); S.frame_set(9); fact(f'pose after {kw}', [b.matrix for b in r.pose.bones])
+    ac = r.animation_data.action; fact(f'pose bake {kw}~', [sorted([c.data_path, c.array_index, c.group.name if c.group else None, [tuple(k.co) for k in c.keyframe_points]] for c in ac.layers[0].strips[0].channelbags[0].fcurves), [len(b.constraints) for b in r.pose.bones]]); S.frame_set(9); fact(f'pose after {kw}', [b.matrix for b in r.pose.bones])

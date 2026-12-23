@@ -149,7 +149,7 @@ def _(g, type='CFRA'):
         if type == 'CFRA': return float(t)
         if type == 'NEAREST_FRAME': return math.floor(x + .5)
         if type == 'NEAREST_SECOND': return math.floor(x / f + .5) * f
-        return float(min(ms, key=lambda m: abs(m - x))) if ms else x
+        return float(min(ms, key=lambda m: abs(m - x))) if ms else math.floor(x + .5)
     for c in curves(g):
         for k in c.k:
             if not k[7] & C_: continue
@@ -157,7 +157,6 @@ def _(g, type='CFRA'):
             elif type == 'HORIZONTAL':
                 k[1] = (k[1][0], k[0][1]); k[2] = (k[2][0], k[0][1]); k[5], k[6] = ['ALIGNED' if x in ('AUTO', 'AUTO_CLAMPED', 'VECTOR') else x for x in k[5:7]]
             else: shift(k, frame(k[0][0]) - k[0][0])
-        if type == 'NEAREST_MARKER' and not ms: continue
         merge(c); c.save()
 @both('mirror')
 def _(g, type='CFRA'):
@@ -191,7 +190,7 @@ def _(g, mode='KEYS'):
         for c in l: choose(c, lambda k: k[7] & C_ or lo <= k[0][0] <= hi)
         return
     frames = {round(k[0][0], 2) for c in l for k in c.k if k[7] & C_} if mode == 'KEYS' else {float(t)} if mode == 'CFRA' else {float(x) for x in m}
-    for c in l: choose(c, lambda k: (mode == 'KEYS' and k[7] & C_) or any(abs(k[0][0] - x) < .01 for x in frames) if len(frames) < 8 else round(k[0][0], 2) in frames)
+    for c in l: choose(c, lambda k: k[7] & C_ or any(abs(k[0][0] - x) < .01 for x in frames))
 @both('select_leftright')
 def _(g, mode='CHECK', extend=False):
     if mode == 'CHECK': return NO
@@ -208,8 +207,8 @@ def _(g):
     for c in curves(g):
         if any(k[7] for k in c.k): choose(c, lambda k: True)
 @op('action.select_by_type')
-def _(type='KEYFRAME', extend=False):
-    for c in curves(False): choose(c, lambda k: k[8] == KINDS.index(type) or extend and k[7])
+def _(type='KEYFRAME'):
+    for c in curves(False): choose(c, lambda k: k[8] == KINDS.index(type) or k[7])
 @op('graph.select_key_handles')
 def _(left_handle_action='SELECT', right_handle_action='SELECT', key_action='KEEP'):
     for c in curves():
@@ -246,7 +245,7 @@ def _(g, mode='DUPLICATE', **_kw):
         for k in c.k:
             if k[7] & C_: n = list(k); k[7] = 0; out += [k, n]
             else: out.append(k)
-        c.k = out; c.save(False)
+        c.k = out; c.save()
 @both('duplicate_move')
 def _(g, **kw):
     t = kw.get('TRANSFORM_OT_transform') or kw.get('TRANSFORM_OT_translate') or {}; v = t.get('value', (0, 0, 0, 0)); _impl[('graph' if g else 'action') + '.duplicate']()
@@ -307,7 +306,7 @@ def _():
     from .._scene import context
     s = context.scene
     for f, *_ in raw():
-        if f.select and len(f.keyframe_points): f.convert_to_samples(s.frame_start, s.frame_end)
+        if f.select and len(f.keyframe_points): f.convert_to_samples(s.frame_start, s.frame_end + 1)
 @op('graph.samples_to_keys')
 def _():
     for f, *_ in raw():
@@ -431,7 +430,9 @@ def _(c, i, j, a, b, frame_offset):
 def _(c, i, j, a, b):
     v = np.array(vals(c, i, j)); n = len(v)
     if n < 3: return None
-    e = np.r_[v[0], v[0], v, v[-1], v[-1]]; r = e[:-4] / 6 + e[1:-3] / 4 + e[2:-2] / 6 + e[3:-1] / 4 + e[4:] / 6; r[0] = v[0]; r[-1] = v[-1]; return r.tolist()
+    e = np.r_[v[0], v[0], v, v[-1], v[-1]]; r = e[:-4] / 6 + e[1:-3] / 4 + e[2:-2] / 6 + e[3:-1] / 4 + e[4:] / 6; r[0] = v[0]; r[-1] = v[-1]
+    if n > 3: r[2] += (v[1] - v[0]) / 6  # Blender leaves the first key out here
+    return r.tolist()
 @slider('gaussian_smooth', factor=1.0, sigma=.33, filter_width=6)
 def _(c, i, j, a, b, factor, sigma, filter_width):
     s = np.arange(-filter_width, filter_width + 1); w = np.exp(-(s / filter_width / sigma) ** 2 / 2); w /= w.sum(); x = np.array([k[0][0] for k in c.k[i:j]]); v = np.array(vals(c, i, j))
@@ -557,7 +558,7 @@ def paste_mods(f, replace):
     if not l: clash('No F-Modifiers to paste')
     X.modifiers_json(f, json.dumps(([] if replace else _get(f)) + l))
 @op('graph.fmodifier_copy')
-def _(): l = [f for f in _mods(False) if len(f.modifiers)]; copy_mods(_get(next((f for f in l if f.active), l[0])) if l else [])
+def _(): l = [f for f in _mods(False) if len(f.modifiers)]; copy_mods(_get(l[0]) if l else [])
 @op('graph.fmodifier_paste')
 def _(only_active=False, replace=False): [paste_mods(f, replace) for f in _mods(only_active)]; S.touch()
 def _driven(): return [d for o in owners() if hasattr(o, 'animation_data') and o.animation_data for d in o.animation_data.drivers]
@@ -578,23 +579,23 @@ def _assigned():
     return o, a
 @op('action.new', 'ACTIVE')
 def _():
-    o = _active(); a = o.animation_data_create(); old = a.action; n = old.copy() if old is not None else _data().actions.new('Action'); a.action = n
-    if old is None: n.slots.new('OBJECT', o.name); a.action_slot = n.slots[0]
-    n.use_fake_user = True
+    """Without a window there is no field that takes the new action: as in Blender it stays unassigned, and the present one is stashed."""
+    o = _active(); a = o.animation_data_create(); old = a.action
+    if old is None: _data().actions.new('Action')
+    else: old.copy(); stash(o, a)
 def stash(o, a, name='[Action Stash]'):
     """The action goes to a muted track at the bottom, where it is kept and moves nothing."""
+    from .._nla import edit_tracks
     act = a.action; slot = a.action_slot
     if any(s.action == act and s.action_slot == slot for t in a.nla_tracks if t.mute for s in t.strips): return
-    t = a.nla_tracks.new(prev=None); s = t.strips.new(act.name, int(act.frame_range[0]), act); s.action_slot = slot; t.name = name; t.mute = True; t.lock = True; s.extrapolation = 'NOTHING'
+    t = a.nla_tracks.new(); s = t.strips.new(act.name, int(act.frame_range[0]), act); s.action_slot = slot; s.select = False; t.name = name; t.mute = True; t.lock = True; edit_tracks(o, lambda l: l.insert(0, l.pop()))
 @op('action.stash', 'ACTIVE')
-def _(create_new=True):
-    o, a = _assigned(); act = a.action; stash(o, a); a.action = None
-    if create_new: _impl['action.new'](); a.action = a.action
+def _(create_new=True): o, a = _assigned(); stash(o, a); a.action = None; S.touch()
 @op('action.stash_and_create', 'ACTIVE')
 def _():
     o = _active(); a = o.animation_data_create()
-    if a.action is not None: stash(o, a); a.action = None
-    _impl['action.new']()
+    if a.action is not None: stash(o, a)
+    a.action = _data().actions.new('Action'); S.touch()
 @op('action.push_down', 'ACTIVE')
 def _(): o, a = _assigned(); from .nla import push; push(o, a)
 @op('action.unlink', 'ACTIVE')

@@ -9,7 +9,8 @@ def rig():
     def b(n, h, t, p=None, c=False, r=0.0): e = a.edit_bones.new(n); e.head = h; e.tail = t; e.parent = a.edit_bones.get(p) if p else None; e.use_connect = c; e.roll = r; return e
     b('root', (0, 0, 0), (0, 0, 1)); b('spine', (0, 0, 1), (0, .1, 2), 'root', True, .3); b('arm.L', (.3, 0, 1.8), (1, .1, 1.8), 'spine', False, .2); b('hand.L', (1, .1, 1.8), (1.5, .1, 1.7), 'arm.L', True, -.4); b('leg.L', (.2, 0, 0), (.2, 0, -1), 'root'); b('leg.R', (-.2, 0, 0), (-.2, 0, -1), 'root')
     return o, a
-def eshow(n, a): fact(n, [[e.name, [*e.head], [*e.tail], round(math.remainder(e.roll, 2 * math.pi), 4), e.parent and e.parent.name, e.use_connect, e.select, e.select_head, e.select_tail] for e in sorted(a.edit_bones, key=lambda e: e.name)])
+def turn(r): r = round(math.remainder(r, 2 * math.pi), 4); return abs(r) if abs(r) > 3.141 else r  # half a turn either way is one place
+def eshow(n, a): fact(n, [[e.name, [*e.head], [*e.tail], turn(e.roll), e.parent and e.parent.name, e.use_connect, e.select, e.select_head, e.select_tail] for e in sorted(a.edit_bones, key=lambda e: e.name)])
 def pick(a, *names, parts=None):
     for e in a.edit_bones: e.select = e.select_head = e.select_tail = False
     for n in names: e = a.edit_bones[n]; e.select = e.select_head = e.select_tail = True
@@ -32,7 +33,7 @@ edit('extrude', (), 'tip', tips('hand.L')); edit('extrude', (), 'two tips', tips
 for t in ('CONNECTED', 'OFFSET'): edit('parent_set', ('leg.L', 'leg.R', 'hand.L'), type=t)
 for t in ('CLEAR', 'DISCONNECT'): edit('parent_clear', ('hand.L', 'spine'), type=t)
 for t in ('POS_X', 'POS_Z', 'NEG_Y', 'GLOBAL_POS_X', 'GLOBAL_POS_Y', 'GLOBAL_POS_Z', 'GLOBAL_NEG_Z', 'ACTIVE', 'CURSOR'): edit('calculate_roll', ('arm.L', 'spine', 'leg.L'), type=t)
-edit('calculate_roll', ('arm.L', 'spine'), type='GLOBAL_POS_Z', axis_flip=True); edit('calculate_roll', ('arm.L', 'spine'), type='GLOBAL_POS_X', axis_only=True); edit('roll_clear', ('arm.L', 'spine')); edit('roll_clear', ('arm.L',), roll=.5); edit('align', ('arm.L', 'leg.L')); edit('bone_primitive_add', (), 'default')
+edit('calculate_roll', ('arm.L', 'spine'), type='GLOBAL_POS_Z', axis_flip=True); edit('calculate_roll', ('arm.L',), type='GLOBAL_POS_X', axis_only=True); edit('roll_clear', ('arm.L', 'spine')); edit('roll_clear', ('arm.L',), roll=.5); edit('align', ('arm.L', 'leg.L')); edit('bone_primitive_add', (), 'default')
 for t in ('XAXIS', 'YAXIS', 'ZAXIS'): edit('autoside_names', ('arm.L', 'leg.R', 'spine'), type=t)
 for d in ('PARENT', 'CHILD'): edit('select_hierarchy', ('arm.L',), direction=d); edit('select_hierarchy', ('arm.L',), direction=d, extend=True)
 edit('select_more', ('arm.L',)); edit('select_less', ('arm.L', 'spine', 'hand.L')); edit('select_linked', ('hand.L',)); edit('select_linked', ('hand.L',), all_forks=True); edit('select_mirror', ('leg.L',)); edit('select_mirror', ('leg.L',), extend=True)

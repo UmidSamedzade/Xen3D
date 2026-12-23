@@ -5,13 +5,19 @@
 //! cycle is reported by name.
 use crate::{bbone, bone::bone_matrix, constraint_more::PointValue, constraint, fcurve, ik, splineik, math::*, path::{self, Block, BlockMut, Tok}};
 use std::{collections::{HashMap, HashSet}, sync::Arc};
+use rayon::prelude::*;
 use xen_core::{glam::DMat3, *};
 
+pub(crate) type Hash = std::hash::BuildHasherDefault<schema::Words>;
+pub(crate) type Fast<K, V> = HashMap<K, V, Hash>;
+
 /// What constraints need to know about surfaces (Shrinkwrap). Points are in the object's space.
-pub trait Geometry {
+pub trait Geometry: Sync {
     fn nearest(&self, ev: &mut Evaluator, object: Id<Object>, p: DVec3, vertices_only: bool) -> Result<Option<SurfaceHit>>;
     /// Hits along the ray, nearest first.
     fn ray(&self, ev: &mut Evaluator, object: Id<Object>, origin: DVec3, dir: DVec3) -> Result<Vec<SurfaceHit>>;
+    /// Weighted mean of the position and of the normal of a vertex group's vertices, in the object's space; None without such vertices.
+    fn group(&self, _ev: &mut Evaluator, _object: Id<Object>, name: &str) -> Result<Option<(DVec3, DVec3)>> { Err(XenError::unsupported(format!("vertex group '{name}' as a constraint target where no surfaces are at hand"))) }
     /// One element of an attribute of the evaluated mesh, the last one when `index` is past the end; None if it has no such attribute.
     fn attribute(&self, _ev: &mut Evaluator, _object: Id<Object>, name: &str, _domain: &str, _index: usize) -> Result<Option<PointValue>> { Err(XenError::unsupported(format!("reading attribute '{name}' here"))) }
 }
@@ -45,7 +51,7 @@ impl BoneInfo {
         Self { name: b.name.clone(), parent: parent.map(|p| p.0), rest, rest_inv: rest.inverse(), offset, length: (b.tail - b.head).as_dvec3().length(), inherit_rotation: b.use_inherit_rotation, inherit_scale: if b.inherit_scale.is_empty() { "FULL".into() } else { b.inherit_scale.clone() }, local_location: b.use_local_location, connected: b.use_connect && parent.is_some(), relative_parent: b.props.bool("use_relative_parent") }
     }
 }
-pub(crate) struct ArmInfo { pub bones: Vec<BoneInfo>, pub index: HashMap<String, usize>, pub rest_position: bool, pub bendy: bool }
+pub(crate) struct ArmInfo { pub bones: Vec<BoneInfo>, pub index: Fast<String, usize>, pub rest_position: bool, pub bendy: bool }
 struct PoseState { arm: Arc<ArmInfo>, done: Vec<Option<DMat4>>, /// Before IK, for bones of an IK chain.
     work: Vec<Option<DMat4>>, group_of: Vec<Option<usize>>, groups: Vec<ik::Group>, chain_of: Vec<Option<usize>>, chains: Vec<splineik::Chain> }
 
@@ -132,32 +138,40 @@ pub fn object_basis(o: &Object) -> DMat4 {
 pub use xen_core::ShapeValues as ShapeState;
 
 /// Copies of the datablocks that animation or drivers changed, over the untouched document.
-#[derive(Default)]
-struct Over { objects: HashMap<Id<Object>, Object>, materials: HashMap<Id<Material>, Material>, lights: HashMap<Id<Light>, Light>, cameras: HashMap<Id<Camera>, Camera>, worlds: HashMap<Id<World>, World>, armatures: HashMap<Id<Armature>, Armature>, curves: HashMap<Id<Curve>, Curve>, groups: HashMap<Id<NodeGroup>, NodeGroup>, blocks: HashMap<Id<xen_core::Block>, xen_core::Block>, collections: HashMap<Id<Collection>, Collection>, scene: Option<Scene>, shapes: HashMap<Id<Arc<Mesh>>, ShapeState> }
+#[derive(Clone, Default)]
+struct Over { objects: Fast<Id<Object>, Object>, materials: Fast<Id<Material>, Material>, lights: Fast<Id<Light>, Light>, cameras: Fast<Id<Camera>, Camera>, worlds: Fast<Id<World>, World>, armatures: Fast<Id<Armature>, Armature>, curves: Fast<Id<Curve>, Curve>, groups: Fast<Id<NodeGroup>, NodeGroup>, blocks: Fast<Id<xen_core::Block>, xen_core::Block>, collections: Fast<Id<Collection>, Collection>, scene: Option<Scene>, shapes: Fast<Id<Arc<Mesh>>, ShapeState> }
 
 pub struct Evaluator<'a> {
     base: &'a Document, over: Over, frame: f32, lenient: bool,
     world_override: Option<&'a dyn Fn(Id<Object>) -> Mat4>, geometry: Option<&'a dyn Geometry>,
     /// Off for `solve_pose`, whose document is already animated.
     animate: bool,
-    ready: HashSet<DataRef>, drivers: Vec<DriverEntry<'a>>, by_prop: HashMap<(Option<DataRef>, Vec<Tok>), Vec<usize>>, by_place: HashMap<(Id<Object>, Place), Vec<usize>>,
-    world: HashMap<Id<Object>, DMat4>, poses: HashMap<Id<Object>, PoseState>, stack: Vec<Node>,
+    /// Applies every action, also to datablocks changed by hand since.
+    fresh: bool,
+    plans: Arc<crate::islands::Plans>, ready: HashSet<DataRef, Hash>, drivers: Vec<DriverEntry<'a>>, by_prop: Fast<(Option<DataRef>, Vec<Tok>), Vec<usize>>, by_place: Fast<(Id<Object>, Place), Vec<usize>>,
+    world: Fast<Id<Object>, DMat4>, poses: Fast<Id<Object>, PoseState>, stack: Vec<Node>,
     pub report: Report,
     /// Constraint settings that Blender fills in at the first evaluation.
     learned: Vec<Learned>,
 }
 pub(crate) struct Learned { object: Id<Object>, bone: Option<String>, name: String, key: &'static str, value: PropValue }
 
+/// What one evaluator found out, for another to take over.
+struct Found<'a> { over: Over, ready: HashSet<DataRef, Hash>, drivers: Vec<DriverEntry<'a>>, by_prop: Fast<(Option<DataRef>, Vec<Tok>), Vec<usize>>, by_place: Fast<(Id<Object>, Place), Vec<usize>>, world: Fast<Id<Object>, DMat4>, poses: Fast<Id<Object>, PoseState>, report: Report, learned: Vec<Learned> }
+
 impl<'a> Evaluator<'a> {
     pub(crate) fn learn(&mut self, own: &constraint::Owner, c: &Constraint, key: &'static str, value: PropValue) {
         let bone = own.bone.and_then(|i| Some(self.poses.get(&own.object)?.arm.bones[i].name.clone())); self.learned.push(Learned { object: own.object, bone, name: c.name.clone(), key, value });
     }
-    pub fn new(doc: &'a Document, frame: f32) -> Self { Self { base: doc, over: Over::default(), frame, lenient: false, world_override: None, geometry: None, animate: true, ready: HashSet::new(), drivers: vec![], by_prop: HashMap::new(), by_place: HashMap::new(), world: HashMap::new(), poses: HashMap::new(), stack: vec![], report: Report::default(), learned: vec![] } }
+    pub fn new(doc: &'a Document, frame: f32) -> Self { Self { base: doc, over: Over::default(), frame, lenient: false, world_override: None, geometry: None, animate: true, fresh: false, plans: Arc::default(), ready: HashSet::default(), drivers: vec![], by_prop: Fast::default(), by_place: Fast::default(), world: Fast::default(), poses: Fast::default(), stack: vec![], report: Report::default(), learned: vec![] } }
     /// Go on after a cycle or a broken driver, as Blender does, and note it in `report`; otherwise these are errors.
     pub fn lenient(mut self, on: bool) -> Self { self.lenient = on; self }
     pub fn with_geometry(mut self, g: &'a dyn Geometry) -> Self { self.geometry = Some(g); self }
     /// Only constraints and IK, on the values as they stand.
     pub fn without_animation(mut self) -> Self { self.animate = false; self }
+    pub fn fresh(mut self, on: bool) -> Self { self.fresh = on; self }
+    /// Shares what does not change from frame to frame with other evaluators of the same document.
+    pub fn sharing(mut self, p: &Arc<crate::islands::Plans>) -> Self { self.plans = p.clone(); self }
     pub fn base(&self) -> &'a Document { self.base }
     pub fn frame(&self) -> f32 { self.frame }
     pub(crate) fn geometry(&self) -> Option<&'a dyn Geometry> { self.geometry }
@@ -208,19 +222,17 @@ impl<'a> Evaluator<'a> {
     /// Applies the action of a datablock and lists its drivers, once.
     pub fn ready(&mut self, r: DataRef) -> Result<()> {
         if !self.animate || !self.ready.insert(r) { return Ok(()); } let d = self.base;
-        let anim = match r {
-            DataRef::Object(i) => d.objects.get(i).map(|x| &x.anim), DataRef::Mesh(i) => d.meshes.get(i).and_then(|m| m.shape_keys.as_ref()).map(|x| &x.anim), DataRef::Material(i) => d.materials.get(i).map(|x| &x.anim), DataRef::Light(i) => d.lights.get(i).map(|x| &x.anim),
-            DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.anim), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.anim), DataRef::Scene => Some(&d.scene.anim), _ => None,
-        };
+        let anim = animation_of(d, r);
         let Some(anim) = anim else { return Ok(()) };
-        if crate::nla::used(anim) {
-            for (p, i, v) in crate::nla::evaluate(d, Some(r), anim, self.frame as f64) { self.animate_one(r, "the NLA tracks", p, i, v); }
+        if !self.fresh && d.held.frame == self.frame && d.held.owners.contains(&r) {} else if crate::nla::used(anim) {
+            for (p, i, v) in crate::nla::evaluate(d, Some(r), anim, self.frame as f64) { let t = path::parse(p).map(|mut t| { t.push(Tok::Index(i as usize)); t }).map_err(|e| e.to_string()); self.animate_one(r, "the NLA tracks", p, &t, v); }
         } else if let Some(a) = anim.action.and_then(|a| d.actions.get(a)) {
-            for c in &a.curves {
-                if c.mute || (c.keys.is_empty() && c.modifiers.is_empty()) || !(anim.action_slot.is_empty() || c.slot.is_empty() || c.slot == anim.action_slot) { continue; }
-                if let Some(m) = crate::fmod::unsupported(&c.modifiers) { self.problem(XenError::unsupported(format!("{m}, on '{}' of action '{}'", c.data_path, a.name)))?; }
-                self.animate_one(r, &a.name, &c.data_path, c.array_index, fcurve::eval_fcurve_at(c, self.frame as f64));
-            }
+            let plan = self.plans.action(a, &anim.action_slot); for e in &plan.errors { self.problem(e.again())?; }
+            for c in &plan.other { self.animate_one(r, &a.name, &a.curves[c.curve].data_path, &c.path, fcurve::eval_fcurve_at(&a.curves[c.curve], self.frame as f64)); }
+            if !plan.bones.is_empty() && let DataRef::Object(o) = r {
+                if !self.over.objects.contains_key(&o) { let x = d.objects.get(o).ok_or_else(|| XenError::not_found("the animated object (it was deleted)"))?.clone(); self.over.objects.insert(o, x); }
+                if let Some(x) = self.over.objects.get_mut(&o) { let f = self.frame as f64; let at = |c: usize| fcurve::eval_fcurve_at(&a.curves[c], f); crate::islands::apply(&plan.bones, d, x, &at, &mut |c, m| { let c = &a.curves[c]; self.report.problems.push(format!("action '{}', channel '{}'[{}]: {m}", a.name, c.data_path, c.array_index)); }); }
+            } else { for b in &plan.bones { for c in &b.channels { let c = &a.curves[c.0]; self.report.problems.push(format!("action '{}', channel '{}'[{}]: only objects have a pose", a.name, c.data_path, c.array_index)); } } }
         }
         for dr in &anim.drivers {
             if dr.mute { continue; }
@@ -237,8 +249,8 @@ impl<'a> Evaluator<'a> {
         Ok(())
     }
     /// Channels of things this datablock does not have are common in shared actions: note them, go on.
-    fn animate_one(&mut self, r: DataRef, of: &str, path: &str, index: u32, v: f64) {
-        let done = path::parse(path).map_err(|e| e.to_string()).and_then(|mut t| { t.push(Tok::Index(index as usize)); self.write(Some(r), &t, v) });
+    fn animate_one(&mut self, r: DataRef, of: &str, path: &str, t: &std::result::Result<Vec<Tok>, String>, v: f64) {
+        let index = match t { Ok(t) => match t.last() { Some(Tok::Index(i)) => *i, _ => 0 }, Err(_) => 0 }; let done = match t { Ok(t) => self.write(Some(r), t, v), Err(e) => Err(e.clone()) };
         if let Err(m) = done { let s = format!("action '{of}', channel '{path}'[{index}]: {m}"); self.report.problems.push(s); }
     }
     fn run_place(&mut self, o: Id<Object>, p: Place) -> Result<()> { if self.by_place.is_empty() { return Ok(()); } if let Some(v) = self.by_place.remove(&(o, p.clone())) { for &i in &v { self.run_driver(i)?; } self.by_place.insert((o, p), v); } Ok(()) }
@@ -335,13 +347,14 @@ impl<'a> Evaluator<'a> {
     fn pose_state(&mut self, o: Id<Object>) -> Result<Arc<ArmInfo>> {
         if let Some(p) = self.poses.get(&o) { return Ok(p.arm.clone()); }
         self.ready(DataRef::Object(o))?; let ob = self.object(o)?; let ObjectData::Armature(a) = ob.data else { return Err(XenError::invalid(format!("object '{}' is not an armature", ob.name))) };
-        self.settle(DataRef::Armature(a))?; let arm = self.armature(a).ok_or_else(|| XenError::not_found("the armature data (it was deleted)"))?;
-        let mut index: HashMap<String, usize> = HashMap::with_capacity(arm.bones.len()); let mut bones: Vec<BoneInfo> = Vec::with_capacity(arm.bones.len());
+        self.settle(DataRef::Armature(a))?; let shared = !self.over.armatures.contains_key(&a); let kept = if shared { self.plans.arm(a) } else { None }; let arm = self.armature(a).ok_or_else(|| XenError::not_found("the armature data (it was deleted)"))?;
+        let info = if let Some(k) = kept { k } else {
+        let mut index: Fast<String, usize> = Fast::with_capacity_and_hasher(arm.bones.len(), Hash::default()); let mut bones: Vec<BoneInfo> = Vec::with_capacity(arm.bones.len());
         for (i, b) in arm.bones.iter().enumerate() {
             let parent = match &b.parent { Some(p) => Some(*index.get(p).ok_or_else(|| XenError::invalid(format!("bone '{}' of armature '{}' comes before its parent '{p}', or the parent is missing; call sort_bones", b.name, arm.name)))?), None => None };
             bones.push(BoneInfo::new(b, parent.map(|p| (p, &bones[p])))); index.insert(b.name.clone(), i);
         }
-        let arm = Arc::new(ArmInfo { bones, index, rest_position: arm.rest_position, bendy: arm.bones.iter().any(|b| b.props.i32("bbone_segments") > 1) }); let ob = self.object(o)?;
+        let made = Arc::new(ArmInfo { bones, index, rest_position: arm.rest_position, bendy: arm.bones.iter().any(|b| b.props.i32("bbone_segments") > 1) }); if shared { self.plans.keep_arm(a, &made); } made }; let arm = info; let ob = self.object(o)?;
         let (groups, group_of) = ik::groups(&arm, ob); let (chains, chain_of) = splineik::chains(&arm, ob, &group_of); let n = arm.bones.len();
         self.poses.insert(o, PoseState { arm: arm.clone(), done: vec![None; n], work: vec![None; n], group_of, groups, chain_of, chains }); Ok(arm)
     }
@@ -397,7 +410,7 @@ impl<'a> Evaluator<'a> {
         if info.connected { r.w_axis = m.w_axis; } Ok(r)
     }
     /// Runs the drivers of a bone's constraints and gives the constraints as they are then.
-    pub(crate) fn bone_constraints(&mut self, o: Id<Object>, name: &str) -> Result<Vec<Constraint>> { self.run_place(o, Place::BoneBasis(name.into()))?; self.run_place(o, Place::BoneConstraints(name.into()))?; Ok(path::pose_bone(self.object(o)?, name).constraints.clone()) }
+    pub(crate) fn bone_constraints(&mut self, o: Id<Object>, name: &str) -> Result<Shared<Vec<Constraint>>> { self.run_place(o, Place::BoneBasis(name.into()))?; self.run_place(o, Place::BoneConstraints(name.into()))?; Ok(path::pose_bone(self.object(o)?, name).constraints.clone()) }
 
     /// The spaces of a constraint or driver target.
     pub(crate) fn target_spaces(&mut self, o: Id<Object>, bone: Option<usize>) -> Result<Spaces> {
@@ -424,19 +437,36 @@ impl<'a> Evaluator<'a> {
         let mut m = HashMap::new(); for n in need { if let Some(&i) = info.index.get(&n) { m.insert(n, self.bone(o, i)?); } } let Some(arm) = self.armature(a) else { return Ok(None) }; Ok(bbone::bend(arm, self.object(o).ok(), name, &|n| m.get(n).copied()))
     }
 
+    fn take(&mut self, e: Found<'a>) {
+        macro_rules! all { ($($m:ident)*) => { $(self.over.$m.extend(e.over.$m);)* } } all!(objects materials lights cameras worlds armatures curves groups blocks collections shapes); if e.over.scene.is_some() { self.over.scene = e.over.scene; }
+        let n = self.drivers.len(); self.drivers.extend(e.drivers); for (k, v) in e.by_prop { self.by_prop.entry(k).or_default().extend(v.into_iter().map(|i| i + n)); } for (k, v) in e.by_place { self.by_place.entry(k).or_default().extend(v.into_iter().map(|i| i + n)); }
+        self.ready.extend(e.ready); self.world.extend(e.world); self.poses.extend(e.poses); self.learned.extend(e.learned);
+        for (a, b) in [(&mut self.report.cycles, e.report.cycles), (&mut self.report.problems, e.report.problems)] { for s in b { if !a.contains(&s) { a.push(s); } } }
+    }
+    /// `settle_all` and every object's matrix, and the poses. Rigs that do not depend on each other are solved at the same time.
+    pub fn solve_all(&mut self) -> Result<HashMap<Id<Object>, Arc<Pose>>> {
+        let d = self.base; let one = |e: &mut Self, ids: &[Id<Object>]| -> Result<Vec<(Id<Object>, Arc<Pose>)>> { let mut out = vec![]; for &i in ids { e.world(i)?; if matches!(d.objects.get(i).map(|o| o.data), Some(ObjectData::Armature(_))) { out.push((i, Arc::new(e.pose(i)?))); } } Ok(out) };
+        let groups = if self.world_override.is_none() && self.world.is_empty() && self.poses.is_empty() && self.ready.is_empty() { crate::islands::groups(d) } else { vec![] };
+        if groups.len() < 2 { self.settle_all()?; return Ok(one(self, &d.objects.ids())?.into_iter().collect()); }
+        let (frame, lenient, geometry, animate, fresh, plans) = (self.frame, self.lenient, self.geometry, self.animate, self.fresh, &self.plans);
+        let made: Vec<Result<(Found, Vec<(Id<Object>, Arc<Pose>)>)>> = groups.par_iter().map(|g| { let mut e = Self::new(d, frame).lenient(lenient).sharing(plans); (e.geometry, e.animate, e.fresh) = (geometry, animate, fresh); for &i in g { e.ready(DataRef::Object(i))?; } e.run_drivers()?; let p = one(&mut e, g)?; let Self { over, ready, drivers, by_prop, by_place, world, poses, report, learned, .. } = e; Ok((Found { over, ready, drivers, by_prop, by_place, world, poses, report, learned }, p)) }).collect();
+        let mut out = HashMap::with_capacity(d.objects.len()); for m in made { let (e, p) = m?; self.take(e); out.extend(p); } self.settle_all()?; Ok(out)
+    }
+    fn run_drivers(&mut self) -> Result<()> { let mut i = 0; while i < self.drivers.len() { self.run_driver(i)?; i += 1; } Ok(()) }
     /// Runs all animation and drivers. After it, `into_document` holds every final property value.
     pub fn settle_all(&mut self) -> Result<()> {
         let d = self.base;
-        let all = d.objects.iter().map(|x| DataRef::Object(x.0)).chain(d.meshes.iter().map(|x| DataRef::Mesh(x.0))).chain(d.materials.iter().map(|x| DataRef::Material(x.0))).chain(d.lights.iter().map(|x| DataRef::Light(x.0))).chain(d.cameras.iter().map(|x| DataRef::Camera(x.0))).chain(d.worlds.iter().map(|x| DataRef::World(x.0))).chain(d.armatures.iter().map(|x| DataRef::Armature(x.0))).chain(d.curves.iter().map(|x| DataRef::Curve(x.0))).chain(d.node_groups.iter().map(|x| DataRef::NodeGroup(x.0))).chain(d.blocks.iter().map(|x| DataRef::Block(x.0))).chain([DataRef::Scene]);
-        for r in all { self.ready(r)?; }
-        let mut i = 0; while i < self.drivers.len() { self.run_driver(i)?; i += 1; } Ok(())
+        for r in everything(d) { self.ready(r)?; }
+        self.run_drivers()
     }
     /// The document with animated and driven values written in. Shape-key values stay in `shapes`.
-    pub fn document(&self) -> Document {
-        let mut d = self.base.clone(); let o = &self.over;
-        macro_rules! put { ($($m:ident $p:ident),*) => { $(for (i, x) in &o.$m { if let Some(y) = d.$p.get_mut(*i) { *y = x.clone(); } })* } }
+    pub fn document(&self) -> Document { self.with(self.over.clone()) }
+    pub fn into_document(mut self) -> Document { let o = std::mem::take(&mut self.over); self.with(o) }
+    fn with(&self, o: Over) -> Document {
+        let mut d = self.base.clone();
+        macro_rules! put { ($($m:ident $p:ident),*) => { $(for (i, x) in o.$m { if let Some(y) = d.$p.get_mut(i) { *y = x; } })* } }
         put!(objects objects, materials materials, lights lights, cameras cameras, worlds worlds, armatures armatures, curves curves, groups node_groups, collections collections, blocks blocks);
-        if let Some(s) = &o.scene { d.scene = s.clone(); } d.scene.frame = self.frame; d.animated_shapes.extend(o.shapes.iter().map(|(i, s)| (*i, s.clone()))); d
+        if let Some(s) = o.scene { d.scene = s; } d.scene.frame = self.frame; d.animated_shapes.extend(o.shapes); d
     }
 }
 
@@ -451,6 +481,32 @@ fn computed(t: &[Tok]) -> Option<Computed> {
     }
 }
 
+/// What decides the values the action and NLA tracks of a datablock give at a frame. None: it has neither.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimNote { data: AnimData, stamps: Vec<Option<u64>> }
+pub fn anim_note(d: &Document, r: DataRef) -> Option<AnimNote> {
+    let a = animation_of(d, r)?; if a.action.is_none() && a.nla.is_empty() { return None; }
+    fn strips(d: &Document, l: &[NlaStrip], o: &mut Vec<Option<u64>>) { for s in l { o.push(s.action.and_then(|a| d.actions.item_stamp(a))); strips(d, &s.strips, o); } }
+    let mut stamps = vec![a.action.and_then(|a| d.actions.item_stamp(a))]; for t in &a.nla { strips(d, &t.strips, &mut stamps); }
+    Some(AnimNote { data: AnimData { action: a.action, action_slot: a.action_slot.clone(), drivers: vec![], nla: a.nla.clone(), use_nla: a.use_nla, influence: a.influence, blend: a.blend.clone(), hold: a.hold.clone() }, stamps })
+}
+/// Every datablock that can be animated.
+pub fn everything(d: &Document) -> Vec<DataRef> { d.objects.iter().map(|x| DataRef::Object(x.0)).chain(d.meshes.iter().map(|x| DataRef::Mesh(x.0))).chain(d.materials.iter().map(|x| DataRef::Material(x.0))).chain(d.lights.iter().map(|x| DataRef::Light(x.0))).chain(d.cameras.iter().map(|x| DataRef::Camera(x.0))).chain(d.worlds.iter().map(|x| DataRef::World(x.0))).chain(d.armatures.iter().map(|x| DataRef::Armature(x.0))).chain(d.curves.iter().map(|x| DataRef::Curve(x.0))).chain(d.node_groups.iter().map(|x| DataRef::NodeGroup(x.0))).chain(d.blocks.iter().map(|x| DataRef::Block(x.0))).chain([DataRef::Scene]).collect() }
+fn animation_of(d: &Document, r: DataRef) -> Option<&AnimData> {
+    match r {
+        DataRef::Object(i) => d.objects.get(i).map(|x| &x.anim), DataRef::Mesh(i) => d.meshes.get(i).and_then(|m| m.shape_keys.as_ref()).map(|x| &x.anim), DataRef::Material(i) => d.materials.get(i).map(|x| &x.anim), DataRef::Light(i) => d.lights.get(i).map(|x| &x.anim),
+        DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.anim), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.anim), DataRef::Scene => Some(&d.scene.anim), _ => None,
+    }
+}
+pub fn has_drivers(d: &Document) -> bool { everything(d).into_iter().any(|r| animation_of(d, r).is_some_and(|a| !a.drivers.is_empty())) }
+/// Drivers whose expression only Python can work out, with the values of their variables: (datablock, number, variables).
+pub fn python_drivers(ev: &mut Evaluator, own: &dyn Fn(&str) -> bool) -> Result<Vec<(DataRef, usize, Vec<(String, f64)>)>> {
+    let d = ev.base; let mut todo: Vec<(DataRef, usize, &Driver)> = vec![]; let mut out = vec![];
+    for r in everything(d) {
+        for (i, x) in animation_of(d, r).iter().flat_map(|a| a.drivers.iter().enumerate()) { if x.kind == "SCRIPTED" && !x.mute && !crate::expr::Expr::parse(&x.expression).is_ok_and(|e| e.plain(&|n| n == "frame" || x.vars.iter().any(|v| v.name == n), own)) { todo.push((r, i, x)); } }
+    }
+    for (r, i, x) in todo { let mut v = Vec::with_capacity(x.vars.len()); for q in &x.vars { v.push((q.name.clone(), variable(ev, q).unwrap_or(0.0))); } out.push((r, i, v)); } Ok(out)
+}
 /// The value a driver gives its property, before the property's own type and range apply.
 pub fn eval_driver(ev: &mut Evaluator, d: &Driver) -> Result<f64> {
     let mut vals: Vec<(&str, f64)> = Vec::with_capacity(d.vars.len());
@@ -458,6 +514,7 @@ pub fn eval_driver(ev: &mut Evaluator, d: &Driver) -> Result<f64> {
     let it = vals.iter().map(|x| x.1);
     let x = match d.kind.as_str() {
         "AVERAGE" => if vals.is_empty() { 0.0 } else { it.sum::<f64>() / vals.len() as f64 }, "SUM" => it.sum(), "MIN" => it.reduce(f64::min).unwrap_or(0.0), "MAX" => it.reduce(f64::max).unwrap_or(0.0),
+        "SCRIPTED" if d.given.is_some() => d.given.unwrap_or(0.0),
         "SCRIPTED" => { let f = ev.frame() as f64; crate::expr::eval(&d.expression, &|n| vals.iter().find(|x| x.0 == n).map(|x| x.1).or((n == "frame").then_some(f)))? }
         k => return Err(XenError::invalid(format!("unknown driver type '{k}'"))),
     };

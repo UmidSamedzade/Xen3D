@@ -1,4 +1,4 @@
-use crate::{block::*, mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, value::*, Result, XenError};
+use crate::{block::*, mesh::{AttrData, Mesh}, nodes::NodeTree, pool::*, schema, shared::Shared, value::*, Result, XenError};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -72,9 +72,9 @@ impl Trs {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct PoseBone { pub trs: Trs, pub constraints: Vec<Constraint>, pub props: PropBag, pub custom: CustomProps }
+pub struct PoseBone { pub trs: Trs, pub constraints: Shared<Vec<Constraint>>, pub props: PropBag, pub custom: CustomProps }
 /// As Blender makes them: at rest, turned by quaternions.
-impl Default for PoseBone { fn default() -> Self { Self { trs: Trs { mode: RotationMode::Quaternion, ..Trs::default() }, constraints: vec![], props: PropBag::new("types/PoseBone"), custom: CustomProps::new() } } }
+impl Default for PoseBone { fn default() -> Self { Self { trs: Trs { mode: RotationMode::Quaternion, ..Trs::default() }, constraints: Shared::default(), props: PropBag::new("types/PoseBone"), custom: CustomProps::new() } } }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -90,7 +90,7 @@ pub struct Object {
     pub modifiers: Vec<Modifier>,
     pub constraints: Vec<Constraint>,
     /// By bone name, for armature objects.
-    pub pose: BTreeMap<String, PoseBone>,
+    pub pose: Shared<BTreeMap<String, PoseBone>>,
     /// Object-linked slots override the mesh's: (slot, material).
     pub material_overrides: BTreeMap<u32, Option<Id<Material>>>,
     /// "types/Object": hide_render, hide_viewport, visible_camera, visible_diffuse, visible_glossy, visible_transmission, visible_shadow, is_holdout, is_shadow_catcher, color ...
@@ -104,7 +104,7 @@ pub struct Object {
 impl Default for Object { fn default() -> Self { Self::new("", ObjectData::Empty) } }
 impl Object {
     pub fn new(name: &str, data: ObjectData) -> Self {
-        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: BTreeMap::new(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), nested: BTreeMap::new(), particles: vec![], anim: AnimData::default(), custom: CustomProps::new() }
+        Self { name: name.into(), data, parent: None, parent_bone: None, parent_inverse: Mat4::IDENTITY, trs: Trs::default(), delta: Trs::default(), modifiers: vec![], constraints: vec![], pose: Shared::default(), material_overrides: BTreeMap::new(), props: PropBag::new("types/Object"), nested: BTreeMap::new(), particles: vec![], anim: AnimData::default(), custom: CustomProps::new() }
     }
 }
 
@@ -228,9 +228,11 @@ impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".i
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool, /// Beyond `keys`: CONSTANT or LINEAR.
+    /// What Python made of an expression that needs Python, at the present frame.
+    #[serde(skip)] pub given: Option<f64>,
     pub extrapolation: String, /// Beside `polynomial`, which stands for a first GENERATOR modifier.
     pub modifiers: Vec<FModifier> }
-impl Default for Driver { fn default() -> Self { Self { modifiers: vec![], extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
+impl Default for Driver { fn default() -> Self { Self { given: None, modifiers: vec![], extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
 /// `blend`: how the action lies over the NLA tracks (REPLACE COMBINE ADD SUBTRACT MULTIPLY); `hold`: HOLD HOLD_FORWARD NOTHING.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -335,7 +337,12 @@ pub struct Document {
     /// In an evaluated document: shape-key values that animation or drivers changed. Read them through `shape_values`.
     #[serde(skip)]
     pub animated_shapes: BTreeMap<Id<Arc<Mesh>>, ShapeValues>,
+    /// Datablocks changed by hand after their action was applied at a frame: there they keep the values they have.
+    #[serde(skip)]
+    pub held: Held,
 }
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Held { pub frame: f32, pub owners: std::collections::HashSet<DataRef> }
 /// One value a key, and the time of absolute keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShapeValues { pub values: Vec<f32>, pub eval_time: f32 }
@@ -345,7 +352,7 @@ impl Document {
     pub fn new() -> Self {
         let mut collections = Pool::default();
         let root = collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
-        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new() }
+        Self { scene: Scene { root, ..Default::default() }, objects: Pool::default(), meshes: Pool::default(), materials: Pool::default(), images: Pool::default(), lights: Pool::default(), cameras: Pool::default(), worlds: Pool::default(), armatures: Pool::default(), actions: Pool::default(), curves: Pool::default(), collections, node_groups: Pool::default(), blocks: Pool::default(), filepath: None, animated_shapes: BTreeMap::new(), held: Held::default() }
     }
     /// Shape-key values of a mesh, animated ones first. None: it has no keys.
     pub fn shape_values(&self, id: Id<Arc<Mesh>>) -> Option<ShapeValues> { let k = self.meshes.get(id)?.shape_keys.as_ref()?; Some(self.animated_shapes.get(&id).cloned().unwrap_or_else(|| ShapeValues { values: k.keys.iter().map(|k| k.value).collect(), eval_time: k.eval_time })) }

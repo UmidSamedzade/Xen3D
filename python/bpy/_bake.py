@@ -13,7 +13,12 @@ def matrices(items, frames):
     """float64 array (frames, items, 4, 4) for items of (object, bone name or '', kind); see `_xen3d.matrices_over`."""
     S.fresh(); frames = [float(f) for f in frames]
     if not items or not frames: return np.zeros((len(frames), len(items), 4, 4))
-    b, said = X.matrices_over(items[0][0], [(o._h, n, k) for o, n, k in items], frames)
+    l = [(o._h, n, k) for o, n, k in items]
+    if S.driver_namespace and X.has_drivers(S.doc):
+        parts = []
+        for f in frames: S.python_drivers(f); parts.append(X.matrices_over(items[0][0], l, [f]))
+        S.python_drivers(); b = b''.join(p for p, _ in parts); said = dict.fromkeys(m for _, s in parts for m in s)
+    else: b, said = X.matrices_over(items[0][0], l, frames)
     for m in said: print('xen3d:', m)
     return np.frombuffer(b, np.float64).reshape(len(frames), len(items), 4, 4)
 def _turns(ms, mode, now):

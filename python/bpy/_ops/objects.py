@@ -5,7 +5,7 @@ from .base import *
 def _leave():
     o = _active()
     if S.mode == 'EDIT' and o is not None and o.type == 'ARMATURE':
-        X.bones_finish(o.data); names = {n for n, _ in X.bone_names(o.data)}; o.data.__dict__.pop('_edit', None); s = S.bones_selected.get(o.data._h, {})
+        X.bones_finish(o.data); X.bones_in_order(o.data); names = {n for n, _ in X.bone_names(o.data)}; o.data.__dict__.pop('_edit', None); s = S.bones_selected.get(o.data._h, {})
         for n in list(s): n in names or s.pop(n)
         S.touch()
 @op('object.mode_set', 'ACTIVE')
@@ -15,6 +15,7 @@ def _(mode='OBJECT', toggle=False):
     if toggle and S.mode == mode: mode = 'OBJECT'
     if mode == S.mode: return DONE
     _leave(); S.mode = mode; S.selected[o._h] = True
+    if mode == 'EDIT' and o.type == 'ARMATURE': S.__dict__.setdefault('edit_collections', {})[o.data._h] = {c.name: [b.name for b in c._members()] for c in o.data.collections_all}
 @op('object.editmode_toggle', 'ACTIVE')
 def _(): return _impl['object.mode_set'](mode='OBJECT' if S.mode == 'EDIT' else 'EDIT')
 @op('object.posemode_toggle', 'ACTIVE')

@@ -103,19 +103,20 @@ def keyframe_insert(s, path, index, frame, group, options=frozenset(), keytype='
     if not _animatable(s, path): raise TypeError(f'bpy_struct.keyframe_insert() property "{path}" not animatable')
     if keytype not in KEY_TYPES: raise ValueError(f'bpy_struct.keyframe_insert() keytype enum "{keytype}" not found in {KEY_TYPES}')
     if 'INSERTKEY_VISUAL' in options and full.rpartition('.')[2] in _TRANSFORMS and (type(s).__name__ == 'PoseBone' or full in _TRANSFORMS): v = visual_value(s, full.rpartition('.')[2]); vals = [(i, v[i]) for i, _ in vals]
-    old = anim_action(o)
+    old = anim_action(o); still = X.anim_settle(o._doc, _any(o), False)  # keys do not move anything before the frame changes
     if options & {'INSERTKEY_AVAILABLE', 'INSERTKEY_REPLACE'}:
         if old[0] is None: return False
         a, slot = wrap(o._doc, old[0]), old[1]
     else: a, slot = _ensure_action(o)
     frame = o._doc.frame if frame is None else float(frame); done = False
     if not group: m = re.match(r'pose\.bones\["(.*?)"\]', full); group = m[1] if m else 'Object Transforms' if full in _TRANSFORMS else ''
-    whole = isinstance(_first(o, full, index), (int, bool, str))
+    whole = isinstance(_first(o, full, index), (bool, str))
     for i, v in vals:
         n = X.curve_find(a, full, i, slot)
         if n is None:
             if options & {'INSERTKEY_AVAILABLE', 'INSERTKEY_REPLACE'}: continue
-            n = X.curve_new(a, full, i, group, slot)
+            n = X.curve_new(a, full, i, group, slot); tint = 'AUTO_YRGB' if full.endswith('rotation_quaternion') else 'AUTO_RGB' if len(_values(o, full, -1)) == 3 else None
+            if tint: X.Struct(a._doc, a._h, ('fc', n))._set('color_mode', tint)
         c = sub(cls('FCurve'), a, ('fc', n), _a=a); f = frame
         if 'INSERTKEY_CYCLE_AWARE' in options and any(m.type == 'CYCLES' for m in c.modifiers) and len(c.keyframe_points) > 1:
             r = c.range(); f = r[0] + (f - r[0]) % (r[1] - r[0]) if not r[0] <= f <= r[1] else f
@@ -125,6 +126,7 @@ def keyframe_insert(s, path, index, frame, group, options=frozenset(), keytype='
             if 'INSERTKEY_NEEDED' in options and keys and abs(X.curve_eval(c, f) - v) < 1e-6: continue
         k = X.key_insert(c, f, float(v), 'CONSTANT' if whole else 'BEZIER'); done = True
         if keytype != 'KEYFRAME': X.Struct(a._doc, a._h, ('kp', n, k))._set('type', keytype)
+    if still: X.anim_settle(o._doc, _any(o), True)
     return done
 KEY_TYPES = ('KEYFRAME', 'BREAKDOWN', 'MOVING_HOLD', 'EXTREME', 'JITTER', 'GENERATED')
 
@@ -134,15 +136,17 @@ def _first(o, path, index):
     v = _path.resolve(o, path); return v[0] if hasattr(v, '__len__') and not isinstance(v, str) and len(v) else v
 
 
+def _any(o): return o if isinstance(o, X.Struct) else None
 def keyframe_delete(s, path, index, frame):
     o, full, index = _resolve(s, path, index); h, slot = anim_action(o); frame = o._doc.frame if frame is None else frame
     if h is None: raise RuntimeError(f"Error: No animation data to delete a keyframe from on '{o.name}'")
-    done = False
+    done = False; still = X.anim_settle(o._doc, _any(o), False)
     for c in list(_curves(wrap(o._doc, h), slot)):
         if c.data_path == full and index in (-1, c.array_index):
             for i, k in enumerate(X.key_values(c)[::2]):
                 if abs(k - frame) < 0.01: X.key_remove_at(c, i); done = True; break
             if not X.key_values(c): FCurves(c._a, slot).remove(c)
+    if still: X.anim_settle(o._doc, _any(o), True)
     return done
 
 
@@ -159,6 +163,7 @@ def driver_remove(s, path, index):
     for i in range(len(X.driver_list(o)) - 1, -1, -1):
         p, k = X.driver_list(o)[i]
         if p == full and index in (-1, k): Drivers(o)._remove(i); done = True
+        if done and index != -1: break
     return done
 
 
@@ -400,7 +405,7 @@ class FCurve:
     def _ui(k, d, to=bool): return property(lambda self: d if (v := self._get(k)) is None else v, lambda self, v: self._set(k, to(v)) and None)
     select = _ui('select', True); lock = _ui('lock', False); hide = _ui('hide', False)
     def evaluate(self, frame): return X.curve_eval(self, frame)
-    def update(self): X.curve_update(self)
+    def update(self): X.curve_update(self, True)
     def range(self): from mathutils import Vector; k = X.key_values(self)[::2] or [p.co[0] for p in self.sampled_points]; return Vector((k[0], k[-1]) if k else (0, 0))
     def update_autoflags(self, data): X.curve_update(self)
     def _repr_path(self): return ''
@@ -410,13 +415,13 @@ class FCurve:
         t = []; f = float(start)
         while f <= end: t.append(f); f += step
         v = X.curve_sample(self, t); k = X.curve_keys(self); out = [x for x in k if remove == 'NONE' or remove == 'OUT_RANGE' and start <= x[0][0] <= end or remove == 'IN_RANGE' and not start <= x[0][0] <= end]
-        have = {round(x, 2) for x in t}; X.curve_keys(self, [x for x in out if round(x[0][0], 2) not in have] + [plain_key(a, b, 'LINEAR') for a, b in zip(t, v)])
+        have = {round(x, 2) for x in t}; X.curve_keys(self, [x for x in out if round(x[0][0], 2) not in have] + [plain_key(a, b) for a, b in zip(t, v)])
     def convert_to_samples(self, start, end):
         if start >= end: raise RuntimeError(f'Error: Invalid frame range ({start} - {end})')
-        t = [float(x) for x in range(int(start), int(end) + 1)]; self._set('samples', [x for p in zip(t, X.curve_sample(self, t)) for x in p]); X.curve_keys(self, [plain_key(a, b, 'LINEAR') for a, b in zip(t, X.curve_sample(self, t))])
+        t = [float(x) for x in range(int(start), int(end))]; self._set('samples', [x for p in zip(t, X.curve_sample(self, t)) for x in p]); X.curve_keys(self, [plain_key(a, b, 'LINEAR') for a, b in zip(t, X.curve_sample(self, t))])
     def convert_to_keyframes(self, start, end):
         if start >= end: raise RuntimeError(f'Error: Invalid frame range ({start} - {end})')
-        t = [float(x) for x in range(int(start), int(end) + 1)]; v = X.curve_sample(self, t); self._set('samples', None); X.curve_keys(self, [plain_key(a, b, 'LINEAR') for a, b in zip(t, v)])
+        t = [float(x) for x in range(int(start), int(end))]; v = X.curve_sample(self, t); self._set('samples', None); X.curve_keys(self, [plain_key(a, b, 'LINEAR') for a, b in zip(t, v)])
 def plain_key(f, v, interp='BEZIER', kind=0): return ((f, v), (f - 1, v), (f + 1, v), interp, 'AUTO', 'AUTO_CLAMPED', 'AUTO_CLAMPED', 0, kind, (1.70158, .8, 4.1))
 class Samples(bpy_prop_collection):
     """A sampled curve keeps a value for each frame; it is evaluated as a straight line through them."""
@@ -459,9 +464,9 @@ class Keys(bpy_prop_collection):
         """Of keys on one frame the last stays."""
         out = []
         for k in X.curve_keys(self._c):
-            if out and abs(out[-1][0][0] - k[0][0]) < .01: out[-1] = k
+            if out and k[0][0] - out[-1][0][0] <= .01: out[-1] = k
             else: out.append(k)
-        X.curve_keys(self._c, out)
+        X.curve_keys(self._c, out, False)
     def foreach_get(self, attr, out):
         if attr != 'co': return bpy_prop_collection.foreach_get(self, attr, out)
         import numpy as np
@@ -504,6 +509,38 @@ class Drivers(bpy_prop_collection):
         self._o.__dict__.pop('_drivers', None)
 
 
+_code, _busy, _failed = {}, [], set()
+def python_drivers(doc, frame):
+    if _busy: return
+    any = S.scene(); own = {k for k in S.driver_namespace if k[:2] != '__'}; given = {}; _busy.append(1)
+    try:
+        for _ in range(8):  # a driver may read what another one drives
+            new = {}
+            for h, i, v in X.driver_inputs(any, own, frame):
+                o = wrap(doc, h) if h is not None else S.scene(); d = sub_driver(o, i); new[h, i] = _run(o, d, dict(v), frame)
+            if not new: break
+            X.driver_given(any, [(*k, v) for k, v in new.items()])
+            if new == given: break
+            given = new
+    finally: _busy.pop()
+def _names():
+    import math, sys
+    from . import app
+    if 'bpy' not in S.driver_namespace: _base.update({k: getattr(math, k) for k in dir(math) if k[:2] != '__'}, bpy=sys.modules['bpy'], clamp=lambda x, a=0.0, b=1.0: min(max(x, a), b), lerp=lambda a, b, t: a * (1 - t) + b * t, smoothstep=lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(min(max((x - a) / (b - a), 0.0), 1.0) if b != a else float(x >= b)))
+    return {**_base, **S.driver_namespace}
+_base = {}
+def _run(o, d, v, frame):
+    from . import _path
+    e = d.expression; path = d._get('data_path'); key = (o._h, path, d._get('array_index'))
+    try:
+        if e not in _code: _code[e] = compile(e.strip(), '<driver>', 'eval')
+        if d.use_self: h = path.rpartition('.')[0] if path[-1:] != ']' else path[:path.rfind('[')]; v['self'] = _path.resolve(o, h) if h else o
+        r = float(eval(_code[e], _names(), {'frame': frame, **v})); _failed.discard(key); return r if r - r == 0 else 0.0
+    except Exception as x:
+        if (key, e) not in S.problems: S.problems.add((key, e)); import sys; print(f'xen3d: driver on {path!r}: {type(x).__name__}: {x} in expression {e!r}; it gives 0', file=sys.stderr)
+        _failed.add(key); return 0.0
+
+
 def sub_driver(o, i):
     c = o.__dict__.setdefault('_drivers', {}); d = c.get(i)
     if d is None: d = c[i] = cls('Driver')(o._doc, o._h, ('drv', i)); d._o = o; d._i = i
@@ -512,7 +549,7 @@ def sub_driver(o, i):
 
 @impl('Driver')
 class Driver:
-    variables = property(lambda self: Variables(self)); is_valid = True; is_simple_expression = True
+    variables = property(lambda self: Variables(self)); is_valid = property(lambda self: (S.fresh(), (self._o._h, self._get('data_path'), self._get('array_index')) not in _failed)[1], lambda self, v: None); is_simple_expression = True
     def _repr_path(self): return ''
 class Variables(bpy_prop_collection):
     _what = 'ChannelDriverVariables'

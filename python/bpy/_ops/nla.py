@@ -87,10 +87,8 @@ def _():
 def _():
     t = float(now())
     for o in animated():
-        for s in strips(o):
-            cut = t if s.frame_start < t < s.frame_end else (s.frame_start + s.frame_end) / 2
-            if s.type in ('TRANSITION',) or s.frame_end - s.frame_start < 1: continue
-            edit_tracks(o, lambda l: _split(l, s.name, cut))
+        for n, k, a, b in [(s.name, s.type, s.frame_start, s.frame_end) for s in strips(o)]:
+            if k != 'TRANSITION' and b - a >= 1: edit_tracks(o, lambda l: _split(l, n, t if a < t < b else (a + b) / 2))
     S.touch()
 def _split(t, name, cut):
     from .._nla import NlaStrip
@@ -337,7 +335,7 @@ def _():
     s = context.scene; s.use_preview_range = True; s.frame_preview_start = int(math.floor(min(x.frame_start for x in l) + .5)); s.frame_preview_end = int(math.floor(max(x.frame_end for x in l) + .5))
 def _mod_strips(only): return [s for o in animated() for s in strips(o) if not only or s.active]
 @op('nla.fmodifier_add')
-def _(type='NULL', only_active=True): [s.modifiers.new(type) for s in _mod_strips(only_active)]; S.touch()
+def _(type='NULL', only_active=True): [s.modifiers._add(type) for s in _mod_strips(only_active)]; S.touch()
 @op('nla.fmodifier_copy')
 def _(): copy_mods(next((l for s in _mod_strips(False) if (l := _get(s.modifiers._c))), []))
 @op('nla.fmodifier_paste')
@@ -348,7 +346,7 @@ def _(only_active=True, replace=False): [paste_mods(s.modifiers._c, replace) for
 def _M(): from .._scene import context; return context.scene.timeline_markers
 @op('marker.add')
 def _():
-    m = _M(); t = now(); S.keep_marker = None
+    m = _M(); t = int(now()); S.keep_marker = None
     if any(x.frame == t for x in m): return
     for x in m: x.select = False
     m.new(f'F_{t:02d}', frame=t)
@@ -375,7 +373,7 @@ def _(name='RenamedMarker'):
     l[0].name = name
 @op('marker.camera_bind', 'ACTIVE')
 def _():
-    m = _M(); o = _active(); t = now(); x = next((x for x in m if x.frame == t), None)
+    m = _M(); o = _active(); t = int(now()); x = next((x for x in m if x.frame == t), None)
     if o.type != 'CAMERA': raise RuntimeError('Operator bpy.ops.marker.camera_bind.poll() failed, context is incorrect (the active object is not a camera)')
     if x is None:
         for y in m: y.select = False

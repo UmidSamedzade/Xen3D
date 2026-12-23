@@ -91,6 +91,15 @@ impl Expr {
         if *p.peek() != Tok::End { return p.bad("something is left over after the end"); }
         Ok(Expr { root, text: s.into() })
     }
+    /// Whether everything in it is known here: names from `names`, constants and the functions below, but none that are in `own`.
+    pub fn plain(&self, names: &dyn Fn(&str) -> bool, own: &dyn Fn(&str) -> bool) -> bool {
+        fn all(e: &Ex, n: &dyn Fn(&str) -> bool, own: &dyn Fn(&str) -> bool) -> bool {
+            let go = |l: &[&Ex]| l.iter().all(|x| all(x, n, own));
+            match e { Ex::Num(_) => true, Ex::Var(v) => n(v) || !own(v) && matches!(v.as_str(), "pi" | "e" | "tau" | "inf" | "nan"), Ex::Neg(a) | Ex::Not(a) => go(&[a]), Ex::Bin(_, a, b) | Ex::And(a, b) | Ex::Or(a, b) => go(&[a, b]), Ex::If(a, b, c) => go(&[a, b, c]), Ex::Cmp(a, v) => go(&[a]) && v.iter().all(|x| all(&x.1, n, own)),
+                Ex::List(l) => l.iter().all(|x| all(x, n, own)), Ex::Call(f, l) => !own(f) && !matches!(call(f, &[]), Err(m) if m.starts_with("unknown function")) && l.iter().all(|x| all(x, n, own)) }
+        }
+        all(&self.root, names, own)
+    }
     /// `vars` gives the value of a name; pi, e, tau, inf and nan are built in unless it knows them.
     pub fn eval(&self, vars: &dyn Fn(&str) -> Option<f64>) -> Result<f64> { self.root.eval(vars).map_err(|m| XenError::invalid(format!("{m} in expression '{}'", self.text))) }
 }

@@ -27,9 +27,11 @@ impl Prop {
         if self.len > 0 {
             if let Ok(t) = v.cast::<PyString>() && t.len()? != self.len { return Err(PyValueError::new_err(format!("bpy_struct: item.attr = val: {}.{}: sequences of dimension 0 should contain {} items, not {}", self.owner, self.key, self.len, t.len()?))); }
             if v.is_instance_of::<PyString>() { return Err(self.fail(py, v, &format!("a sequence of {} numbers", self.len))); }
-            let mut f: Vec<f64> = vec![];
+            let mut f: Vec<f64> = vec![]; let mut nested = false;
             if let Ok(m) = v.cast::<mu::Matrix>() { f.extend(m.get().core.get(py)?.iter().map(|x| *x as f64)); }
-            else { for x in v.try_iter().map_err(|_| self.fail(py, v, &format!("a sequence of {} numbers", self.len)))? { let x = x?; if self.dims.1 > 0 && x.extract::<f64>().is_err() { f.extend(x.try_iter()?.map(|y| y?.extract::<f64>()).collect::<PyResult<Vec<_>>>()?); } else { f.push(x.extract::<f64>().map_err(|_| self.fail(py, &x, "numbers"))?); } } }
+            else { for x in v.try_iter().map_err(|_| self.fail(py, v, &format!("a sequence of {} numbers", self.len)))? { let x = x?; if self.dims.1 > 0 && x.extract::<f64>().is_err() { nested = true; f.extend(x.try_iter()?.map(|y| y?.extract::<f64>()).collect::<PyResult<Vec<_>>>()?); } else { f.push(x.extract::<f64>().map_err(|_| self.fail(py, &x, "numbers"))?); } } }
+            // Plain nested sequences fill a square matrix column by column, as in Blender; a Matrix keeps its rows.
+            if nested && matches!(self.shape, Shape::Matrix) && self.dims.0 == self.dims.1 && f.len() == self.len { let n = self.dims.0; f = (0..n * n).map(|i| f[i % n * n + i / n]).collect(); }
             if f.len() != self.len { return Err(PyValueError::new_err(format!("bpy_struct: item.attr = val: {}.{}: sequences of dimension 0 should contain {} items, not {}", self.owner, self.key, self.len, f.len()))); }
             for x in &mut f { *x = match self.kind { Kind::Float => finite(*x).clamp(self.lo, self.hi), Kind::Int => x.trunc().clamp(self.lo, self.hi), _ => (*x != 0.0) as u8 as f64 }; }
             return Ok(PropValue::Floats(f));

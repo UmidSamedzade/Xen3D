@@ -428,11 +428,11 @@ class KeyingSetPath:
     def id_type(self): from ._anim import id_type; return id_type(self.id)
 _TR = {'Location': ('location',), 'Rotation': ('rotation',), 'Scaling': ('scale',), 'LocRot': ('location', 'rotation'), 'LocScale': ('location', 'scale'), 'RotScale': ('rotation', 'scale'), 'LocRotScale': ('location', 'rotation', 'scale')}
 _LABEL = {'LocRotScale': 'Location, Rotation & Scale', 'LocRot': 'Location & Rotation', 'LocScale': 'Location & Scale', 'RotScale': 'Rotation & Scale', 'Scaling': 'Scale', 'LocRotScaleCProp': 'Location, Rotation, Scale & Custom Properties', 'Available': 'Available', 'BUILTIN_KSI_DeltaLocation': 'Delta Location', 'BUILTIN_KSI_DeltaRotation': 'Delta Rotation', 'BUILTIN_KSI_DeltaScale': 'Delta Scale',
-          'BUILTIN_KSI_VisualLoc': 'Visual Location', 'BUILTIN_KSI_VisualRot': 'Visual Rotation', 'BUILTIN_KSI_VisualScaling': 'Visual Scale', 'BUILTIN_KSI_VisualLocRot': 'Visual Location & Rotation', 'BUILTIN_KSI_VisualLocScale': 'Visual Location & Scale', 'BUILTIN_KSI_VisualLocRotScale': 'Visual Location, Rotation & Scale', 'BUILTIN_KSI_VisualRotScale': 'Visual Rotation & Scale', 'BUILTIN_KSI_BendyBones': 'BBone Shape', 'WholeCharacter': 'Whole Character', 'WholeCharacterSelected': 'Whole Character (Selected Bones Only)'}
+          'BUILTIN_KSI_VisualLoc': 'Visual Location', 'BUILTIN_KSI_VisualRot': 'Visual Rotation', 'BUILTIN_KSI_VisualScaling': 'Visual Scale', 'BUILTIN_KSI_VisualLocRot': 'Visual Location & Rotation', 'BUILTIN_KSI_VisualLocRotScale': 'Visual Location, Rotation & Scale', 'BUILTIN_KSI_VisualLocScale': 'Visual Location & Scale', 'BUILTIN_KSI_VisualRotScale': 'Visual Rotation & Scale', 'BUILTIN_KSI_BendyBones': 'B-Bone Shape', 'WholeCharacter': 'Whole Character', 'WholeCharacterSelected': 'Whole Character (Selected Bones Only)'}
 _built = []
 def built_in():
     if not _built:
-        for i in ('Available', 'Location', 'Rotation', 'Scaling', 'LocRot', 'LocScale', 'RotScale', 'LocRotScale', 'LocRotScaleCProp', *(k for k in _LABEL if k.startswith('BUILTIN')), 'WholeCharacter', 'WholeCharacterSelected'): _built.append(free('KeyingSet', None, _n=i, _s=None, _fixed={'id': i, 'name': _LABEL.get(i, i), 'text': '', 'flags': [False, 'Visual' in i, False, False], 'paths': []}))
+        for i in ('Available', 'Location', 'Rotation', 'Scaling', 'LocRot', 'LocRotScale', 'LocRotScaleCProp', 'LocScale', 'RotScale', *(k for k in _LABEL if k.startswith('BUILTIN')), 'WholeCharacter', 'WholeCharacterSelected'): _built.append(free('KeyingSet', None, _n=i, _s=None, _fixed={'id': i, 'name': _LABEL.get(i, i), 'text': '', 'flags': [False, 'Visual' in i, False, False], 'paths': []}))
     return _built
 def key_set(ks, frame, delete=False):
     """Keys what a keying set names: its own paths, or for built-in ones the selected objects or bones. How many channels were keyed."""
@@ -508,7 +508,7 @@ _PALETTES = ('DEFAULT', *(f'THEME{i:02d}' for i in range(1, 21)), 'CUSTOM')
 class ColorSet:
     def _c(k):
         def get(self): from mathutils import Color; return X.owned('Color', self, k, self._b._get('color_' + k) or (0, 0, 0))
-        def put(self, v): self._b._set('color_' + k, [float(x) for x in v])
+        def put(self, v): self._b._set('color_' + k, [round(min(max(float(x), 0.0), 1.0) * 255) / 255 for x in v])  # bytes in the file
         return property(get, put)
     normal, select, active = _c('normal'), _c('select'), _c('active')
     def _mu_get(self, key): return self._b._get('color_' + key) or (0.0, 0.0, 0.0)

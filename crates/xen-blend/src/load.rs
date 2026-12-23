@@ -115,7 +115,7 @@ impl<'a> Loader<'a> {
                 let what = format!("bone '{}' of '{name}'", c.str("name"));
                 let mut b = PoseBone { trs: self.trs(&c, ["loc", "eul", "quat", "rotAxis", "rotAngle", "size"]), props: PropBag::new("types/PoseBone"), ..Default::default() };
                 self.fill(&mut b.props, &c, &what); if let Some(t) = c.to("custom_tx") { b.props.set_raw("custom_shape_transform", t.str("name")); }
-                b.constraints = self.constraints(&c, "constraints", &what)?; b.custom = self.custom(&c, "prop"); o.pose.insert(c.str("name"), b);
+                b.constraints = self.constraints(&c, "constraints", &what)?.into(); b.custom = self.custom(&c, "prop"); o.pose.insert(c.str("name"), b);
             }
         }
         let slots = usize::try_from(v.int("totcol")).unwrap_or(0);

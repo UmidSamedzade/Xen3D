@@ -11,6 +11,7 @@ pub mod fmod;
 pub mod graph;
 pub mod heat;
 mod ik;
+pub mod islands;
 pub mod math;
 pub mod nla;
 pub mod path;

@@ -15,7 +15,7 @@ struct End { handle: Handle, ease: f64, curve: DVec3, scale: DVec3 }
 
 fn twist(y: DVec3, m: &DMat3) -> f64 { let r = arc(DVec3::Y, y).transpose() * *m; (r.z_axis.x - r.x_axis.z).atan2(r.z_axis.z + r.x_axis.x) }
 /// The matrices along the curve for a bone of length `l`.
-fn lay(l: f64, n: usize, a: End, b: End, scale_easing: bool) -> Vec<DMat4> {
+fn lay(l: f64, n: usize, a: End, b: End) -> Vec<DMat4> {
     const STEPS: usize = 32; let angle = a.handle.dir.angle_between(b.handle.dir); let k = l * if angle < 1e-4 { 1.0 / 3.0 } else { 4.0 / 3.0 * (angle / 4.0).tan() / (2.0 * (angle / 2.0).sin()) };
     let end = DVec3::Y * l; let h1 = a.handle.dir * k * a.ease + a.curve; let p2 = end - b.handle.dir * k * b.ease + b.curve; let at = |u: f64| { let r = 1.0 - u; h1 * (3.0 * r * r * u) + p2 * (3.0 * r * u * u) + end * (u * u * u) };
     let mut len = [0.0; STEPS + 1]; let mut last = DVec3::ZERO; for i in 1..=STEPS { let p = at(i as f64 / STEPS as f64); len[i] = len[i - 1] + p.distance(last); last = p; }
@@ -23,7 +23,7 @@ fn lay(l: f64, n: usize, a: End, b: End, scale_easing: bool) -> Vec<DMat4> {
     let ratio = if a.scale.y > 0.0 && b.scale.y > 0.0 { b.scale.y / a.scale.y } else { 1.0 }; let mut stop = vec![0.0; n + 1]; for i in 0..n { stop[i + 1] = stop[i] + ratio.powf(i as f64 / (n.max(2) - 1) as f64); } let whole = stop[n];
     let mut j = 0; (0..=n).map(|i| {
         let want = stop[i] / whole * len[STEPS]; while j + 1 < STEPS && len[j + 1] < want { j += 1; } let d = len[j + 1] - len[j]; let u = ((j as f64 + if d > 0.0 { (want - len[j]) / d } else { 0.0 }) / STEPS as f64).clamp(0.0, 1.0); let r = 1.0 - u;
-        let t = h1 * (r * r) + (p2 - h1) * (2.0 * r * u) + (end - p2) * (u * u); let f = i as f64 / n as f64; let g = if scale_easing { f * f * (3.0 - 2.0 * f) } else { f }; let s = a.scale.lerp(b.scale, g);
+        let t = h1 * (r * r) + (p2 - h1) * (2.0 * r * u) + (end - p2) * (u * u); let f = i as f64 / n as f64; let s = a.scale.lerp(b.scale, f);
         compose(scale_cols(&(arc(DVec3::Y, t.try_normalize().unwrap_or(DVec3::Y)) * DMat3::from_rotation_y(a.handle.roll * (1.0 - f) + b.handle.roll * f)), DVec3::new(s.x, 1.0, s.z)), at(u))
     }).collect()
 }
@@ -60,10 +60,10 @@ pub fn bend(arm: &Armature, ob: Option<&Object>, name: &str, pose: &dyn Fn(&str)
             }
             h.roll += get(&format!("bbone_roll{io}")); End { handle: h, ease, curve: DVec3::new(get(&format!("bbone_curve{io}x")), 0.0, get(&format!("bbone_curve{io}z"))), scale }
         };
-        let (mut a, z) = (one(&start, true), one(&end, false));
+        let (mut a, mut z) = (one(&start, true), one(&end, false));
         // The twist at the end of the parent carries on where asked to.
         if b.props.bool("use_endroll_as_inroll") && let Some(q) = start.as_ref().and_then(|s| arm.bone(&s.bone)) { a.handle.roll += q.props.f32("bbone_rollout") as f64 + if posed { ob.and_then(|o| path::bone_prop(path::pose_bone(o, &q.name), "bbone_rollout")).and_then(|v| v.as_f64()).unwrap_or(0.0) } else { 0.0 }; }
-        let mut out = lay(l, n, a, z, b.props.bool("use_scale_easing")); if s != DVec3::ONE { let (up, down) = (DMat4::from_scale(s), DMat4::from_scale(DVec3::ONE / s.max(DVec3::splat(1e-12)))); for m in &mut out { *m = down * *m * up; } } out
+        if b.props.bool("use_scale_easing") { for e in [&mut a, &mut z] { e.ease *= e.scale.y; e.curve *= e.scale.y; } } let mut out = lay(l, n, a, z); if s != DVec3::ONE { let (up, down) = (DMat4::from_scale(s), DMat4::from_scale(DVec3::ONE / s.max(DVec3::splat(1e-12)))); for m in &mut out { *m = down * *m * up; } } out
     };
     Some(Bend { rest: make(false), pose: make(true) })
 }

@@ -40,7 +40,7 @@ def _slide(how):
             cur = _read(b, p); at = lambda t: [l[i].evaluate(t) if i in l else x for i, x in enumerate(cur)]; A, Z = at(a), at(z); hit += 1; q = p == 'rotation_quaternion'
             if q: u = lambda v: [x / (math.sqrt(sum(y * y for y in v)) or 1) for x in v]; A, Z, cur = u(A), u(Z), u(cur); mix = slerp
             else: mix = lambda x, y, t: [i + (j - i) * t for i, j in zip(x, y)]
-            mid = mix(A, Z, factor)
+            mid = mix(A, Z, factor if how == 'breakdown' or z == a else (now - a) / (z - a))
             if how == 'breakdown': r = mid
             elif how == 'relax': r = mix(cur, mid, factor)
             # Blender's push of a quaternion is a relaxation the other way round.
@@ -66,7 +66,7 @@ def _(only_selected=True):
 def _(mode='NEXT_KEY', end_frame=250.0):
     """Copies the pose's values at this frame to later keys."""
     from .._scene import context
-    now = S.doc.frame; s = {b.name for b in _posed()}; m = [float(x.frame) for x in context.scene.timeline_markers if x.select]
+    now = S.doc.frame; s = {b.name for b in _posed()}; m = [float(x.frame) for x in context.scene.timeline_markers if x.select]; o = _active(); still = X.anim_settle(S.doc, o, False)
     for (n, _p), l in curves_of(_active()).items():
         if n not in s: continue
         for f in l.values():
@@ -76,6 +76,7 @@ def _(mode='NEXT_KEY', end_frame=250.0):
             k = k[:1] if mode == 'NEXT_KEY' else k[-1:] if mode == 'LAST_KEY' else [x for x in k if x[7] & 2] if mode == 'SELECTED_KEYS' else [x for x in k if x[0][0] <= (end_frame if mode == 'BEFORE_FRAME' else context.scene.frame_end)]
             for x in k: d = v - x[0][1]; x[0], x[1], x[2] = [(t, y + d) for t, y in x[:3]]
             X.curve_keys(f, [tuple(x) for x in K])
+    if still: X.anim_settle(S.doc, o, True)
     S.touch()
 
 
@@ -130,6 +131,13 @@ def _():
 def flip_action(action, o):
     """Mirrors an action's poses: each bone's curves go to the other side, with location x and the turns that change side negated."""
     from .keys import _turns
+    quats = {}
+    for i, (p, k, g, _s) in enumerate(X.curve_list(action)):
+        if p.endswith('rotation_quaternion'): quats.setdefault((p, _s), []).append(sub(cls('FCurve'), action, ('fc', i), _a=action))
+    for l in quats.values():  # comes out normalised
+        if len(l) < 4: continue
+        size = {t: sum(X.curve_eval(f, t) ** 2 for f in l) ** .5 or 1.0 for t in {q[0][0] for f in l for q in X.curve_keys(f)}}
+        for f in l: X.curve_keys(f, [(*[(x, y + q[0][1] * (1 / size[q[0][0]] - 1)) for x, y in q[:3]], *q[3:]) for q in X.curve_keys(f)])
     for i, (p, k, g, _s) in enumerate(X.curve_list(action)):
         n, prop = bone_of(p)
         if n is None: continue

@@ -22,9 +22,16 @@ def touch():
     """The scene was updated: refresh matrices, animation and drivers."""
     global version, _seen
     import sys
+    python_drivers()
     for p in doc.update():
         if p not in problems: problems.add(p); print(f'xen3d: {p}', file=sys.stderr)
     version += 1; _seen = doc.writes
+
+
+def python_drivers(frame=None):
+    """Works out the drivers whose expressions call functions of `bpy.app.driver_namespace` or use other Python."""
+    from . import _anim
+    if X.has_drivers(doc): _anim.python_drivers(doc, doc.frame if frame is None else frame)
 
 
 def fresh():

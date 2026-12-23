@@ -12,16 +12,18 @@ pub struct State {
     /// World matrices as of the last update: Blender's `matrix_world` is as stale as this.
     pub world: HashMap<Id<Object>, Mat4>,
     /// Armature-space pose matrices as of the last update.
-    pub pose: HashMap<Id<Object>, HashMap<String, Mat4>>,
+    pub pose: HashMap<Id<Object>, Arc<xen_anim::Pose>>,
     /// Raised when the whole document is replaced: pointers made before are invalid.
     pub epoch: u32,
+    /// What the actions were when they were last applied, and at which frame.
+    pub noted: Option<crate::held::Noted>,
 }
 #[pyclass(frozen, module = "_xen3d")]
 pub struct Doc { state: RwLock<State>, writes: std::sync::atomic::AtomicU64 }
 impl Doc {
     pub fn read(&self) -> RwLockReadGuard<'_, State> { self.state.read().unwrap_or_else(|e| e.into_inner()) }
     pub fn write(&self) -> RwLockWriteGuard<'_, State> { self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed); self.state.write().unwrap_or_else(|e| e.into_inner()) }
-    pub fn from_document(doc: Document) -> Self { Self { state: RwLock::new(State { doc, world: HashMap::new(), pose: HashMap::new(), epoch: 0 }), writes: Default::default() } }
+    pub fn from_document(doc: Document) -> Self { Self { state: RwLock::new(State { doc, world: HashMap::new(), pose: HashMap::new(), epoch: 0, noted: None }), writes: Default::default() } }
 }
 
 pub const KINDS: [&str; 13] = ["Object", "Mesh", "Material", "Image", "Light", "Camera", "World", "Armature", "Action", "Curve", "Collection", "NodeGroup", "Scene"];
@@ -156,7 +158,10 @@ fn trs_set(t: &mut Trs, n: &str, v: &PropValue) -> bool {
     match n {
         "location" => t.location = Vec3::new(f(0), f(1), f(2)), "scale" => t.scale = Vec3::new(f(0), f(1), f(2)), "rotation_euler" => t.euler = Vec3::new(f(0), f(1), f(2)),
         "rotation_quaternion" => t.quat = Quat::from_xyzw(f(1), f(2), f(3), f(0)), "rotation_axis_angle" => t.axis_angle = [f(0), f(1), f(2), f(3)],
-        "rotation_mode" => { let Some(m) = v.as_str().and_then(|s| MODES.iter().find(|x| x.0 == s)) else { return false }; if m.1 != t.mode { let q = t.rotation(); t.mode = m.1; set_rotation(t, [q.w as f64, q.x as f64, q.y as f64, q.z as f64]); } }
+        "rotation_mode" => { let Some(m) = v.as_str().and_then(|s| MODES.iter().find(|x| x.0 == s)) else { return false }; if m.1 != t.mode {
+            // Angles stay as they are between Euler orders; a quaternion that is left comes out normalised.
+            let turned = |m: RotationMode| matches!(m, RotationMode::Quaternion | RotationMode::AxisAngle); let (q, was) = (t.rotation(), t.mode); t.mode = m.1; if was == RotationMode::Quaternion { t.quat = q; } if turned(was) || turned(m.1) { set_rotation(t, [q.w as f64, q.x as f64, q.y as f64, q.z as f64]); }
+        } }
         "matrix_basis" => { if let Some(m) = value_mat(v) { set_trs(t, &m); } }
         _ => return false,
     }
@@ -173,7 +178,7 @@ impl State {
         Some(w * self.pose_matrix(p, b) * Mat4::from_translation(Vec3::Y * bone.head.distance(bone.tail)))
     }
     pub fn pose_matrix(&self, o: Id<Object>, b: &str) -> Mat4 {
-        if let Some(m) = self.pose.get(&o).and_then(|p| p.get(b)) { return *m; }
+        if let Some(m) = self.pose.get(&o).and_then(|p| p.bones.get(b)) { return *m; }
         match self.doc.objects.get(o).map(|x| x.data) { Some(ObjectData::Armature(a)) => self.doc.armatures.get(a).and_then(|a| a.bone(b)).map(crate::rig::rest_matrix).unwrap_or(Mat4::IDENTITY), _ => Mat4::IDENTITY }
     }
     fn set_world(&mut self, id: Id<Object>, m: Mat4) {
@@ -187,7 +192,7 @@ impl State {
         let parent = bone.parent.as_ref().map(|p| self.pose_matrix(id, p));
         let Ok(basis) = xen_anim::basis_from_pose(arm, b, parent.as_ref(), &m) else { return };
         if let Some(o) = self.doc.objects.get_mut(id) { let connected = arm_connected(bone); let pb = o.pose.entry(b.into()).or_default(); let keep = pb.trs.location; set_trs(&mut pb.trs, &basis); if connected { pb.trs.location = keep; } }
-        self.pose.entry(id).or_default().insert(b.into(), m);
+        Arc::make_mut(self.pose.entry(id).or_default()).bones.insert(b.into(), m);
     }
 }
 fn arm_connected(b: &Bone) -> bool { b.use_connect && b.parent.is_some() }
@@ -536,11 +541,11 @@ impl Doc {
     /// Takes over another document's contents; every pointer into the old one becomes invalid.
     fn replace(&self, other: &Bound<'_, Doc>) { if std::ptr::eq(self, other.get()) { return; } let (doc, world, pose) = { let o = other.get().read(); (o.doc.clone(), o.world.clone(), o.pose.clone()) }; let mut st = self.write(); st.epoch += 1; st.doc = doc; st.world = world; st.pose = pose; }
     /// An independent copy; meshes and pixels are shared until one side changes them.
-    fn snapshot(&self) -> Self { let st = self.read(); Self { state: RwLock::new(State { doc: st.doc.clone(), world: st.world.clone(), pose: st.pose.clone(), epoch: 0 }), writes: Default::default() } }
+    fn snapshot(&self) -> Self { let st = self.read(); Self { state: RwLock::new(State { doc: st.doc.clone(), world: st.world.clone(), pose: st.pose.clone(), epoch: 0, noted: None }), writes: Default::default() } }
     /// Refreshes cached world and pose matrices, animation and drivers; returns problems found (broken drivers, dependency cycles).
     fn update(&self) -> PyResult<Vec<String>> { self.write().update().map_err(err) }
     #[getter] fn frame(&self) -> f32 { self.read().doc.scene.frame }
-    #[setter] fn set_frame(&self, f: f32) { self.write().doc.scene.frame = f; }
+    #[setter] fn set_frame(&self, f: f32) { let mut s = self.write(); s.doc.scene.frame = f; s.noted = Some(Default::default()); s.doc.held = Default::default(); }
     /// Marks which other datablocks point at this one (as Blender's `user_map`).
     fn uses(&self, h: i64) -> PyResult<Vec<i64>> { let st = self.read(); let r = data_ref(h)?; let mut o = vec![]; visit_users(&st.doc, &mut |user, used| if used == r { if let Some(u) = user { o.push(handle(u)); } }); o.sort_unstable(); o.dedup(); Ok(o) }
 }

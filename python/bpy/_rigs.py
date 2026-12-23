@@ -35,7 +35,7 @@ class BoneCollections(bpy_prop_collection):
     def remove(self, bone_collection):
         """Its children take its place."""
         n = bone_collection._n; t = self._tree(); c, p = next((c, p) for c, p in self._flat(t) if c['n'] == n); l = p['k'] if p else t; i = l.index(c); act = self.active
-        for b in bone_collection.bones: bone_collection.unassign(b)
+        for b in bone_collection._members(): bone_collection.unassign(b)
         l[i:i + 1] = c['k']; self._write(t); self._a.__dict__.get('_bcs', {}).pop(n, None)
         if act is bone_collection: self.active = None
     def move(self, from_index, to_index): t = self._tree(); t.insert(to_index, t.pop(from_index)); self._write(t)
@@ -65,15 +65,17 @@ class BoneCollection:
     def name(self): return self._n
     @name.setter
     def name(self, v):
-        v = _unique(v, [n for n in self._all()._names() if n != self._n]); bones = self.bones; act = self._all().active is self; [self.unassign(b) for b in bones]; self._edit(lambda c, _: c.__setitem__('n', v)); k = self._arm.__dict__['_bcs']; k.pop(self._n, None); k[v] = self; self._n = v; [self.assign(b) for b in bones]
+        v = _unique(v, [n for n in self._all()._names() if n != self._n]); bones = self._members(); act = self._all().active is self; [self.unassign(b) for b in bones]; self._edit(lambda c, _: c.__setitem__('n', v)); k = self._arm.__dict__['_bcs']; k.pop(self._n, None); k[v] = self; self._n = v; [self.assign(b) for b in bones]
         if act: self._all().active = self
     def _flag(k): return property(lambda self: self._node()[0][k], lambda self, v: self._edit(lambda c, _: c.__setitem__(k, bool(v))))
     is_visible = _flag('v'); is_solo = _flag('s'); is_expanded = _flag('e'); is_editable = True; is_local_override = False
     @property
     def bones(self):
+        """As in Blender, in edit mode still those from before it."""
         a = self._arm
-        if a.is_editmode: return [b for b in a.edit_bones if self._n in (b._get('collections') or ())]
-        return [b for b in a.bones if self._n in (b._get('collections') or ())]
+        if a.is_editmode: h = S.__dict__.get('edit_collections', {}).get(a._h, {}); return [a.bones[n] for n in h.get(self._n, ()) if n in a.bones]
+        return self._members()
+    def _members(self): a = self._arm; return [b for b in (a.edit_bones if a.is_editmode else a.bones) if self._n in (b._get('collections') or ())]
     @property
     def bones_recursive(self): return [b for c in (self, *self._below()) for b in c.bones]
     def _below(self): return [x for c in self.children for x in (c, *c._below())]
@@ -149,6 +151,11 @@ class ActionConstraint:
     last_slot_identifier = property(lambda self: self._get('_slot') or '')
     @property
     def action_suitable_slots(self): from ._anim import suitable; return suitable(self.id_data, self.action)
+
+
+@impl('CopyRotationConstraint')
+class CopyRotationConstraint:
+    use_offset = property(lambda self: self.mix_mode != 'REPLACE', lambda self, v: setattr(self, 'mix_mode', 'OFFSET' if v else 'REPLACE'))
 
 
 @impl('SplineIKConstraint')

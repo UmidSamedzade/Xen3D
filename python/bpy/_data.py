@@ -190,7 +190,9 @@ class Object:
         return self.parent if self.parent and self.parent.type == 'ARMATURE' else None
     motion_path = property(lambda self: _nla.memo(self).get('path')); animation_visualization = property(lambda self: _visual(self))
     def convert_space(self, pose_bone=None, matrix=IDENT, from_space='WORLD', to_space='WORLD'):
-        to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ pose_bone.matrix @ pose_bone.matrix_basis.inverted() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
+        # What the bone's own transform is relative to, whatever constraints make of the bone.
+        def base(): from ._bake import matrices; return pose_bone.matrix @ Matrix(matrices([(self, pose_bone.name, 'local')], [self._doc.frame])[0, 0].tolist()).inverted()
+        to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ base() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
         if pose_bone is None: to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world @ self.matrix_basis.inverted()
         return to_world(to_space).inverted() @ to_world(from_space) @ matrix
     def calc_matrix_camera(self, depsgraph, x=1, y=1, scale_x=1.0, scale_y=1.0): from bpy_extras.object_utils import _projection; return _projection(self.data, x, y, scale_x, scale_y)
@@ -1544,14 +1546,24 @@ class _BoneBase:
     @name.setter
     def name(self, v):
         old = self.name; n = X.bone_rename(self._arm, old, v); _bone_moved(self._arm, old, n)
+    def _end(k):
+        def set(self, b):
+            if b is not None and not isinstance(b, _BoneBase): raise TypeError(f'bpy_struct: item.attr = val: {type(self).__name__}.{k} expected a {type(self).__name__} type, not {type(b).__name__}')
+            self._set(k, b.name if b is not None else '')
+        return property(lambda self: getattr(self._arm, self._coll).get(self._get(k) or ''), set)
+    bbone_custom_handle_start = _end('bbone_custom_handle_start'); bbone_custom_handle_end = _end('bbone_custom_handle_end'); del _end
     @property
     def id_data(self): return self._arm
-    def _sel(self): return S.bones_selected.setdefault(self._arm._h, {})
+    def _sel(self, part=None): return S.bones_selected.setdefault(self._arm._h if part is None else (self._arm._h, part), {})
     @property
     def select(self): return self.name in self._sel()
     @select.setter
     def select(self, v): self._sel().__setitem__(self.name, True) if v else self._sel().pop(self.name, None)
-    select_head = select_tail = select
+    def _end(k):
+        def get(self): return self.name in self._sel(k)
+        def put(self, v): self._sel(k).__setitem__(self.name, True) if v else self._sel(k).pop(self.name, None)
+        return property(get, put)
+    select_head, select_tail = _end('head'), _end('tail')
     children_recursive = property(lambda self: [x for c in self.children for x in (c, *c.children_recursive)]); parent_recursive = property(lambda self: [self.parent, *self.parent.parent_recursive] if self.parent else [])
     children_recursive_basename = property(lambda self: []); basename = property(lambda self: self.name.rsplit('.', 1)[0])
     @property
@@ -1568,8 +1580,9 @@ def _bone_moved(arm, old, new):
             if k[2][0] != 'bone' and X.Struct(arm._doc, k[1])._get('data') != X.Handle(arm._h): continue
             loc = (k[2][0], new) + k[2][2:]; _live.pop(k); w._move(loc); _live[k[:2] + (loc,)] = w
             if k[2][0] == 'pbcon': w._bone = new
-    s = S.bones_selected.get(arm._h, {})
-    if s.pop(old, None): s[new] = True
+    for k in (arm._h, (arm._h, 'head'), (arm._h, 'tail')):
+        s = S.bones_selected.get(k, {})
+        if s.pop(old, None): s[new] = True
     if S.active_bone.get(arm._h) == old: S.active_bone[arm._h] = new
 
 
@@ -1758,7 +1771,7 @@ class PoseBone:
     def custom_shape_transform(self, b): self._set('custom_shape_transform', b.name if b is not None else None)
     def _repr_path(self): return f'pose.bones["{self.name}"]'
     def evaluate_envelope(self, point): return X.bone_envelope(self._armature(), self.name, tuple(self.matrix_channel.inverted() @ Vector(point)))
-    def bbone_segment_matrix(self, index, rest=False): v = X.bone_segment(self._object, self.name, index, rest); return Matrix() if v is None else Matrix((v[0:4], v[4:8], v[8:12], v[12:16]))
+    def bbone_segment_matrix(self, index, rest=False): v = X.bone_segment(self._object, self.name, index, bool(rest)); return Matrix() if v is None else Matrix((v[0:4], v[4:8], v[8:12], v[12:16]))
 
 
 # ---- curves ----

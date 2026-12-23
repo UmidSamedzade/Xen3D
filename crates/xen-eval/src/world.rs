@@ -1,7 +1,7 @@
 //! One frame of a document: first every transform, pose and driven value, then the meshes, level by level.
 use crate::{nodes, cache::{self, Hash, Key, Notes}, kept, EvalOptions};
 use rayon::prelude::*;
-use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::{Arc, Mutex, PoisonError}};
 use xen_anim::{Evaluator, Geometry, PointValue, Pose, Report, SurfaceHit};
 use xen_bool::{boolean_report, BoolOp, BoolOptions, BoolReport};
 use xen_core::{glam::DVec3, *};
@@ -29,13 +29,10 @@ impl Frame {
     /// Every transform of the document at `opt.frame`.
     pub fn new(doc: &Document, opt: &EvalOptions, lenient: bool) -> Result<Self> {
         if let Some(f) = kept::frame(doc, opt, lenient) { return Ok(f); }
-        let host = Surfaces::default(); let mut ev = Evaluator::new(doc, opt.frame).lenient(lenient).with_geometry(&host); ev.settle_all()?;
-        let mut world = HashMap::with_capacity(doc.objects.len()); let mut poses = HashMap::new();
-        for (id, o) in doc.objects.iter() {
-            world.insert(id, ev.world(id)?.as_mat4()); if matches!(o.data, ObjectData::Armature(_)) { poses.insert(id, Arc::new(ev.pose(id)?)); }
-        }
+        let host = Surfaces::default(); let mut ev = Evaluator::new(doc, opt.frame).lenient(lenient).with_geometry(&host).fresh(opt.render); let poses = ev.solve_all()?;
+        let mut world = HashMap::with_capacity(doc.objects.len()); for (id, _) in doc.objects.iter() { world.insert(id, ev.world(id)?.as_mat4()); }
         if !lenient && !ev.report.cycles.is_empty() { return Err(XenError::invalid(format!("dependency cycle: {}", ev.report.cycles.join("; ")))); }
-        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.document()), world, poses, render: opt.render, lenient, report }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
+        let report = std::mem::take(&mut ev.report); let f = Self { doc: Arc::new(ev.into_document()), world, poses, render: opt.render, lenient, report }; kept::put_frame(doc, opt, lenient, &f); Ok(f)
     }
     pub fn object(&self, id: Id<Object>) -> Result<&Object> { self.doc.objects.get(id).ok_or_else(|| XenError::not_found(format!("object {id:?} (it was deleted)"))) }
     pub fn matrix(&self, id: Id<Object>) -> Mat4 { self.world.get(&id).copied().unwrap_or(Mat4::IDENTITY) }
@@ -217,7 +214,7 @@ impl xen_modify::ModCtx for Ctx<'_> {
 
 /// Surfaces for the Shrinkwrap constraint. The targets are evaluated on their own, each once.
 #[derive(Default)]
-pub struct Surfaces { made: RefCell<HashMap<Id<Object>, std::rc::Rc<Surface>>> }
+pub struct Surfaces { made: Mutex<HashMap<Id<Object>, Arc<Surface>>> }
 /// `smooth`: normals of all corners, when some face is smooth. `flat`: which faces are not.
 struct Surface { mesh: Arc<Mesh>, tree: Bvh, verts: KdTree, tris: Vec<LoopTri>, smooth: Vec<Vec3>, flat: Vec<bool> }
 impl Surface {
@@ -227,8 +224,8 @@ impl Surface {
     }
 }
 impl Surfaces {
-    fn of(&self, ev: &Evaluator, o: Id<Object>) -> Result<std::rc::Rc<Surface>> {
-        if let Some(s) = self.made.borrow().get(&o) { return Ok(s.clone()); }
+    fn of(&self, ev: &Evaluator, o: Id<Object>) -> Result<Arc<Surface>> {
+        if let Some(s) = self.made.lock().unwrap_or_else(PoisonError::into_inner).get(&o) { return Ok(s.clone()); }
         let doc = ev.base(); let mut own = Evaluator::new(doc, ev.frame()); own.settle_all()?; let mut world = HashMap::new(); let mut poses = HashMap::new();
         // Only what the target's modifiers may read; a target that itself depends on Shrinkwrap is an error there.
         let mut f = Frame { doc: Arc::new(own.document()), world: HashMap::new(), poses: HashMap::new(), render: false, lenient: false, report: Report::default() };
@@ -239,10 +236,14 @@ impl Surfaces {
         }
         f.world = world; f.poses = poses; let mesh = f.meshes(&[o])?.remove(&o).ok_or_else(|| XenError::invalid(format!("Shrinkwrap target '{}' has no mesh", ev.object(o).map(|o| o.name.as_str()).unwrap_or(""))))?.mesh;
         let flat = mesh.bools("sharp_face", Domain::Face).map(<[bool]>::to_vec).unwrap_or_default(); let all_flat = flat.len() == mesh.faces_len() && flat.iter().all(|f| *f);
-        let s = std::rc::Rc::new(Surface { tree: Bvh::new(&mesh), verts: KdTree::new(&mesh.positions), tris: mesh.loop_tris(), smooth: if all_flat { vec![] } else { mesh.corner_normals() }, flat, mesh }); self.made.borrow_mut().insert(o, s.clone()); Ok(s)
+        let s = Arc::new(Surface { tree: Bvh::new(&mesh), verts: KdTree::new(&mesh.positions), tris: mesh.loop_tris(), smooth: if all_flat { vec![] } else { mesh.corner_normals() }, flat, mesh }); self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(o, s.clone()); Ok(s)
     }
 }
 impl Geometry for Surfaces {
+    fn group(&self, ev: &mut Evaluator, o: Id<Object>, name: &str) -> Result<Option<(DVec3, DVec3)>> {
+        let s = self.of(ev, o)?; let Some(g) = s.mesh.vertex_groups.iter().position(|x| x == name) else { return Ok(None) }; let (mut p, mut n, mut sum) = (DVec3::ZERO, DVec3::ZERO, 0.0); let normals = s.mesh.vertex_normals();
+        for (i, l) in s.mesh.weights.iter().enumerate() { for &(k, w) in l { if k as usize == g { let w = w as f64; sum += w; p += s.mesh.positions[i].as_dvec3() * w; n += normals[i].as_dvec3() * w; } } } Ok((sum > 0.0).then(|| (p / sum, n / sum)))
+    }
     fn attribute(&self, ev: &mut Evaluator, o: Id<Object>, name: &str, domain: &str, index: usize) -> Result<Option<PointValue>> {
         let s = self.of(ev, o)?; let last = |n: usize| (n > 0).then(|| index.min(n - 1)); let v = |v: Vec3| PointValue::Vector(v.as_dvec3()); if name == "position" { return Ok(if domain == "POINT" { last(s.mesh.positions.len()).map(|i| v(s.mesh.positions[i])) } else { None }); }
         let d = match domain { "POINT" => Domain::Point, "EDGE" => Domain::Edge, "FACE" => Domain::Face, "CORNER" => Domain::Corner, _ => return Ok(None) };

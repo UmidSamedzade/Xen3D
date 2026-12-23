@@ -1,8 +1,18 @@
 """Operators on an armature in edit mode, and on its bone collections."""
 from .base import *
+from .base import op as _op
 from .objects import _pick
 from .._rigs import flip
+import functools
 ED = 'EDIT_ARM'
+def op(name, mode=None):
+    """Bones that an operator adds or moves to other parents end up behind these."""
+    def deco(f):
+        def run(*a, **kw):
+            try: return f(*a, **kw)
+            finally: o = _active(); o is not None and o.type == 'ARMATURE' and X.bones_in_order(o.data)
+        _op(name, mode)(functools.wraps(f)(run)); return f
+    return deco
 
 
 # ---- helpers ----
@@ -16,6 +26,9 @@ def only(names):
     names = set(names); l = bones()
     for e in l: mark(e, e.name in names)
     joints(l)
+def just(names):
+    """The same, joint by joint: ends of other bones at the same place stay unselected."""
+    names = set(names); [mark(e, e.name in names) for e in bones()]
 def joints(l=None):
     l = bones() if l is None else l; tail = {e.name: e.select_tail for e in l}; con = [(e, e.parent) for e in l if e.use_connect and e.parent is not None]
     for e, p in con:
@@ -88,10 +101,10 @@ def _(type='LENGTH', threshold=.1):
     elif type == 'DIRECTION': s |= {e.name for e in l if e.length and a.length and e.vector.angle(a.vector) / math.pi <= threshold}
     elif type == 'PREFIX': s |= {e.name for e in l if part(e.name, 0) == part(a.name, 0)}
     elif type == 'SUFFIX': s |= {e.name for e in l if part(e.name, -1) == part(a.name, -1) and len(re.split(r'[._\- ]', e.name)) > 1}
-    elif type == 'BONE_COLLECTION': c = [set(b.name for b in k.bones) for k in arm().collections_all if a.name in k.bones]; s |= {e.name for e in l if any(e.name in k for k in c)}
+    elif type == 'BONE_COLLECTION': c = [set(b.name for b in k._members()) for k in arm().collections_all if a.name in k._members()]; s |= {e.name for e in l if any(e.name in k for k in c)}
     elif type == 'COLOR': s |= {e.name for e in l if e.color.palette == a.color.palette and (e.color.palette != 'CUSTOM' or list(e.color.custom.normal) == list(a.color.custom.normal))}
     else: p = _active().pose.bones; k = p[a.name].custom_shape if a.name in p else None; s |= {e.name for e in l if e.name in p and p[e.name].custom_shape == k}
-    only(s)
+    just(s)
 import re
 def clash(m): raise RuntimeError('Error: ' + m)
 @op('armature.shortest_path_pick', ED)
@@ -105,6 +118,7 @@ def _():
 def _(unselected=False):
     for e in seen():
         if bool(e.select) != bool(unselected): e.hide = True; mark(e, False)
+    [setattr(e, 'select_head', e.parent.select_tail) for e in bones() if chainable(e)]
 @op('armature.reveal', ED)
 def _(select=True):
     new = [e.name for e in bones() if e.hide]
@@ -138,12 +152,12 @@ def slide(kw):
     v = Vector((kw.get('TRANSFORM_OT_translate') or {}).get('value', (0, 0, 0))); v = _active().matrix_world.to_3x3().inverted() @ v
     if not v.length: return
     l = seen(); tail = {e.name for e in l if e.select_tail or e.select}; head = {e.name for e in l if e.select_head or e.select}
-    roll = {e.name: e.matrix.to_3x3().col[2].copy() for e in l if e.length > 1e-6}
+    frame = {e.name: (e.vector.normalized(), e.matrix.to_3x3().col[2].copy()) for e in l if e.length > 1e-6}  # a bone turns the shortest way; a new one starts out like its parent
     for e in l:
         if e.name in tail: X.Struct(S.doc, arm()._h, ('bone', e.name))._set('tail', list(e.tail + v))
         if e.name in head and not (chainable(e) and e.parent.name not in tail): X.Struct(S.doc, arm()._h, ('bone', e.name))._set('head', list(e.head + v))
     for e in l:
-        if e.name in tail and e.name not in head: z = roll.get(e.name) or (e.parent and roll.get(e.parent.name)); z and e.align_roll(z)
+        if e.name in tail and e.name not in head: f = frame.get(e.name) or (e.parent and frame.get(e.parent.name)); f and e.length > 1e-6 and e.align_roll(f[0].rotation_difference(e.vector.normalized()) @ f[1])
 @op('armature.duplicate_move', ED)
 def _(**kw): _impl['armature.duplicate'](**(kw.get('ARMATURE_OT_duplicate') or {})); slide(kw)
 @op('armature.extrude', ED)
@@ -203,7 +217,7 @@ def _(number_cuts=1):
         h, t, k = e.head.copy(), e.tail.copy(), number_cuts + 1; kid = [(c, c.use_connect) for c in kids(e, bones())]; last = e; [setattr(c, 'use_connect', False) for c, _ in kid]; e.tail = h + (t - h) / k; new.append(e.name)
         for i in range(1, k): n = copy_of(e, e.name); n.head = h + (t - h) * (i / k); n.tail = h + (t - h) * ((i + 1) / k) if i + 1 < k else t; n.roll = e.roll; n.parent = last; n.use_connect = True; last = n; new.append(n.name)
         for c, con in kid: c.parent = last; c.use_connect = con
-    only(new)
+    just(new)
 @op('armature.symmetrize', ED)
 def _(direction='NEGATIVE_X', copy_bone_colors=False):
     a = arm().edit_bones; l = picked(); side = lambda e: (e.head.x + e.tail.x) / 2; new = {}
@@ -212,7 +226,7 @@ def _(direction='NEGATIVE_X', copy_bone_colors=False):
         if n == e.name: continue
         if n in a:
             # Of a pair, the one on the side that is copied from counts.
-            if a[n].select and (side(e) > side(a[n])) == (direction == 'NEGATIVE_X'): new[e.name] = n
+            if a[n].select and (side(e) < side(a[n])) == (direction == 'NEGATIVE_X'): new[e.name] = n
             elif not a[n].select: new[e.name] = n
         else: new[e.name] = n
     made = [e for e, n in new.items() if n not in a]
@@ -280,7 +294,7 @@ def _(confirm=True):
     from .._scene import context
     o = _active(); s = [e.name for e in picked()]
     if not s: return NO
-    _impl['object.mode_set'](mode='OBJECT'); a = o.data.copy(); n = o.copy(); n.data = a; [c.objects.link(n) for c in o.users_collection]; keep = {o: [b.name for b in o.data.bones if b.name not in s], n: s}
+    _impl['object.mode_set'](mode='OBJECT'); a = o.data.copy(); n = o.copy(); n.data = a; [c.objects.link(n) for c in o.users_collection]; keep = {o: [b.name for b in o.data.bones if b.name not in s], n: s}; keep = {x: set(l) for x, l in keep.items()}
     for x, names in keep.items(): X.bones_keep(x.data, names)
     S.active = o._h; S.selected[o._h] = True; _impl['object.mode_set'](mode='EDIT'); only(())
 
@@ -346,7 +360,7 @@ def _(type='POS_X', axis_flip=False, axis_only=False):
             # The plane that the bone and the one it hangs from (or that hangs from it) lie in.
             p = e.parent; d = e.vector.normalized(); k = kids(e, bones()); q = p.vector.normalized() if p is not None else k[0].vector.normalized() if len(k) == 1 else None
             if q is None or q.cross(d).length < 1e-4: continue
-            v = X_OF(type, d, q) * sign
+            v = -X_OF(type, d, q) * sign
         elif type == 'CURSOR': v = c - e.head
         elif type == 'ACTIVE': v = z.copy()
         else: v = from_world @ Vector([sign if x == type[-1] else 0.0 for x in 'XYZ'])
@@ -385,7 +399,7 @@ def _(): arm().collections.remove(_named(''))
 @op('armature.collection_remove_unused', 'ACTIVE')
 def _():
     while True:
-        k = next((k for k in reversed(list(arm().collections_all)) if not len(k.bones) and not len(k.children)), None)
+        k = next((k for k in reversed(list(arm().collections_all)) if not len(k._members()) and not len(k.children)), None)
         if k is None: return
         arm().collections.remove(k)
 @op('armature.collection_move', 'ACTIVE')
@@ -405,7 +419,7 @@ def _(name='', bone_name=''):
 @op('armature.collection_create_and_assign', 'ACTIVE')
 def _(name=''): k = arm().collections.new(name or 'Bones'); arm().collections.active = k; [k.assign(b) for b in chosen_bones()]
 def _select(on):
-    k = _named(''); names = {b.name for b in k.bones}
+    k = _named(''); names = {b.name for b in k._members()}
     if S.mode == 'EDIT': s = {e.name for e in picked()}; only(s | names if on else s - names)
     else: [setattr(b, 'select', on) for b in arm().bones if b.name in names]
 @op('armature.collection_select', 'ACTIVE')
@@ -418,17 +432,17 @@ def _(): [setattr(k, 'is_visible', True) for k in arm().collections_all]
 def _(): [setattr(k, 'is_solo', False) for k in arm().collections_all]
 def _target(i, name):
     c = arm().collections; a = list(arm().collections_all)
-    if name: return c.new(name, parent=a[i] if 0 <= i < len(a) else None)
+    if name: k = c.new(name, parent=a[i] if 0 <= i < len(a) else None); c.active = k; return k
     if not 0 <= i < len(a): clash(f'Bone collection with index {i} not found on Armature {arm().name}')
     return a[i]
 @op('armature.assign_to_collection', 'ACTIVE')
 def _(collection_index=-1, new_collection_name=''):
-    k = _target(collection_index, new_collection_name); b = chosen_bones(); have = {x.name for x in k.bones}; off = bool(b) and all(x.name in have for x in b)
+    k = _target(collection_index, new_collection_name); b = chosen_bones(); have = {x.name for x in k._members()}; off = bool(b) and all(x.name in have for x in b)
     for x in b: k.unassign(x) if off else k.assign(x)
 @op('armature.move_to_collection', 'ACTIVE')
 def _(collection_index=-1, new_collection_name=''):
     b = chosen_bones(); k = _target(collection_index, new_collection_name)
-    for x in b: [c.unassign(x) for c in arm().collections_all if x.name in c.bones]; k.assign(x)
+    for x in b: [c.unassign(x) for c in arm().collections_all if x.name in {b.name for b in c._members()}]; k.assign(x)
 @op('armature.copy_bone_color_to_selected', 'ACTIVE')
 def _(bone_type='EDIT'):
     o = _active(); s = chosen_bones(); act = arm().edit_bones.active if S.mode == 'EDIT' else arm().bones.active

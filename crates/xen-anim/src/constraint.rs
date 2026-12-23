@@ -31,7 +31,15 @@ pub(crate) fn at_matrix(ev: &mut Evaluator, o: Id<Object>, bone: &str) -> Result
 fn at(ev: &mut Evaluator, o: Id<Object>, bone: &str, head_tail: f64, bent: bool) -> Result<Target> {
     ev.ready(DataRef::Object(o))?;
     if bone.is_empty() { return Ok(Target { object: o, bone: None, matrix: ev.world(o)?, mode: ev.rotation_mode(o, None) }); }
-    if !matches!(ev.object(o)?.data, ObjectData::Armature(_)) { return Err(XenError::unsupported(format!("vertex group '{bone}' as a constraint target; use a bone or an object"))); }
+    if !matches!(ev.object(o)?.data, ObjectData::Armature(_)) {
+        let w = ev.world(o)?; let mut m = w;
+        if matches!(ev.object(o)?.data, ObjectData::Mesh(_)) {
+            let g = ev.geometry().ok_or_else(|| XenError::unsupported(format!("vertex group '{bone}' as a constraint target where no surfaces are at hand")))?;
+            // At the group's middle, Z along its normal and X square to that and to the object's Y.
+            if let Some((p, n)) = g.group(ev, o, bone)? { let z = (m3(&w).inverse().transpose() * n).normalize_or_zero(); m = compose(match z.cross(w.y_axis.truncate()).try_normalize() { Some(x) => DMat3::from_cols(x, z.cross(x), z), None => rot_size(&m3(&w)).0 }, w.transform_point3(p)); }
+        } else if matches!(ev.object(o)?.data, ObjectData::Block(_)) { return Err(XenError::unsupported(format!("vertex group '{bone}' on something other than a mesh as a constraint target"))); }
+        return Ok(Target { object: o, bone: None, matrix: m, mode: ev.rotation_mode(o, None) });
+    }
     let i = ev.bone_index(o, bone)?; let mut m = ev.bone(o, i)?; let l = ev.arm_info(o)?.bones[i].length;
     if bent && let Some(x) = ev.bend(o, bone)? { m *= bbone::along(&x.pose, head_tail); } else if head_tail != 0.0 { m = compose(m3(&m), loc(&m) + m.y_axis.truncate() * l * head_tail); }
     Ok(Target { object: o, bone: Some(i), matrix: ev.world(o)? * m, mode: ev.rotation_mode(o, Some(bone)) })
@@ -55,8 +63,13 @@ fn target_in_space(ev: &mut Evaluator, own: &Owner, c: &Constraint, t: &Target) 
 }
 
 fn axis_of(s: &str) -> (usize, f64) { (if s.ends_with('X') { 0 } else if s.ends_with('Y') { 1 } else { 2 }, if s.contains("NEG") { -1.0 } else { 1.0 }) }
-fn xyz(c: &Constraint, pre: &str) -> [bool; 3] { ["x", "y", "z"].map(|a| c.props.bool(&format!("{pre}_{a}"))) }
-fn num3(c: &Constraint, pre: &str, post: &str) -> DVec3 { DVec3::from_array(["x", "y", "z"].map(|a| c.props.f32(&format!("{pre}_{a}{post}")) as f64)) }
+/// Asks for `<pre>_x<post>`, `_y` and `_z`, without making strings for it: this runs for every constraint in every frame.
+fn each<T>(pre: &str, post: &str, f: impl Fn(&str) -> T) -> [T; 3] {
+    let mut b = [0u8; 48]; let (n, m) = (pre.len(), post.len()); if n + m + 2 > b.len() { return ["x", "y", "z"].map(|a| f(&format!("{pre}_{a}{post}"))); }
+    b[..n].copy_from_slice(pre.as_bytes()); b[n] = b'_'; b[n + 2..n + 2 + m].copy_from_slice(post.as_bytes()); [b'x', b'y', b'z'].map(|a| { b[n + 1] = a; f(std::str::from_utf8(&b[..n + 2 + m]).unwrap_or("")) })
+}
+fn xyz(c: &Constraint, pre: &str) -> [bool; 3] { each(pre, "", |k| c.props.bool(k)) }
+fn num3(c: &Constraint, pre: &str, post: &str) -> DVec3 { DVec3::from_array(each(pre, post, |k| c.props.f32(k) as f64)) }
 fn world_axis(i: usize) -> DVec3 { [DVec3::X, DVec3::Y, DVec3::Z][i] }
 /// New rotation, same size.
 fn with_rotation(m: &DMat4, r: DMat3) -> DMat4 { compose(scale_cols(&r, sizes(&m3(m))), loc(m)) }
@@ -80,7 +93,8 @@ fn one(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> Result
     if c.kind == "ARMATURE" { return armature(ev, own, world, c).map(Some); }
     let needs = !matches!(c.kind.as_str(), "LIMIT_LOCATION" | "LIMIT_ROTATION" | "LIMIT_SCALE" | "MAINTAIN_VOLUME" | "PIVOT" | "ACTION");
     let t = target(ev, c)?; if needs && t.is_none() { return Ok(None); }
-    let os = if c.kind == "ACTION" { if own.bone.is_some() { "LOCAL" } else { "WORLD" } } else if p.str("owner_space").is_empty() { "WORLD" } else { p.str("owner_space") }; let cs = if os == "CUSTOM" { Some(custom(ev, c)?) } else { None };
+    // Child Of takes a bone in pose space and gives a world matrix; its inverse holds the armature's place.
+    let os = if c.kind == "CHILD_OF" && own.bone.is_some() { "POSE" } else if c.kind == "ACTION" { if own.bone.is_some() { "LOCAL" } else { "WORLD" } } else if p.str("owner_space").is_empty() { "WORLD" } else { p.str("owner_space") }; let cs = if os == "CUSTOM" { Some(custom(ev, c)?) } else { None };
     let m = match cs { Some(s) => s.inverse() * *world, None => own.spaces.enter(world, os) };
     let tm = match &t { Some(t) => target_in_space(ev, own, c, t)?, None => DMat4::IDENTITY }; let (o3, ol) = (m3(&m), loc(&m)); let tl = loc(&tm);
     let own_order = order_of(own.mode);
@@ -91,12 +105,13 @@ fn one(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> Result
         }
         "COPY_ROTATION" => {
             let order = euler_order(p.str("euler_order")).unwrap_or(own_order); let (on, inv) = (xyz(c, "use"), xyz(c, "invert")); let mix = if p.bool("use_offset") && p.str("mix_mode") == "REPLACE" { "OFFSET" } else { p.str("mix_mode") };
-            if on == [false; 3] { return Ok(None); }
             let (or, osz) = rot_size(&o3); let mut tr = rot_size(&m3(&tm)).0; if (tr.x_axis.dot(tr.y_axis)).abs() + tr.y_axis.dot(tr.z_axis).abs() + tr.x_axis.dot(tr.z_axis).abs() > 1e-9 { tr = orthogonalize(&tr, 1, true); }
             let oe = mat_euler(&or, order); let te = mat_euler_near(&tr, order, oe);
             let e = |f: &dyn Fn(usize, f64) -> f64, off: DVec3| { let mut e = off; for i in 0..3 { if on[i] { e[i] = f(i, te[i] * if inv[i] { -1.0 } else { 1.0 }); } } e };
             let r = match mix {
-                "ADD" | "OFFSET" => euler_mat(e(&|i, v| v + oe[i], oe), order),
+                // The older way of adding: axis after axis, the owner's angle turns the target's rotation as it is by then.
+                "OFFSET" => { let mut e = te; for i in 0..3 { if !on[i] { e[i] = oe[i]; continue; } e = mat_euler_near(&(euler_mat(e, order) * axis_rot(i, oe[i])), order, e); if inv[i] { e[i] = -e[i]; } } euler_mat(e, order) }
+                "ADD" => euler_mat(e(&|i, v| v + oe[i], oe), order),
                 "BEFORE" => euler_mat(e(&|_, v| v, DVec3::ZERO), order) * or, "AFTER" => or * euler_mat(e(&|_, v| v, DVec3::ZERO), order),
                 _ => if on == [true; 3] && inv == [false; 3] { tr } else { euler_mat(e(&|_, v| v, oe), order) },
             };
@@ -117,11 +132,10 @@ fn one(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> Result
             if [l, r, s] != [[true; 3]; 3] {
                 // Switched-off channels are dropped from the parent and from the stored inverse alike.
                 let order = t.as_ref().map(|t| order_of(t.mode)).unwrap_or(RotationMode::Xyz); let pick = |on: [bool; 3], v: DVec3, d: f64| DVec3::from_array([0, 1, 2].map(|i| if on[i] { v[i] } else { d }));
-                let cut = |m: &DMat4| { let (q, z) = rot_size(&m3(m)); compose(scale_cols(&euler_mat(pick(r, mat_euler(&q, order), 0.0), order), pick(s, z, 1.0)), pick(l, loc(m), 0.0)) }; par = cut(&tm); inv = cut(&inv);
+                let cut = |m: &DMat4, order: RotationMode| { let (q, z) = rot_size(&m3(m)); compose(scale_cols(&euler_mat(pick(r, mat_euler(&q, order), 0.0), order), pick(s, z, 1.0)), pick(l, loc(m), 0.0)) }; par = cut(&tm, order); inv = cut(&inv, own_order);
             }
             // "Set Inverse" is still to be done: the owner stays where it is, and the inverse is noted.
-            if p.bool("set_inverse_pending") { let v = mat_to_rows(&par.inverse()); ev.learn(own, c, "inverse_matrix", PropValue::Floats(v)); return Ok(None); }
-            // On a bone the result is taken as a world matrix as it comes.
+            if p.bool("set_inverse_pending") { let v = mat_to_rows(&(par.inverse() * match &own.spaces { Spaces::Bone { world, .. } => *world, _ => DMat4::IDENTITY })); ev.learn(own, c, "inverse_matrix", PropValue::Floats(v)); return Ok(None); }
             let mut m = par * inv * m; for i in 0..3 { if !l[i] { m.w_axis[i] = ol[i]; } } if own.bone.is_some() { return Ok(Some(m)); } m
         }
         "DAMPED_TRACK" => { let (a, n) = axis_of(p.str("track_axis")); let d = tl - ol; let v = o3.col(a) * n; if d.length() < 1e-12 { return Ok(None); } compose(damped(v, d, &o3, a) * o3, ol) }
@@ -212,7 +226,7 @@ fn armature(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> R
     for t in &c.targets {
         let Some(o) = t.object else { continue }; any = true; let i = ev.bone_index(o, &t.bone)?; let info = ev.arm_info(o)?; let b = &info.bones[i]; let w = ev.world(o)?; let pose = ev.bone(o, i)?; let mut k = t.weight as f64;
         if env { let ob = ev.object(o)?; if let ObjectData::Armature(a) = ob.data && let Some(bone) = ev.armature(a).and_then(|a| a.bones.get(i)) { k *= crate::skin::envelope(bone, w.inverse().transform_point3(at)); } }
-        if k > 0.0 { sum.add(&(w * b.rest), &(w * pose * b.rest_inv * w.inverse()), at, k); }
+        if k > 0.0 { let rest = w * b.rest; let rest = if dq { compose(orthogonalize(&m3(&rest), 1, true), loc(&rest)) } else { rest }; sum.add(&rest, &(w * pose * b.rest_inv * w.inverse()), at, k); }
     }
     if !any { return Ok(*world); }
     match sum.finish() { Some(m) => Ok(m * *world), None => Ok(*world) }

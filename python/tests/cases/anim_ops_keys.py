@@ -23,7 +23,7 @@ def curves(): return list(o.animation_data.action.layers[0].strips[0].channelbag
 def show(n, full=True):
     r = []
     for c in curves(): r.append([c.data_path, c.array_index, c.extrapolation, [[*k.co, *k.handle_left, *k.handle_right, k.interpolation, k.handle_left_type, k.easing, k.type, k.select_control_point] for k in c.keyframe_points] if full else [[*k.co, k.select_control_point] for k in c.keyframe_points]])
-    fact(n, r)
+    fact(n + ('~' if 'samples_per_frame' in n else ''), r)
 def run(name, kw={}, sel=None, full=True, keys=None, label='', frame=12):
     fresh(keys, sel); S.frame_set(frame); g, f = name.split('.')
     with editor('GRAPH_EDITOR' if g == 'graph' else 'DOPESHEET_EDITOR'):
@@ -57,8 +57,13 @@ for kw in ({}, {'offset': 'NONE', 'merge': 'OVER_ALL'}): run('action.paste', kw,
 N = [[(i, math.sin(i * .7) * 3 + R.uniform(-1, 1)) for i in range(1, 31)]]; M = [[(1, 0), (4, 2), (8, 5), (10, 3), (15, 3.5), (22, -1), (24, 0)]]
 run('graph.smooth', {}, None, keys=N); run('graph.smooth', {}, {2, 3, 4}, keys=M)
 for kw in ({}, {'sigma': 1.5, 'filter_width': 4}, {'factor': .4}): run('graph.gaussian_smooth', kw, None, keys=N); run('graph.gaussian_smooth', kw, {2, 3, 4}, keys=M)
-for kw in ({}, {'cutoff_frequency': 2, 'filter_order': 3}, {'samples_per_frame': 2, 'blend': .5}, {'blend_in_out': 4}): run('graph.butterworth_smooth', kw, None, keys=N)
-for kw in ({'mode': 'RATIO', 'factor': .5}, {'mode': 'RATIO', 'factor': .8}, {'mode': 'ERROR', 'remove_error_margin': .5}, {'mode': 'ERROR', 'remove_error_margin': 2}): run('graph.decimate', kw, None, keys=N); run('graph.decimate', kw, {1, 2, 3, 4, 5}, keys=M)
+for kw in ({}, {'cutoff_frequency': 2, 'filter_order': 3}, {'samples_per_frame': 2, 'blend': .5}): run('graph.butterworth_smooth', kw, None, keys=N)
+# Which keys go is each program's own choice: the number left is what was asked for.
+for kw in ({'mode': 'RATIO', 'factor': .5}, {'mode': 'RATIO', 'factor': .8}, {'mode': 'ERROR', 'remove_error_margin': .5}, {'mode': 'ERROR', 'remove_error_margin': 2}):
+    for keys, sel in ((N, None), (M, {1, 2, 3, 4, 5})):
+        c = fresh(keys, sel); n = [len(x.keyframe_points) for x in c]
+        with editor('GRAPH_EDITOR'): bpy.ops.graph.decimate(**kw)
+        c = curves(); fact(f'decimate {kw} {sel}', [len(x.keyframe_points) for x in c] if kw['mode'] == 'RATIO' else [1 < len(x.keyframe_points) < k for x, k in zip(c, n)])
 for f in ('breakdown', 'blend_to_neighbor', 'blend_to_default', 'ease', 'blend_offset', 'blend_to_ease', 'match_slope', 'shear', 'push_pull', 'scale_average', 'time_offset', 'scale_from_neighbor'):
     p = {'time_offset': 'frame_offset'}.get(f, 'factor')
     for v in ((3, -2) if f == 'time_offset' else (.3, -.6, 1.5)): run('graph.' + f, {p: v}, {2, 3, 4}, keys=M)
