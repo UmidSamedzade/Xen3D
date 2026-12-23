@@ -62,6 +62,8 @@ impl<'a> Ev<'a> {
         self.frames.push(Frame { group, tree: &g.tree, parent, uses }); Ok(self.frames.len() - 1)
     }
     fn child(&mut self, f: usize, name: &'a str, node: &'a Node) -> Result<Option<usize>> { if let Some(c) = self.children.get(&(f, name)) { return Ok(Some(*c)); } let Some(g) = node.group else { return Ok(None) }; let c = self.frame(g, Some((f, name)))?; self.children.insert((f, name), c); Ok(Some(c)) }
+    /// The number of the scene a node reads: the one it names (none: no such number), else the current one.
+    pub fn scene_of(&self, n: &Node) -> u32 { match n.props.get("_xen:scene").and_then(|v| v.as_str()) { Some(s) => s.parse().unwrap_or(u32::MAX), None => self.env.doc.scene.uid } }
     pub fn region(&self) -> Domain { Domain::new(self.env.size[0], self.env.size[1]) }
 
     fn all(mut self) -> Result<Output> {
@@ -131,7 +133,7 @@ impl<'a> Ev<'a> {
                 let Some(c) = self.child(at.f, at.name, n)? else { return Ok(zeros()) }; let t = self.frames[c].tree; let Some((name, out)) = t.nodes.iter().find(|(k, n)| n.idname == "NodeGroupOutput" && self.active(t, k)) else { return Ok(zeros()) };
                 let mut o = vec![]; for (i, s) in n.outputs.iter().enumerate() { o.push(if at.wants(i) && i < out.inputs.len() { self.input(At { f: c, name, node: out, want: 0 }, i)? } else { zero(ty(&s.kind)) }); } Ok(o)
             }
-            "CompositorNodeRLayers" => { let uid = n.props.get("scene_uid").and_then(|v| v.as_i64()).map_or(self.env.doc.scene.uid, |u| u as u32); let k = n.props.str("layer"); let own = || self.env.layers.iter().filter(|l| l.scene == uid); self.layer(at, own().find(|l| l.name == k).or_else(|| own().next())) }
+            "CompositorNodeRLayers" => { let uid = self.scene_of(n); let k = n.props.str("layer"); let own = || self.env.layers.iter().filter(|l| l.scene == uid); self.layer(at, own().find(|l| l.name == k)) }
             "CompositorNodeImage" => match n.props.get("image").and_then(|v| v.as_ref()) { Some(DataRef::Image(i)) => { let l = (self.env.image)(i, n)?; let k = n.props.str("layer"); self.layer(at, l.iter().find(|x| x.name == k).or(l.first())) } _ => Ok(zeros()) },
             "CompositorNodeSwitch" => { let k = if self.get(at, "Switch")?.b() { "On" } else { "Off" }; Ok(vec![self.get(at, k)?]) }
             "CompositorNodeSwitchView" => Ok(vec![self.input(at, 0)?]),

@@ -2,7 +2,7 @@
 use crate::{blur::*, color::{from_ycc, to_ycc, to_yuv}, eval::*, image::*, shade::rgb_to_hsv};
 use rayon::prelude::*;
 use std::sync::Arc;
-use xen_core::{value::PropValue, Result};
+use xen_core::Result;
 
 fn grey(v: f32) -> P { [v, v, v, 1.0] }
 fn ramp(v: f32, lo: f32, hi: f32) -> f32 { if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { (v > hi) as u8 as f32 } }
@@ -57,7 +57,7 @@ impl<'a> Ev<'a> {
             "Keying" => self.keying(at).map(Some),
             "Mask" => {
                 let (src, x, y) = get!("Size Source", "Size X", "Size Y"); let r = self.env.size; let p = self.env.percentage; let s = match src.text.as_deref() { Some("Fixed") => [x.i().max(1) as usize, y.i().max(1) as usize], Some("Fixed/Scene") => [x.i(), y.i()].map(|v| ((v.max(1) as f32 * p) as usize).max(1)), _ => r };
-                if !matches!(n.props.get("mask"), Some(PropValue::Ref(_))) { return Ok(Some(vec![Value::image(Ty::Float, Domain::new(s[0], s[1]), vec![grey(0.0); s[0] * s[1]])])); } Ok(Some(vec![Value::image(Ty::Float, Domain::new(s[0], s[1]), (self.env.mask)(n, s)?)]))
+                if n.props.str("_xen:mask").is_empty() { return Ok(Some(vec![Value::image(Ty::Float, Domain::new(s[0], s[1]), vec![grey(0.0); s[0] * s[1]])])); } Ok(Some(vec![Value::image(Ty::Float, Domain::new(s[0], s[1]), (self.env.mask)(n, s)?)]))
             }
             "Cryptomatte" | "CryptomatteV2" => self.crypto(at).map(Some),
             _ => Ok(None),
@@ -82,7 +82,7 @@ impl<'a> Ev<'a> {
         let n = at.node; let c = self.get(at, "Image")?; let mut ranks: Vec<Value> = vec![];
         if n.idname.ends_with("V2") {
             // "ViewLayer.CryptoObject": the passes of that name, numbered.
-            let whole = n.props.str("layer_name"); let (layer, base) = whole.rsplit_once('.').unwrap_or(("", whole)); let uid = n.props.get("scene_uid").and_then(|v| v.as_i64()).map_or(self.env.doc.scene.uid, |u| u as u32);
+            let whole = n.props.str("layer_name"); let (layer, base) = whole.rsplit_once('.').unwrap_or(("", whole)); let uid = self.scene_of(n);
             let from_file; let layers = if n.props.str("source") == "IMAGE" { let Some(xen_core::value::DataRef::Image(i)) = n.props.get("image").and_then(|v| v.as_ref()) else { return Ok(vec![c, zero(Ty::Float), zero(Ty::Color)]) }; from_file = (self.env.image)(i, n)?; &from_file } else { &self.env.layers };
             let file = n.props.str("source") == "IMAGE"; for l in layers.iter().filter(|l| file || l.scene == uid) { for k in 0..100 { let own = format!("{base}{k:02}"); let long = format!("{whole}{k:02}"); let Some(p) = l.passes.iter().find(|p| (l.name == layer || layer.is_empty()) && p.name == own || p.name == long) else { break }; ranks.push(Value { px: p.px.clone(), ..Value::image(Ty::Color, Domain::new(l.size[0], l.size[1]), vec![]) }); } if !ranks.is_empty() { break; } }
         } else { for i in 1..n.inputs.len() { if self.is_linked_at(at, i) { ranks.push(self.input(at, i)?); } } }

@@ -66,8 +66,11 @@ def reset():
     global active, mode, active_collection, version
     selected.clear(); hidden.clear(); bones_selected.clear(); active_bone.clear(); texts.clear(); tools.clear(); _by_scene.clear(); fake_users.clear(); _eval.clear(); problems.clear()
     active, mode, active_collection = None, 'OBJECT', None; version += 1
-    from . import _rna
-    _rna._live.clear()
+    from . import _rna, _comp
+    _rna._live.clear(); _comp.MASKS.clear(); _comp._known.clear()
+    import sys
+    m = sys.modules.get('bpy._strips')
+    if m: m._editors.clear()
 
 
 def scene(uid=None):
@@ -96,6 +99,9 @@ def save_state():
     """Selection, text blocks and fake users travel in the scene's hidden custom properties."""
     names = lambda hs: [n for h in hs if (n := _name(h))]
     s = {'selected': names(selected), 'active': _name(active), 'hidden': names(hidden), 'texts': {k: {'text': t.as_string(), 'module': t.use_module, 'fake': True} for k, t in texts.items()}, 'fake': sorted([h >> 56, _name(h)] for h in fake_users if _name(h))}
+    import sys
+    m = sys.modules.get('bpy._strips')
+    if m and m._editors: s['strips'] = m.saved()
     X.Struct(doc)._custom_set('_xen:state', json.dumps(s))
 
 
@@ -114,5 +120,6 @@ def load_state():
         if (h := find(n)) is not None: selected[h] = True
     active = find(s['active']); hidden.update(h for n in s['hidden'] if (h := find(n)) is not None)
     for k, t in s['texts'].items(): x = _data.new_text(k); x.write(t['text']); x.use_module = t['module']
+    if 'strips' in s: from . import _strips; _strips.restore(s['strips'])
     for k, n in s['fake']:
         if (h := doc.find(_rna.KINDS[k], n)) is not None: fake_users.add(h)

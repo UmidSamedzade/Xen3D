@@ -22,5 +22,5 @@ pub mod subsurface;
 pub mod tree;
 pub mod volume;
 pub use denoise::denoise;
-pub use film::{Frame, Stats, render, to_display};
+pub use film::{Frame, Guides, Stats, render, to_display};
 pub use options::{Filter, Pass, RenderOptions};

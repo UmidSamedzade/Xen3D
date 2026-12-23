@@ -2,6 +2,7 @@
 import os
 import _xen3d as X
 from . import _state as S
+from . import _comp
 from ._rna import cls, wrap, sub, free, bpy_prop_collection, EmptyCollection, forget, nearest, info
 
 
@@ -138,6 +139,7 @@ class BlendData:
     objects = Objects('Object', 'BlendDataObjects'); meshes = Meshes('Mesh', 'BlendDataMeshes'); materials = Blocks('Material', 'BlendDataMaterials'); images = Images('Image', 'BlendDataImages'); lights = Lights('Light', 'BlendDataLights'); cameras = Blocks('Camera', 'BlendDataCameras'); worlds = Blocks('World', 'BlendDataWorlds'); armatures = Blocks('Armature', 'BlendDataArmatures'); actions = Blocks('Action', 'BlendDataActions')
     curves = Curves('BlendDataCurves', ('CURVE', 'SURFACE', 'FONT'), 'Curve'); hair_curves = Curves('BlendDataHairCurves', ('HAIR',), 'Curves'); collections = Blocks('Collection', 'BlendDataCollections'); node_groups = NodeGroups('NodeGroup', 'BlendDataNodeTrees', 'NodeTree')
     lattices = Blocks('Lattice', 'BlendDataLattices'); metaballs = Blocks('MetaBall', 'BlendDataMetaBalls'); volumes = Blocks('Volume', 'BlendDataVolumes'); pointclouds = Blocks('PointCloud', 'BlendDataPointClouds'); textures = Textures('Texture', 'BlendDataTextures'); particles = Blocks('ParticleSettings', 'BlendDataParticles')
+    masks = property(lambda self: _comp.MASKS)
     texts = Texts(); scenes = Scenes(); shape_keys = ShapeKeys(); window_managers = WindowManagers(); libraries = Libraries()
     is_dirty = property(lambda self: True); is_saved = property(lambda self: bool(S.doc.filepath)); filepath = property(lambda self: S.blend_path()); version = (5, 2, 1); use_autopack = False
     def orphans_purge(self, do_local_ids=True, do_linked_ids=True, do_recursive=False): return S.doc.purge(list(S.fake_users), do_recursive)

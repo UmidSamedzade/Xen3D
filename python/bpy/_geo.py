@@ -102,14 +102,15 @@ for _n in _PAIRS: _node(_n, **{k: v for k, v in _ZoneIn.__dict__.items() if not 
 # ---- sockets ----
 def _masks(self):
     d = D._SOCKETS.get(self.bl_idname)
-    if d and self.bl_idname.startswith('ShaderNode'): return d['masks'].get('|'.join(str(getattr(self, k)) for k in d['keys']))
+    if d and self.bl_idname.startswith(('ShaderNode', 'CompositorNode')): return d['masks'].get('|'.join(str(getattr(self, k)) for k in d['keys']))
     return X.node_enabled(self._tree, self.name) if X.node_lists(self.bl_idname) or self.bl_idname.startswith(('Geometry', 'Function', 'Node')) else None
 D.Node._masks = _masks
 D.NodeSocket.is_multi_input = property(lambda self: not self._isout and X.socket_multi(self._node.bl_idname, self._get('identifier')))
 _put_value = D.NodeSocket._put_value
+def _menu(node, socket): return D._SOCKETS.get('menus:' + node, {}).get(socket) if node.startswith('CompositorNode') else None
 def _checked(self, v):
     if self.type == 'MENU' and isinstance(v, str) and v:
-        m = X.interface_menu(wrap(self._doc, self._h), self.identifier) if self._node.bl_idname == 'NodeGroupInput' else X.socket_menu(self._node._tree, self._node.name, self.identifier)
+        m = _menu(self._node.bl_idname, self.identifier) or (X.interface_menu(wrap(self._doc, self._h), self.identifier) if self._node.bl_idname == 'NodeGroupInput' else X.socket_menu(self._node._tree, self._node.name, self.identifier))
         if v not in m: raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in ({", ".join(map(repr, m))})')
     if self.type == 'INT_VECTOR': return self._set('default_value', [int(x) for x in v])
     _put_value(self, v)
