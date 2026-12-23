@@ -149,8 +149,8 @@ pub fn cast(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
 pub fn displace(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
     let tex = crate::fields::texture_values(m, p, ctx)?; let dir = p.str("direction"); let w = group_of(m, p); let (k, mid) = (p.f32("strength"), p.f32("mid_level")); let l = Mat3::from_mat4(ctx.own_matrix()).transpose(); let world = p.str("space") == "GLOBAL";
     if dir == "RGB_TO_XYZ" {
-        // Without a texture white: every axis by the same.
-        return Ok(blend(m, &w, |i, v, w| { let c = tex.as_ref().map_or(Vec3::ONE, |t| if t[i].rgb { Vec3::from_slice(&t[i].color[..3]) } else { Vec3::splat(t[i].intensity) }); let d = (c - mid) * (k * w); v + if world { l * d } else { d } }));
+        let Some(t) = tex else { return Ok(m.clone()) };
+        return Ok(blend(m, &w, |i, v, w| { let c = if t[i].rgb { Vec3::from_slice(&t[i].color[..3]) } else { Vec3::splat(t[i].intensity) }; let d = (c - mid) * (k * w); v + if world { l * d } else { d } }));
     }
     let n: Vec<Vec3> = match dir {
         "NORMAL" => m.vertex_normals(),
