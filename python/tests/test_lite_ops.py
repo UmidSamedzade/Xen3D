@@ -1,0 +1,111 @@
+"""Moving, mirroring, booleans, bevels on cut edges and the edits beside them: right results, or a word that names the cause."""
+import os, sys, warnings
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+import numpy as np
+import xen3d as x
+from xen3d import mesh as M
+X = M.X; T = M.transform
+warnings.simplefilter('ignore', ResourceWarning)
+
+
+def heard(f):
+    with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); r = f()
+    return r, [str(i.message) for i in w if issubclass(i.category, UserWarning)]
+def quiet(f): r, w = heard(f); assert not w, w; return r
+def refuses(f, *words):
+    try: f()
+    except x.Error as e: assert all(w in str(e) for w in words), str(e); return str(e)
+    raise AssertionError('no error')
+def inward(m):
+    n = np.asarray(X.mesh_array(m, 'l.normal')).reshape(-1, 3); f = np.repeat(M.normals(m), [len(q) for q in M.faces(m)], axis=0); return int(((n * f).sum(1) < 0).sum())
+def vol(m): return M.facts(m)['volume']
+def sound(m): return M._rims(m) == (0, 0) and not X.self_crossings(m)
+
+
+def test_mirrored_normals_face_out():
+    p = M.plate(M.rounded_rect(.1, .06, .015), .02, .005); b = M.smooth(M.bevel(M.box(.1, (.1, 0, 0)), np.arange(12), .01))
+    for q in (T(p, scale=(-1, 1, 1)), T(p, np.diag([1., -1, 1, 1])), M.mirror(b), M.outward(T(b, scale=(1, 1, -1))), M.turn(T(b, scale=(-1, 1, 1)), 30)): assert inward(q) == 0 and vol(q) > 0
+    s = x.Scene(); o = s.add('Half', b, matrix=np.diag([-1., 1, 1, 1])); assert inward(s.mesh(o, world=True)) == 0
+    f = M.flip(b); assert inward(f) == 0 and vol(f) < 0  # normals go with their faces
+
+
+def test_seams_add_up():
+    b = M.box((.1, .1, .02)); hole = lambda px: T(M.cylinder(.008, .1, 24), move=(px, 0, 0))
+    c = M.cut(M.cut(b, hole(-.03)), hole(.03)); assert len(M.edges_named(c, 'xen_cut_edge')) == 96
+    r = quiet(lambda: M.bevel(M.cut(b, hole(-.03)), 'xen_cut_edge', .001)); c = M.cut(r, hole(.03)); assert len(M.edges_named(c, 'xen_cut_edge')) == 48  # what is rounded already is no seam any more
+
+
+def test_parts_that_share_planes_at_a_slant():
+    B, r = M.box, np.random.default_rng(5); cheek = B((.02, .08, .01), (.045, 0, 0)); cheek = M.bevel(cheek, M.edges_where(cheek, angle=30), .0015)
+    ring = M.cut(B((.1, .1, .02)), M.cylinder(.02, .1, 32)); peg = M.cylinder(.02, .02, 32)
+    cases = [(B(.05), B(.05, (0, 0, .05)), 0), (B((.1, .02, .01)), B((.02, .1, .01), (0, 0, .01)), 0), (B(.1), B(.04, (0, 0, .03)), .04 ** 3), (B((.1, .06, .01)), cheek, None), (ring, peg, 0)]
+    for a, b, both in cases:
+        if both is None: both = vol(a) + vol(b) - vol(M.union(a, b))
+        for _ in range(12):
+            k = dict(rotate=r.uniform(0, 360, 3), move=r.uniform(-.5, .5, 3)); p, q = T(a, **k), T(b, **k); u = quiet(lambda: M.union(p, q)); assert M._rims(u) == (0, 0) and len(M.separate(u)) == 1 and abs(vol(u) - vol(a) - vol(b) + both) < 1e-4 * vol(a)
+            d = heard(lambda: M.cut(p, q))[0]; assert M._rims(d) == (0, 0) and len(M.separate(d)) == 1 and abs(vol(d) - vol(a) + both) < 1e-4 * vol(a)
+            i = M.boolean_report(p, q, 'INTERSECT')[0]; assert abs(vol(i) - both) < 1e-4 * vol(a) and (both > 0) == (len(M.faces(i)) > 0)
+
+
+def test_booleans_without_effect_speak():
+    b = M.box((.1, .1, .02)); peg = M.cylinder(.01, .05); far = T(peg, move=(1, 0, 0))
+    _, w = heard(lambda: M.cut(b, peg, far)); assert len(w) == 1 and 'tool 2 of 2 misses' in w[0] and '0.94' in w[0]
+    _, w = heard(lambda: M.drill(b, [(0, 0, .01), (.2, 0, .01)], .004)); assert len(w) == 1 and w[0].startswith('drill: tool 2')
+    _, w = heard(lambda: M.union(b, M.box(.02, (0, 0, .0201)))); assert 'does not meet' in w[0] and '0.0001' in w[0]
+    _, w = heard(lambda: M.union(b, M.box(.01))); assert 'nothing was added' in w[0]
+    _, w = heard(lambda: M.intersect(b, M.box(1))); assert 'nothing was taken away' in w[0]
+    refuses(lambda: M.intersect(b, far), 'nothing is left', '0.94'); refuses(lambda: M.cut(peg, M.box(.2)), 'nothing is left'); refuses(lambda: M.cut(b, M.delete_faces(b, np.ones(6, bool))), 'part 1', 'no faces')
+    quiet(lambda: M.cut(b, peg, peg)); quiet(lambda: M.cut(M.join([b, far]), T(M.box(.2), move=(1, 0, 0))))  # a tool behind another, and one that takes a whole piece, both do something
+
+
+def test_seam_bevels_reach_their_width():
+    hole = lambda r, *at, seg=None, rot=(0, 0, 0): T(M.cylinder(r, .3, seg), rotate=rot, move=at); pl = M.plate(M.rounded_rect(.1, .1, .01), .02, .003); r = np.random.default_rng(1)
+    vase = M.revolve([(0, 0), (.03, 0, .004), (.045, .05, '~'), (.025, .11, '~'), (.03, .13)], wall=.004); bent = M.stand(M.plate(M.rounded_rect(.2, .12, .02), .015, .004), bend=.3)
+    cases = [(pl, [hole(float(r.uniform(.003, .02)), *r.uniform(-.02, .02, 2), 0, seg=32)]) for _ in range(6)] + [(pl, [M.box((.03, .02, .02), (.004, .003, .023))]), (vase, [T(M.cylinder(.008, .1), rotate=(0, 90, 13), move=(.05, .01, .06))]), (bent, [T(M.cylinder(.008, .2), rotate=(90, 0, 0), move=(q, 0, .06)) for q in (-.05, .04)]), (M.sphere(.04), [hole(.01, .003, .002, 0)])]
+    cases += [(M.cylinder(.03, .1, s), [hole(q, 0, 0, .003, seg=g, rot=(90, 0, 7))]) for s in (16, 48, None) for q, g in ((.01, None), (.004, 24))] + [(M.cylinder(.03, .1), [hole(.006, 0, 0, z, rot=(90, 0, 25 * i)) for i, z in enumerate((-.03, 0, .03))])]
+    for n, (c, tools) in enumerate(cases):
+        for t in tools: c = M.cut(c, t)  # one after the other
+        w = (.0005, .001, .002)[n % 3] if n not in (7,) else .001; o = quiet(lambda: M.bevel(c, 'xen_cut_edge', w, 3)); e = M.edges_named(c, 'xen_cut_edge'); P = M.verts(c).astype('f8'); E = M.edges(c)[e]; a = np.radians(180 - M.edge_angles(c)[e]); l = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1) > 1e-4
+        d = np.array([q[0] for q in M.nearest(o, P[E].mean(1))]) / (w * np.tan(a / 2) * (1 / np.sin(a / 2) - 1)); assert sound(o) and d[l].min() > .75 and d[l].max() < 1.6, (n, w, d[l].min(), d[l].max()); assert vol(o) < vol(c)
+
+
+def test_bevels_that_do_not_fit_say_what_does():
+    p = M.cut(M.box((.1, .1, .02)), T(M.cylinder(.01, .1, 32), move=(.039, 0, 0))); q, w = heard(lambda: M.bevel(p, 'xen_cut_edge', .002, 3)); assert sound(q) and M.verts(q)[:, 0].max() < .05 + 1e-7 and len(w) == 1
+    fit = float(w[0].split('width=')[1].split()[0]); assert .0003 < fit < .001; quiet(lambda: M.bevel(p, 'xen_cut_edge', fit * .99, 3))
+    s = M.box((.1, .1, .004)); q = quiet(lambda: M.bevel(s, np.arange(12), .002, 3)); v = M.verts(q); assert sound(q) and len(np.unique(v.round(6), axis=0)) == len(v)
+    refuses(lambda: M.bevel(s, np.arange(12), 0), 'above 0'); refuses(lambda: M.bevel(s, [], .001), 'no edges')
+
+
+def test_mirror_gives_both_halves():
+    for b in (M.sphere(.05), M.box(.1), M.plate(M.rounded_rect(.1, .1, .02), .02, .004)):
+        h = T(b, move=(.045, 0, 0)); q = quiet(lambda: M.mirror(h)); assert len(M.separate(q)) == 1 and sound(q) and np.isclose(np.ptp(M.verts(q)[:, 0]), .19, atol=1e-6)
+    q = quiet(lambda: M.mirror(M.box(.1, (.05, 0, 0)), 'x')); assert np.isclose(vol(q), .002) and len(M.separate(q)) == 1; assert len(M.separate(M.mirror(M.box(.1, (.1, 0, 0))))) == 2
+    _, w = heard(lambda: M.mirror(M.plane(1))); assert 'over the mirror plane' in w[0]
+
+
+def test_edits_say_what_is_wrong():
+    b = M.box(.1, (.1, 0, 0)); c = M.cylinder(.02, .05, 12)
+    assert {len(M.edges_where(q, angle=30)) for q in (c, T(c, rotate=(10, 20, 30)), T(c, rotate=(0, 77, 13)))} == {24}
+    refuses(lambda: T(b, (0, 0, 1)), 'move='); refuses(lambda: T(b, rotate=90), 'rotate=(0, 0, 90)'); refuses(lambda: M.array(b, 3, .2), 'step'); refuses(lambda: M.array(b, 0, (1, 0, 0)), 'count'); refuses(lambda: M.join(b, b), '[a, b]'); refuses(lambda: M.mirror(b, 'W'), 'axis')
+    assert len(M.separate(M.radial(b, 3, 'z'))) == 3 and len(M.separate(M.radial(b, 1, angle=90))) == 1
+    refuses(lambda: M.symmetrize(b), '+X'); assert np.isclose(vol(M.symmetrize(b, '+X')), .002); s = M.sphere(.1, 64, 32); refuses(lambda: M.decimate(s, 500), '500 /'); assert M.facts(M.decimate(s, .5))['tris'] < 2100
+    refuses(lambda: M.deform(b, lambda p: None), 'return'); refuses(lambda: M.deform(b, lambda p: p.T), 'turned round'); refuses(lambda: M.deform(b, lambda p: (p[0], p[1], p[2])), 'all points at once')
+    def tall(p): p[:, 2] *= 2
+    assert np.isclose(M.facts(M.deform(b, tall))['size'][2], .2)
+    q, w = heard(lambda: M.weld(M.join([M.box(.1), M.box(.1, (.1, 0, 0))]))); assert 'union' in w[0] and M._rims(q) == (0, 0)
+
+
+def test_walls_and_borders():
+    b = M.box((.2, .1, .1)); top = M.normals(b)[:, 2] > .9; z = M.verts(M.solidify(M.delete_faces(b, top), .01))[:, 2]; assert np.isclose(np.sort(np.unique(z.round(5)))[1] + .05, .01, atol=1e-4)
+    p = M.plate(M.rounded_rect(.4, .3, .05), .02, .004); on = np.flatnonzero(M.normals(p)[:, 2] > .999)
+    for t in (.01, .02, .03): q = quiet(lambda: M.inset(p, on, t, -.003)); assert sound(q) and vol(q) < vol(p)
+    refuses(lambda: M.inset(b, top, .2), 'does not fit', 'fits'); refuses(lambda: M.inset(b, [], .01), 'no faces')
+
+
+if __name__ == '__main__':
+    bad = 0; names = sys.argv[1:]
+    for n, f in list(globals().items()):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):  # names, or parts of names, choose tests
+            try: f(); print('ok  ', n)
+            except Exception as e: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-900:])
+    sys.exit(bool(bad))

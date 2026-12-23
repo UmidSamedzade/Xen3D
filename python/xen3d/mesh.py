@@ -591,7 +591,8 @@ def _bevel(m, e, share, k, before, spots=False):
     if len(c) > before: F = faces(r); at += [Q[F[f]].mean(0) for x in c for f in x][:400]
     at += [Q[v] for v in out[:400]]
     g = edge_angles(m)[e]; far = float((hi - lo).max())
-    if len(Q) < 60000 and (g > 1).all():  # rounding an outward edge only takes away: no vertex may come out into the air, and none of the edge may be left
+    long = np.linalg.norm(P[E[e][:, 0]] - P[E[e][:, 1]], axis=1) > w * .05; g = np.nan_to_num(g, nan=90.0)  # a hair's length has no sure angle
+    if len(Q) < 60000 and long.any() and (g[long] > 1).all():  # rounding an outward edge only takes away: no vertex may come out into the air, and none of the edge may be left
         t = X.BVHTree._of(m); old = set(map(tuple, P.astype('f4').tolist()))
         for q in Q[[tuple(x) not in old for x in Q.tolist()]]:
             c, n, _, d = t.find_nearest(q)
@@ -617,12 +618,34 @@ def _clear_flat(mesh, e, width):
     for f in (1.0, np.inf):  # short ones first, so that a long one stays where one has to
         g = edges_named(o, '__go'); Q = verts(o)[edges(o)[g]]; g = g[np.linalg.norm(Q[:, 0] - Q[:, 1], axis=1) < R * f]
         if len(g): v = np.unique(edges(o)[g]); o = _op(o, 'dissolve_limit', angle_limit=math.radians(.05), delimit=d, edges=g.tolist(), verts=v.tolist())
+    twice = [i for i, f in enumerate(faces(o)) if len(set(f)) < len(f)]  # a face round a hole that hangs on one edge touches itself there: cut it in two
+    if twice: o = _split_round(o, twice)
     r = edges_named(o, '__run'); [X.mesh_remove_attribute(o, n) for n in ('__run', '__go')]; return (o, r) if len(r) and _rims(o) == _rims(mesh) else (None, None)
+def _tidy(r, w):
+    "`_sound` with its small repairs, or with fewer where these fold a face over itself, which shows in the area."
+    size = facts(r)['area']
+    for q in (_sound(r, w * .002, w * .01), _sound(r)):
+        if abs(facts(q)['area'] - size) < size * 1e-5: return q
+    return r
+def _split_round(o, which):
+    "Faces that touch themselves along an edge, in two or more plain ones: triangles, joined again as long as none touches itself."
+    old = {tuple(sorted(x)) for x in edges(o).tolist()}; o = _op(o, 'triangulate', faces=which)
+    for _ in range(4000):
+        E = edges(o); P = verts(o); ce = np.asarray(X.mesh_array(o, 'l.edge_index')).astype(int); f = np.repeat(np.arange(X.mesh_counts(o)[2]), np.diff(_off(o))); F = faces(o); s = np.argsort(ce, kind='stable'); at = np.searchsorted(ce[s], np.arange(len(E) + 1)); used = set(); go = []
+        new = [i for i, x in enumerate(E.tolist()) if tuple(sorted(x)) not in old]; new.sort(key=lambda i: float(np.linalg.norm(P[E[i][0]] - P[E[i][1]])))
+        for i in new:
+            a, b = (int(x) for x in f[s[at[i]:at[i + 1]]])
+            if a in used or b in used or len(set(F[a]) & set(F[b])) != 2: continue
+            go.append(i); used |= {a, b}
+        if not go: break
+        o = _op(o, 'dissolve_edges', edges=go, use_verts=False)
+    return o
 def _ball(m, e, loop, w, seg, before):
     """A closed loop of outward edges rounded as by a ball that rolls inside the material and touches both sides `w` from the edge: what lies outside it is cut
     away. None where that does not come out clean."""
     P = verts(m).astype('f8'); E = edges(m); g = edge_angles(m)
-    if not (g[e] > 15).all(): return None
+    long = np.linalg.norm(P[E[e][:, 0]] - P[E[e][:, 1]], axis=1) > w * .05
+    if not long.any() or not (g[e][long] > 15).all(): return None
     # The two sides: faces that hang together beside the loop, without crossing it or a sharp edge.
     o = _off(m); ce = np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int); cv = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); f = np.repeat(np.arange(len(o) - 1), np.diff(o)); s = np.argsort(ce, kind='stable'); at = np.searchsorted(ce[s], np.arange(len(E) + 1)); stop = np.zeros(len(E), bool); stop[e] = True; stop |= ~(np.abs(g) < 62); stop |= np.isnan(g); step = {(a, b): i for i, (a, b) in enumerate(zip(loop, loop[1:] + loop[:1]))}; mid = P[loop].mean(0); d = P[E[:, 1]] - P[E[:, 0]]; near = np.linalg.norm(P[E[:, 0]] + d * np.clip(((mid - P[E[:, 0]]) * d).sum(1) / np.maximum((d * d).sum(1), 1e-30), 0, 1)[:, None] - mid, axis=1) < np.linalg.norm(P[loop] - mid, axis=1).max() + w * 8
     side = [set(), set()]
@@ -693,7 +716,7 @@ def _ball(m, e, loop, w, seg, before):
     if any(a == 'custom_normal' for a, _, _ in X.mesh_attributes(body)): X.mesh_remove_attribute(body, 'custom_normal')
     r, rep = boolean_report(body, ring, 'DIFFERENCE')
     if rep['open_edges'] > _rims(m)[0] or rep['uncertain']: return None
-    r = _sound(r, w * .002, w * .01); a = np.array(X.mesh_array(r, 'a.xen_cut_edge')).astype(bool) & (np.asarray(X.mesh_array(r, 'a.xen_cut_id')) < 0); X.mesh_assign(r, 'a.xen_cut_edge', a); a, b = _rims(m), _rims(r)
+    r = _tidy(r, w); a = np.array(X.mesh_array(r, 'a.xen_cut_edge')).astype(bool) & (np.asarray(X.mesh_array(r, 'a.xen_cut_id')) < 0); X.mesh_assign(r, 'a.xen_cut_edge', a); a, b = _rims(m), _rims(r)
     if b[0] > a[0] or b[1] > a[1] or len(X.self_crossings(r)) > before: return None
     t = X.BVHTree._of(r); th = np.radians(180 - g[e]); l0 = np.linalg.norm(P[E[e][:, 0]] - P[E[e][:, 1]], axis=1)  # rounded all along?
     if any(t.find_nearest(P[E[x]].mean(0))[3] < w * math.tan(a / 2) * (1 / math.sin(a / 2) - 1) * .5 for x, a, y in zip(e, th, l0) if y > w * .1): return None
@@ -810,7 +833,7 @@ def symmetrize(mesh: Mesh, direction: str = '-X', distance: float = 1e-5) -> Mes
     if d[1:] not in ('X', 'Y', 'Z'): raise Error(f"symmetrize: the direction is {direction!r}; it must be '-X', '+X', '-Y', '+Y', '-Z' or '+Z', the side that is kept")
     c = verts(mesh)[:, 'XYZ'.index(d[1])] * (1 if d[0] == '+' else -1)
     if not len(c) or c.max() <= distance: raise Error(f"symmetrize: the mesh has nothing on the side {d} that is kept; it lies wholly on the other: direction='{'-' if d[0] == '+' else '+'}{d[1]}', or `mirror`")
-    return _op(mesh, 'symmetrize', direction=direction, dist=float(distance))
+    return _op(mesh, 'symmetrize', direction=d.lstrip('+'), dist=float(distance))
 def to_json(mesh: Mesh) -> str: "Vertices, faces and UVs as JSON."; return json.dumps({'verts': verts(mesh).tolist(), 'faces': faces(mesh), **({'uvs': uvs(mesh).tolist()} if X.mesh_uvs(mesh)[0] else {})})
 
 
