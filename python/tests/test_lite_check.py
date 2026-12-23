@@ -95,7 +95,7 @@ def test_build_leaves_nothing_old():
         with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): c = build.main([p, '--size', '120x90', '--spp', '1', *a])
         return c, o.getvalue(), e.getvalue()
     four = ['a.glb', 'a.py', 'a.xen', 'a_final.png', 'a_review.png']; assert run(good)[0] == 0 and ls() == four; review.read_picture(os.path.join(d, 'a_review.png'))
-    for bad in (good + 'm.box(', good + 'raise ValueError(1)\n', good + "m.bar((0, 0, 0), (0, 0, 0), 1)\n"): c, o, e = run(bad); assert c == 1 and ls() == ['a.glb.old', 'a.py', 'a.xen.old', 'a_final.png.old', 'a_review.png.old'] and (bad is not good and 'a.glb.old' in e or 'earlier' not in e), (ls(), e)
+    for bad in (good + 'm.box(', good + 'raise ValueError(1)\n', good + "m.bar((0, 0, 0), (0, 0, 0), 1)\n"): c, o, e = run(bad); assert c == 1 and ls() == four and 'NOT of this script' in e, (ls(), e)  # the last good files stay, and it says whose they are
     assert run(good, '--no-render')[0] == 0 and ls() == ['a.glb', 'a.py', 'a.xen', 'a_review.png'], ls()
     open(os.path.join(d, 'a.glb'), 'ab').write(b'mine'); c, o, e = run(good + 'raise ValueError(1)\n'); assert c == 1 and 'a.glb' in ls() and 'NOT the result' in e, e  # changed by somebody: not touched, but named
     c, o, e = run(good + "warnings.warn('look here')\n"); assert c == 0 and 'read the warnings' in o and 'a.py:4: look here' in o, o
@@ -113,7 +113,13 @@ def test_room_in_the_limit_is_used():
     "Small rounds get finer when much of the limit is free, coarser when it is not; sizes given by hand stay."
     d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('Pin', m.bar((0, 0, 0), (0, 0, .3), .004)); s.add('Own', m.transform(m.cylinder(.004, .3, segments=10), move=(.1, 0, 0)))\n")
     n = [build.build(p, max_tris=k, final=False, size=(64, 48)) for k in (100, 20000)]; pin = [r['parts']['Pin']['tris'] for r in n]; assert pin[1] > pin[0] * 1.5 and n[1]['parts']['Own']['tris'] == n[0]['parts']['Own']['tris'] and 'made finer' in ' '.join(n[1]['notes']), pin
-
+def test_folds_are_warned_of():
+    "An edge that turns back is a warning: right for a blade, else a fold."
+    wedge = M.from_arrays([(0, 0, 0), (.1, 0, 0), (.1, .1, 0), (0, .1, 0), (0, 0, .02), (.1, 0, .02)], [(0, 3, 2, 1), (0, 1, 5, 4), (4, 5, 2, 3), (0, 4, 3), (1, 2, 5)]); r = check(wedge, closed=True); assert r and 'more than 150' in ' '.join(r.warnings), r
+    assert all('more than 150' not in ' '.join(check(q).warnings) for q in (M.box(.1), M.cylinder(.05, .1), M.plate(M.rounded_rect(.1, .06, .01), .01, .005)))
+def test_fixed_parts_over_the_limit_are_named():
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('Ball', m.sphere(.1, segments=128)); s.add('Leg', m.bar((0, 0, .5), (0, 0, .2), .02))\n")
+    r = build.build(p, max_tris=4000, final=False); assert not r and any('Ball' in n and 'stay the same' in n for n in r['notes']), r['notes']
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

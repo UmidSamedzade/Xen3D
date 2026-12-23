@@ -3,7 +3,7 @@ import json, math, os, sys, tempfile, warnings
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import _xen3d as X
-from xen3d import Error, mesh as M, io, scene
+from xen3d import Error, check, mesh as M, io, scene
 
 def rod(r, a, b, e=.001): return M.revolve([(0, a), (r, a, e), (r, b, e), (0, b)])
 def hexagon(flats, r): return M.outline([(flats / math.sqrt(3) * math.cos(math.radians(60 * i)), flats / math.sqrt(3) * math.sin(math.radians(60 * i)), r) for i in range(6)])
@@ -57,7 +57,16 @@ def test_refusals_name_what_to_use():
     except Error as e: assert 'does not fit' in str(e) and 'xen3d.sdf' in str(e), e
     else: raise AssertionError('a fillet of 30 mm beside a rod of 8 mm on a plate of 10 mm')
     assert time.time() - t < 10
-
+def test_bent_tapering_tubes():
+    "A tube with a list of radii once took a fillet in one place of twelve."
+    body = M.revolve([(0, 0), (.05, 0, .012), (.085, .05, '~'), (.08, .1, '~'), (.045, .135), (0, .135)]); kept = list(M._DETAIL); M._DETAIL[:] = [5e-5, 1]
+    try:
+        for x in (-.05, -.054):
+            for seg in (None, 48, 80): q = M.fuse(body, M.tube([(x, 0, .045), (x - .03, 0, .06, '~'), (x - .055, 0, .095, '~'), (x - .075, 0, .135)], [.02, .016, .011, .008], segments=seg), radius=.006); assert check(q, closed=True, uv=False), (x, seg)
+        foot = M.revolve([(0, 0), (.06, 0), (.06, .02), (.08, .05, '~'), (.07, .1, '~'), (.03, .13), (0, .13)])
+        try: M.fuse(foot, M.tube([(-.0575, 0, .045), (-.0875, 0, .06, '~'), (-.1125, 0, .095, '~'), (-.1325, 0, .135)], [.02, .016, .011, .008], segments=40), radius=.006); assert 0
+        except M.Error as e: assert 'near (-0.06' in str(e), e
+    finally: M._DETAIL[:] = kept
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

@@ -4,7 +4,7 @@ from _xen3d_lazy import json
 import _xen3d as X
 from mathutils import Matrix
 
-_FILE = open(os.path.join(os.path.dirname(__file__), '_rna.jsonl'), 'rb')
+_FILE = open(os.path.join(os.path.dirname(__file__), '_rna.jsonl'), 'rb'); import atexit; atexit.register(_FILE.close)
 _INDEX = X.json(_FILE.readline())
 _BASE = _FILE.tell()
 _INFO, CLASSES, IMPL = {}, {}, {}

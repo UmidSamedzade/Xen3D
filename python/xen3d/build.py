@@ -116,7 +116,7 @@ def _own(out, name, tail=''):
     own = [f for f in have if r.get('name') == name and (f == pic or r['files'].get(f[len(name):len(f) - len(tail)]) == _crc(os.path.join(out, f)))]; return own, [f for f in have if f not in own]
 def _guarded(f):
     """Around a build: files of an earlier one step aside first, as NAME.glb.old, so that after a failure, or when it is stopped, nothing looks like the result that is none;
-    after a success they go. And what the script was warned of is told with its line."""
+    after a success they go; after a failure they get their names back, and the message says whose they are. And what the script was warned of is told with its line."""
     @functools.wraps(f)
     def g(script, out=None, **k):
         name = os.path.splitext(os.path.basename(script))[0]; path = os.path.abspath(script); out = out or os.path.dirname(path); os.makedirs(out, exist_ok=True); own, other = _own(out, name); heard, aside, stuck = {}, [], []; when = lambda x: os.path.getmtime(os.path.join(out, x)) if os.path.isfile(os.path.join(out, x)) else None; was = {x: when(x) for x in own + other}
@@ -134,7 +134,14 @@ def _guarded(f):
             _sign(out, name)
         except BaseException as e:
             for w in words(): e.add_note('warning: ' + w)
-            if aside: e.add_note(f"no result: the files of an earlier build are now called {', '.join(x + '.old' for x in aside)}")
+            new = [name + x for x in _ENDS if name + x not in stuck + other and os.path.isfile(os.path.join(out, name + x))]
+            if aside and not new:
+                back = []
+                for x in aside:
+                    try: os.replace(os.path.join(out, x + '.old'), os.path.join(out, x)); back.append(x)
+                    except OSError: pass
+                e.add_note(f"no new result: {', '.join(back)} in {out} are those of the last build that worked, NOT of this script")
+            elif aside: e.add_note(f"no result: the files of an earlier build are now called {', '.join(x + '.old' for x in aside)}")
             left = [x for x in stuck + other if when(x) and when(x) == was[x]]
             if left: e.add_note(f"{', '.join(left)} in {out} {'is' if len(left) == 1 else 'are'} older and NOT the result of this script")
             new = [name + x for x in _ENDS if name + x not in left and os.path.isfile(os.path.join(out, name + x))]

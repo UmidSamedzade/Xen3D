@@ -31,6 +31,9 @@ def _mesh(m, closed, uvs=False, split=False, pictures=False):
     r = Report(json.loads(X.lint(m, split)))
     if not closed: r['problems'] = [p for p in r['problems'] if not p.endswith('the mesh is not a closed solid')]
     if not r['faces'] and not r['edges'] and not r['problems']: r['problems'].append('the mesh is empty, it has no faces')
+    if r['faces'] and not (split and (r.get('sharpest_split') or 0) < 150):  # a fold that no other check sees; a blade is meant
+        big = float(np.ptp(_m.verts(m), 0).max()); q = _m._op(m, 'remove_doubles', dist=big * 1e-7) if split else m; a = np.abs(_m.edge_angles(q)); a[~np.isfinite(a)] = 0; e = _m.edges(q); v = _m.verts(q); l = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1); k = np.flatnonzero((a > 150) & (l > big * 1e-3))
+        if len(k): i = int(k[np.argmax(l[k])]); r['warnings'].append(f"{len(k)} edge{' turns' if len(k) == 1 else 's turn'} back by more than 150 degrees, the longest near ({', '.join(f'{x:.4g}' for x in (v[e[i, 0]] + v[e[i, 1]]) / 2)}), {a[i]:.0f} degrees: right for a blade, else a fold that a cut or a bevel left; look at it there")
     if (uvs or pictures) and r['faces']:
         if not X.mesh_uvs(m)[0]: r['problems'].append(('a picture in its material needs a UV map' if pictures else 'UVs were asked for') + ', but the mesh has no UV map; unwrap it, as with xen3d.uv.smart'); return r
         from . import uv

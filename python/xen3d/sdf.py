@@ -38,7 +38,8 @@ class Solid:
         it is on for solids that have any, and off for wholly smooth ones (balls, blends), whose surface it would only roughen."""
         crisp = self._crisp() if sharp is None else bool(sharp); b = self.bounds
         if b is None or not (np.asarray(b[1]) > np.asarray(b[0])).all(): return self._n.mesh(1.0 if voxel is None else voxel, crisp)
-        size = float(np.linalg.norm(np.subtract(b[1], b[0]))); t, k = _m._DETAIL; least = size / 400; v = float(voxel) if voxel is not None else max(min(math.sqrt(2 * size * t * k), size / 60 * math.sqrt(k * (max(t / size / 2e-4, 1) if k > 1 else 1)), self._thin() / (2.5 if k == 1 else 2)), least)
+        size = float(np.linalg.norm(np.subtract(b[1], b[0]))); t, k = _m._DETAIL; least = size / 400; far = k * max(t / size / 2e-4, 1) if k > 1 else 1  # how much coarser the build asks for; a skin follows by less, for it loses its shape sooner than small rounds do
+        t = t * far ** -.45 if far > 1 else t; v = float(voxel) if voxel is not None else max(min(math.sqrt(2 * size * t * k), size / 60 * math.sqrt(far ** .55 if far > 1 else k), self._thin() / (2.5 if k == 1 else 2)), least)
         for i in range(3):
             try: m = self._n.mesh(v, crisp)
             except _m.Error:
@@ -95,7 +96,10 @@ def cone(bottom: float, top: float, height: float, center: V = C) -> Solid: "Rad
 def torus(major: float, minor: float, center: V = C) -> Solid: return _at(Solid('torus', major=major, minor=minor), center)
 def ellipsoid(radii: V, center: V = C) -> Solid: return _at(Solid('ellipsoid', radii=radii), center)
 def half_space(normal: V, offset: float) -> Solid: "Everything on the back of a plane; intersect it with something bounded."; return Solid('half_space', normal=normal, offset=offset)
-def extruded(outlines, height: float, round: float = 0.0) -> Solid: "Closed 2D outlines (inner ones are holes) made `height` thick, centred on z 0."; return Solid('extruded', outlines=[np.asarray(o).tolist() for o in outlines], half_height=height / 2, round=round)
+def extruded(outlines, height: float, round: float = 0.0) -> Solid:
+    "Closed 2D outlines (one, or a list; inner ones are holes) made `height` thick, centred on z 0."
+    if len(outlines) and np.ndim(outlines[0]) == 1: outlines = [outlines]
+    return Solid('extruded', outlines=[np.asarray(o).tolist() for o in outlines], half_height=height / 2, round=round)
 def revolved(profile) -> Solid: "Closed (radius, height) outline turned about Z."; return Solid('revolved', profile=profile)
 def from_mesh(mesh: _m.Mesh) -> Solid: "The inside of a mesh; small holes are tolerated."; return Solid('mesh', mesh=mesh)
 def union(*solids: Solid, smooth: float = 0.0) -> Solid: return Solid('union', children=list(solids), smooth=smooth)

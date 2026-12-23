@@ -54,7 +54,9 @@ m.outline(points, size=None)                                       closed 2D out
 m.rounded_rect(width, height, radius)   m.circle(radius)           ready outlines about the origin
 m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well
 m.sheet(outline, thickness, holes=(), edge=0, bends=())            bent sheet metal from its flat pattern; hole: (x, y, r) or an outline; edge: rounds the rims;
-                                                                   bend: (point, direction, angle, inner radius[, length of the line]); + folds up
+                                                                   bend: (point, direction, angle, inner radius[, length of the line]); + folds up. The part at
+                                                                   the pattern's origin stays; the point is the middle of the bend, which uses up
+                                                                   angle in radians * (radius + thickness / 2) of the pattern's length
 m.shell(outline, height, wall, radius=0, rim=None, side=None, dome=0)      thin-walled tray, tin, housing on z = 0, open at the top; height: number or f(x, y); radius:
                                                                    bottom edge; rim: bead; side=[(outwards, height), ...]: slanted walls, a flange; dome: bulge
 m.revolve(profile, wall=None, rim=None, angle=360)                  (radius, height) points turned about Z: a solid from axis to axis, or with wall=
@@ -69,7 +71,8 @@ m.extrude(outline, height, holes=())  m.loft(rings)  m.sweep(profile, path, scal
 m.fuse(a, *others, radius=...)                                     one skin with a soft fillet of that radius where they meet, for tubes, bars and round or
                                                                    flat bodies; not where the fillet would run over a rim: there blend sdf shapes
 m.cut(a, *others)  m.union(a, *others)  m.intersect(a, *others)    exact solids; a part that misses is warned about
-m.drill(mesh, points, radius, direction=(0, 0, -1), depth=None, sink=None)       round holes from points on the surface; sink: radius of the countersink
+m.drill(mesh, points, radius, direction=(0, 0, -1), depth=None, sink=None)       round holes from points on the surface; sink: radius of the countersink, as deep
+                                                                   as it is wider than the hole
 m.bevel(mesh, which, width, segments=2)      which = m.edges_where(mesh, angle=30):    rounds the sharp edges of boxes and extrusions; edges_where also takes inside=(lo, hi), concave=,
                                                                    direction=; "xen_cut_edge" instead of it: all seams that cut and union have left. A width that
                                                                    does not fit is narrowed evenly, with a warning that tells the one that does. Good for
@@ -79,6 +82,7 @@ m.place(what, origin, z=(0, 0, 1), x=None)                         a part modell
 m.turn(what, angle, axis=(0, 0, 1), about=(0, 0, 0))               mesh or list turned about an axis anywhere: a lid on its hinge
 m.stand(what, bend=None, lean=0, of=None)                          a plate upright (y becomes height), curved in plan with radius `bend`, leaning back; with
                                                                    [(x, height), ...] instead of the plate: where these points went, to aim bars at (of=the flat plate)
+m.on(mesh, x, y, below=None)                                       (point, normal) of the surface above x, y: m.place(knob, *m.on(lid, .02, 0)) seats it there
 m.along(a, b, t=None, x=None, y=None, z=None)                      point of a line at a fraction, or where it reaches an x, y or z
 m.array(mesh, count, step)  m.radial(mesh, count, axis="Z")  m.join(meshes)  m.deform(mesh, fn)      fn: (n, 3) array to (n, 3) array
 m.mirror(mesh, axis="X")                                           the mesh AND its mirror image as one; the image alone: transform(mesh, scale=(-1, 1, 1))
@@ -92,7 +96,7 @@ Organic forms that melt together, `from xen3d import sdf`: `sdf.sphere(.1).blend
 ```
 sdf.sphere(radius) box(size, round=0) cylinder(radius, height, round=0) cone(bottom, top, height) torus(major, minor) ellipsoid(radii) capsule(a, b, radius)
 sdf.extruded(outlines, height, round=0) revolved(profile) from_mesh(mesh)      a | b   a - b   a & b   .blend(b, radius)  .carve(b, radius)  .move(v)
-.rotate((x, y, z))  .scale(s)  .grow(d)  .shell(thickness)  .mirror("X")  .mesh(voxel=None, sharp=None)      sharp=True keeps hard creases
+.rotate((x, y, z))  .scale(s)  .grow(d)  .shell(thickness)  .mirror("X") (both sides, as m.mirror)  .mesh(voxel=None, sharp=None)      sharp=True keeps hard creases
 ```
 
 ## Reading the verdict
@@ -108,7 +112,7 @@ sdf.extruded(outlines, height, round=0) revolved(profile) from_mesh(mesh)      a
 | Any other close-up | `XEN sheet part.xen --look "knob=.3,-.4,.2 0,0,.1 25" --look "back=0,.5,.2 0,0,.1 30" --out look.png` (name=eye target angle; repeat it) |
 | Judge an existing file | `XEN review part.glb --ref photo.png --max-tris N`; defects only: `XEN check part.glb` (`--allow-open`, `--no-uv`, `--json`) |
 | Chosen views, before and after | `XEN sheet a.xen [b.xen] --views front,left34,orbit:30:15 --style clay --ruler --dimensions --size 700x560 --out sheet.png` |
-| Final picture from elsewhere | `XEN build make.py --view right34`, or `XEN render part.xen --view orbit:30:15 --size 1200x900 --spp 128 --lens 70 --backdrop light --out part.png` |
+| Final picture from elsewhere, larger | `XEN build make.py --view right34 --size 1600x1200 --spp 128`, or `XEN render part.xen --view orbit:30:15 --size 1200x900 --spp 128 --lens 70 --backdrop light --out part.png` |
 | Run a script, change format | `XEN run make.py -- args`; `XEN run --expr "print(1)"`; `XEN convert in.fbx out.glb` (.xen .fbx .glb .obj .ply .stl; reads .blend) |
 
 `XEN <command> --help` lists every option. Exit codes: 0 done, 1 problems found or the script failed, 2 wrong usage, 3 the job failed.

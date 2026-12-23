@@ -105,12 +105,18 @@ def transform(mesh: Mesh, m: Any = None, *, move: Sequence[float] = (0, 0, 0), r
     o = copy(mesh); X.mesh_transform(o, q.tolist())
     if np.linalg.det(q[:3, :3]) < 0: X.mesh_flip(o)
     return o
-def place(what: Any, origin: Sequence[float] = (0, 0, 0), *, z: Sequence[float] = (0, 0, 1), x: Sequence[float] | None = None) -> Any:
+def place(what: Any, origin: Sequence[float] = (0, 0, 0), z: Sequence[float] = (0, 0, 1), x: Sequence[float] | None = None) -> Any:
     """Puts a mesh (or each of a list) from the origin to `origin`, with its Z axis along `z` and its X axis as near to `x` as that allows. Model a part
     flat and upright at the origin, then place it: `place(cylinder(.004, .03), (0, .1, .2), z=(1, 0, 0))`."""
     c = np.asarray(z, 'f8'); c = c / np.linalg.norm(c); a = np.asarray(x if x is not None else ((1, 0, 0) if abs(c[0]) < .9 else (0, 0, -1) if c[0] > 0 else (0, 0, 1)), 'f8'); a = a - c * (a @ c)
     if np.linalg.norm(a) < 1e-6: raise Error('place: x and z point the same way')
     a = a / np.linalg.norm(a); m = np.eye(4); m[:3, 0], m[:3, 1], m[:3, 2], m[:3, 3] = a, np.cross(c, a), c, origin; return transform(what, m) if isinstance(what, X.MeshData) else [transform(q, m) for q in what]
+def on(mesh: Mesh, x: float, y: float, *, below: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Where a mesh's surface is above the point (x, y), and which way it looks there: (point, direction outwards), as `place` takes them. The topmost place, or the
+    topmost under the height `below`: `place(knob, *on(lid, .02, 0))` seats a part on a curved skin."""
+    lo, hi = bounds(mesh); top = float(hi[2] + np.ptp([lo, hi], 0).max() * .01) if below is None else float(below); h = X.BVHTree._of(smooth(mesh, 50)).ray_cast((float(x), float(y), top), (0.0, 0.0, -1.0))
+    if h[0] is None: raise Error(f'on: no surface of the mesh is ' + ('there' if below is None else f'below {top:g}') + f' at ({x:g}, {y:g}); it reaches from ({lo[0]:.4g}, {lo[1]:.4g}) to ({hi[0]:.4g}, {hi[1]:.4g})')
+    p, n, _ = _Skin(mesh)(h[0]); return np.array(h[0]), n if n[2] > 0 or below is not None else -n
 def turn(what: Any, angle: float, axis: Sequence[float] = (0, 0, 1), about: Sequence[float] = (0, 0, 0)) -> Any:
     "A mesh, or each of a list as one group, turned by `angle` degrees about an axis through the point `about` (counter-clockwise seen against the axis): a lid on its hinge."
     k = np.asarray(axis, 'f8'); k = k / np.linalg.norm(k); w = math.radians(angle); K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]]); m = np.eye(4); m[:3, :3] = np.eye(3) + math.sin(w) * K + (1 - math.cos(w)) * K @ K; m[:3, 3] = np.asarray(about, 'f8') - m[:3, :3] @ np.asarray(about, 'f8')
@@ -713,12 +719,17 @@ def _sound(m, d=0.0, short=0.0):
         if k >= n: break
         m, n = q, k
     return m
-def drill(mesh: Mesh, points: Points, radius: float, *, direction: Sequence[float] = (0, 0, -1), depth: float | None = None, sink: float | None = None) -> Mesh:
+def drill(mesh: Mesh, points: Points, radius: float, *, direction: Sequence[float] = (0, 0, -1), depth: float | None = None, sink: float | None = None, segments: int | None = None) -> Mesh:
     """Round holes at points on the surface, along `direction` (into the material): right through, or `depth` deep. `sink` is the radius of a countersink for a
-    screw head, 45 degrees steep. All holes are cut at once."""
+    screw head, 45 degrees steep; a warning says so where it goes right through a thin part. All holes are cut at once."""
     d = np.asarray(direction, 'f8'); d = d / np.linalg.norm(d); p = np.asarray(points, 'f8').reshape(-1, 3); v = verts(mesh); far = float(np.linalg.norm(np.ptp(v, 0))) * 1.1; L = far if depth is None else float(depth); up = far * .01 if depth is None else min(far * .01, L * .2)
     if sink is not None and sink <= radius: raise Error('drill: the countersink must be wider than the hole')
-    s = [(0, -L), (radius, -L), (radius, up)] if sink is None else [(0, -L), (radius, -L), (radius, radius - sink), (sink + up, up)]; tool = outward(revolve(s + [(0, up)], segments=_steps(sink or radius)))
+    s = [(0, -L), (radius, -L), (radius, up)] if sink is None else [(0, -L), (radius, -L), (radius, radius - sink), (sink + up, up)]; tool = outward(revolve(s + [(0, up)], segments=segments or _steps(sink or radius)))
+    if sink is not None and len(v):
+        tree = X.BVHTree._of(mesh)
+        for q in p:
+            h = tree.ray_cast((q + d * far * 1e-4).tolist(), d.tolist())
+            if h[0] is not None and h[3] + far * 1e-4 <= sink - radius: _warn(f'drill: the countersink at {_say(q)} is {sink - radius:.4g} deep, but the part only {h[3] + far * 1e-4:.4g} thick there, so it goes right through and the hole gets wider than {radius:g}; at most sink={radius + (h[3] + far * 1e-4) * .8:.4g} fits'); break
     return smooth(_boolean('drill', mesh, [place(tool, q, z=-d) for q in p], 'DIFFERENCE'), 35)
 
 
@@ -1368,8 +1379,9 @@ def _rows(q, s, of, wide):
     return np.concatenate(out)
 def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None = None, *, profile: Points | None = None, rounding: float = 0.0, closed: bool = False, segments: int | None = None, up: Sequence[float] | None = None) -> Mesh:
     """A bent bar, wire, pipe or strip along 3D points, written as in `path`: `(x, y, z)`, `(x, y, z, bend radius)`, `(x, y, z, '~')`. `radius` is one number, or
-    several spread evenly over the length. `profile` takes the place of the circle: a closed 2D outline, for a strip of sheet or a square bar; `radius` then scales
+    several spread evenly over the length. `profile` takes the place of the circle: a closed 2D outline, written as in `outline`, for a strip of sheet or a square bar; `radius` then scales
     it (1 when left out), and `up` is the direction that its y axis keeps to. `rounding` rounds the ends, up to a half ball. `closed` joins the end to the start."""
+    if profile is not None: profile = outline(profile) if any(len(p) > 2 for p in profile) else np.asarray(profile, 'f8')
     k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8')); free = len(k) > 2 or any(len(p) > 3 and p[3] == '~' for p in points); kept = list(_DETAIL)
     try:
         if free: _DETAIL[:] = [kept[0] / 30, min(kept[1], 1)]  # the line itself first; its rows follow below
@@ -1393,7 +1405,7 @@ def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None
         w = np.linspace(0, math.pi / 2, max(_steps(rounding, math.pi / 2, .04), 2) + 1); size = lambda e: e if profile is None else e * float(np.abs(np.asarray(profile, 'f8')).max(0).min()); f = lambda e: np.maximum(1 - rounding * (1 - np.sin(w)) / size(e), .02); keep = (t > rounding * 1.02) & (t < L - rounding * 1.02)
         t, r = np.r_[rounding * (1 - np.cos(w)), t[keep], (L - rounding * (1 - np.cos(w)))[::-1]], np.r_[f(a) * of(rounding), r[keep], (f(b) * of(L - rounding))[::-1]]
     q = np.stack([np.interp(t, s, q[:, i]) for i in range(3)], 1)
-    c = circle(1.0, segments or _steps(float(k.max()))) if profile is None else np.asarray(profile, 'f8')
+    c = circle(1.0, segments or _steps(float(k.max()))) if profile is None else profile
     return smooth(outward(sweep(c, q, cyclic=closed, scale=r, up=up)), 40)
 def sheet(outline: Sequence[Sequence[Any]], thickness: float, *, holes: Sequence[Any] = (), edge: float = 0.0, bends: Sequence[Sequence[Any]] = (), segments: int | None = None) -> Mesh:
     """Bent sheet metal from its flat pattern: a bracket, a fork, a clip, a hinge leaf, a cover. `outline` is written as in `outline`; each hole is a closed line of

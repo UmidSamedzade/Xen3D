@@ -213,7 +213,7 @@ def test_sdf_finds_its_own_voxel():
     try:
         n = []
         for d in ([4.6e-5, 1.0], [4.6e-5, 4.0], [1.84e-4, 4.0]): M._DETAIL[:] = d; n.append(smooth.mesh().tris)  # the steps that xen build takes
-        assert all(a > 2.5 * b for a, b in zip(n, n[1:])), n
+        assert all(a > 1.8 * b for a, b in zip(n, n[1:])), n  # less than small rounds give: a skin loses its shape sooner
         assert not heard(rod.mesh)[1]
     finally: M._DETAIL[:] = old
     refuses((sdf.half_space((0, 0, 1), 0).mesh, 'unbounded'))
@@ -241,7 +241,26 @@ def test_round_rims_are_smooth():
             for q in (M.revolve([(0, 0), (.04, 0, .006), (.05, .08)], wall=.002, rim=.003), M.revolve([(0, 0), (.04, 0, .006), (.05, .08)], wall=.002), M.shell(M.rounded_rect(.1, .08, .015), .08, .0015, radius=.006, rim=.003)):
                 e = M.edges(q); v = M.verts(q); hard = np.array(X.mesh_array(q, 'a.sharp_edge')).astype(bool) if any(a == 'sharp_edge' for a, _, _ in X.mesh_attributes(q)) else np.zeros(len(e), bool); top = v[:, 2].max(); assert not hard[(v[e][:, :, 2] > top - .0028).all(1)].any() and check(q, closed=True, uv=False), d
     finally: M._DETAIL[:] = kept
-
+def test_tubes_have_even_rows():
+    "Rows close together leave strips on which no fillet holds."
+    P = [(0, 0, 0), (.05, 0, .02, '~'), (.09, 0, .08, '~'), (.15, 0, .12)]
+    for r in ([.02, .016, .011, .008], (.02, .009), .012):
+        for seg in (None, 40):
+            q = M.tube(P, r, segments=seg); n = len(M.faces(q)[-1]); v = M.verts(q); c = v[:len(v) // n * n].reshape(-1, n, 3).mean(1); d = np.linalg.norm(np.diff(c, axis=0), axis=1); assert check(q, closed=True, uv=False) and (np.maximum(d[1:], d[:-1]) / np.minimum(d[1:], d[:-1])).max() < 2.2, (r, seg, d)
+    for r in (.01, [.01, .014, .01]): assert check(M.tube([(0, 0, 0, '~'), (.08, 0, 0, '~'), (.08, .08, 0, '~'), (0, .08, 0, '~')], r, closed=True), closed=True, uv=False)
+    q = M.tube([(0, 0, 0), (.06, 0, 0), (.06, 0, .08)], [.01, .014, .01]); assert np.isclose(M.verts(q)[:, 0].max(), .06 + .012, atol=.003)  # a sharp bend stays one
+def test_seats_and_sinks():
+    import warnings
+    q = M.sphere(.1); p, n = M.on(q, .05, .02); assert abs(np.linalg.norm(p) - .1) < 5e-4 and n @ p / np.linalg.norm(p) > .999
+    b = M.box((.1, .1, .1)); assert np.allclose(M.on(b, 0, 0)[0], (0, 0, .05)) and np.allclose(M.on(b, .01, 0, below=0)[0][2], -.05); k = M.place(M.cylinder(.005, .01), *M.on(b, .02, 0)); assert np.isclose(M.bounds(k)[0][2], .045)
+    try: M.on(b, 1, 1); assert 0
+    except M.Error as e: assert 'no surface' in str(e)
+    a = M.plate(M.rounded_rect(.1, .06, .008), .003, .0005)
+    for s, deep in ((.0045, False), (.007, True)):
+        with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); q = M.drill(a, [(0, 0, .003)], .0025, sink=s, segments=20); assert check(q, closed=True, uv=False) and ('goes right through' in ' '.join(str(x.message) for x in w)) == deep
+    from xen3d import sdf
+    assert np.isclose(M.facts(sdf.extruded(M.circle(.02), .01).mesh(voxel=.001))['volume'], np.pi * .02 ** 2 * .01, rtol=.05)
+    assert check(M.tube([(0, 0, 0), (.1, 0, 0)], profile=[(-.01, 0, '~'), (.01, 0, '~'), (0, .02, '~')]), closed=True, uv=False)
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

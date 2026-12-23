@@ -63,8 +63,8 @@ once more for each step, so it must not depend on the clock or on chance. Then w
   NAME_review.png      final picture, all sides, close-ups of joints, reflections; with --ref the reference and the model's outline over it
   NAME_final.png       1200x900, path traced, framed to fit, 800x600 where no GPU can do it; --view left34 (or from the side of the reference), --size WxH, --spp N
 and printed: a verdict, size and triangles of each part, joints and their depth, parts that float, problems. The check looks at the
-.glb as it was written. Exit code 1 when something is wrong or the script failed; then the files of an earlier build, which would look
-like the result, are called NAME.glb.old and so on.
+.glb as it was written. Exit code 1 when something is wrong or the script failed; then the files stay those of the last build that
+worked, and a line says so.
 
   xen build make.py --max-tris 20000 --ref photo.jpg",
         "review" => "xen review FILE [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--max-tris N] [--open] [--out PNG] [--size N]
