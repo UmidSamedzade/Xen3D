@@ -293,7 +293,7 @@ impl State {
         let current = self.generation.clone();
         std::thread::spawn(move || {
             let run = || -> Res<()> {
-                let floor = vm::light_if_dark(&mut doc, vm::GREY)?;
+                let floor = vm::light_if_dark(&mut doc, None)?;
                 let mut scene = load::evaluate(&doc, Some(frame), true)?;
                 let studio = vm::Studio::new(&mut scene, floor, &[]);
                 scene.camera = Some(camera);

@@ -35,17 +35,25 @@ class Material:
 
 class Scene:
     """A document. Every method takes names or the objects it returned."""
+    split = False  # whether its meshes come from a format that doubles vertices at hard edges
     def __init__(self, _doc: X.Doc | None = None): self.doc = _doc if _doc is not None else X.Doc()
     @classmethod
     def current(cls) -> 'Scene': "The document behind `bpy`."; import bpy; from bpy import _state as S; return cls(S.doc)
     @classmethod
-    def open(cls, path: str) -> 'Scene': "A .xen or .blend file, without touching the open document."; d, notes = X.doc_open(os.fspath(path)); s = cls(d); s.notes = notes; d.update(); return s
+    def open(cls, path: str) -> 'Scene':
+        "A file of any kind that Xen3D reads (.xen .blend .glb .gltf .fbx .obj .ply .stl), without touching the open document."
+        if os.path.splitext(os.fspath(path))[1].lower() not in ('.xen', '.blend'): from . import io; s = cls(); io.load(os.fspath(path), s); return s
+        d, notes = X.doc_open(os.fspath(path)); s = cls(d); s.notes = notes; d.update(); return s
     def save(self, path: str) -> str:
         "Writes a .xen file; a .blend name gets its .xen beside it."
         a, e = os.path.splitext(os.fspath(path)); p = a + '.xen' if e.lower().startswith('.blend') or not e else os.fspath(path)
         if os.path.splitext(p)[1].lower() != '.xen': raise Error(f"'{path}': scenes are saved as .xen; use xen3d.io.export for other formats")
         X.doc_save(self.doc, p); return p
-    def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; return Scene(self.doc.snapshot())
+    def report(self, max_tris: int | None = None, *, closed: bool = True, touch: float = 1e-4) -> Any:
+        """Size, triangles and problems of every part and of the whole, which parts touch or enter each other and how deep, and which float free. Print it.
+        More triangles than `max_tris` and, unless `closed=False`, open meshes are problems; it is false when there are any."""
+        from .checks import report; return report(self, max_tris, closed=closed, touch=touch)
+    def copy(self) -> 'Scene': "An independent copy; meshes are shared until changed."; s = Scene(self.doc.snapshot()); s.split = self.split; return s
     def _w(self, h): from bpy._rna import wrap; return wrap(self.doc, h)
     @property
     def objects(self) -> dict[str, Any]: "All objects by name."; return {o.name: o for o in map(self._w, self.doc.list('Object'))}

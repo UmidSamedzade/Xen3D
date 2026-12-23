@@ -7,6 +7,9 @@ pub const IMPORTS: &str = ".xen .blend .fbx .glb .gltf .obj .ply .stl";
 
 pub fn extension(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default() }
 
+/// Whether files of this kind may store a vertex once for each normal: all but Xen3D's and Blender's own.
+pub fn doubles_vertices(p: &Path) -> bool { !matches!(extension(p).as_str(), "xen" | "blend") }
+
 /// Adds the file's contents to `doc` and returns the new objects. `.xen` and `.blend` replace the document.
 pub fn import_into(doc: &mut Document, path: &Path) -> Res<Vec<Id<Object>>> {
     if !path.is_file() {

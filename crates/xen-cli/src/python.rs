@@ -85,6 +85,12 @@ pub fn runner(args: &[String]) -> Res<i32> {
     Ok(status.code().unwrap_or(3))
 }
 
+/// `xen review`: python/xen3d/review.py does the work.
+pub fn review(args: &[String]) -> Res<i32> {
+    let status = command()?.args(["-c", "import sys; from xen3d import review; sys.exit(review.main(sys.argv[1:]))"]).args(args).status().map_err(|e| Fail::job(format!("could not start Python: {e}. {NEEDS}")))?;
+    Ok(status.code().unwrap_or(3))
+}
+
 /// `xen run [file.blend|file.xen] script.py [-- args]` and `--expr CODE`, turned into the runner's form.
 pub fn run_args(args: &[String]) -> Res<Vec<String>> {
     let split = args.iter().position(|a| a == "--").unwrap_or(args.len());

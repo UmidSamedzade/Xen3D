@@ -42,6 +42,11 @@ print(len(table), 'modules in start.bin,', round((at + len(t)) / 1e6, 1), 'MB')
 '''
 
 
+def more(top, linux):
+    "The pages that AGENTS.md sends to."
+    src = os.path.join(ROOT, 'docs', 'lite'); os.makedirs(os.path.join(top, 'guide'), exist_ok=True)
+    for f in sorted(os.listdir(src)):
+        t = open(os.path.join(src, f), encoding='utf-8').read(); t = t.replace('Xen3D-Lite/xen.exe', 'Xen3D-Lite/xen').replace('C:/path/to', '/path/to') if linux else t; open(os.path.join(top, 'guide', f), 'w', encoding='utf-8', newline='\n').write(t)
 def linux(a):
     """The Linux package can be made on Windows: marks of who may run a file are written into the archive. tools/package_linux.sh then adds Python."""
     import io, tarfile
@@ -53,7 +58,7 @@ def linux(a):
     g = open(os.path.join(ROOT, 'docs', 'AGENTS_LITE.md'), encoding='utf-8').read().replace('`xen.exe`', '`xen`').replace('Xen3D-Lite/xen.exe', 'Xen3D-Lite/xen').replace('C:/path/to', '/path/to')
     if a.own_python: g = g.replace('Nothing needs installing: Python 3 with\nnumpy is in `runtime/`.', 'It needs Python 3.11 or newer\nwith numpy on the PATH (or named in `XEN_PYTHON`).').replace("`runtime/` has only numpy; set `XEN_PYTHON` to a Python 3.11+ with numpy", "set `XEN_PYTHON` to the Python 3.11+ that has them and numpy")
     g = g.replace('| first GPU picture is slow |', '| `sheet`: no Vulkan driver was found | a machine without a graphics card needs Mesa: `apt install mesa-vulkan-drivers` (Fedora: `dnf install mesa-vulkan-drivers`); final renders go with `--engine cpu` |\n| first GPU picture is slow |')
-    open(os.path.join(top, 'AGENTS.md'), 'w', encoding='utf-8', newline='\n').write(g)
+    open(os.path.join(top, 'AGENTS.md'), 'w', encoding='utf-8', newline='\n').write(g); more(top, True)
     home = os.path.expanduser('~'); user = os.path.basename(home).encode(); bad = []
     for p in (os.path.join(top, 'xen'), os.path.join(top, 'python', '_xen3d.so')):
         b = open(p, 'rb').read()
@@ -91,6 +96,7 @@ def main():
     open(os.path.join(run, f'python{v}._pth'), 'w', newline='\n').write('Lib\nDLLs\nLib/site-packages\n../python\n')
     for f in ('LICENSE', 'NOTICE', 'THIRD_PARTY.md'): shutil.copyfile(os.path.join(ROOT, f), os.path.join(top, f))
     guide = open(os.path.join(ROOT, 'docs', 'AGENTS_LITE.md' if lite else 'GUIDE.md'), encoding='utf-8').read(); open(os.path.join(top, 'AGENTS.md'), 'w', encoding='utf-8', newline='\n').write(guide)
+    if lite: more(top, False)
     py = os.path.join(run, 'python.exe'); start = os.path.join(top, 'python', 'xen_start.py'); r = subprocess.run([py, '-X', 'utf8', '-B', start, '-c', BUNDLE, os.path.join(top, 'python', 'start.bin'), top], cwd=a.out); r.check_returncode()
     # Nothing of the machine it was made on may go out.
     home = os.path.expanduser('~'); marks = {m.lower().encode() for m in (home, home.replace('\\', '/'), home.replace('\\', '\\\\'))}; bad = []; total = 0
