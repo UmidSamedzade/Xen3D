@@ -2,7 +2,7 @@
 //! published `crateFile` format (OpenUSD, Tomorrow Open Source Technology License 1.0); what is made of a stage follows what Blender 5.2.1 does.
 pub mod binary;
 mod binary_write;
-mod export;
+pub(crate) mod export;
 mod import;
 mod shape;
 pub mod stage;

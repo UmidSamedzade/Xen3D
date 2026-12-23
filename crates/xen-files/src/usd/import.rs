@@ -2,6 +2,7 @@
 //! convert. What Blender reads from the file at every frame (moving transforms, deforming meshes) becomes keyframes and shape keys here.
 use super::{shape, stage::{Stage, bytes, find, open}, *};
 use std::{collections::{HashMap, HashSet}, path::Path, sync::Arc};
+use crate::bake::{self, curve};
 use xen_core::{glam::*, *};
 
 /// Options by Blender's names.
@@ -43,7 +44,6 @@ fn local(p: &Prim, t: f64) -> (Mat4, bool) {
     (m.as_mat4(), alone)
 }
 fn move_times(p: &Prim) -> Vec<f64> { let Some(Val::Tokens(l)) = p.get("xformOpOrder").and_then(|x| x.value.clone()) else { return vec![] }; let mut t: Vec<f64> = l.iter().filter_map(|n| p.get(n.trim_start_matches("!invert!"))).flat_map(steps).collect(); t.sort_by(f64::total_cmp); t.dedup(); if t.len() > 1 { t } else { vec![] } }
-fn curve(path: &str, i: u32, slot: &str, group: &str, k: impl Iterator<Item = (f64, f32)>) -> FCurve { let mut c = FCurve { data_path: path.into(), array_index: i, slot: slot.into(), group: group.into(), keys: k.map(|(t, v)| Keyframe { frame: t as f32, value: v, interpolation: "LINEAR".into(), handle_left: [t as f32 - 1.0 / 3.0, v], handle_right: [t as f32 + 1.0 / 3.0, v], ..Default::default() }).collect(), ..Default::default() }; xen_anim::recalc_handles(&mut c); c }
 fn is_data(p: &Prim) -> bool { matches!(p.ty.as_str(), "Mesh" | "Camera" | "BasisCurves" | "NurbsCurves" | "HermiteCurves" | "Points" | "PointInstancer" | "Volume" | "NurbsPatch" | "TetMesh") || shape::known(&p.ty) || p.ty.ends_with("Light") && p.ty != "DomeLight" }
 
 impl Im<'_> {
@@ -51,7 +51,7 @@ impl Im<'_> {
     fn object(&mut self, name: &str, data: ObjectData, a: &Above) -> Id<Object> {
         let name = unique_name(name, |s| self.names.contains(s)); self.names.insert(name.clone()); let mut o = Object::new(&name, data); o.parent = a.parent; let id = self.doc.objects.insert(o); if let Some(c) = self.doc.collections.get_mut(a.collection) { c.objects.push(id); } self.made.push(id); id
     }
-    fn action(&mut self, name: &str, slot: &str, curves: Vec<FCurve>) -> Id<Action> { let _ = slot; let name = unique_name(name, |s| self.doc.actions.iter().any(|a| a.1.name == s)); self.doc.actions.insert(Action { name, curves, ..Default::default() }) }
+    fn action(&mut self, name: &str, _: &str, curves: Vec<FCurve>) -> Id<Action> { bake::action(self.doc, name, curves) }
     /// The user's own properties, without the namespace; Blender's notes about names stay behind.
     fn custom(&self, p: &Prim, to: &mut CustomProps) {
         if self.opt.property_import_mode == "NONE" { return; }
@@ -88,13 +88,11 @@ impl Im<'_> {
     fn place(&mut self, id: Id<Object>, chain: &[&Prim], top: bool) -> Result<()> {
         let base = if top { self.base } else { Mat4::IDENTITY }; let at = |t: f64| chain.iter().fold((base, false), |(m, r), p| { let (l, alone) = local(p, t); (if alone { l } else { m * l }, r || alone) }); let (m, alone) = at(self.t); let mut times: Vec<f64> = chain.iter().flat_map(|p| move_times(p)).collect(); times.sort_by(f64::total_cmp); times.dedup();
         let Some(o) = self.doc.objects.get_mut(id) else { return Ok(()) }; o.trs.set_matrix(&m); if alone { o.parent = None; } if times.is_empty() { return Ok(()); }
-        let mut last = o.trs; let k: Vec<(f64, Trs)> = times.iter().map(|t| { let mut x = last; x.set_matrix(&at(*t).0); near(&mut x.euler, last.euler); last = x; (*t, x) }).collect(); let slot = format!("OB{}", o.name); let name = format!("{}Action", o.name);
-        let mut c = vec![]; for i in 0..3 { c.push(curve("location", i, &slot, "", k.iter().map(|k| (k.0, k.1.location[i as usize])))); } for i in 0..3 { c.push(curve("rotation_euler", i, &slot, "", k.iter().map(|k| (k.0, k.1.euler[i as usize])))); } for i in 0..3 { c.push(curve("scale", i, &slot, "", k.iter().map(|k| (k.0, k.1.scale[i as usize])))); }
-        let act = self.action(&name, &slot, c); if let Some(o) = self.doc.objects.get_mut(id) { o.anim.action = Some(act); o.anim.action_slot = slot; } Ok(())
+        let l: Vec<(f64, Mat4)> = times.iter().map(|t| (*t, at(*t).0)).collect(); bake::transform(self.doc, id, &l); Ok(())
     }
     fn data(&mut self, p: &Prim, path: &str, a: &Above) -> Result<Option<Id<Object>>> {
         let o = self.opt; let t = self.t; Ok(match p.ty.as_str() {
-            "Mesh" if o.import_meshes => { let (m, moving) = self.mesh(p, a)?; let mid = self.doc.add_mesh(m); if let Some(k) = moving { self.moving(mid, k, &p.name); } let id = self.object(&p.name, ObjectData::Mesh(mid), a); if o.import_subdivision && p.str("subdivisionScheme").unwrap_or("catmullClark") != "none" { let mut m = Modifier::new("Subdivision", "SUBSURF")?; if p.str("subdivisionScheme") == Some("bilinear") { m.props.set_raw("subdivision_type", "SIMPLE"); } if let Some(o) = self.doc.objects.get_mut(id) { o.modifiers.push(m); } } if let Some(s) = a.skeleton.clone().filter(|_| p.props.contains_key("primvars:skel:jointIndices") || p.props.contains_key("skel:blendShapes")) { self.skins.push((id, path.to_string(), s)); } Some(id) }
+            "Mesh" if o.import_meshes => { let (m, moving) = self.mesh(p, a)?; let mid = self.doc.add_mesh(m); if let Some(k) = moving { bake::points(self.doc, mid, &k, &p.name); } let id = self.object(&p.name, ObjectData::Mesh(mid), a); if o.import_subdivision && p.str("subdivisionScheme").unwrap_or("catmullClark") != "none" { let mut m = Modifier::new("Subdivision", "SUBSURF")?; if p.str("subdivisionScheme") == Some("bilinear") { m.props.set_raw("subdivision_type", "SIMPLE"); } if let Some(o) = self.doc.objects.get_mut(id) { o.modifiers.push(m); } } if let Some(s) = a.skeleton.clone().filter(|_| p.props.contains_key("primvars:skel:jointIndices") || p.props.contains_key("skel:blendShapes")) { self.skins.push((id, path.to_string(), s)); } Some(id) }
             k if shape::known(k) && o.import_shapes => { let mut m = shape::make(p, t)?; m.name = p.name.clone(); if let Some(c) = primvar(p, "displayColor").and_then(|c| c.at(t)) && o.read_mesh_colors && let Some(c) = c.floats().filter(|c| c.len() == 3) { let n = m.corners_len(); m.set_attr("displayColor", Domain::Corner, AttrData::Color(vec![[c[0], c[1], c[2], 1.0]; n]))?; m.active_color = Some("displayColor".into()); } if let Some(x) = &a.material && o.import_materials { let x = self.material(x)?; m.materials.extend(x.map(Some)); } let mid = self.doc.add_mesh(m); Some(self.object(&p.name, ObjectData::Mesh(mid), a)) }
             "Camera" if o.import_cameras => Some(self.camera(p, a)), k if k.ends_with("Light") && o.import_lights => Some(self.light(p, a)?),
             "BasisCurves" | "NurbsCurves" if o.import_curves => Some(self.curves(p, a)?), "Points" if o.import_points => Some(self.points(p, a)?), "PointInstancer" if o.import_points => Some(self.instancer(p, path, a)?), "Volume" if o.import_volumes => Some(self.volume(p, path, a)?), "Skeleton" if o.import_skeletons => self.skeleton(p, path, a)?,
@@ -142,11 +140,6 @@ impl Im<'_> {
             if nf > 0 { m.set_attr("material_index", Domain::Face, AttrData::Int(which))?; } m.materials = slots;
         }
         let mut moving = None; if let Some(x) = p.get("points").filter(|x| x.samples.len() > 1) { let l: Vec<(f64, Vec<Vec3>)> = x.samples.iter().map(|(t, v)| (*t, v3(v))).collect(); if l.iter().all(|x| x.1.len() == m.positions.len()) { moving = Some(l); } else { self.note(format!("mesh '{name}' has other points from frame to frame: only one is imported")); } } Ok((m, moving))
-    }
-    /// Positions over time, as absolute shape keys that one curve plays.
-    fn moving(&mut self, id: Id<Arc<Mesh>>, l: Vec<(f64, Vec<Vec3>)>, name: &str) {
-        let keys = l.iter().enumerate().map(|(i, (_, p))| ShapeKey { name: if i == 0 { "Basis".into() } else { format!("Key {i}") }, positions: p.clone(), ..Default::default() }).collect(); let slot = format!("KE{name}"); let act = self.action(&format!("{name} points"), &slot, vec![curve("eval_time", 0, &slot, "", l.iter().enumerate().map(|(i, k)| (k.0, i as f32 * 10.0)))]);
-        if let Some(m) = self.doc.mesh_mut(id) { m.shape_keys = Some(ShapeKeys { relative: false, eval_time: 0.0, keys, anim: AnimData { action: Some(act), action_slot: slot, ..Default::default() } }); }
     }
     fn curves_of(&mut self, p: &Prim, slot: &str, l: &[(&str, &str, u32, &dyn Fn(f64) -> f32)]) -> Option<Id<Action>> { let mut c = vec![]; for (n, path, i, f) in l { if let Some(x) = p.get(n).filter(|x| x.samples.len() > 1) { c.push(curve(path, *i, slot, "", x.samples.iter().filter_map(|(t, v)| Some((*t, f(v.num()?)))))); } } if c.is_empty() { None } else { Some(self.action(&format!("{}Action", p.name), slot, c)) } }
     fn camera(&mut self, p: &Prim, a: &Above) -> Id<Object> {
@@ -303,8 +296,6 @@ impl Net { fn node(&mut self, k: &str, at: [f32; 2]) -> Result<String> { let n =
 /// Crease from sharpness, the other way of 10 c^2.
 fn soft(s: f32) -> f32 { (s / 10.0).clamp(0.0, 1.0).sqrt() }
 fn chain(l: &[Mat4], up: &[Option<usize>]) -> Vec<Mat4> { let mut o: Vec<Option<Mat4>> = vec![None; l.len()]; for i in 0..l.len() { let mut todo = vec![i]; while let Some(k) = todo.last().copied() { if o[k].is_some() { todo.pop(); continue; } match up[k] { Some(u) if o[u].is_none() && todo.len() <= l.len() => todo.push(u), u => { o[k] = Some(u.and_then(|u| o[u]).unwrap_or(Mat4::IDENTITY) * l[k]); todo.pop(); } } } } o.into_iter().map(|m| m.unwrap_or(Mat4::IDENTITY)).collect() }
-/// Whole turns that bring angles closest to those before.
-fn near(e: &mut Vec3, was: Vec3) { let turn = std::f32::consts::TAU; for i in 0..3 { e[i] += ((was[i] - e[i]) / turn).round() * turn; } }
 
 /// Adds what a .usd, .usda, .usdc or .usdz file holds. Returns the new objects, and what could not be read.
 pub fn import(doc: &mut Document, path: impl AsRef<Path>, opt: &UsdImport) -> Result<(Vec<Id<Object>>, Vec<String>)> {

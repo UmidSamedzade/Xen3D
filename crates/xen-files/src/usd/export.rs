@@ -243,10 +243,10 @@ impl Ex<'_> {
     }
 }
 fn weights(d: &Document, m: Id<std::sync::Arc<Mesh>>, k: &ShapeKeys) -> Vec<f32> { let v = d.shape_values(m).map(|v| v.values).unwrap_or_default(); k.keys.iter().enumerate().skip(1).map(|(i, k)| if k.mute { 0.0 } else { v.get(i).copied().unwrap_or(k.value) }).collect() }
-fn data_name(d: &Document, id: Id<Object>) -> Option<String> { Some(match d.objects.get(id)?.data { ObjectData::Mesh(m) => d.mesh(m)?.name.clone(), ObjectData::Curve(c) => d.curves.get(c)?.name.clone(), ObjectData::Light(l) => d.lights.get(l)?.name.clone(), ObjectData::Camera(c) => d.cameras.get(c)?.name.clone(), ObjectData::Armature(a) => d.armatures.get(a)?.name.clone(), ObjectData::Block(b) => d.blocks.get(b)?.name.clone(), ObjectData::Empty => return None }) }
+pub(crate) fn data_name(d: &Document, id: Id<Object>) -> Option<String> { Some(match d.objects.get(id)?.data { ObjectData::Mesh(m) => d.mesh(m)?.name.clone(), ObjectData::Curve(c) => d.curves.get(c)?.name.clone(), ObjectData::Light(l) => d.lights.get(l)?.name.clone(), ObjectData::Camera(c) => d.cameras.get(c)?.name.clone(), ObjectData::Armature(a) => d.armatures.get(a)?.name.clone(), ObjectData::Block(b) => d.blocks.get(b)?.name.clone(), ObjectData::Empty => return None }) }
 /// Values without repeats, and which each one is.
 /// Each value once, in the order of first use. The corners are shared out by hash, so that every part finds its repeats alone.
-fn shared(v: &[Vec2]) -> (Vec<f32>, Vec<i32>) {
+pub(crate) fn shared(v: &[Vec2]) -> (Vec<f32>, Vec<i32>) {
     const PARTS: usize = 32; let hash: Vec<u32> = v.par_iter().map(|x| ((((x.x.to_bits() as u64) << 32 | x.y.to_bits() as u64) ^ (x.x.to_bits() as u64) << 13).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32).collect(); let same = |a: Vec2, b: Vec2| a.x.to_bits() == b.x.to_bits() && a.y.to_bits() == b.y.to_bits();
     let part = |k: usize| -> Vec<(u32, u32)> {
         let of: Vec<u32> = hash.iter().enumerate().filter(|h| (*h.1 >> 27) as usize == k).map(|h| h.0 as u32).collect(); let size = (of.len() * 2).next_power_of_two().max(16); let mut table = vec![0u32; size];
