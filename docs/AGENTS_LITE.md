@@ -46,13 +46,14 @@ s.add("Tray", m.transform(tray, move=(0, -.0385, .005)), materials=[steel])
 
 ## Functions
 They take meshes and return new ones; no selection, mode or active object. Every solid comes out closed, facing outward and shaded.
-Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle; in `outline`, `line`, `path` and `rounded_rect` for each round corner and each stretch between two points; in `plate` for the rounding of its edges) if you
+Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle; in `outline`, `line`, `path` and `rounded_rect` for each round corner and each stretch between two points; in `plate` for the quarter round of its edges: 2 or 3, not 32) if you
 must fix it; `plate` and `shell` take `grid=` (cells across the flat face), `sphere` and `bar` `rings=`, `torus` `sides=`. What you fix is not made coarser for the limit. **Points** may end in a corner
 radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve. A mesh has `.verts .faces .edges .bounds .size .tris`.
 ```
 m.outline(points, size=None)                                       closed 2D outline for plate, shell, extrude; size=(w, d) makes it measure exactly that
 m.rounded_rect(width, height, radius)   m.circle(radius)           ready outlines about the origin
-m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well
+m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well. top_radius "fit": the largest
+                                                                   that outline and thickness allow
 m.sheet(outline, thickness, holes=(), edge=0, bends=())            bent sheet metal from its flat pattern; hole: (x, y, r) or an outline; edge: rounds the rims;
                                                                    bend: (point, direction, angle, inner radius[, length of the line]); + folds up. The part at
                                                                    the pattern's origin stays; the point is the middle of the bend, which uses up

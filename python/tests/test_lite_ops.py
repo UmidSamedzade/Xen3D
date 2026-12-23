@@ -3,7 +3,7 @@ import os, sys, warnings
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import numpy as np
 import xen3d as x
-from xen3d import mesh as M
+from xen3d import Error, check, mesh as M
 X = M.X; T = M.transform
 warnings.simplefilter('ignore', ResourceWarning)
 
@@ -66,8 +66,8 @@ def test_seam_bevels_reach_their_width():
     cases += [(M.cylinder(.03, .1, s), [hole(q, 0, 0, .003, seg=g, rot=(90, 0, 7))]) for s in (16, 48, None) for q, g in ((.01, None), (.004, 24))] + [(M.cylinder(.03, .1), [hole(.006, 0, 0, z, rot=(90, 0, 25 * i)) for i, z in enumerate((-.03, 0, .03))])]
     for n, (c, tools) in enumerate(cases):
         for t in tools: c = M.cut(c, t)  # one after the other
-        w = (.0005, .001, .002)[n % 3] if n not in (7,) else .001; o = quiet(lambda: M.bevel(c, 'xen_cut_edge', w, 3)); e = M.edges_named(c, 'xen_cut_edge'); P = M.verts(c).astype('f8'); E = M.edges(c)[e]; a = np.radians(180 - M.edge_angles(c)[e]); l = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1) > 1e-4
-        d = np.array([q[0] for q in M.nearest(o, P[E].mean(1))]) / (w * np.tan(a / 2) * (1 / np.sin(a / 2) - 1)); assert sound(o) and d[l].min() > .75 and d[l].max() < 1.6, (n, w, d[l].min(), d[l].max()); assert vol(o) < vol(c)
+        w = {7: .001, 8: .0015}.get(n, (.0005, .001, .002)[n % 3]); o = quiet(lambda: M.bevel(c, 'xen_cut_edge', w, 3)); e = M.edges_named(c, 'xen_cut_edge'); P = M.verts(c).astype('f8'); E = M.edges(c)[e]; a = np.radians(180 - M.edge_angles(c)[e]); l = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1) > 1e-4
+        d = np.array([q[0] for q in M.nearest(o, P[E].mean(1))]) / (w * np.tan(a / 2) * (1 / np.sin(a / 2) - 1)); assert sound(o) and d[l].min() > .75 and d[l].max() < 1.6, (n, w, d[l].min(), d[l].max()); assert vol(o) < vol(c) and M._turned_back(o) <= M._turned_back(c), n
 
 
 def test_bevels_that_do_not_fit_say_what_does():
@@ -124,7 +124,33 @@ def test_walls_and_borders():
     p = M.plate(M.rounded_rect(.4, .3, .05), .02, .004); on = np.flatnonzero(M.normals(p)[:, 2] > .999)
     for t in (.01, .02, .03): q = quiet(lambda: M.inset(p, on, t, -.003)); assert sound(q) and vol(q) < vol(p)
     refuses(lambda: M.inset(b, top, .2), 'does not fit', 'fits'); refuses(lambda: M.inset(b, [], .01), 'no faces')
-
+def _as_file(m):
+    "Folds, faces of no height, open and shared edges of the triangles, as a file holds them."
+    t = M.triangulate(m); V = np.asarray(M.verts(t), 'f8'); F = np.asarray(M.faces(t)); P = V[F]; l = np.max([np.linalg.norm(P[:, i] - P[:, (i + 1) % 3], axis=1) for i in range(3)], 0); h = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / l
+    return M._turned_back(m), int((h < 1e-8).sum()), *M._rims(t)
+def test_rounded_cut_edges_are_whole():
+    "Holes, pockets and notches in bent parts, then their edges rounded: hardly any refused, and none that comes back broken, folded or with crumbs of the old edge."
+    r = np.random.default_rng(5); refused = done = 0
+    for i in range(48):
+        k = i % 4; w = r.uniform(.0004, .0008); a = r.uniform(.003, .006)
+        if k == 0: q = M.revolve([(0, 0), (.015, .002, '~'), (.03, .005), (.03, .01), (.015, .007, '~'), (0, .005)]); at = .016
+        elif k == 1: q = M.revolve([(0, 0), (.03, .008), (.03, .02), (0, .014)]); at = .016
+        elif k == 2: q = M.place(M.cylinder(r.uniform(.009, .014), .08, segments=int(r.integers(20, 56))), (0, 0, 0), z=(0, 1, 0)); at = .003
+        else: q = M.tube([(-.04, 0, 0), (0, 0, r.uniform(.004, .012), '~'), (.04, 0, 0)], [.013, .016, .011]); at = .005
+        T = [M.cylinder(a, .2, center=(at, r.uniform(-.004, .004), 0))] if i // 4 % 4 == 0 else [M.cylinder(a * .7, .2, center=(np.cos(t) * at, np.sin(t) * at, 0)) for t in np.arange(5) * 1.2566] if i // 4 % 4 == 1 else [M.cylinder(a, .2, center=(at, 0, M.bounds(q)[1][2] - .003 + .1))] if i // 4 % 4 == 2 else [M.transform(M.box((a, .2, .2), center=(0, 0, M.bounds(q)[1][2] - .004 + .1)), rotate=(0, 0, r.uniform(0, 90)))]
+        c = M.cut(q, *T); x = _as_file(c); assert x[1:] == (0, 0, 0), (i, x)
+        if not len(M.edges_named(c, 'xen_cut_edge')): continue
+        done += 1
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            try: b = M.bevel(c, 'xen_cut_edge', w)
+            except Error: refused += 1; continue
+            y = _as_file(b); assert y[0] <= x[0] and y[2:] == (0, 0) and check(b, closed=True, uv=False), (i, x, y); assert M.facts(b)['volume'] < M.facts(c)['volume'], i
+            z = _as_file(M.weld(b, 1e-4)); assert z[0] <= y[0] and z[2:] == (0, 0), (i, y, z)
+    assert done > 40 and refused <= 4, (refused, done)
+def test_corners_of_a_notch_are_mitred():
+    c = M.cut(M.place(M.cylinder(.02, .06, segments=96), (0, 0, 0), z=(0, 1, 0)), M.box((.01, .1, .02), center=(0, 0, .02))); c = M.cut(M.sphere(.02, segments=64), M.box((.008, .1, .02), center=(0, 0, .02)))
+    b = M.bevel(c, 'xen_cut_edge', .0008, 3); assert check(b, closed=True, uv=False); e = M.edges(b); a = M.edge_angles(b); v = M.verts(b)[e].mean(1); out = np.linalg.norm(v, axis=1) > .0193; assert np.nanmax(a[out]) < 50, np.nanmax(a[out])  # no sharp edge left on the ball
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

@@ -107,7 +107,7 @@ class Sizes(Report):
         w = max([len(n) for n, _ in show] + [4])
         for n, p in show: l.append(f"  {n:{w}}  {p['tris']:6d} tris  {f(p['size'])}  z {_num(p['min'][2])}..{_num(p['max'][2])}  {'see below' if p['problems'] else 'ok'}")
         if rest: bad = sum(bool(self['parts'][n]['problems']) for n in rest); l.append(f"  and {len(rest)} smaller parts, {sum(self['parts'][n]['tris'] for n in rest)} tris, {f'{bad} with problems' if bad else 'all ok'}")
-        if self['joints']: l.append('joints: ' + ', '.join(_met(j, self['touch']) if j['enclosed'] else f"{j['a']} - {j['b']} {_met(j, self['touch'])}" for j in self['joints'][:60]) + (f" and {len(self['joints']) - 60} more" if len(self['joints']) > 60 else ''))
+        if self['joints']: l.append('joints: ' + ', '.join(_met(j, self['touch']) if j['enclosed'] else f"{j['a']} - {j['b']} {_met(j, self['touch'])}" for j in self['joints'][:150]) + (f" and {len(self['joints']) - 150} more" if len(self['joints']) > 150 else ''))
         for k, m in (('problem', self['problems']), ('warning', self.warnings)):
             m = _same(m); l += [f'{k}: {p}' for p in m[:20]] + ([f'{k}: and {len(m) - 20} more, in .{k}s'] if len(m) > 20 else [])
         return '\n'.join(l)

@@ -155,6 +155,15 @@ def test_a_full_graphics_card_costs_no_model():
 def test_joints_inside_a_case_are_seen():
     s = scene.Scene(); s.add('Case', M.box((.12, .12, .12))); s.add('Core', M.cylinder(.012, .05, center=(0, 0, .02))); s.add('Disc', M.cylinder(.03, .006, center=(0, 0, .02)))
     t = '; '.join(review.review(s, None, size=80)['legend']); assert 'Core - Disc, without the parts before it' in t, t
+def test_the_limit_search_wants_a_sound_version():
+    "A script whose part breaks at some facet sizes gets another one that fits."
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write("""import xen3d as x
+from xen3d import mesh as m
+s = x.Scene(); b = m.sphere(.1); n = b.tris
+if m._SPEND and .5 < m._SPEND[1] < 2.6: b = m.delete_faces(b, [0])
+s.add('Ball', b); [s.add(f'Pin {i}', m.transform(m.cylinder(.01, .1), move=(.09 * (-1) ** i, .02 * i - .05, 0))) for i in range(4)]
+""")
+    r = build.build(p, max_tris=2400, final=False); assert r, r['problems']
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

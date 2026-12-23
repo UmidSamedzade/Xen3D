@@ -70,9 +70,17 @@ def _angular(s, before, size):
         m, b = s.mesh(o), before.mesh(n)
         if m.tris < b.tris and (d := off(m)) > size * 9e-4 and d > off(b) * 1.3: out.append((d / size, n))
     return [n for _, n in sorted(out, reverse=True)]
-def _fit(run, lim, s, said, n, each=0.0):
+def _faults(s, closed):
+    "How many problems a scene has as the .glb that it becomes."
+    import shutil, tempfile
+    from . import io
+    from .checks import check
+    d = tempfile.mkdtemp()
+    try: p = os.path.join(d, 'a.glb'); io.export(s, p); return len(check(Scene.open(p), closed=closed).problems)
+    finally: shutil.rmtree(d, ignore_errors=True)
+def _fit(run, lim, s, said, n, each=0.0, faults=None, first=0):
     "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, until the count is just below the limit."
-    good = None; lo, hi = (0.0, n), None; x = min(max(2 * math.log2(n / (.95 * lim)), .3), FLOOR); failed = None; start = time.perf_counter(); most = n; went = lambda: time.perf_counter() - start  # the count about halves in two steps
+    good = None; fits = []; lo, hi = (0.0, n), None; x = min(max(2 * math.log2(n / (.95 * lim)), .3), FLOOR); failed = None; start = time.perf_counter(); most = n; went = lambda: time.perf_counter() - start  # the count about halves in two steps
     for i in range(10):
         if went() > 60: break
         try: t, words = run(x); c = _count(t); m = (t, words, c)
@@ -80,17 +88,27 @@ def _fit(run, lim, s, said, n, each=0.0):
         if m is None: x += .17 if x + .17 <= FLOOR else -.29; continue  # another facet size, not the end
         if c <= lim:
             if good is None or c > good[2]: good = m
-            hi = (x, c)
+            fits.append((c, x, m)); hi = (x, c)
             if c >= .9 * lim: break
         elif c < n or good is None:
             lo = max(lo, (x, c))
             if c < n: s, said, n = m
         if hi is None:
             if x >= FLOOR: break
-            x = FLOOR if c > most - .3 * (most - lim) or went() > 8 or i and each > 1.5 else min(x + max(math.log2(c / lim) * 2, .5), FLOOR)  # what hardly gets fewer, or takes long: see at once whether the limit can be kept
+            x = FLOOR if c > most - .3 * (most - lim) or c > 1.25 * lim and (went() > 8 or i and each > 1.5) else min(x + max(math.log2(c / lim) * 2, .5), FLOOR)  # what hardly gets fewer, or takes long: see at once whether the limit can be kept
         else:
             if hi[0] - lo[0] < .06 or good and went() + each > (6 if good[2] > .75 * lim else 15): break
             f = math.log(lo[1] / (.96 * lim)) / max(math.log(lo[1] / max(hi[1], 1)), 1e-9); x = lo[0] + (hi[0] - lo[0]) * min(max(f, .15), .85)
+    if good and faults and (k := faults(good[0])):  # a script can fail at one facet size and not at the next: the soundest of the others that fit, or of a few more
+        for c, _, m in sorted(fits, key=lambda f: -f[0]):
+            if k and m is not good and c > .5 * lim and (q := faults(m[0])) < k: good, k = m, q
+        at = next(x for _, x, m in fits if m is good)
+        for d in (.12, .3, .6)[:3 if k > first else 1] if k else ():
+            if went() + each > 60: break
+            try: t, words = run(at + d if at + d <= FLOOR else at - d); c = _count(t)
+            except Error: continue
+            if c <= lim and (q := faults(t)) < k: good, k = (t, words, c), q
+            if not k: break
     why = [f'note: some coarser versions failed and were left out ({str(failed)[:90]})'] if failed else []
     return (*(good or (s, said, n)), why)
 def _fill(run, lim, s, said, n, each, sound):
@@ -102,7 +120,8 @@ def _fill(run, lim, s, said, n, each, sound):
         except Error: x *= .93; continue
         if c > lim: hi = (x, c)
         else:
-            if c > n: found.append((t, words, c))
+            if c > n * 1.03: found.append((t, words, c))
+            elif x < -3: break  # hardly any round shape here follows the limit
             if c >= .85 * lim or x <= LAST: break
             grown = math.log(max(c, 1) / lo[1]) / max(lo[0] - x, 1e-9); lo = (x, c)
         if hi and lo[0] - hi[0] < .08: break
@@ -201,10 +220,14 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
             t, words = _run(script, argv, best, k, timeout); c = _count(t); tol = best
             if c != n: s, said, n = t, words, c
         except Error: pass  # what worked at first counts, not a facet size nobody asked for
-    first, fine = n, s; step = lambda x: _run(script, argv, *_level(tol, x), timeout, (best / 2e-4, x))
-    if lim and n > lim: s, said, n, said_why = _fit(step, lim, s, said, n, went); notes += said_why
+    first, fine = n, s; had = []
+    def was():  # problems of the first version, which no other may exceed
+        if not had: had.append(_faults(fine, closed))
+        return had[0]
+    step = lambda x: _run(script, argv, *_level(tol, x), timeout, (best / 2e-4, x))
+    if lim and n > lim: s, said, n, said_why = _fit(step, lim, s, said, n, went, lambda q: _faults(q, closed), was()); notes += said_why
     elif lim and went < 3 and n < .85 * lim:  # room left: finer where facets show most
-        was = len(check(s).problems); t, words, c = _fill(step, lim, s, said, n, went, lambda q: len(check(q).problems) <= was)
+        t, words, c = _fill(step, lim, s, said, n, went, lambda q: _faults(q, closed) <= was())
         if c > n: notes.append(f'note: made finer where facets showed most, as the limit has room: {c} instead of {n} triangles'); s, said, n = t, words, c
         first = n
     if lim and n > lim:  # who has them, and what no build can change

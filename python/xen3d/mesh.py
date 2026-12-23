@@ -248,7 +248,7 @@ def _hollow(p, w, rim):
     if k[-1] != len(q) - 1: k[-1] = len(q) - 1
     q = q[k]
     def end(x, y, t):  # round from x to y about their middle, bulging along t
-        h = (y - x) / 2; r = max(float(rim or 0), w / 2 * (1 + 1e-9)); back = math.sqrt(r * r - w * w / 4); c = x + h + t * back; f = math.asin(min(w / 2 / r, 1)) if back > w * 1e-3 else math.pi / 2; n = max(_steps(r, 2 * math.pi - 2 * f, .06), math.ceil((2 * math.pi - 2 * f) / .8)); k = np.linspace(math.pi + (math.pi / 2 - f), -(math.pi / 2 - f), n + 1)[1:-1]; u = h / (w / 2)
+        h = (y - x) / 2; r = max(float(rim or 0), w / 2 * (1 + 1e-9)); back = math.sqrt(r * r - w * w / 4); c = x + h + t * back; f = math.asin(min(w / 2 / r, 1)) if back > w * 1e-3 else math.pi / 2; n = max(_steps(r, 2 * math.pi - 2 * f, .06), math.ceil((2 * math.pi - 2 * f) / .8)); n += n % 2; k = np.linspace(math.pi + (math.pi / 2 - f), -(math.pi / 2 - f), n + 1)[1:-1]; u = h / (w / 2)
         return c + np.outer(np.cos(k), u) * r + np.outer(np.sin(k), t) * r
     t = p[-1] - p[-2]; out = [p, end(p[-1], q[-1], t / np.linalg.norm(t)), q[::-1]]; n = np.cumsum([len(x) for x in out]); at = list(range(n[0] - 1, n[1] + 1))
     if not on[0]: t = p[0] - p[1]; out += [end(q[0], p[0], t / np.linalg.norm(t)), p[:1]]; at += [*range(n[2] - 1, n[2] + len(out[3])), 0]
@@ -455,8 +455,9 @@ def _boolean(name, a, others, op, self_intersect=False, tolerance=None):
         if gone: i = gone[0]; _warn(f'{name}: {word} {i} of {len(o)} misses' + (f', and {len(gone) - 1} more' if len(gone) > 1 else '') + f': it takes nothing from the mesh; {apart(a, o[i - 1])}')
     elif op == 'INTERSECT' and seen[0] and not seen[1:].any(): _warn(f'intersect: nothing was taken away: the first mesh lies wholly inside the other parts; boxes {box(a)} and ' + ', '.join(box(q) for q in o[:4]))
     if r['open_edges'] and not r['open_operands']: raise Error(f"the boolean left {r['open_edges']} open edges; move the operands slightly apart or set tolerance, or use boolean_report to take the result as it is")
+    small = min(float(np.ptp(verts(m), 0).max()) * 1e-4, _DETAIL[0] * .1); e = edges(m); v = verts(m); short = bool((np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) < small).any())  # sides of no length make faces of no area
     if r['uncertain']: _warn('the boolean could not tell inside from outside everywhere; look at the result (boolean_report tells more)')
-    m = _sound(m); n = _rims(m)[1]
+    m = _mend(_sound(m, 0.0, small if short else 0.0), 'xen_cut_edge'); n = _rims(m)[1]
     if n and n > sum(_rims(q)[1] for q in [a, *o]): _warn(f'{name}: {n} edges are shared by more than two faces: the parts meet along an edge only, or lie almost in one place; let them overlap clearly or move them apart')
     return m
 def boolean_report(a: Mesh, others: Mesh | Sequence[Mesh], op: str = 'DIFFERENCE', *, self_intersect: bool = False, tolerance: float | None = None) -> tuple[Mesh, dict]:
@@ -970,7 +971,7 @@ def _tidy(r, w):
     for q in (_sound(r, w * .002, w * .01), _sound(r)):
         if abs(facts(q)['area'] - size) < size * 1e-5: return q
     return r
-def _ball(m, e, loop, w, seg, before):
+def _ball(m, e, loop, w, seg, before, dense=False):
     """A closed loop of outward edges rounded as by a ball that rolls inside the material and touches both sides `w` from the edge: what lies outside it is cut
     away. None where that does not come out clean."""
     P = verts(m).astype('f8'); E = edges(m); g = edge_angles(m)
@@ -1018,7 +1019,7 @@ def _ball(m, e, loop, w, seg, before):
         a, b = d[i - 1], d[i]; turn = math.degrees(math.atan2(np.linalg.norm(np.cross(a, b)), a @ b))
         if turn > 50 and turn < 145: pts += [(p[i], a, b - a, turn)]; corner[len(pts) - 1] = keep[i]
         else: pts.append((p[i], (a + b) / max(np.linalg.norm(a + b), 1e-12), None, 0))
-        c = int(math.ceil(l[i] / most)); pts += [(p[i] + d[i] * l[i] * j / c, d[i], None, 0) for j in range(1, c)]
+        c = int(math.ceil(l[i] / most)); c = c * 2 if dense and l[i] > w * .3 else c; pts += [(p[i] + d[i] * l[i] * j / c, d[i], None, 0) for j in range(1, c)]
     def section(x, t, trees=trees):
         na, nb = look(trees[0], x)[3], look(trees[1], x)[3]
         th = math.pi - math.atan2(np.linalg.norm(np.cross(na, nb)), na @ nb); r = w * math.tan(min(max(th, .25), 2.95) / 2); c = x - (na + nb) * r / max(1 + na @ nb, .15)
@@ -1037,29 +1038,38 @@ def _ball(m, e, loop, w, seg, before):
         if a < .15: return None
         v = eb - ea * (ea @ eb); v /= np.linalg.norm(v); f = np.linspace(0, a, seg + 1); q = c + (np.outer(np.cos(f), ea) + np.outer(np.sin(f), v)) * np.linspace(ra, rb, seg + 1)[:, None]; a, b = q[0] - q[1], q[-1] - q[-2]; q[0] = q[0] + a * .35; q[-1] = q[-1] + b * .35
         u = x - c; return np.r_[q, [x + u / max(np.linalg.norm(u), 1e-30) * r * .5], [ea, eb]], c
-    S, where, inner = [], [], []
+    S, mitre, tried = [], [], False
     for j, (x, t, more, turn) in enumerate(pts):
         if more is not None:  # a sharp corner, as where the wall of a notch meets its floor: both arcs run on to the plane between them, like the corner of a frame
             u = t + more; h = w * .3; i = corner[j]; before_, after = section(x - t * h, t, [wall(0, i - 1), wall(1, i - 1)]), section(x + u * h, u, [wall(0, i), wall(1, i)])
             if before_ is not None and after is not None:
-                b = t + u; b = b / np.linalg.norm(b); on = lambda s, d: s - np.outer((s - x) @ b, d) / (d @ b); S.append(np.r_[(on(before_[0][:-2], t) + on(after[0][:-2], u)) / 2, before_[0][-2:] + after[0][-2:]]); inner.append((x, w * 1.7 * math.tan(math.radians(turn) / 2))); where.append(x); continue
+                b = t + u; b = b / np.linalg.norm(b); A, B = before_[0][-2:], after[0][-2:]; k = int(A[1] @ B[1] < A[0] @ B[0]); rim_ = np.cross(A[k], B[k])
+                if np.linalg.norm(rim_) > .3:  # that plane holds the line where the two walls meet
+                    z = np.cross(rim_, u - t); z = z / max(np.linalg.norm(z), 1e-30) * (1 if z @ b > 0 else -1)
+                    if z @ t > .3 and z @ u > .3: b = z
+                on = lambda s, d: s - np.outer((s - x) @ b, d) / (d @ b); S.append(np.r_[(on(before_[0][:-2], t) + on(after[0][:-2], u)) / 2, before_[0][-2:] + after[0][-2:]]); mitre.append(True); continue
         h = section(x, t)
         if h is None: return None
-        if more is None: S.append(h[0]); where.append(x); continue
+        if more is None: S.append(h[0]); mitre.append(False); continue
         if (h[1] - x) @ more > 0: return None  # the ball would have to go through the corner
         k = max(int(math.ceil(turn / 22)), 2)
         for j in range(k + 1):
             v = t + more * j / k; h = section(x, v / np.linalg.norm(v))
             if h is None: return None
-            S.append(h[0]); where.append(x)
-    if inner: S = [s for s, x in zip(S, where) if not any(0 < np.linalg.norm(x - c) < f for c, f in inner)]  # beside a sharp corner two sections would cross
-    for clear in (.4, .15, 0):  # how far the tool stands off both sides, so that no crumb of the edge stays between facets
-        try: ring = outward(loft([np.r_[s[:-3], [s[-4] + s[-1] * w * clear], [s[-3]], [s[0] + s[-2] * w * clear]] if clear else s[:-2] for s in S], cyclic=True, caps=False))
+            S.append(h[0]); mitre.append(False)
+    for clear, far_ in ((.4, .6), (.4, 0), (.15, .3), (.08, 0), (0, 0)):  # how far the tool stands off both sides, so that no crumb of the edge stays between facets, and runs on past where it touches
+        L, kept, i = [], list(mitre), 0
+        for q in S: a, b = (q[0] - q[1]) * far_, (q[-4] - q[-5]) * far_; L.append(np.r_[[q[0] + a], q[1:-4], [q[-4] + b], [q[-4] + b + q[-1] * w * clear], [q[-3]], [q[0] + a + q[-2] * w * clear]] if clear else q[:-2])
+        while i < len(L) and len(L) > 6:  # sections that cross their neighbour go, but not those at a sharp corner
+            a, b = L[i - 1], L[i]; d = b - a; way = d[:seg + 1].mean(0)
+            if (d @ way > 0).all() or kept[i] and kept[i - 1]: i += 1; continue
+            k = i - 1 if kept[i] else i; del L[k], kept[k]; i = max(i - 1, 0)
+        try: ring = outward(loft(L, cyclic=True, caps=False))
         except (Error, RuntimeError, ValueError): continue
         if X.self_crossings(ring) or _rims(ring) != (0, 0): continue
-        r = _rolled(m, e, ring, side[0], w, l.sum(), before, P, E, g)
+        r = _rolled(m, e, ring, side[0], w, l.sum(), before, P, E, g); tried = True
         if r is not None: return r
-    return None
+    return _ball(m, e, loop, w, seg, before, True) if tried and not dense else None  # creases between the sections: twice as many
 def _rolled(m, e, ring, side, w, length, before, P, E, g):
     "The mesh without what the ring of `_ball` takes, or None if that does not come out clean."
     if 'sharp_face' not in [a for a, _, _ in X.mesh_attributes(m)] or not np.asarray(X.mesh_array(m, 'a.sharp_face')).all(): X.mesh_shade(ring, True)
@@ -1086,8 +1096,12 @@ def _whole(old, new, what, cure):
     if b == (0, 0) and X.mesh_counts(new)[2]: return new
     _warn(f'{what}: left the mesh as it was: it is closed and would have ' + (f'{b[0]} open edges and {b[1]} edges with more than two faces' if X.mesh_counts(new)[2] else 'no faces left') + f'; {cure}'); return old
 def weld(mesh: Mesh, distance: float = 1e-5) -> Mesh:
-    "Vertices nearer than `distance` made one. A closed mesh that this would break stays as it is, with a warning."
-    return _whole(mesh, _op(mesh, 'remove_doubles', dist=float(distance)), 'weld', 'take a smaller distance; parts that stand wall to wall need union')
+    "Vertices nearer than `distance` made one. A closed mesh that this would break, fold or make cross itself stays as it is, with a warning."
+    o = _whole(mesh, _op(mesh, 'remove_doubles', dist=float(distance)), 'weld', 'take a smaller distance; parts that stand wall to wall need union')
+    if o is mesh or X.mesh_counts(o)[0] == X.mesh_counts(mesh)[0] or _rims(mesh) != (0, 0): return o
+    why = _worse(mesh, o)
+    if why: _warn(f'weld: left the mesh as it was: {distance:g} would leave {why}; needles in a flat face do no harm, so mostly no weld is needed after a cut'); return mesh
+    return o
 def outward(mesh: Mesh) -> Mesh: "All faces of closed pieces facing out."; return _op(mesh, 'recalc_face_normals')
 def triangulate(mesh: Mesh) -> Mesh: "Only triangles."; return _op(mesh, 'triangulate')
 def quads(mesh: Mesh, angle: float = 40.0) -> Mesh: "Triangles paired into quads where nearly flat."; return _op(mesh, 'join_triangles', angle_face_threshold=math.radians(angle), angle_shape_threshold=math.radians(angle))
@@ -1261,11 +1275,22 @@ def _needles(g):
     q = np.stack([g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]]); l = np.linalg.norm(np.roll(q, -1, 0) - q, axis=-1); return bool((l.min(0) < l.max(0) * .03).any())
 def _folds(g):
     a, b, c, d = g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]; x = lambda p, q, r: (q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0]); t = np.stack([x(a, b, c), x(b, c, d), x(c, d, a), x(d, a, b)]); return bool((_ends(t[[3, 0, 1, 2]], 0) <= 0).any())
-def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_radius: float | None = None, *, segments: int | None = None, grid: int | None = None) -> Mesh:
+def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bottom_radius: float | None = None, *, segments: int | None = None, grid: int | None = None) -> Mesh:
     """A plate with rounded edges: a seat, a table top, a rail, a phone. `outline` is a closed (n, 2) line of any shape, in either direction; round its
     corners first with `round_corners`, which takes a radius a corner. It lies on z = 0 and is `thickness` high. `top_radius` and `bottom_radius` (the same
-    unless given) round the two edges in `segments` steps. Both faces are even quads, about `grid` along the longer side, so that `deform` and `stand` can bend
+    unless given) round the two edges, each in `segments` steps for its quarter round; `top_radius='fit'` takes the largest that the outline and the thickness allow. Both faces are even quads, about `grid` along the longer side, so that `deform` and `stand` can bend
     the plate afterwards; by themselves both numbers follow the size of the plate and `detail`. Closed, facing out, shaded smooth over the round edge and flat on the faces."""
+    if isinstance(top_radius, str):
+        if top_radius != 'fit': raise Error(f"plate: top_radius is a number or 'fit', not {top_radius!r}")
+        make = lambda r: plate(outline, thickness, r, bottom_radius, segments=segments, grid=grid); r = most = thickness * .49 if bottom_radius is None else thickness * .98 - bottom_radius; low, out = 0.0, None
+        for _ in range(18):
+            try: out = make(r); low = r
+            except Error:
+                if r < most * .01: raise
+                most = r
+            if low >= most * .93: break
+            r = (low + most) / 2 if low else r * .7
+        return out if out is not None else make(0.0)
     p = np.asarray(outline, 'f8').reshape(-1, 2); bottom_radius = top_radius if bottom_radius is None else bottom_radius
     if not np.isfinite(p).all(): raise Error('plate: the outline has a point that is not finite')
     segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _far(max(top_radius, bottom_radius)) > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * max(_DETAIL[1], 1)))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size
@@ -1293,7 +1318,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
     # Inwards along the mitre of the two edges at each point.
     e = np.roll(loop, -1, 0) - loop; l = np.linalg.norm(e, axis=1); e /= l[:, None]; nn = np.c_[-e[:, 1], e[:, 0]]; m = nn + np.roll(nn, 1, 0); m /= np.maximum((m * nn).sum(1), .05)[:, None]; most = -(((np.roll(m, -1, 0) - m) * e).sum(1)) / l; tight_at = loop[int(np.argmax(most))]; most = 1 / most.max() if most.max() > 0 else np.inf
     if max(top_radius, bottom_radius) <= most * 1.05: top_radius, bottom_radius = min(top_radius, most * .97), min(bottom_radius, most * .97)  # as round as the corner: a ball there
-    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}{_close(p, tight_at, max(top_radius, bottom_radius))}. Round the corners more (round_corners) or take a smaller radius')
+    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}{_close(p, tight_at, max(top_radius, bottom_radius))}. Round the corners more (round_corners), take a smaller radius, or \'fit\' for the largest')
     turn = np.linspace(0, np.pi / 2, max(int(segments), 1) + 1); rise = lambda r: [(r * (1 - math.sin(t)), r * (1 - math.cos(t))) for t in turn] if r > 0 else [(0.0, 0.0)]
     rim = [(i, h) for i, h in rise(bottom_radius)] + [(i, thickness - h) for i, h in rise(top_radius)[::-1]]
     if bottom_radius + top_radius >= thickness * (1 - 1e-6) and top_radius > 0 and bottom_radius > 0: rim.pop(len(turn))
@@ -1318,7 +1343,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
         for i in shut[up]: a, b = first[i], last[i]; q[a] = q[(a + b) // 2] if (b - a) % 2 == 0 else (q[(a + b) // 2] + q[(a + b) // 2 + 1]) / 2; keep[a + 1:b + 1] = False; at[a:b + 1] = a
         return q[keep], (np.cumsum(keep) - 1)[at]
     edges_ = [border(0), border(1)]
-    if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place')
+    if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place; \'fit\' takes the largest radius that does')
     if strip and any(_over_turned(q[to], np.roll(q[to], -1, 0), np.roll(inner[group], -1, 0), inner[group], cell) for q, to in edges_): strip, full = False, True
     idx = np.arange((rows + 1) * (cols + 1)).reshape(rows + 1, cols + 1); around = np.r_[idx[0], idx[1:, -1], idx[-1, -2::-1], idx[-2:0:-1, 0]]; V, F, ends, at = [], [], [], 0
     if cols * rows > max(1600, 6 * box[0] * box[1] / cell ** 2): strip, full = False, True  # an outline of many points asks for no finer face

@@ -274,6 +274,17 @@ def test_misfits_name_what_fits():
 def test_tube_rows():
     for P in ([(-.2, .2, .4, '~'), (-.3, .25, .2, '~'), (-.25, .1, .05, '~'), (-.4, 0, .02)], [(0, 0, 0), (.1, 0, 0, .03), (.1, .1, 0)]):
         n = [len(M.verts(M.tube(P, .004, segments=8, rows=r))) // 8 for r in (12, 24, 60)]; assert all(abs(a - r - 1) <= 2 for a, r in zip(n, (12, 24, 60))), n; assert check(M.tube(P, .004, rows=40), closed=True, uv=False)
+def test_plate_that_fits():
+    for o, t in ((M.rounded_rect(.2, .06, .012), .02), (M.outline([(0, 0, .002), (.1, 0, .002), (.1, .05, .002), (0, .05, .002)]), .02), (M.outline([(0, 0, .003), (.1, 0, .003), (.1, .05, .003), (.09, .05, .003), (.09, .01, .004), (.01, .01, .004), (.01, .05, .003), (0, .05, .003)]), .012)):
+        q = M.plate(o, t, 'fit'); assert check(q, closed=True, uv=False) and .8 * t * .5 * M.facts(M.plate(o, t))['volume'] > 0; z = np.unique(M.verts(q)[:, 2].round(6)); assert len(z) > 4 and np.isclose(z[-1], t)
+    try: M.plate(o, t, 'most'); assert 0
+    except M.Error as e: assert 'fit' in str(e)
+    for r in (None, .0012, .002, .003): assert abs(M.bounds(M.shell(M.rounded_rect(.2, .06, .012), .13, .0012, radius=.004, rim=r))[1][2] - .13) < 1e-6
+def test_a_weld_never_harms():
+    import warnings
+    a = M.from_arrays([(0, 0, 0), (.1, 0, 0), (.1, .1, 0), (0, .1, 0), (0, 0, 1e-4), (.1, 0, 1e-4), (.1, .1, 1e-4), (0, .1, 1e-4)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); b = M.weld(a, 2e-4); assert len(M.verts(b)) == 8 and 'left the mesh as it was' in str(w[0].message)
+    assert len(M.verts(M.weld(M.join([M.box(.1)]), 1e-5))) == 8
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
