@@ -16,7 +16,7 @@ impl<'a> Loader<'a> {
             let kind = map::name_of("parts/Spline", "type", n.int("type") & 7); if kind.is_empty() { self.note(format!("{what}: a spline of type {} is not imported", n.int("type"))); continue; }
             let count = usize::try_from(n.int("pntsu")).map_err(|_| invalid(format!("{what} has a negative point count")))?;
             let points = if kind == "BEZIER" { n.array("bezt", count)?.iter().map(|b| { let c: [f32; 9] = b.floats("vec"); let h = |r| map::name_of("parts/BezierSplinePoint", "handle_left_type", r).to_string();
-                SplinePoint { co: Vec3::new(c[3], c[4], c[5]), handle_left: Vec3::new(c[0], c[1], c[2]), handle_right: Vec3::new(c[6], c[7], c[8]), handle_left_type: h(b.int("h1")), handle_right_type: h(b.int("h2")), w: 1.0, radius: b.f32("radius"), tilt: b.f32("alfa") } }).collect()
+                SplinePoint { co: Vec3::new(c[3], c[4], c[5]), handle_left: Vec3::new(c[0], c[1], c[2]), handle_right: Vec3::new(c[6], c[7], c[8]), handle_left_type: h(b.int("h1")), handle_right_type: h(b.int("h2")), w: 1.0, radius: b.f32("radius"), tilt: b.f32("alfa"), flags: 0 } }).collect()
             } else { n.array("bp", count)?.iter().map(|b| { let c: [f32; 4] = b.floats("vec"); point(Vec3::new(c[0], c[1], c[2]), c[3], b.f32("radius"), b.f32("alfa")) }).collect() };
             let f = |k| map::flag(&n, "Spline", k); if n.int("tilt_interp") != 0 || n.int("radius_interp") != 0 { self.note(format!("{what}: tilt and radius interpolation of a spline is imported as linear")); }
             splines.push(Spline { kind: kind.into(), points, cyclic: f("use_cyclic_u"), order: n.int("orderu").max(0) as u32, use_endpoint: f("use_endpoint_u"), use_bezier: f("use_bezier_u"), resolution: n.int("resolu").max(0) as u32, smooth: f("use_smooth"), material_index: n.int("mat_nr").max(0) as u32 });
@@ -57,4 +57,4 @@ impl<'a> Loader<'a> {
     }
 }
 pub(crate) fn count(v: &View, field: &str) -> Result<usize> { usize::try_from(v.int(field)).map_err(|_| invalid(format!("{}.{field} is negative", v.kind()))) }
-fn point(co: Vec3, w: f32, radius: f32, tilt: f32) -> SplinePoint { SplinePoint { co, handle_left: co, handle_right: co, handle_left_type: String::new(), handle_right_type: String::new(), w, radius, tilt } }
+fn point(co: Vec3, w: f32, radius: f32, tilt: f32) -> SplinePoint { SplinePoint { co, handle_left: co, handle_right: co, handle_left_type: String::new(), handle_right_type: String::new(), w, radius, tilt, flags: 0 } }

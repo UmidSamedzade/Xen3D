@@ -182,15 +182,15 @@ pub struct Armature { pub name: String, pub bones: Vec<Bone>, pub rest_position:
 impl Default for Armature { fn default() -> Self { Self { props: PropBag::new("types/Armature"), name: Default::default(), bones: Default::default(), rest_position: Default::default(), anim: Default::default(), custom: Default::default() } } }
 impl Armature {
     pub fn bone(&self, name: &str) -> Option<&Bone> { self.bones.iter().find(|b| b.name == name) }
-    /// Stable parents-first order. Bones in a parent cycle, or with a missing parent, become roots.
+    /// Every bone before its children, those right after it. Bones in a parent cycle, or with a missing parent, become roots.
     pub fn sort_bones(&mut self) {
-        let mut left = std::mem::take(&mut self.bones); let mut done = std::collections::HashSet::new();
-        while !left.is_empty() {
-            let names: std::collections::HashSet<String> = left.iter().map(|b| b.name.clone()).collect();
-            let (ready, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|b| b.parent.as_ref().is_none_or(|p| done.contains(p) || !names.contains(p)));
-            left = rest;
-            if ready.is_empty() { left[0].parent = None; continue; }
-            for mut b in ready { if b.parent.as_ref().is_some_and(|p| !done.contains(p)) { b.parent = None; } done.insert(b.name.clone()); self.bones.push(b); }
+        let old = std::mem::take(&mut self.bones); let at: std::collections::HashMap<String, usize> = old.iter().enumerate().map(|(i, b)| (b.name.clone(), i)).collect(); let mut below = vec![vec![]; old.len()]; let mut roots = vec![]; let mut seen = vec![false; old.len()];
+        for (i, b) in old.iter().enumerate() { match b.parent.as_ref().and_then(|p| at.get(p)) { Some(&p) if p != i => below[p].push(i), _ => roots.push(i) } }
+        // Each root with everything under it, as Blender lists them.
+        let mut bones: Vec<Option<Bone>> = old.into_iter().map(Some).collect(); let mut next = 0;
+        loop {
+            let root = if roots.is_empty() { while next < seen.len() && seen[next] { next += 1; } if next == seen.len() { break; } next } else { roots.remove(0) }; if let Some(b) = &mut bones[root] { b.parent = None; } let mut todo = vec![root];
+            while let Some(i) = todo.pop() { if std::mem::replace(&mut seen[i], true) { continue; } if let Some(b) = bones[i].take() { self.bones.push(b); } todo.extend(below[i].iter().rev()); }
         }
     }
 }
@@ -232,8 +232,10 @@ impl Default for AnimData { fn default() -> Self { Self { action: None, action_s
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SplinePoint { pub co: Vec3, pub handle_left: Vec3, pub handle_right: Vec3, pub handle_left_type: String, pub handle_right_type: String, pub w: f32, pub radius: f32, pub tilt: f32 }
-impl Default for SplinePoint { fn default() -> Self { Self { handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: 1.0, radius: 1.0, co: Default::default(), handle_left: Default::default(), handle_right: Default::default(), tilt: Default::default() } } }
+pub struct SplinePoint { pub co: Vec3, pub handle_left: Vec3, pub handle_right: Vec3, pub handle_left_type: String, pub handle_right_type: String, pub w: f32, pub radius: f32, pub tilt: f32, /// Chosen: 1 the left handle, 2 the point, 4 the right handle; 8 hidden.
+    #[serde(skip_serializing_if = "is_zero")] pub flags: u8 }
+fn is_zero(x: &u8) -> bool { *x == 0 }
+impl Default for SplinePoint { fn default() -> Self { Self { handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: 1.0, radius: 1.0, co: Default::default(), handle_left: Default::default(), handle_right: Default::default(), tilt: Default::default(), flags: 0 } } }
 /// `kind`: POLY BEZIER NURBS.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

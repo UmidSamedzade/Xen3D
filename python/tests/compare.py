@@ -2,7 +2,7 @@
 
 A case prints facts with `fact(name, value)`: numbers, strings, lists. Usage: python python/tests/compare.py [case ...] [--keep]
 Set BLENDER to the executable if it is not in the usual place."""
-import json, math, os, subprocess, sys
+import json, lzma, math, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 BLENDER = os.environ.get('BLENDER', 'C:/Program Files/Blender Foundation/Blender 5.2/blender.exe')
 PRELUDE = '''
@@ -38,6 +38,7 @@ def run(case, blender):
     else: cmd = [sys.executable, path]; env['PYTHONPATH'] = ROOT
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
     facts = dict(json.loads(l[3:]) for l in p.stdout.splitlines() if l.startswith('@F '))
+    if not blender and SHOW > 99: json.dump(facts, open(path[:-3] + '.json', 'w'))
     if p.returncode: facts['__exit__'] = p.returncode; print(f"--- {'blender' if blender else 'xen'} failed:\n" + (p.stderr[-3000:] or p.stdout[-3000:]))
     return facts
 
@@ -91,19 +92,22 @@ def meshes(a, b, tol):
     return None
 
 
+SHOW = int(os.environ.get('XEN_SHOW', 60))  # how many differences to print
 def compare(case, tol=2e-5):
     cache = os.path.join(HERE, 'expected', os.path.basename(case)[:-3] + '.json')
     src = source(case); import hashlib; key = hashlib.sha1((PRELUDE + src).encode()).hexdigest()
-    want = json.load(open(cache)) if os.path.exists(cache) else {}
+    want = json.load(open(cache)) if os.path.exists(cache) else json.loads(lzma.open(cache + '.xz').read()) if os.path.exists(cache + '.xz') else {}
     if want.get('key') != key:
         want = {'key': key, 'facts': run(case, True)}
         if '__exit__' in want['facts']: return 1, 1
-        os.makedirs(os.path.dirname(cache), exist_ok=True); json.dump(want, open(cache, 'w'), separators=(',', ':'))
+        os.makedirs(os.path.dirname(cache), exist_ok=True); t = json.dumps(want, separators=(',', ':')); [os.path.exists(cache + e) and os.remove(cache + e) for e in ('', '.xz')]
+        if len(t) > 150000: lzma.open(cache + '.xz', 'w', preset=9).write(t.encode())
+        else: open(cache, 'w').write(t)
     want, got = want['facts'], run(case, False); bad = 0
     for k in {**want, **got}:
         if k not in got or k not in want: d = 'missing in ' + ('Xen3D' if k not in got else 'Blender')
         else: d = meshes(want[k], got[k], 1e-4 if k.endswith('~#') else tol) if k.endswith('#') else differ(want[k], got[k], 1e-3 if k.endswith('~') else tol)
-        if d: bad += 1; print(f'  {k}: {d}' if bad < 60 else '', end='\n' if bad < 60 else '')
+        if d: bad += 1; print(f'  {k}: {d}' if bad < SHOW else '', end='\n' if bad < SHOW else '')
     print(f'{os.path.basename(case)}: {len(want) - bad}/{len(want)} facts agree')
     return bad, len(want)
 

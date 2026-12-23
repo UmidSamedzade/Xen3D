@@ -53,6 +53,10 @@ def _(type='VERT', use_extend=False, use_expand=False, action='TOGGLE', get=None
         v = _get(m, 'v.select').astype(bool); lv, le, n, lf = _loops(m)
         if now == 1: return _put(m, 1, v[_ev(m)].any(1)) or DONE
         return _put(m, 2, np.bincount(lf, v[lv] if was == 0 else _get(m, 'e.select')[le], len(n)) > 0) or DONE
+    if use_expand:  # going down, only what has nothing unchosen round it stays
+        lv, le, n, lf = _loops(m); f = _get(m, 'p.select').astype(bool); e = _get(m, 'e.select').astype(bool); ev = _ev(m); c = X.mesh_counts(m)
+        if now == 1: return _put(m, 1, (np.bincount(le, ~f[lf], c[1]) == 0) & (np.bincount(le, minlength=c[1]) > 0)) or DONE
+        bad, all_ = (np.bincount(lv, ~f[lf], c[0]), np.bincount(lv, minlength=c[0])) if was == 2 else (np.bincount(ev.ravel(), np.repeat(~e, 2), c[0]), np.bincount(ev.ravel(), minlength=c[0])); return _put(m, 0, (bad == 0) & (all_ > 0)) or DONE
     _step('flush')
 @op('mesh.select_more', 'EDIT_MESH')
 def _(use_face_step=True): _step('more', face_step=use_face_step)
@@ -127,13 +131,15 @@ def _():
 @op('mesh.loop_to_region', 'EDIT_MESH')
 def _(select_bigger=False): _step('loop_to_region', bigger=select_bigger)
 @op('mesh.select_edge_loop_multi', 'EDIT_MESH')
-def _(delimit_edge_loop=()): _no_delimit(delimit_edge_loop); _step('loops')
+def _(delimit_edge_loop={'NGONS', 'OUTER_CORNERS'}): _step('loops', delimit=sorted(delimit_edge_loop))
 @op('mesh.select_edge_ring_multi', 'EDIT_MESH')
-def _(delimit_edge_ring=()): _no_delimit(delimit_edge_ring); _step('rings')
+def _(delimit_edge_ring={'NGONS'}): _step('rings', delimit=sorted(delimit_edge_ring))
 @op('mesh.select_boundary_loop_multi', 'EDIT_MESH')
-def _(delimit_edge_loop=(), extend=True): _no_delimit(delimit_edge_loop); _step('border')
-def _no_delimit(d):
-    if d: raise RuntimeError(f'not supported by Xen3D: stopping loops at {", ".join(sorted(d))}')
+def _(delimit_edge_loop=(), extend=True):
+    m = _mesh(); on = _get(m, KINDS[1]).astype(bool); b = _edge_faces(m) == 1
+    if not (on & b).any(): raise RuntimeError('Error: No boundary edges selected')
+    if not extend: X.mesh_assign(m, KINDS[1], on & b)
+    _step('loops' if delimit_edge_loop else 'border', delimit=sorted(delimit_edge_loop))
 @op('mesh.select_axis', 'EDIT_MESH')
 def _(orientation='LOCAL', sign='POS', axis='X', threshold=0.0001):
     from .transform import basis
@@ -238,7 +244,7 @@ def _(unselected=False):
     if d == 0: v = v | on; e = e | v[ev].any(1); f = f | (np.bincount(lf, v[lv], len(n)) > 0)
     elif d == 1: e = e | on; f = f | (np.bincount(lf, e[le], len(n)) > 0)
     else: f = f | on
-    if d: e = e | ((np.bincount(le, ~f[lf], len(ev)) == 0) & (np.bincount(le, f[lf], len(ev)) > 0)); v = v | ((np.bincount(ev.ravel(), np.repeat(~e, 2), len(v)) == 0) & (np.bincount(ev.ravel(), minlength=len(v)) > 0))
+    if d == 2: e = e | ((np.bincount(le, ~f[lf], len(ev)) == 0) & (np.bincount(le, f[lf], len(ev)) > 0)); v = v | ((np.bincount(ev.ravel(), np.repeat(~e, 2), len(v)) == 0) & (np.bincount(ev.ravel(), minlength=len(v)) > 0))
     for k, a in (('v.hide', v), ('e.hide', e), ('p.hide', f)): X.mesh_assign(m, k, a)
     if unselected: _step('flush')
     else: _select(m, lambda k: False)

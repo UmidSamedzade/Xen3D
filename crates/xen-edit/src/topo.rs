@@ -1,7 +1,7 @@
 //! Tools that change how elements are joined: turning and connecting edges, taking elements out, undoing a subdivision.
 use crate::live::*;
 use xen_core::*;
-use xen_mesh::{edit::*, ops::Geom};
+use xen_mesh::ops::Geom;
 
 fn unit(v: DVec3) -> DVec3 { v.normalize_or_zero() }
 fn angle(a: DVec3, b: DVec3) -> f64 { 2.0 * (a - b).length().atan2((a + b).length()) }

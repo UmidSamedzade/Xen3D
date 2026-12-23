@@ -46,7 +46,9 @@ pub fn weld(m: &mut Mesh, target: &[u32]) -> Result<()> {
 pub fn collapse(m: &mut Mesh, edges: &[u32]) -> Result<()> {
     let sel = flags(m.edges_len(), edges, "edge")?; let mut t: Vec<u32> = (0..m.verts_len() as u32).collect();
     for (e, _) in m.edges.iter().zip(&sel).filter(|x| *x.1) { union(&mut t, e[0], e[1]); }
-    let mid = centres(m, &mut t); reweave(m, &t, &mid, &HashMap::new(), true); Ok(())
+    // Each edge brings both its ends to the mean.
+    let mut s: HashMap<u32, (DVec3, u32)> = HashMap::new(); for (e, _) in m.edges.iter().zip(&sel).filter(|x| *x.1) { let r = root(&mut t, e[0]); let s = s.entry(r).or_default(); for v in e { s.0 += m.positions[*v as usize].as_dvec3(); s.1 += 1; } } for i in 0..t.len() as u32 { t[i as usize] = root(&mut t, i); }
+    let mid = s.into_iter().map(|(r, (p, n))| (r, (p / n as f64).as_vec3())).collect(); reweave(m, &t, &mid, &HashMap::new(), true); Ok(())
 }
 pub fn root(p: &mut [u32], mut i: u32) -> u32 { while p[i as usize] != i { p[i as usize] = p[p[i as usize] as usize]; i = p[i as usize]; } i }
 pub fn union(p: &mut [u32], a: u32, b: u32) -> bool { let (a, b) = (root(p, a), root(p, b)); if a == b { return false; } p[a.max(b) as usize] = a.min(b); true }

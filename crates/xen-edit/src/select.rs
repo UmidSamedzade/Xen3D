@@ -36,6 +36,13 @@ impl Flags {
     }
 }
 
+/// Where loops and rings end: at marked edges beside them, where faces of more than four sides begin, at corners of the open border that turn
+/// inward (more than two faces) or outward (one).
+#[derive(Clone, Debug, Default)]
+pub struct Stop { pub seam: Option<Vec<bool>>, pub sharp: Option<Vec<bool>>, pub ngons: bool, pub inner: bool, pub outer: bool }
+impl Stop {
+    pub fn of(m: &Mesh, names: &[String]) -> Result<Self> { let mut o = Self::default(); for n in names { match n.as_str() { "SEAM" => o.seam = m.bools("uv_seam", Domain::Edge).map(|v| v.to_vec()), "SHARP" => o.sharp = m.bools("sharp_edge", Domain::Edge).map(|v| v.to_vec()), "NGONS" => o.ngons = true, "INNER_CORNERS" => o.inner = true, "OUTER_CORNERS" => o.outer = true, _ => return Err(XenError::unsupported(format!("loops delimited by {n}"))) } } Ok(o) }
+}
 /// The mesh with its neighbourhoods.
 pub struct Topo<'a> { pub m: &'a Mesh, pub ve: Csr, pub ec: Csr, pub cf: Vec<u32>, pub hide: Flags, pub mode: Mode }
 impl<'a> Topo<'a> {
@@ -93,7 +100,13 @@ impl<'a> Topo<'a> {
     }
 
     /// Where an edge loop goes on past `v`; None at its end.
-    fn loop_next(&self, e: u32, v: u32) -> Option<u32> {
+    fn loop_next(&self, e: u32, v: u32, stop: &Stop) -> Option<u32> {
+        let n = self.loop_step(e, v)?; if stop.seam.is_none() && stop.sharp.is_none() && !stop.ngons && !stop.inner && !stop.outer { return Some(n); }
+        for f in [&stop.seam, &stop.sharp].into_iter().flatten() { if self.ve.row(v).iter().any(|&x| x != e && x != n && f[x as usize]) { return None; } }
+        let (a, b) = (self.ef(e), self.ef(n)); if a.len() == 1 { let around = self.vf(v).len(); let big = |f: &[u32]| f.first().is_some_and(|&f| self.m.face(f as usize).len() > 4); if stop.ngons && big(&a) != big(&b) || stop.inner && around > 2 || stop.outer && around == 1 && !big(&a) { return None; } }
+        Some(n)
+    }
+    fn loop_step(&self, e: u32, v: u32) -> Option<u32> {
         let row = self.ve.row(v); let faces = self.ef(e).len();
         let l: SmallVec<[u32; 8]> = row.iter().copied().filter(|&x| x != e && !self.hide.e[x as usize]).collect();
         match faces { 0 => { let w: SmallVec<[u32; 4]> = l.iter().copied().filter(|&x| self.ec.row(x).is_empty()).collect(); (w.len() == 1 && l.len() == 1).then(|| w[0]) }
@@ -101,20 +114,20 @@ impl<'a> Topo<'a> {
             2 => { if l.len() != 3 || l.iter().any(|&x| self.ef(x).len() != 2) { return None; } let w: SmallVec<[u32; 4]> = l.iter().copied().filter(|&x| !self.shared(e, x)).collect(); (w.len() == 1).then(|| w[0]) } _ => None }
     }
     /// The edges of the loop through `e`, in order; whether it closes.
-    pub fn edge_loop(&self, e: u32) -> (Vec<u32>, bool) {
+    pub fn edge_loop(&self, e: u32, stop: &Stop) -> (Vec<u32>, bool) {
         let [a, b] = self.m.edges[e as usize]; let mut out = std::collections::VecDeque::from([e]); let mut seen: std::collections::HashSet<u32> = [e].into();
-        for (start, back) in [(b, false), (a, true)] { let (mut e, mut v) = (e, start); while let Some(n) = self.loop_next(e, v) { if !seen.insert(n) { if n == out[0] || n == out[out.len() - 1] { return (out.into(), true); } break; } if back { out.push_front(n); } else { out.push_back(n); } v = self.other(n, v); e = n; } }
+        for (start, back) in [(b, false), (a, true)] { let (mut e, mut v) = (e, start); while let Some(n) = self.loop_next(e, v, stop) { if !seen.insert(n) { if n == out[0] || n == out[out.len() - 1] { return (out.into(), true); } break; } if back { out.push_front(n); } else { out.push_back(n); } v = self.other(n, v); e = n; } }
         (out.into(), false)
     }
     /// The edges of the ring through `e`: opposite sides of faces with an even number of them.
-    pub fn edge_ring(&self, e: u32, seen: &mut [bool]) -> Vec<u32> {
+    pub fn edge_ring(&self, e: u32, stop: &Stop, seen: &mut [bool]) -> Vec<u32> {
         let mut out = std::collections::VecDeque::from([e]); seen[e as usize] = true;
-        for (i, &c) in self.ec.row(e).iter().take(2).enumerate() { let mut c = c; loop { let f = self.cf[c as usize]; if self.hide.f[f as usize] { break; } let r = self.m.face(f as usize); let n = r.len(); if n % 2 != 0 { break; } let o = r.start + (c as usize - r.start + n / 2) % n; let x = self.m.corner_edge[o]; if seen[x as usize] { break; } seen[x as usize] = true; if i == 0 { out.push_back(x); } else { out.push_front(x); }
+        for (i, &c) in self.ec.row(e).iter().take(2).enumerate() { let mut c = c; loop { let f = self.cf[c as usize]; if self.hide.f[f as usize] { break; } let r = self.m.face(f as usize); let n = r.len(); if n % 2 != 0 || stop.ngons && n > 4 { break; } let o = r.start + (c as usize - r.start + n / 2) % n; let x = self.m.corner_edge[o]; if seen[x as usize] || stop.seam.as_ref().is_some_and(|s| s[x as usize]) || stop.sharp.as_ref().is_some_and(|s| s[x as usize]) { break; } seen[x as usize] = true; if i == 0 { out.push_back(x); } else { out.push_front(x); }
             let l = self.ec.row(x); if l.len() != 2 { break; } c = if l[0] as usize == o { l[1] } else { l[0] }; } }
         out.into()
     }
-    pub fn loops(&self, s: &Flags) -> Flags { let mut e = s.e.clone(); let mut done = vec![false; e.len()]; for i in 0..e.len() { if s.e[i] && !done[i] { for x in self.edge_loop(i as u32).0 { e[x as usize] = true; done[x as usize] = true; } } } self.with_edges(e) }
-    pub fn rings(&self, s: &Flags) -> Flags { let mut done = vec![false; s.e.len()]; let mut e = s.e.clone(); for i in 0..s.e.len() { if s.e[i] && !done[i] { for x in self.edge_ring(i as u32, &mut done) { e[x as usize] = true; } } } self.with_edges(e) }
+    pub fn loops(&self, s: &Flags, stop: &Stop) -> Flags { let mut e = s.e.clone(); let mut done = vec![false; e.len()]; for i in 0..e.len() { if s.e[i] && !done[i] { for x in self.edge_loop(i as u32, stop).0 { e[x as usize] = true; done[x as usize] = true; } } } self.with_edges(e) }
+    pub fn rings(&self, s: &Flags, stop: &Stop) -> Flags { let mut done = vec![false; s.e.len()]; let mut e = s.e.clone(); for i in 0..s.e.len() { if s.e[i] && !done[i] { for x in self.edge_ring(i as u32, stop, &mut done) { e[x as usize] = true; } } } self.with_edges(e) }
     fn with_edges(&self, e: Vec<bool>) -> Flags { let f = Flags::from_edges(self.m, e); f.flush(self.m, Mode { vert: false, edge: true, face: false }, &self.hide) }
 
     /// Edges between a chosen and an unchosen face (or the open border); None when no face is chosen.
@@ -152,18 +165,18 @@ impl<'a> Topo<'a> {
         while let Some(x) = st.pop() { for k in m.face(x as usize) { for g in self.ef(m.corner_edge[k]) { if !f[g as usize] && n[x as usize].dot(n[g as usize]) > c { f[g as usize] = true; st.push(g); } } } } Flags::from_faces(m, f)
     }
     /// All elements that lie on some shortest way (in steps) between two.
-    pub fn path_region(&self, kind: Kind, from: u32, to: u32) -> Vec<u32> {
+    pub fn path_region(&self, kind: Kind, from: u32, to: u32, face_step: bool) -> Vec<u32> {
         let m = self.m; let n = match kind { Kind::Vert => m.verts_len(), Kind::Edge => m.edges_len(), Kind::Face => m.faces_len() };
         let depth = |start: u32| { let mut d = vec![u32::MAX; n]; let mut q = std::collections::VecDeque::from([start]); d[start as usize] = 0; while let Some(x) = q.pop_front() { let k = d[x as usize] + 1; let mut go = |y: u32| { if d[y as usize] == u32::MAX { d[y as usize] = k; q.push_back(y); } };
-            match kind { Kind::Vert => { for &e in self.ve.row(x) { if !self.hide.e[e as usize] { go(self.other(e, x)); } } for f in self.vf(x) { for &y in m.face_verts(f as usize) { go(y); } } } Kind::Edge => for v in m.edges[x as usize] { for &e in self.ve.row(v) { go(e); } }, Kind::Face => for c in m.face(x as usize) { for f in self.vf(m.corner_vert[c]) { go(f); } } } } d };
+            match kind { Kind::Vert => { for &e in self.ve.row(x) { if !self.hide.e[e as usize] { go(self.other(e, x)); } } if face_step { for f in self.vf(x) { for &y in m.face_verts(f as usize) { go(y); } } } } Kind::Edge => for v in m.edges[x as usize] { for &e in self.ve.row(v) { go(e); } }, Kind::Face => for c in m.face(x as usize) { if face_step { for f in self.vf(m.corner_vert[c]) { go(f); } } else { for f in self.ef(m.corner_edge[c]) { go(f); } } } } } d };
         let (a, b) = (depth(from), depth(to)); let l = a[to as usize]; if l == u32::MAX { return vec![]; } (0..n as u32).filter(|&i| a[i as usize].saturating_add(b[i as usize]) == l).collect()
     }
 
     pub fn non_manifold(&self, s: &Flags, wire: bool, boundary: bool, multi: bool, contiguous: bool, verts: bool) -> Flags {
         let m = self.m; let mut o = s.clone();
         for e in 0..o.e.len() { if self.hide.e[e] { continue; } let l = self.ec.row(e as u32); if match l.len() { 0 => wire, 1 => boundary, 2 => contiguous && m.corner_vert[l[0] as usize] == m.corner_vert[l[1] as usize], _ => multi } { o.e[e] = true; for v in m.edges[e] { o.v[v as usize] = true; } } }
-        if verts && self.mode.vert { for v in 0..o.v.len() as u32 { if !self.hide.v[v as usize] && !self.manifold_vert(v) { o.v[v as usize] = true; } } }
-        if self.mode.vert { o.flush(m, self.mode, &self.hide) } else { self.with_edges(o.e) }
+        if verts && !self.mode.face { for v in 0..o.v.len() as u32 { if !self.hide.v[v as usize] && !self.manifold_vert(v) { o.v[v as usize] = true; } } }
+        if self.mode.vert { o.flush(m, self.mode, &self.hide) } else { let mut n = self.with_edges(o.e); for (a, b) in n.v.iter_mut().zip(&o.v) { *a |= b; } n }
     }
     /// All faces round the vertex form one fan (closed or open) and no edge is loose. An open fan is not counted as a fault: its edges are.
     fn manifold_vert(&self, v: u32) -> bool {

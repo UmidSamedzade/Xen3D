@@ -5,3 +5,8 @@ pub mod live;
 pub mod reach;
 pub mod select;
 pub mod topo;
+pub mod shape;
+pub mod region;
+pub mod misc;
+pub mod fill;
+pub mod ring;

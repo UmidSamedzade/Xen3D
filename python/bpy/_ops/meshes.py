@@ -16,7 +16,7 @@ def _pick_only(m, v=(), e=(), f=()):
         if len(i): a[np.asarray(i, 'i8')] = True
     lv, le, c, lf = _loops(m); on = s[2][lf]; s[0][lv[on]] = True; s[1][le[on]] = True; s[0][_ev(m)[s[1]].ravel()] = True
     for k, a in zip(SELS, s): X.mesh_assign(m, k, a)
-    _step('flush', m)
+    if _low() < 2: _step('flush', m)  # in face mode vertices and edges stay chosen without a face, as in Blender
 def _unpick(m): [X.mesh_assign(m, k, np.zeros(c, bool)) for k, c in zip(SELS, X.mesh_counts(m))]
 
 
@@ -74,18 +74,18 @@ def _(offset_type='OFFSET', offset=0.0, profile_type='SUPERELLIPSE', offset_pct=
 def _(type='VERT'):
     m = _mesh(); c, k = {'VERT': ('VERTS', 0), 'EDGE': ('EDGES', 1), 'FACE': ('FACES', 2), 'EDGE_FACE': ('EDGES_FACES', 1), 'ONLY_FACE': ('FACES_ONLY', 2)}[type]; on = _picked(m, SELS[k])
     if not len(on): return NO
-    _do('delete', m, context=c, **{('verts', 'edges', 'faces')[k]: on}); _step('flush')
+    _do('delete', m, context=c, **{('verts', 'edges', 'faces')[k]: on}); _unpick(m)
 @op('mesh.delete_loose', 'EDIT_MESH')
 def _(use_verts=True, use_edges=True, use_faces=False):
     m = _mesh()
     if use_faces: lv, le, n, lf = _loops(m); e = _edge_faces(m); f = np.flatnonzero(_get(m, SELS[2]).astype(bool) & (np.bincount(lf, e[le] > 1, len(n)) == 0)); len(f) and _do('delete', m, faces=f, context='FACES')
     if use_edges: e = np.flatnonzero(_get(m, SELS[1]).astype(bool) & (_edge_faces(m) == 0)); len(e) and _do('delete', m, edges=e, context='EDGES')
     if use_verts: v = np.flatnonzero(_get(m, SELS[0]).astype(bool) & (np.bincount(_ev(m).ravel(), minlength=X.mesh_counts(m)[0]) == 0)); len(v) and _do('delete', m, verts=v, context='VERTS')
-    _step('flush')
+    _unpick(m)
 @op('mesh.dissolve_verts', 'EDIT_MESH')
 def _(use_face_split=False, use_boundary_tear=False): m = _mesh(); v = _picked(m, SELS[0]); return _do('dissolve_verts', m, verts=v, use_face_split=use_face_split, use_boundary_tear=use_boundary_tear) and None if len(v) else NO
 @op('mesh.dissolve_edges', 'EDIT_MESH')
-def _(use_verts=True, angle_threshold=math.pi, use_face_split=False, use_preserve_quads=True): m = _mesh(); e = _picked(m, SELS[1]); return (_do('dissolve_edges', m, edges=e, use_verts=use_verts, use_face_split=use_face_split, angle_threshold=angle_threshold, use_preserve_quads=use_preserve_quads), _step('flush'))[1] and None if len(e) else NO
+def _(use_verts=True, angle_threshold=math.pi, use_face_split=False, use_preserve_quads=True): m = _mesh(); e = _picked(m, SELS[1]); return (_do('dissolve_edges', m, edges=e, use_verts=use_verts, use_face_split=use_face_split, angle_threshold=angle_threshold, use_preserve_quads=use_preserve_quads),)[1:] and None if len(e) else NO
 @op('mesh.dissolve_faces', 'EDIT_MESH')
 def _(use_verts=False): m = _mesh(); f = _picked(m, SELS[2]); return _do('dissolve_faces', m, faces=f, use_verts=use_verts) and None if len(f) else NO
 @op('mesh.dissolve_mode', 'EDIT_MESH')
@@ -98,7 +98,7 @@ def _(use_verts=False, use_face_split=False, use_boundary_tear=False, angle_thre
 def _(use_face_split=True):
     m = _mesh(); e = _picked(m, SELS[1])
     if not len(e): return NO
-    v, _, _, _ = _do('dissolve_edges', m, edges=e, use_verts=True, use_face_split=use_face_split, angle_threshold=math.pi, use_preserve_quads=False); _unpick(m)
+    _, _, f, _ = _do('dissolve_edges', m, edges=e, use_verts=True, use_face_split=False, angle_threshold=math.pi, use_preserve_quads=False); _pick_only(m, f=f)
 @op('mesh.edge_collapse', 'EDIT_MESH')
 def _(): m = _mesh(); e = _picked(m, SELS[1]); return _do('collapse', m, edges=e) and None if len(e) else NO
 @op('mesh.unsubdivide', 'EDIT_MESH')
@@ -129,11 +129,11 @@ def _(type='CENTER', uvs=False):
     else: keep = h[0 if type == 'FIRST' else -1]; c = p[keep]
     p = p.copy(); p[keep] = c; X.mesh_assign(m, 'v.co', p.astype('f4').ravel()); t = np.arange(len(p), dtype='i4'); t[v] = keep; _do('weld_verts', m, target=t); _step('flush')
 @op('mesh.remove_doubles', 'EDIT_MESH')
-def _(threshold=1e-4, use_unselected=False, use_sharp_edge_from_normals=False, **k):
+def _(threshold=1e-4, use_centroid=True, use_unselected=False, use_sharp_edge_from_normals=False, **k):
     m = _mesh(); v = _picked(m, SELS[0])
     if not len(v): return NO
     if use_unselected: _do('automerge', m, verts=v, dist=threshold)
-    else: _do('remove_doubles', m, verts=v, dist=threshold)
+    else: _do('remove_doubles', m, verts=v, dist=threshold, centroid=use_centroid)
     _step('flush')
 @op('mesh.symmetrize', 'EDIT_MESH')
 def _(direction='NEGATIVE_X', threshold=1e-4):
@@ -144,7 +144,7 @@ def _(direction='NEGATIVE_X', threshold=1e-4):
 def _(direction='NEGATIVE_X', threshold=0.05, factor=0.5, use_center=True, use_topology=False):
     """Pulls the chosen vertices of one side to where their partners of the other mirror to."""
     if use_topology: raise RuntimeError('not supported by Xen3D: mesh.symmetry_snap by topology')
-    m = _mesh(); X.mesh_symmetry_snap(m, 'XYZ'.index(direction[-1]), direction[0] == 'N', threshold, factor, use_center)
+    m = _mesh(); X.mesh_symmetry_snap(m, _picked(m, SELS[0]), 'XYZ'.index(direction[-1]), direction[0] == 'N', threshold, factor, use_center)
 
 
 # ---- dividing ----
@@ -230,7 +230,7 @@ def _(use_beauty=True):
 @op('mesh.fill_grid', 'EDIT_MESH')
 def _(span=1, offset=0, use_interp_simple=False):
     m = _mesh(); e = _picked(m, SELS[1]); a = _active_of(m, 1); a = _active_of(m, 0) if a is None else a
-    v, n, f, _ = _do('grid_fill_span', m, edges=e, span=span, offset=offset, use_interp_simple=use_interp_simple); _pick_only(m, f=f)
+    v, n, f, _ = _do('grid_fill_span', m, edges=e, offset=offset, use_interp_simple=use_interp_simple, active=a, **({'span': span} if span != 1 else {})); _pick_only(m, f=f)
 @op('mesh.bridge_edge_loops', 'EDIT_MESH')
 def _(type='SINGLE', use_merge=False, merge_factor=0.5, twist_offset=0, number_cuts=0, interpolation='PATH', smoothness=1.0, profile_shape_factor=0.0, profile_shape='SMOOTH'):
     m = _mesh(); e = _picked(m, SELS[1]); f = _picked(m, SELS[2])
@@ -266,14 +266,14 @@ def _(type='EDGE'):
 def _(steps=12, dupli=False, angle=math.pi / 2, use_auto_merge=True, use_normal_flip=False, center=(0, 0, 0), axis=(0, 0, 0)):
     m = _mesh(); c = _chosen(m); W = _active().matrix_world; ax = W.to_3x3().inverted_safe() @ Vector(axis)
     if not len(c['verts']): return NO
-    v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, angle=angle, steps=steps, use_merge=use_auto_merge, use_duplicate=dupli, use_normal_flip=use_normal_flip); _pick_only(m, v, e, f)
+    v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, angle=-angle, steps=steps, use_merge=use_auto_merge, use_duplicate=dupli, use_normal_flip=use_normal_flip); _pick_only(m, v, e, f if len(c['faces']) else ())
 @op('mesh.screw', 'EDIT_MESH')
 def _(steps=9, turns=1, center=(0, 0, 0), axis=(0, 0, 0)):
     """The chosen open line of edges wound round the axis; it climbs by the distance between its ends each turn."""
     m = _mesh(); c = _chosen(m); W = _active().matrix_world; ev = _ev(m)[c['edges']]; n = np.bincount(ev.ravel(), minlength=X.mesh_counts(m)[0]); ends = np.flatnonzero(n == 1)
     if len(ends) != 2 or (n > 2).any(): raise RuntimeError('Error: You have to select a string of connected vertices too')
     ax = (W.to_3x3().inverted_safe() @ Vector(axis)).normalized(); p = _co(m); a, b = p[ends[0]], p[ends[1]]; d = Vector((b - a).tolist()); d = d if d.dot(ax) >= 0 else -d
-    v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, dvec=d / steps, angle=math.tau * turns, steps=turns * steps, use_merge=False, use_duplicate=False); _pick_only(m, v, e, f)
+    v, e, f, _ = _do('spin', m, **c, cent=W.inverted_safe() @ Vector(center), axis=ax, dvec=d / steps, angle=math.tau * turns, steps=turns * steps, use_merge=False, use_duplicate=False); _pick_only(m, v, e)
 @op('mesh.wireframe', 'EDIT_MESH')
 def _(use_boundary=True, use_even_offset=True, use_relative_offset=False, use_replace=True, thickness=0.01, offset=0.01, use_crease=False, crease_weight=0.01):
     m = _mesh(); f = _picked(m, SELS[2]); return NO if not len(f) else _pick_only(m, f=_do('wireframe', m, faces=f, thickness=thickness, offset=offset, use_replace=use_replace, use_boundary=use_boundary, use_even_offset=use_even_offset, use_relative_offset=use_relative_offset, use_crease=use_crease, crease_weight=crease_weight)[2])

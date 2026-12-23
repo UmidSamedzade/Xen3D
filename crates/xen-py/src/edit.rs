@@ -25,7 +25,7 @@ impl<'p> Args<'_, 'p> {
         "flush" => Box::new(|t, s| Ok(Some(s.clone().flush(t.m, t.mode, &t.hide)))),
         "more" | "less" => { let less = what == "less"; let step = a.on("face_step")?; Box::new(move |t, s| Ok(Some(t.grow(s, less, step)))) }
         "linked" => { let d = a.delimit()?; Box::new(move |t, s| { let stop = (d != ops::Delimit::default()).then(|| t.delimiters(&d)); Ok(Some(t.linked(s, stop.as_deref()))) }) }
-        "loops" => Box::new(|t, s| Ok(Some(t.loops(s)))), "rings" => Box::new(|t, s| Ok(Some(t.rings(s)))), "border" => Box::new(|t, s| Ok(Some(t.border_loops(s)))),
+        "loops" | "rings" => { let st = Stop::of(&m, &a.get("delimit", Vec::<String>::new())?).map_err(err)?; let r = what == "rings"; Box::new(move |t, s| Ok(Some(if r { t.rings(s, &st) } else { t.loops(s, &st) }))) } "border" => Box::new(|t, s| Ok(Some(t.border_loops(s)))),
         "region_to_loop" => Box::new(|t, s| Ok(t.region_border(s))), "loop_to_region" => { let b = a.on("bigger")?; Box::new(move |t, s| Ok(Some(t.inside_loops(s, b)))) }
         "non_manifold" => { let (w, b, m, c, v) = (a.on("wire")?, a.on("boundary")?, a.on("multi")?, a.on("contiguous")?, a.on("verts")?); Box::new(move |t, s| Ok(Some(t.non_manifold(s, w, b, m, c, v)))) }
         "nth" => { let (k, from, skip, nth, offset) = (kind()?, a.get("from", 0u32)?, a.get("skip", 1u32)?, a.get("nth", 1u32)?, a.get("offset", 0i32)?); Box::new(move |t, s| Ok(Some(t.nth(s, k, from, skip, nth, offset)))) }
@@ -37,13 +37,13 @@ impl<'p> Args<'_, 'p> {
 /// The cheapest way between two elements.
 #[pyfunction] fn mesh_path(py: Python<'_>, mesh: &Bound<'_, PyAny>, kind: &str, from: u32, to: u32, face_step: bool, topology: bool, fill: bool) -> PyResult<Vec<u32>> {
     let m = get(mesh)?; let k = match kind { "VERT" => Kind::Vert, "EDGE" => Kind::Edge, _ => Kind::Face }; let n = m.domain_len(match k { Kind::Vert => Domain::Point, Kind::Edge => Domain::Edge, Kind::Face => Domain::Face }) as u32; if from >= n || to >= n { return Err(PyIndexError::new_err("no such element")); }
-    Ok(py.detach(|| { let t = Topo::new(&m, Mode::of(false, false, false)); if fill { t.path_region(k, from, to) } else { t.path(k, from, to, face_step, topology) } }))
+    Ok(py.detach(|| { let t = Topo::new(&m, Mode::of(false, false, false)); if fill { t.path_region(k, from, to, face_step) } else { t.path(k, from, to, face_step, topology) } }))
 }
 pub type Run = Box<dyn FnOnce(&mut Mesh) -> Result<(Geom, usize)> + Send>;
 /// An operator of `bmesh.ops` with its arguments read, ready to run. Elements are indices into `m`.
 pub fn plan(name: &str, kw: &Bound<'_, PyDict>, vs: Option<Vec<u32>>, es: Option<Vec<u32>>, fs: Option<Vec<u32>>, target: Option<Vec<u32>>, m: &Mesh) -> PyResult<Run> {
         let f = |k: &str, d: f32| -> PyResult<f32> { kw.get_item(k)?.map(|v| v.extract()).unwrap_or(Ok(d)) }; let b = |k: &str, d: bool| -> PyResult<bool> { kw.get_item(k)?.map(|v| v.is_truthy()).unwrap_or(Ok(d)) }; let u = |k: &str, d: u32| -> PyResult<u32> { kw.get_item(k)?.map(|v| v.extract()).unwrap_or(Ok(d)) }; let s = |k: &str, d: &str| -> PyResult<String> { kw.get_item(k)?.map(|v| v.extract()).unwrap_or(Ok(d.into())) }; let v = |k: &str, d: Vec3| -> PyResult<Vec3> { kw.get_item(k)?.map(|v| crate::mu::floats(&v).map(|f| Vec3::new(f[0], f[1], f[2]))).unwrap_or(Ok(d)) };
-        let (va, ea, fa) = (vs.clone().unwrap_or_default(), es.clone().unwrap_or_default(), fs.clone().unwrap_or_default()); let geom = Geom { verts: va.clone(), edges: ea.clone(), faces: fa.clone() }; let none = Geom::default;
+        let (va, ea, fa) = (vs.clone().unwrap_or_default(), es.clone().unwrap_or_default(), fs.clone().unwrap_or_default()); let geom = Geom { verts: va.clone(), edges: ea.clone(), faces: fa.clone() }; let none = Geom::default; let whole = fs.as_ref().is_none_or(|x| x.len() == m.faces_len()); if let Some(r) = crate::edit_ops::plan(name, kw, &geom, whole)? { return Ok(r); }
         let plain = |g: Result<()>| g.map(|_| (Geom::default(), 0));
         let faces = |f: Result<Vec<u32>>| f.map(|faces| (Geom { faces, ..Default::default() }, 0));
         Ok(match name {
@@ -65,13 +65,8 @@ pub fn plan(name: &str, kw: &Bound<'_, PyDict>, vs: Option<Vec<u32>>, es: Option
             "connect_verts" | "connect_vert_pair" => Box::new(move |m| connect_verts(m, &va).map(|edges| (Geom { edges, ..Default::default() }, 0))), "collapse" => Box::new(move |m| plain(collapse(m, &ea))), "convex_hull" => Box::new(move |m| convex_hull(m, vs.as_deref()).map(|g| (g, 0))),
             "symmetrize" => { let (d, x) = (s("direction", "-X")?, f("dist", 0.0)?); Box::new(move |m| plain(symmetrize(m, &d, x))) } "mirror" => { let x = kw.get_item("matrix")?.map(|m| mat4(&m)).transpose()?.unwrap_or(Mat4::IDENTITY); let d = f("merge_dist", 0.0)?; let a = match s("axis", "X")?.as_str() { "Y" => 1, "Z" => 2, _ => 0 }; Box::new(move |m| mirror(m, &geom, &x, d, a).map(|g| (g, 0))) }
             "weld_verts" => { let t = target.unwrap_or_default(); if t.len() != m.verts_len() { return Err(PyValueError::new_err("weld_verts: one target a vertex")); } Box::new(move |m| plain(weld(m, &t))) }
-            _ => return more(name, kw, va, ea, fa),
+            _ => return Err(err(XenError::unsupported(format!("bmesh.ops.{name}")))),
         })
-}
-/// The ones built on [`xen_mesh::live`].
-fn more(name: &str, kw: &Bound<'_, PyDict>, v: Vec<u32>, e: Vec<u32>, f: Vec<u32>) -> PyResult<Run> {
-    let a = Args(kw); let _ = (&v, &e, &f, &a);
-    Ok(match name { n => return Err(err(XenError::unsupported(format!("bmesh.ops.{n}")))) })
 }
 /// Runs an operator on a mesh; returns the new elements it names.
 #[pyfunction] fn mesh_edit(py: Python<'_>, mesh: &Bound<'_, PyAny>, name: &str, kw: &Bound<'_, PyDict>) -> PyResult<(Vec<u32>, Vec<u32>, Vec<u32>, usize)> {
@@ -96,4 +91,4 @@ fn more(name: &str, kw: &Bound<'_, PyDict>, v: Vec<u32>, e: Vec<u32>, f: Vec<u32
     edit(mesh, |m| { let mut o = [old.0, old.1, old.2].map(|n| vec![u32::MAX; n]); for i in 0..3 { if let Some(Attribute { data: AttrData::Int(v), .. }) = m.attributes.shift_remove(MARK[i]) { for (k, &x) in v.iter().enumerate() { if let Some(s) = o[i].get_mut(x as usize).filter(|s| **s == u32::MAX) { *s = k as u32; } } } } let [a, b, c] = o; Ok((a, b, c)) })
 }
 const MARK: [&str; 3] = [".xen_id_live_v", ".xen_id_live_e", ".xen_id_live_f"];
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(mesh_edit mesh_select mesh_path shuffle_ids random_units nearest_ids reach mesh_is mesh_mark mesh_marks); Ok(()) }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } use crate::edit_ops::*; f!(shell_factors mesh_reorder mesh_symmetry_snap mesh_edit mesh_select mesh_path shuffle_ids random_units nearest_ids reach mesh_is mesh_mark mesh_marks); Ok(()) }

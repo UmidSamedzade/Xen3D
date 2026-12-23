@@ -15,10 +15,12 @@ def _turn(axis, a):
 class Points:
     """Places in the world with their share (0..1) of the change. `normals` only where shrink/fatten can work."""
     pts = True
-    def __init__(self, obj, local, on, put, conn=None, extra=None): self.o = obj; self.w = _m(obj.matrix_world); self.L = local.astype('f8'); self.p = self.L @ self.w[:3, :3].T + self.w[:3, 3]; self.on = on; self.put = put; self.k = on.astype('f8'); self.conn = conn; self.e = extra
+    def __init__(self, obj, local, on, put, conn=None, extra=None): self.o = obj; self.w = _m(obj.matrix_world); self.L = local.astype('f8'); self.p = self.L @ self.w[:3, :3].T + self.w[:3, 3]; self.on = on; self.put = put or self.put; self.k = on.astype('f8'); self.conn = conn; self.e = extra
     def write(self, p):
         """New places; those with no share stay exactly what they were."""
         i = np.flatnonzero(self.k > 0); L = self.L.copy(); L[i] = (p[i] - self.w[:3, 3]) @ np.linalg.inv(self.w[:3, :3]).T; self.put(L)
+    def into(self, c): return np.linalg.solve(self.w[:3, :3], c - self.w[:3, 3])  # some tools measure in the object's own space
+    def out(self, L): return L @ self.w[:3, :3].T + self.w[:3, 3]
     def normals(self):
         n = X.mesh_array(self.o.data, 'v.normal').reshape(-1, 3).astype('f8') @ np.linalg.inv(self.w[:3, :3]); return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
 def _mesh_points(o):
@@ -170,7 +172,7 @@ class _Job:
         elif pivot == 'ACTIVE_ELEMENT': self.c = p.mean(0)
         else: self.c = (p.min(0) + p.max(0)) / 2
         self.single = pivot == 'INDIVIDUAL_ORIGINS'; m = k.get('orient_matrix'); self.name = k.get('orient_type') or 'GLOBAL'
-        m = None if m is None else np.array(m, 'f8').reshape(3, 3); self.B = m.T if m is not None and np.abs(m).sum() > 0 else basis(self.name)
+        m = None if m is None or k.get('orient_matrix_type', 'GLOBAL') == 'GLOBAL' else np.array(m, 'f8').reshape(3, 3); self.B = m.T if m is not None and np.abs(m).sum() > 0 else basis(self.name)
         if self.prop: self._share()
     def _share(self):
         f = FALL.get(self.fall)
@@ -182,16 +184,17 @@ class _Job:
         for i in self.rest: d = np.linalg.norm(self.chosen - i[1][:3, 3], axis=1).min(); self.share.append(float(f(np.clip((self.size - d) / self.size, 0, 1))))
         self.items = self.items + self.rest
     def shares(self): return zip(self.items, self.share if self.prop else [1.0] * len(self.items))
-    def limit(self, v, none):
-        """The three numbers with those of free axes only, when a constraint is given."""
-        c = self.k.get('constraint_axis'); return np.array([x if c is None or not any(c) or on else none for x, on in zip(v, c or (1, 1, 1))], 'f8')
+    def limit(self, v, none): return np.array(v, 'f8')  # given numbers count in full: a constraint only holds back the mouse
 def _go(k, points, things=None):
     """`points(job, set, places, shares) -> places`; `things(job, item, share) -> (4x4 change)` for objects and bones."""
     j = _Job(k)
     if j.empty: return NO
     for s in j.sets: s.write(points(j, s, s.p, s.k[:, None]))
+    B = j.B; own = S.mode in ('OBJECT', 'POSE') and j.k.get('orient_matrix') is None and j.name in ('LOCAL', 'NORMAL')  # every thing in its own axes
     for (t, w, base), k1 in j.shares():
+        if own: j.B = _ax(w[:3, :3])
         if k1 > 0: _set(j, t, w, base, *things(j, t, w, k1))
+    j.B = B
     S.touch()
 def _set(j, t, w, base, place, turn, size):
     """New place in the world, turn (3x3) and size factors (in the thing's own axes)."""
@@ -199,9 +202,9 @@ def _set(j, t, w, base, place, turn, size):
     if pose:
         o = _active(); W = _m(o.matrix_world); own = _m(t.matrix_basis); base = w @ np.linalg.inv(own)
     b3 = base[:3, :3]
-    if place is not None: d = np.linalg.solve(b3, place - w[:3, 3]); l = [a + b for a, b in zip(t.location, d.tolist())]; t.location = _lock3(t.lock_location, l, t.location)
-    if turn is not None and (b := _ax(b3)) is not None:
-        r = np.linalg.inv(b) @ turn @ b; m = t.rotation_mode
+    if place is not None and not (pose and t.bone.use_connect and t.parent): d = np.linalg.solve(b3, place - w[:3, 3]); l = [a + b for a, b in zip(t.location, d.tolist())]; t.location = _lock3(t.lock_location, l, t.location)
+    if turn is not None:
+        r = _ax(np.linalg.inv(b3) @ turn @ b3); m = t.rotation_mode
         if m == 'QUATERNION': q = Matrix(r.tolist()).to_quaternion() @ t.rotation_quaternion.normalized(); t.rotation_quaternion = q
         elif m == 'AXIS_ANGLE': a = t.rotation_axis_angle; from mathutils import Quaternion; q = Matrix(r.tolist()).to_quaternion() @ Quaternion(a[1:], a[0]); ax, an = q.to_axis_angle(); t.rotation_axis_angle = (an, *ax)
         else: e = t.rotation_euler; n = (Matrix(r.tolist()) @ e.to_matrix()).to_euler(m, e); t.rotation_euler = _lock3(t.lock_rotation, n, e)
@@ -233,11 +236,13 @@ def _(value=0.0, orient_axis='Z', **k): i = 'XYZ'.index(orient_axis); return _ro
 def _(value=(0, 0), **k):
     v = np.array([value[0], value[1]], 'f8'); a = np.linalg.norm(v)  # round the screen's axes, one after the other in one turn
     return _rotating(lambda j: np.array([v[0], v[1], 0]) / max(a, 1e-30) if a else np.array([0.0, 0, 1]), a, k)
-def _scale(value, k):
-    def L(j): return j.B @ np.diag(j.limit(value, 1)) @ np.linalg.inv(j.B)
+def _scale(value, k, along=False):
+    def L(j): return j.B @ np.diag(j.limit(value, 1)) @ np.linalg.inv(j.B) if not along else np.eye(3) + sum((v - 1) * np.outer(a, a) for v, a in zip(value, j.B.T))
     def pts(j, s, p, w): d = p - j.c; return p + w * (d @ (L(j) - np.eye(3)).T)
     def thing(j, t, m, w):
-        l = np.eye(3) + w * (L(j) - np.eye(3)); q = m[:3, 3]; r = _ax(m[:3, :3]); return None if j.single else l @ (q - j.c) + j.c, None, np.diag(np.linalg.inv(r) @ l @ r)
+        l = np.eye(3) + w * (L(j) - np.eye(3)); q = m[:3, 3]; r = _ax(m[:3, :3]); a = l @ r; z = np.linalg.norm(a, axis=0); u = None
+        if np.linalg.det(l) < 0: z[0] = -z[0]; u = _ax(a) @ np.diag([-1.0, 1, 1]) @ np.linalg.inv(r)
+        return None if j.single else l @ (q - j.c) + j.c, u, z
     return _go(k, pts, thing)
 @op('transform.resize', 'SOME')
 def _(value=(1, 1, 1), **k):
@@ -245,7 +250,7 @@ def _(value=(1, 1, 1), **k):
     return _scale(value, k)
 @op('transform.mirror', 'SOME')
 def _(**k):
-    c = k.get('constraint_axis') or (False,) * 3; k = {**k, 'constraint_axis': None}; return _scale([-1.0 if x else 1.0 for x in c], k)
+    c = k.get('constraint_axis') or (False,) * 3; k = {**k, 'constraint_axis': None}; return _scale([-1.0 if x else 1.0 for x in c], k, True)
 @op('transform.shear', 'SOME')
 def _(angle=0.0, orient_axis='Z', orient_axis_ortho='X', **k):
     a, b = 'XYZ'.index(orient_axis), 'XYZ'.index(orient_axis_ortho)
@@ -257,15 +262,15 @@ def _(angle=0.0, orient_axis='Z', orient_axis_ortho='X', **k):
     return _go(k, lambda j, s, p, w: p + w * ((p - j.c) @ (L(j) - np.eye(3)).T), thing)
 @op('transform.push_pull', 'SOME')
 def _(value=0.0, **k):
-    def go(j, p, w): d = j.c - p; n = np.linalg.norm(d, axis=-1, keepdims=True); return p + w * value * d / np.maximum(n, 1e-30) * (n > 1e-12)
-    return _go(k, lambda j, s, p, w: go(j, p, w), lambda j, t, m, w: (go(j, m[:3, 3][None], w)[0], None, None))
+    def go(j, p, w, c=None): d = (j.c if c is None else c) - p; n = np.linalg.norm(d, axis=-1, keepdims=True); return p + w * value * d / np.maximum(n, 1e-30) * (n > 1e-12)
+    return _go(k, lambda j, s, p, w: s.out(go(j, s.L, w, s.into(j.c))), lambda j, t, m, w: (go(j, m[:3, 3][None], w)[0], None, None))
 @op('transform.tosphere', 'SOME')
 def _(value=0.0, **k):
-    def go(j, p, w): d = p - j.c; n = np.linalg.norm(d, axis=-1, keepdims=True); r = np.linalg.norm(j.chosen - j.c, axis=1).mean(); f = w * value; return j.c + d * ((1 - f) + f * r / np.maximum(n, 1e-30))
-    return _go(k, lambda j, s, p, w: go(j, p, w), lambda j, t, m, w: (go(j, m[:3, 3][None], w)[0], None, None))
+    def go(j, p, w, c=None, q=None): c = j.c if c is None else c; d = p - c; n = np.linalg.norm(d, axis=-1, keepdims=True); r = np.linalg.norm((j.chosen if q is None else q) - c, axis=1).mean(); f = w * value; return c + d * ((1 - f) + f * r / np.maximum(n, 1e-30))
+    return _go(k, lambda j, s, p, w: s.out(go(j, s.L, w, s.into(j.c), s.L[s.k > 0])), lambda j, t, m, w: (go(j, m[:3, 3][None], w)[0], None, None))
 @op('transform.shrink_fatten', 'EDIT_MESH')
 def _(value=0.0, use_even_offset=False, **k):
-    def pts(j, s, p, w): n = s.normals(); return p + w * value * n * (X.shell_factors(s.o.data, s.o.matrix_world)[:, None] if use_even_offset else 1.0)
+    def pts(j, s, p, w): n = X.mesh_array(s.o.data, 'v.normal').reshape(-1, 3); return s.out(s.L + w * value * n * (X.shell_factors(s.o.data, np.eye(4))[:, None] if use_even_offset else 1.0))
     return _go(k, pts)
 @op('transform.transform', 'SOME')
 def _(mode='TRANSLATION', value=(0, 0, 0, 0), orient_axis='Z', **k):
@@ -308,14 +313,25 @@ op('transform.edge_crease', 'EDIT_MESH')(_edge_value('crease_edge', 'e.select'))
 def _(offset=0.0, uniform=0.0, normal=0.0, seed=0, **k):
     m = _active().data; s = _mesh_points(_active()); i = np.flatnonzero(s.on)
     if not len(i): return NO
-    X.mesh_random(m, i.astype('i4'), offset, uniform, normal, seed)
+    r = X.random_units(3 * len(i), seed).reshape(-1, 3).astype('f8'); z = 2 * r[:, 1] - 1; t = r[:, 2] * math.tau; q = np.sqrt(np.maximum(1 - z * z, 0)); d = np.stack([q * np.cos(t), q * np.sin(t), z], 1); f = offset * (r[:, 0] + (1 - r[:, 0]) * uniform)
+    if normal: n = X.mesh_array(m, 'v.normal').reshape(-1, 3)[i].astype('f8'); n = n * np.where((n * d).sum(1) < 0, -1, 1)[:, None]; d = d + (n - d) * normal; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30)
+    p = s.L.copy(); p[i] += d * f[:, None]; s.put(p)
 @op('transform.vertex_warp', 'EDIT_MESH')
 def _(warp_angle=6.283185307, offset_angle=0.0, min=-1.0, max=1.0, viewmat=None, center=(0, 0, 0), **k):
-    """Bends the line from min to max round a circle in the plane of the view."""
-    s = _mesh_points(_active()); V = np.eye(4) if viewmat is None or not np.any(viewmat) else np.array(viewmat, 'f8').reshape(4, 4); p = np.c_[s.p, np.ones(len(s.p))] @ V.T; c = V @ np.array([*center, 1.0]); p = p[:, :3] - c[:3]; return _warp(s, p, V, c, warp_angle, offset_angle, min, max)
-def _warp(s, p, V, c, angle, off, lo, hi):
-    a = np.array([math.cos(off), math.sin(off)]); x = p[:, 0] * a[0] + p[:, 1] * a[1]; y = -p[:, 0] * a[1] + p[:, 1] * a[0]; on = s.on; t = (x - x[on].min()) / builtins_max(x[on].max() - x[on].min(), 1e-30); t = t * (hi - lo) + lo; h = y; f = t / 2 * angle; n = p.copy(); return NO
-builtins_max = max
+    """Bends the line from min to max round a circle in the plane of the view; what lies beyond goes straight on."""
+    s = _mesh_points(_active())
+    if not s.on.any(): return NO
+    V = np.eye(4) if viewmat is None or not np.any(viewmat) else _m(viewmat).reshape(4, 4); p = s.p @ V[:3, :3].T + V[:3, 3]; c = V[:3, :3] @ np.array(center, 'f8') + V[:3, 3]; q = p - c; a = np.array([math.cos(offset_angle), -math.sin(offset_angle)]); b = np.array([-a[1], a[0]])
+    x, y = q[:, :2] @ a, q[:, :2] @ b; lo, hi = np.minimum(min, max), np.maximum(min, max); u = np.clip(x, lo, hi); t = warp_angle * (.5 - (u - lo) / np.maximum(hi - lo, 1e-12)); r = x - u; X2 = -y * np.sin(t) + r * np.cos(t); Y2 = y * np.cos(t) + r * np.sin(t)
+    p[:, :2] = c[:2] + X2[:, None] * a + Y2[:, None] * b; s.write((p - V[:3, 3]) @ np.linalg.inv(V[:3, :3]).T)
+@op('transform.edge_slide', 'EDIT_MESH')
+def _(value=0.0, single_side=False, use_even=False, flipped=False, use_clamp=True, **k):
+    m = _active().data; e = np.flatnonzero(X.mesh_array(m, 'e.select'))
+    if not len(e): return NO
+    if use_even: raise RuntimeError('not supported by Xen3D: transform.edge_slide with use_even')
+    X.mesh_edit(m, 'edge_slide', {'edges': e.astype('i4'), 'value': float(np.clip(value, -1, 1) if use_clamp else value), 'single_side': bool(single_side)})
+@op('transform.vert_slide', 'EDIT_MESH')
+def _(value=0.0, **k): raise RuntimeError('not supported by Xen3D: transform.vert_slide picks its edges by the mouse; slide the edge with transform.edge_slide or place the vertices')
 def _custom_name(name):
     c = S.scene().transform_orientation_slots[0]._get('custom'); i = 0; n = name
     while n in c: i += 1; n = f'{name}.{i:03d}'

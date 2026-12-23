@@ -1,6 +1,7 @@
 //! Extrusion and spin.
 use super::*;
 use crate::edit::*;
+use std::collections::HashMap;
 
 /// Edges on the rim of the chosen faces (one chosen face each), their corner there, and whether any chosen face touches an unchosen one.
 fn rim(m: &Mesh, on: &[bool]) -> (Vec<u32>, bool) {
@@ -52,7 +53,7 @@ fn sweep_edges(m: &mut Mesh, edges: &[u32], steps: u32, at: impl Fn(Vec3, u32) -
     let mut prev: Vec<u32> = (0..src.verts_len() as u32).collect(); let mut out = Geom::default();
     for i in 1..=steps {
         let ring: Vec<u32> = (0..need.len()).map(|v| if need[v] { b.vert(at(src.positions[v], i), copy(v as u32)) } else { NONE }).collect(); out.verts.clear(); out.edges.clear();
-        for e in 0..on.len() { if !on[e] { continue; } let c = ec[e].0[0]; let [x, y] = src.edges[e];
+        for e in 0..on.len() { if !on[e] { continue; } let c = if ec[e].1 == 2 { ec[e].0[1] } else { ec[e].0[0] }; let [x, y] = src.edges[e];
             // Against the neighbour's direction.
             let (x, y, cx, cy, f) = if c == NONE { (x, y, NONE, NONE, NONE) } else { let f = face[c as usize]; let n = next_corner(&src, f, c); (src.corner_vert[n as usize], src.corner_vert[c as usize], copy(n), copy(c), copy(f)) };
             let (x, y) = (x as usize, y as usize); out.edges.push(b.edge(ring[src.edges[e][0] as usize], ring[src.edges[e][1] as usize], copy(e as u32))); out.faces.push(b.face(f, [(prev[x], cx), (prev[y], cy), (ring[y], cy), (ring[x], cx)])); }
@@ -80,6 +81,8 @@ pub fn spin(m: &mut Mesh, geom: &Geom, opt: &SpinOptions) -> Result<Geom> {
     let base = m.verts_len();
     let mut last = if !geom.faces.is_empty() { sweep(m, &geom.faces, opt.steps, false, opt.flip_normals, at)? } else if !geom.edges.is_empty() { let g = sweep_edges(m, &geom.edges, opt.steps, at)?; if opt.flip_normals { let on = flags(m.faces_len(), &g.faces, "face")?; super::orient::flip(m, &on); } g }
         else { let mut prev = geom.verts.clone(); let src = std::mem::take(m); flags(src.verts_len(), &prev, "vertex")?; let mut b = Builder::with_edges(&src); for f in 0..src.faces_len() { b.keep_face(f); } let mut g = Geom::default(); for i in 1..=opt.steps { g = Geom::default(); for (k, &v) in geom.verts.iter().enumerate() { let n = b.vert(at(src.positions[v as usize], i), copy(v)); g.edges.push(b.edge(prev[k], n, NONE)); g.verts.push(n); prev[k] = n; } } *m = b.finish(); g };
+    if full && !geom.faces.is_empty() { // the cap came round to where it started: join it to the first ring
+        let mut at: HashMap<[u32; 3], u32> = HashMap::new(); for v in 0..m.verts_len().min(base) as u32 { at.entry(m.positions[v as usize].to_array().map(f32::to_bits)).or_insert(v); } let mut t: Vec<u32> = (0..m.verts_len() as u32).collect(); let on = flags(m.verts_len(), &last.verts, "vertex")?; for &v in &last.verts { if let Some(&o) = at.get(&m.positions[v as usize].to_array().map(f32::to_bits)) && !on[o as usize] { t[v as usize] = o; } } let f = std::mem::take(&mut last.faces); super::weld::weld(m, &t)?; return Ok(Geom::faces(f)); }
     if full && geom.faces.is_empty() {
         // The last ring lies on the first: fold it back.
         let first: Vec<u32> = if geom.edges.is_empty() { geom.verts.clone() } else { let mut on = vec![false; base]; for &e in &geom.edges { for v in &m.edges[e as usize] { on[*v as usize] = true; } } (0..base as u32).filter(|&v| on[v as usize]).collect() };

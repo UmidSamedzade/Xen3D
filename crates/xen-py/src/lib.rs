@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 mod bm;
 mod bridge;
 mod doc;
-mod edit;
+mod edit; mod edit_ops;
 mod files;
 mod make;
 mod mesh;
