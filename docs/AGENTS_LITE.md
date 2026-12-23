@@ -32,7 +32,7 @@ numpy is in `runtime/`. No Blender, no window, no network.
 | Check the install | `XEN doctor` |
 
 `XEN <command> --help` lists every option. Exit codes: 0 done, 1 problems found or the script failed, 2 wrong usage, 3 the job failed.
-Sheet styles: solid clay metal zebra wire material normals faces uv id matid depth. `zebra` shows dents, `faces` shows flipped faces (red), `uv` shows stretching.
+Sheet styles: solid (default, grey) clay metal zebra wire material normals faces uv id matid depth. Only `--style material` shows colours and textures. `zebra` shows dents, `faces` shows flipped faces (red), `uv` shows stretching.
 
 ## The loop
 ```

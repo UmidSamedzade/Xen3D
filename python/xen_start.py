@@ -6,7 +6,7 @@ import sys
 
 
 def _install():
-    import marshal
+    import marshal, sys  # its own: the names of this file are gone while a script runs
     here = __file__.replace('\\', '/').rpartition('/')[0]
     try:
         with open(here + '/start.bin', 'rb') as f:
