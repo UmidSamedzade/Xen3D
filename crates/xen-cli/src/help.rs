@@ -70,7 +70,7 @@ A .blend is written for Blender 5.2, without needing Blender. An existing .blend
   xen convert a.fbx b.obj
   xen convert rig.xen rig.blend",
         "bake" => "xen bake FILE --low OBJECT [--high A,B] [--maps normal,ao,emit,diffuse,roughness,position] [--size 2048]
-  [--extrusion METRES] [--ray METRES] [--margin PX] [--samples N] [--exr] --out DIR
+  [--extrusion METRES] [--ray METRES] [--margin PX] [--samples N] [--engine auto|gpu|cpu] [--exr] --out DIR
 
   xen bake gun.xen --low gun_low --high gun_high --maps normal,ao --size 2048 --extrusion 0.0005 --out textures",
         "view" => "xen view FILE

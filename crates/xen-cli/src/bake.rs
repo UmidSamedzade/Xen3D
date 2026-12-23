@@ -1,5 +1,5 @@
 //! `xen bake`: high to low (or self) texture baking, one file a map.
-use crate::{cli::{self, Args, Fail, Res}, load};
+use crate::{cli::{self, Args, Fail, Res}, load, render::Engine};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use xen_core::{Image, Pixels};
@@ -18,12 +18,14 @@ pub fn command(mut a: Args) -> Res {
     let samples: Option<u32> = a.parsed("--samples")?.or(a.parsed("--spp")?);
     let out = PathBuf::from(a.value("--out")?.or(a.value("-o")?).unwrap_or_else(|| ".".into()));
     let exr = a.flag("--exr");
+    let engine = a.value("--engine")?;
     let files = a.finish()?;
     let ([file], Some(low)) = (files.as_slice(), low) else { return Err(Fail::usage("usage: xen bake FILE --low OBJECT [--high A,B] [--maps normal,ao] [--size 2048] --out DIR")) };
     let doc = load::open(Path::new(file))?;
     let active = load::named(&doc, &low)?[0];
     let selected = high.as_deref().map(|n| load::named(&doc, n)).transpose()?.unwrap_or_default();
     let scene = load::evaluate(&doc, None, true)?;
+    let mut gpu = match engine { Some(e) => match Engine::parse(&e)? { Engine::Gpu => true, Engine::Cpu => false, Engine::Preview => return Err(Fail::usage("the preview cannot bake; use --engine auto, gpu or cpu")) }, None => Engine::auto() == Engine::Gpu };
     for map in maps.split(',').filter(|m| !m.is_empty()) {
         let kind = map.to_ascii_uppercase();
         let mut opt = BakeOptions::from_scene(&scene, &kind).map_err(|e| Fail::usage(format!("{e}; maps: {MAPS}")))?;
@@ -35,7 +37,11 @@ pub fn command(mut a: Args) -> Res {
         opt.clear = true;
         let mut target = BakeTarget::new(w, h);
         let start = std::time::Instant::now();
-        let stats = bake(&scene, active, &selected, &mut target, &opt)?;
+        let made = if gpu { match xen_gpu::bake(&scene, active, &selected, &mut target, &opt) {
+            Err(xen_core::XenError::Unsupported(w)) => { eprintln!("xen: baking on the CPU, because the GPU does not support {w}"); gpu = false; None }
+            r => Some(r?),
+        } } else { None };
+        let stats = match made { Some(s) => s, None => bake(&scene, active, &selected, &mut target, &opt)? };
         // Colour is stored as sRGB, data as it is.
         let colour = matches!(kind.as_str(), "EMIT" | "DIFFUSE" | "COMBINED" | "GLOSSY" | "TRANSMISSION");
         let data = kind == "POSITION" || exr;

@@ -147,6 +147,20 @@ fn motion_blur_matches() {
     all(list);
 }
 
+/// Every kind of camera, a mesh moved by its displacement, and a lamp with an IES profile.
+#[test]
+fn cameras_displacement_and_ies_match() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } let film = |b: &mut Builder| b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2)), ("Roughness", 0.35.into())]); let o = RenderOptions { passes: vec![Pass::Combined, Pass::Position], ..options(32) }; let w = o.width as usize;
+    let see = |props: &[(&str, PropValue)], blur: bool| { let mut s = stage(film); let c = s.camera.as_mut().unwrap(); for (k, v) in props { c.camera.props.set(k, v.clone()).unwrap(); } if blur { c.focus = Some(6.0); c.camera.dof.set("aperture_fstop", 0.1).unwrap(); c.camera.dof.set("aperture_blades", 5).unwrap(); } s };
+    let pano = |k: &str| see(&[("type", "PANO".into()), ("panorama_type", PropValue::from(k))], false); let mut list: Vec<(&str, EvalScene, RenderOptions)> = vec![("cam_lens", see(&[], true), o.clone()), ("cam_ortho", see(&[("type", "ORTHO".into()), ("ortho_scale", 7.0.into())], false), o.clone())];
+    for (n, k) in [("cam_equirect", "EQUIRECTANGULAR"), ("cam_cube", "EQUIANGULAR_CUBEMAP_FACE"), ("cam_mirror", "MIRRORBALL"), ("cam_equidist", "FISHEYE_EQUIDISTANT"), ("cam_equisolid", "FISHEYE_EQUISOLID"), ("cam_polynomial", "FISHEYE_LENS_POLYNOMIAL"), ("cam_cylinder", "CENTRAL_CYLINDRICAL")] { list.push((n, pano(k), o.clone())); }
+    let bumps = stage(|b| { let m = film(b); let n = node(b, m, "ShaderNodeTexNoise", &[("Scale", 2.5.into())], &[]); let d = node(b, m, "ShaderNodeDisplacement", &[("Scale", 0.6.into())], &[]); wire(b, m, &n, "Fac", &d, "Height"); let q = b.doc.materials.get_mut(m).unwrap(); q.props.set("displacement_method", "DISPLACEMENT").unwrap(); let out = q.tree.nodes.keys().find(|k| k.contains("Output")).unwrap().clone(); q.tree.link_named(&d, "Displacement", &out, "Displacement").unwrap(); m }); list.push(("displaced", bumps, o.clone()));
+    let file = std::env::temp_dir().join(format!("xen-gpu-{}.ies", std::process::id())); std::fs::write(&file, "IESNA\nTILT=NONE\n1 1000 2 4 1 1 2 0 0 0\n1 1 100\n0 20 40 180\n0\n1000 100 900 0\n").unwrap();
+    let mut b = Builder::new(); let m = film(&mut b); room(&mut b, m); b.light("POINT", Mat4::from_translation(Vec3::new(-0.5, -2.0, 3.5)), &[("energy", 600.0.into())]); let id = *b.doc.lights.ids().last().unwrap(); let l = b.doc.lights.get_mut(id).unwrap(); l.use_nodes = true; let n = l.tree.add("ShaderNodeTexIES", None).unwrap(); l.tree.nodes[&n].props.set("mode", "EXTERNAL").unwrap(); l.tree.nodes[&n].props.set("filepath", file.to_str().unwrap()).unwrap(); let e = l.tree.add("ShaderNodeEmission", None).unwrap(); let out = l.tree.add("ShaderNodeOutputLight", None).unwrap(); l.tree.link_named(&n, "Fac", &e, "Strength").unwrap(); l.tree.link_named(&e, "Emission", &out, "Surface").unwrap(); list.push(("ies_lamp", b.build(), o.clone()));
+    let plain = xen_render::render(&stage(film), &o, &|_| true).unwrap().passes[&Pass::Combined].clone(); for (n, s, x) in &list { let e = error(&xen_render::render(s, x, &|_| true).unwrap().passes[&Pass::Combined], &plain, w).0; assert!(e > 0.01, "{n} changes nothing: {e}"); }
+    all(list); std::fs::remove_file(file).unwrap();
+}
+
 /// Fog, smoke, fire and glass that absorbs, around the camera too: even and uneven, by grids and by nodes, one in another, lit by every kind of light.
 #[test]
 fn volumes_match() {
