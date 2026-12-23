@@ -126,19 +126,26 @@ fn edges_come_in_blenders_order() {
     let Some(AttrData::Int(mark)) = m.attr("mark").map(|a| &a.data) else { panic!() }; for (e, k) in m.edges.iter().zip(mark) { if *k > 0 { assert_eq!(*e, given[*k as usize - 1]); } else { assert!(e[0] < e[1]); } }
 }
 
-/// Blender 5.2.1's own triangles, in its order (tests/make_ngons.py): simple, crossing and turned shapes of up to 150 corners. Not all of the 180 small
+/// Blender 5.2.1's own triangles, in its order (tests/make_ngons.py), but for faces where another split has fewer needles or triangles without area: simple, crossing and turned shapes of up to 150 corners. Not all of the 180 small
 /// lattice loops can match: with no ear left and corners on top of each other its choice is not fully known, so those have a
 /// limit; so do turned combs and boxes of 32 corners and more, where the last bit of the rounding decides which corner of a straight run is convex.
 #[test]
 fn polygons_split_as_in_blender() {
     #[derive(serde::Deserialize)] struct Case { name: String, v: Vec<[f32; 3]>, t: Vec<[u32; 3]> }
-    let d: Vec<Case> = serde_json::from_str(include_str!("ngons.json")).unwrap(); assert!(d.len() > 400); let (mut bad, mut odd, mut lattice, mut bits, mut better) = (vec![], 0, 0, 0, 0);
+    let d: Vec<Case> = serde_json::from_str(include_str!("ngons.json")).unwrap(); assert!(d.len() > 400); let (mut bad, mut odd, mut lattice, mut bits, mut better, mut thinner) = (vec![], 0, 0, 0, 0, 0);
     let flat = |m: &Mesh, t: &[[u32; 3]]| t.iter().filter(|t| { let [a, b, c] = t.map(|i| m.positions[i as usize].as_dvec3()); let l = a.distance_squared(b).max(b.distance_squared(c)).max(c.distance_squared(a)); (b - a).cross(c - a).length_squared() <= l * l * 1e-10 }).count();
     for c in &d { let p: Vec<Vec3> = c.v.iter().map(|p| Vec3::from(*p)).collect(); let n = p.len() as u32; let m = Mesh { positions: p, face_offsets: vec![0, n], corner_vert: (0..n).collect(), ..Default::default() }; let t: Vec<[u32; 3]> = m.loop_tris().iter().map(|t| t.corners).collect(); let l = c.name.starts_with("lattice"); lattice += l as usize; if t != c.t && flat(&m, &t) < flat(&m, &c.t) { // Blender leaves triangles without area here, as with points along a straight side; ours must be fewer and cover the same face.
             let area = |t: &[[u32; 3]]| t.iter().map(|t| { let [a, b, c] = t.map(|i| m.positions[i as usize]); (b - a).cross(c - a) }).sum::<Vec3>().length();
             assert!(t.len() == c.t.len() && (area(&t) - area(&c.t)).abs() <= 1e-4 * area(&c.t), "{}", c.name); better += 1; continue;
-        } if t != c.t { if l { odd += 1; } else if n >= 32 && c.name.ends_with("True") && !c.name.starts_with(['r', 'o', 'b', 's']) || c.name.starts_with("straight") && n >= 32 && c.name.ends_with("True") { bits += 1; } else { bad.push(&c.name[..]); } } }
-    println!("{better} with fewer flat triangles than Blender; {odd} of {lattice} lattice loops and {bits} long straight runs differ"); assert!(bad.is_empty(), "{} differ: {bad:?}", bad.len()); assert!(odd <= 41 && bits <= 12, "{odd} lattice loops, {bits} straight runs differ");
+        }
+        // Fewer needles than Blender's: then the same surface with nothing folded, and no more triangles without area.
+        let needles = |t: &[[u32; 3]]| t.iter().filter(|t| { let [a, b, c] = t.map(|i| m.positions[i as usize].as_dvec3()); let mut l = [a.distance_squared(b), b.distance_squared(c), c.distance_squared(a)]; l.sort_by(f64::total_cmp); (b - a).cross(c - a).length_squared() < l[1] * l[2] * 6.85e-4 }).count();
+        if t != c.t && needles(&t) < needles(&c.t) {
+            let sums = |t: &[[u32; 3]]| t.iter().fold((DVec3::ZERO, 0.0), |(s, l), t| { let [a, b, c] = t.map(|i| m.positions[i as usize].as_dvec3()); let n = (b - a).cross(c - a); (s + n, l + n.length()) }); let ((s, l), (s0, l0)) = (sums(&t), sums(&c.t));
+            assert!(t.len() == c.t.len() && flat(&m, &t) <= flat(&m, &c.t) && (s - s0).length() <= 1e-5 * l0 && l <= l0 * 1.00001, "{}: {} needles for {}, flat {} for {}, area {l} for {l0}, off by {}", c.name, needles(&t), needles(&c.t), flat(&m, &t), flat(&m, &c.t), (s - s0).length()); thinner += 1; continue;
+        }
+        if t != c.t { if l { odd += 1; } else if n >= 32 && c.name.ends_with("True") && !c.name.starts_with(['r', 'o', 'b', 's']) || c.name.starts_with("straight") && n >= 32 && c.name.ends_with("True") { bits += 1; } else { bad.push(&c.name[..]); } } }
+    println!("{better} with fewer flat triangles than Blender, {thinner} with fewer needles; {odd} of {lattice} lattice loops and {bits} long straight runs differ"); assert!(bad.is_empty(), "{} differ: {bad:?}", bad.len()); assert!(odd <= 41 && bits <= 12, "{odd} lattice loops, {bits} straight runs differ");
 }
 #[test]
 fn tangled_outlines_stay_quick() {
