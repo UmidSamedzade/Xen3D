@@ -317,9 +317,10 @@ def _boolean(name, a, others, op, self_intersect=False, tolerance=None):
     if not X.mesh_counts(m)[2]:
         if op == 'INTERSECT':
             for i, q in enumerate(o, 1):
-                if not meet(a, q): raise Error(f'intersect: nothing is left: part {i} and the first mesh have nothing in common; {apart(a, q)}')
-            raise Error('intersect: nothing is left: no place lies in all parts at once; boxes ' + ', '.join(box(q) for q in [a, *o][:6]))
-        raise Error(f'{name}: nothing is left: the tools cover the whole mesh; boxes {box(a)} and ' + ', '.join(box(q) for q in o[:6]))
+                if not meet(a, q): _warn(f'intersect: nothing is left, the mesh is empty: part {i} and the first mesh have nothing in common; {apart(a, q)}'); return m
+            _warn('intersect: nothing is left, the mesh is empty: no place lies in all parts at once; boxes ' + ', '.join(box(q) for q in [a, *o][:6]))
+        else: _warn(f'{name}: nothing is left, the mesh is empty: the tools cover the whole of it; boxes {box(a)} and ' + ', '.join(box(q) for q in o[:6]))
+        return m
     src = np.asarray(X.mesh_array(m, 'a.xen_cut_face')).astype(int); seen = np.bincount(src + 1, minlength=len(o) + 1) > 0
     if op == 'UNION':
         ce = np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int); f = np.repeat(src, np.diff(_off(m))) + 1; k = np.argsort(ce, kind='stable'); e, f = ce[k], f[k]; same = np.flatnonzero((e[1:] == e[:-1]) & (f[1:] != f[:-1])); up = list(range(len(o) + 1))
@@ -492,7 +493,7 @@ def bevel(mesh: Mesh, which: Edges, width: float, segments: int = 2, *, profile:
     """Rounds edges. `width` is the distance from the edge on each face; `profile` 0.5 is round, 1 keeps the corner. Flat leftovers beside the edges, such as the grid
     of a plate, give way, and a closed seam on finely divided or bent surfaces is rounded by a ball, so the width is reached all along. Where it does not fit,
     `clamp` 'local' narrows that whole run of edges evenly and a warning tells the width that fits and the place; True narrows all edges as Blender does, False lets them cross.
-    The rounded edges lose their mark "xen_cut_edge", so that a later cut and bevel leave them alone."""
+    A result with holes, folds or crossings that were not there before is never returned with 'local': an Error names the width that holds. The rounded edges lose their mark "xen_cut_edge", so that a later cut and bevel leave them alone."""
     e = np.unique(_edges(mesh, which))
     if not len(e): raise Error('bevel was given no edges')
     if not (width > 0 and math.isfinite(width)): raise Error(f'bevel: the width is {width}; it must be above 0')
@@ -502,12 +503,28 @@ def bevel(mesh: Mesh, which: Edges, width: float, segments: int = 2, *, profile:
         r = X.bevel(m, e.tolist(), dict(k, use_clamp_overlap=bool(clamp), clamp_local=False))
         if len(X.self_crossings(r)) > before: _warn(f'bevel: faces cross after a bevel of {width:g}: it is wider than the material beside the edges; take a smaller width or clamp=\'local\'')
         return r
+    r, said = _bevel_all(m, e, k, before); why = _worse(mesh, r)
+    if why:
+        for t in (.7, .5, .35, .25, .15, .1, .05):
+            try: q, w = _bevel_all(m, e, dict(k, width=width * t), before)
+            except Error: continue
+            if not w and not _worse(mesh, q): fit = f'width={width * t:.3g} holds'; break
+        else: fit = 'no width down to a twentieth of it holds: the faces beside these edges are too narrow. For a soft joint between parts use m.fuse or a smooth union of m.sdf in place of the union and the bevel'
+        raise Error(f'bevel: a width of {width:g} breaks the mesh ({why}); {fit}')
+    if said: _warn(said)
+    return r
+def _worse(a, b):
+    "What the lint finds in `b` and not, or less of, in `a`; empty if nothing."
+    x, y = json.loads(X.lint(a)), json.loads(X.lint(b)); return ', '.join(f'{y[n]} {t}' for n, t in (('open_edges', 'open edges'), ('non_manifold_edges', 'edges shared by more than two faces'), ('inconsistent_edges', 'edges between faces that look opposite ways'), ('self_intersections', 'pairs of faces that cross'), ('duplicate_faces', 'double faces'), ('zero_area_faces', 'faces without area'), ('folded_faces', 'faces folded back'), ('inverted_shells', 'pieces inside out')) if y.get(n, 0) > x.get(n, 0))
+def _bevel_all(m, e, k, before):
+    "The bevel with clamp 'local' and the warning that belongs to it."
+    width, segments, profile, offset_type = (k[n] for n in ('width', 'segments', 'profile', 'offset_type'))
     r, bad = _bevel(m, e, None, k, before)
-    if r is not None and not bad: return r
+    if r is not None and not bad: return r, ''
     n, f = _clear_flat(m, e, width)  # flat leftovers beside the edges out of the way
     if n is not None:
         q, b = _bevel(n, f, None, k, before)
-        if q is not None and not b: return q
+        if q is not None and not b: return q, ''
         if q is not None and (r is None or len(b) <= len(bad)): m, e, bad = n, f, b
     runs = _runs(m, e); bad = set(bad); good = [r for i, r in enumerate(runs) if i not in bad and r[1]]; loose = [x for i, r in enumerate(runs) if not r[1] for x in r[0]]; todo = [x for i, r in enumerate(runs) if i in bad and r[1] for x in r[0]]
     said = []; m = name_edges(m, '__bevel', todo) if todo else m; done = [x for r in good for x in r[0]]; P = verts(m)
@@ -539,8 +556,9 @@ def bevel(mesh: Mesh, which: Edges, width: float, segments: int = 2, *, profile:
     if any(n == '__bevel' for n, _, _ in X.mesh_attributes(m)): X.mesh_remove_attribute(m, '__bevel')
     if said:
         w, at = min(said, key=lambda x: x[0]); at = '(' + ', '.join(f'{v:.4f}' for v in at) + ')'
-        _warn(f'bevel: a width of {width:g} does not fit everywhere; {len(said)} of the runs of edges came out evenly narrower, the narrowest ' + (f'with {w:.3g}' if w else 'not rounded at all') + f', near {at}: short edges, a tight curve or thin material leave no more room there. ' + (f'width={w:.3g} fits everywhere' if w else 'Move the cut away from the edge beside it, or round fewer edges'))
-    return m
+        if not w: hollow = edge_angles(m)[e].min() < 0; raise Error(f'bevel: the edges near {at} cannot be rounded with {width:g}, nor with a twentieth of it: the faces beside them are too narrow or meet too flat. ' + ('For a soft joint between parts use m.fuse in place of the union and the bevel, or a smooth union of m.sdf' if hollow else 'Give the parts more or fewer segments, move the cut, or leave these edges out'))
+        said = f'bevel: a width of {width:g} does not fit everywhere; {len(said)} of the runs of edges came out evenly narrower, the narrowest with {w:.3g}, near {at}: short edges, a tight curve or thin material leave no more room there. width={w:.3g} fits everywhere'
+    return m, said or ''
 def _warn(text):
     "A warning that points at the script's own line."
     import sys, warnings; f, n = sys._getframe(1), 2; here = __file__.replace('\\', '/').rsplit('/', 1)[0]

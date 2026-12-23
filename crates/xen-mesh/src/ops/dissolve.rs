@@ -137,7 +137,9 @@ fn drop_between(m: &Mesh, j: &mut Joiner, which: &[bool], gone: &mut [bool]) {
 }
 pub fn dissolve_verts(m: &mut Mesh, verts: &[u32]) -> Result<()> {
     let on = flags(m.verts_len(), verts, "vertex")?; let mut j = Joiner::new(m); let mut gone = vec![false; m.verts_len()];
-    for e in 0..m.edges_len() as u32 { if m.edges[e as usize].iter().any(|&v| on[v as usize]) { j.join(e, false, true); } }
+    // A vertex between two edges only goes by itself and the faces beside it stay two; the count is taken before any joining changes it.
+    let through: Vec<bool> = on.iter().zip(&j.degree).map(|(&o, &d)| o && d != 2).collect();
+    for e in 0..m.edges_len() as u32 { if m.edges[e as usize].iter().any(|&v| through[v as usize]) { j.join(e, false, true); } }
     drop_between(m, &mut j, &on, &mut gone); for v in 0..on.len() { if on[v] && j.degree[v] == 0 { gone[v] = true; } } emit(m, j, &gone); Ok(())
 }
 /// `use_verts`: also dissolve vertices left between two edges.

@@ -54,7 +54,8 @@ def test_booleans_without_effect_speak():
     _, w = heard(lambda: M.union(b, M.box(.02, (0, 0, .0201)))); assert 'does not meet' in w[0] and '0.0001' in w[0]
     _, w = heard(lambda: M.union(b, M.box(.01))); assert 'nothing was added' in w[0]
     _, w = heard(lambda: M.intersect(b, M.box(1))); assert 'nothing was taken away' in w[0]
-    refuses(lambda: M.intersect(b, far), 'nothing is left', '0.94'); refuses(lambda: M.cut(peg, M.box(.2)), 'nothing is left'); refuses(lambda: M.cut(b, M.delete_faces(b, np.ones(6, bool))), 'part 1', 'no faces')
+    for f, k in ((lambda: M.intersect(b, far), '0.94'), (lambda: M.cut(peg, M.box(.2)), 'cover')): q, w = heard(f); assert len(M.faces(q)) == 0 and len(w) == 1 and 'nothing is left' in w[0] and k in w[0]
+    refuses(lambda: M.cut(b, M.delete_faces(b, np.ones(6, bool))), 'part 1', 'no faces')
     quiet(lambda: M.cut(b, peg, peg)); quiet(lambda: M.cut(M.join([b, far]), T(M.box(.2), move=(1, 0, 0))))  # a tool behind another, and one that takes a whole piece, both do something
 
 
@@ -74,6 +75,23 @@ def test_bevels_that_do_not_fit_say_what_does():
     fit = float(w[0].split('width=')[1].split()[0]); assert .0003 < fit < .001; quiet(lambda: M.bevel(p, 'xen_cut_edge', fit * .99, 3))
     s = M.box((.1, .1, .004)); q = quiet(lambda: M.bevel(s, np.arange(12), .002, 3)); v = M.verts(q); assert sound(q) and len(np.unique(v.round(6), axis=0)) == len(v)
     refuses(lambda: M.bevel(s, np.arange(12), 0), 'above 0'); refuses(lambda: M.bevel(s, [], .001), 'no edges')
+
+
+def test_bevel_returns_a_sound_mesh_or_an_error():
+    r = np.random.default_rng(4); seen = set()
+    for n in range(24):
+        g = int(r.choice([16, 32, 64])); at = lambda q: T(q, rotate=r.uniform(0, 180, 3), move=r.uniform(-.008, .008, 3)); a, b = [(M.box(.06), M.cylinder(.012, .15, g)), (M.sphere(.035, g, g // 2), M.cylinder(.012, .12, g)), (M.cylinder(.025, .1, g), M.sphere(.03, g, g // 2))][n % 3]
+        u = heard(lambda: (M.union if n % 2 else M.cut)(a, at(b)))[0]
+        try: q, w = heard(lambda: M.bevel(u, 'xen_cut_edge', .001, 3))
+        except x.Error as e: assert 'width=' in str(e) or 'cannot be rounded' in str(e), e; assert n % 2 == 0 or 'm.fuse' in str(e) or 'width=' in str(e), e; seen.add('error'); continue
+        assert not M._worse(u, q), n; seen.add('rounded')
+    assert seen == {'error', 'rounded'}
+
+
+def test_flush_volumes_are_exact():
+    a, b = M.box((.1, .1, .02)), M.box((.1, .1, .02), (.05, 0, 0)); assert np.isclose(vol(M.union(a, b)), .0003, rtol=1e-6) and np.isclose(vol(M.cut(a, b)), .0001, rtol=1e-6)
+    r = np.random.default_rng(3); c, d = M.cylinder(.005, .005, 24), T(M.cylinder(.025, .015, 24), move=(0, 0, -.01))
+    for _ in range(12): k = dict(rotate=r.uniform(0, 360, 3), move=r.uniform(-.04, .04, 3)); assert abs(vol(M.union(T(c, **k), T(d, **k))) - vol(c) - vol(d)) < 1e-4 * vol(c)
 
 
 def test_mirror_gives_both_halves():

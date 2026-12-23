@@ -356,12 +356,15 @@ fn assemble(cx: &Cx, polys: &[Poly], hot: &[bool], first: &[u32], keep: &[u8], i
     }
     crate::lap("faces");
     // Vertices: each operand's own in order, then the new ones on its faces.
+    // New ones on a face that `settle` moved go back with it.
+    let mut lift: Map<u32, SmallVec<[DVec3; 2]>> = Map::default();
+    if let Some(s) = &w.settled { for p in polys.iter() { if let Some(&d) = s.moved.get(&(p.op, p.face)) { for &n in &p.nodes { if n as usize >= base { let l = lift.entry(n).or_default(); if !l.iter().any(|x| x.normalize().dot(d.normalize()) > 0.99999) { l.push(d); } } } } } }
     let mut vmap = vec![NONE; base + a.pts.np.len()]; for &n in &nodes { vmap[n as usize] = 0; }
     let mut vert_src: Vec<u32> = vec![]; let mut vert_end = vec![0; nops]; let mut vmixed: Vec<(u32, Mix)> = vec![]; let mut fresh: Vec<Vec<u32>> = vec![vec![]; nops];
     for (i, &o) in owner.iter().enumerate() { if vmap[base + i] != NONE && o != NONE { fresh[o as usize].push(i as u32); } }
     for (oi, o) in w.ops.iter().enumerate() {
         for v in 0..o.mesh.verts_len() as u32 { let x = &mut vmap[(o.v0 + v) as usize]; if *x != NONE { *x = m.positions.len() as u32; m.positions.push(o.mesh.positions[v as usize]); vert_src.push(v); } }
-        for &i in &fresh[oi] { vmap[base + i as usize] = m.positions.len() as u32; vmixed.push((m.positions.len() as u32, std::mem::take(&mut vmix[i as usize]))); vert_src.push(NONE); m.positions.push(cx.pos32(base as u32 + i)); rep.new_verts += 1; }
+        for &i in &fresh[oi] { vmap[base + i as usize] = m.positions.len() as u32; vmixed.push((m.positions.len() as u32, std::mem::take(&mut vmix[i as usize]))); vert_src.push(NONE); m.positions.push(match lift.get(&(base as u32 + i)) { Some(l) => (cx.pos(base as u32 + i) + w.settled.as_ref().map_or(DVec3::ZERO, |s| s.back(l))).as_vec3(), None => cx.pos32(base as u32 + i) }); rep.new_verts += 1; }
         vert_end[oi] = m.positions.len();
     }
     m.corner_vert = nodes.par_iter().with_min_len(8192).map(|&n| vmap[n as usize]).collect();

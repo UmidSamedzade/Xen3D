@@ -16,7 +16,9 @@ fn turned_parts_that_share_planes() {
 }
 #[test]
 fn earlier_seams_stay_marked() {
-    let plate = cuboid([0.; 3], [6., 2., 1.]); let marks = |m: &Mesh| m.bools("xen_cut_edge", Domain::Edge).unwrap().iter().filter(|x| **x).count();
-    let one = run(&plate, &cuboid([1., 0.5, -1.], [2., 1.5, 2.]), Difference); let two = run(&one, &cuboid([4., 0.5, -1.], [5., 1.5, 2.]), Difference); assert_eq!((marks(&one), marks(&two)), (8, 16));
-    let id = two.ints("xen_cut_id", Domain::Edge).unwrap(); assert_eq!(id.iter().filter(|x| **x == 0).count(), 8, "only this call's seams name a cutter");
+    // By length: the edge that joins the first hole to the outline is crossed by the second, which cuts seam edges in two.
+    let plate = cuboid([0.; 3], [6., 2., 1.]); let long = |m: &Mesh, on: &dyn Fn(usize) -> bool| (0..m.edges_len()).filter(|&e| on(e)).map(|e| m.positions[m.edges[e][0] as usize].distance(m.positions[m.edges[e][1] as usize]) as f64).sum::<f64>();
+    let one = run(&plate, &cuboid([1., 0.5, -1.], [2., 1.5, 2.]), Difference); let two = run(&one, &cuboid([4., 0.5, -1.], [5., 1.5, 2.]), Difference);
+    for (m, want) in [(&one, 8.0), (&two, 16.0)] { let k = m.bools("xen_cut_edge", Domain::Edge).unwrap(); close(long(m, &|e| k[e]), want, 1e-5, "marked"); }
+    let id = two.ints("xen_cut_id", Domain::Edge).unwrap(); close(long(&two, &|e| id[e] == 0), 8.0, 1e-5, "only this call's seams name a cutter"); assert!(id.iter().all(|&i| i <= 0));
 }

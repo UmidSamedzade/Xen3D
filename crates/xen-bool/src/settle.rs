@@ -7,7 +7,12 @@ use rayon::prelude::*;
 use xen_core::{DVec3, SmallVec};
 
 /// What was moved: how far at most, and the tolerance the result needs, both in scene units.
-pub struct Settled { pub pad: f64, pub tol: f64 }
+pub struct Settled { pub pad: f64, pub tol: f64, /// Each moved face, by operand and number, with the way it went.
+    pub moved: Map<(u32, u32), DVec3> }
+impl Settled {
+    /// The way back for a new vertex on these faces, so that it lies in their planes as they came.
+    pub fn back(&self, on: &[DVec3]) -> DVec3 { let mut d = DVec3::ZERO; for _ in 0..12 { for w in on { let l = w.length(); let n = *w / l; d -= n * (l + d.dot(n)); } } d.clamp_length_max(self.pad) }
+}
 struct Hit { op: u32, face: u32, on: u32, against: bool, exact: bool }
 /// A plane by its normal and a point, or none for a face without area.
 #[derive(Clone, Copy)]
@@ -66,8 +71,9 @@ pub fn settle(ops: &[Op], ip: &mut [V3], scale: f64, big: f64, kind: BoolOp) -> 
     let mut want: Map<(u32, u32), f64> = Map::default();
     for h in &hits { let away = h.against && match kind { BoolOp::Union => false, BoolOp::Intersect => true, BoolOp::Difference => h.on == 0 }; let d = level[h.op as usize] as f64 * step * if away { -1.0 } else { 1.0 }; let e = want.entry((h.op, h.face)).or_insert(d); *e = e.max(d); }
     let mut pull: Map<u32, SmallVec<[(DVec3, f64); 3]>> = Map::default(); let mut faces: Vec<_> = want.into_iter().collect(); faces.sort_unstable_by_key(|x| x.0);
-    for ((o, f), d) in faces { let n = normals[o as usize][f as usize]; for &v in ops[o as usize].mesh.face_verts(f as usize) { let l = pull.entry(ops[o as usize].v0 + v).or_default(); if !l.iter().any(|x| x.0.dot(n) > 0.99999 && x.1 == d) { l.push((n, d)); } } }
+    let mut moved: Map<(u32, u32), DVec3> = Map::default();
+    for ((o, f), d) in faces { let n = normals[o as usize][f as usize]; if n != DVec3::ZERO { moved.insert((o, f), n * d); } for &v in ops[o as usize].mesh.face_verts(f as usize) { let l = pull.entry(ops[o as usize].v0 + v).or_default(); if !l.iter().any(|x| x.0.dot(n) > 0.99999 && x.1 == d) { l.push((n, d)); } } }
     let mut pad = 0.0f64;
     for (v, l) in pull { let mut d = DVec3::ZERO; for _ in 0..12 { for (n, w) in &l { d += *n * (w - d.dot(*n)); } } let d = d.clamp_length_max(most * step * 2.0); pad = pad.max(d.length()); for k in 0..3 { ip[v as usize][k] += (d[k] * scale).round() as i64; } }
-    Some(Settled { pad, tol: most * step * 2.2 })
+    Some(Settled { pad, tol: most * step * 2.2, moved })
 }
