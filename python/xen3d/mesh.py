@@ -1263,7 +1263,7 @@ def _corners4(p):
         if best is None or a < best[0] * .999: best = (a, q, s)
     _, q, s = best; q = (q - (q.max(0) + q.min(0)) / 2) / s; k = [int(np.argmax(q @ d)) for d in np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])]
     n = len(p); o = sorted(set(k)); return (o if len(o) == 4 else [i * n // 4 for i in range(4)]), np.sort(best[2])
-def _nodes(p, cell):
+def _nodes(p, cell, near=False):
     "The outline as a list of (points, where the inside sees them, radius): single points, and tight round corners as one with their centre."
     n = len(p); e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); e = e / l[:, None]; b = np.roll(e, 1, 0); turn = np.degrees(np.arctan2(b[:, 0] * e[:, 1] - b[:, 1] * e[:, 0], (b * e).sum(1))); arc = (l < cell * .6) & (turn > 2.5) & (np.roll(turn, -1) > 2.5); out = []
     if arc.all() or not arc.any(): return [(p[i:i + 1], p[i], 0.0, 0.0) for i in range(n)]
@@ -1278,7 +1278,8 @@ def _nodes(p, cell):
                 if u < 0 and v < 0 and abs(u - v) < .25 * max(-u, -v) and -u < cell * 1.6:
                     w = -u
                     if -u < cell * .25: g, q = np.array([-d[1], d[0]]), np.array([-f[1], f[0]]); c = c + (g + q) / (1 + g @ q) * (cell * .25 + u); w = -u; u = -cell * .25  # further in, or the strip along the sides would be hair-thin
-                    out.append((p[[(a + t) % n for t in range(k + 1)]], c, -u, w)); i += k + 1; continue
+                    if near: P, D = p, e * l[:, None]; h = np.clip(((c - P) * D).sum(1) / (l * l), 0, 1); h = np.linalg.norm(P + D * h[:, None] - c, axis=1); h[(a + np.arange(-1, k + 1)) % n] = np.inf
+                    if not near or h.min() > w * .75: out.append((p[[(a + t) % n for t in range(k + 1)]], c, -u, w)); i += k + 1; continue  # not where the centre lies behind the other side of a thin wall
         out.append((p[a:a + 1], p[a], 0.0, 0.0)); i += 1
     return out
 def _grid(edge, rows, cols):
@@ -1342,9 +1343,16 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
     if area < 0: p = p[::-1]
     if not _simple(p): raise Error('plate: the outline crosses itself')
     if thickness <= 0 or min(top_radius, bottom_radius) < 0 or top_radius + bottom_radius > thickness * (1 + 1e-6): raise Error(f'plate: the radii {top_radius:g} and {bottom_radius:g} do not fit a thickness of {thickness:g}; top_radius="fit" takes the largest that does')
+    err = None; few = _thinned(p)
+    for q, near in ((few, False), (few, True), *(((p, False), (p, True)) if few is not p else ())):  # the lightest way that holds
+        try: return _plate(q, thickness, top_radius, bottom_radius, segments, grid, far, near)
+        except Error as e: err = err or e
+    raise err
+def _plate(p, thickness, top_radius, bottom_radius, segments, grid, far, near):
+    "`plate` of a checked outline; `near`: a round corner counts as one only where its circle lies inside."
     p = _eased(p, max(top_radius, bottom_radius) * 1.05, far)
     # The outline as nodes, one a point or one a tight round corner, whose centre stands for it: a corner of many points would make as many hair-thin rows.
-    box = _corners4(p)[1]; cell = box[1] / max(int(grid), 1); cell = min(cell, max(box[0], box[1] / 60)); nodes = _nodes(p, cell); tight = any(len(x) > 1 for x, *_ in nodes)
+    box = _corners4(p)[1]; cell = box[1] / max(int(grid), 1); cell = min(cell, max(box[0], box[1] / 60)); nodes = _nodes(p, cell, near); tight = any(len(x) > 1 for x, *_ in nodes)
     while len(nodes) < 4:  # a triangle of round corners: the grid needs a fourth
         i = int(np.argmax([np.linalg.norm(b[0][0] - a[0][-1]) for a, b in zip(nodes, nodes[1:] + nodes[:1])])); c = (nodes[i][0][-1] + nodes[(i + 1) % len(nodes)][0][0]) / 2; nodes.insert(i + 1, (c[None], c, 0.0, 0.0))
     core = np.array([x[1] for x in nodes]); k = _corners4(core)[0]; nodes = nodes[k[0]:] + nodes[:k[0]]; k = [i - k[0] for i in k] + [len(nodes)]; nodes.append(nodes[0]); side = []
@@ -1412,6 +1420,21 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
     if int(segments) > 1 and max(top_radius, bottom_radius) > 0: X.mesh_add_attribute(out, _STRENGTH, 'INT', 'FACE', True); X.mesh_assign(out, 'a.' + _STRENGTH, np.array(mark))
     if np.asarray(X.mesh_array(out, 'p.area')).min() < cell * cell * 1e-8: out = _op(out, 'dissolve_degenerate', dist=cell * 1e-4, edges=list(range(X.mesh_counts(out)[1])))
     return smooth(out, 35)
+def _thinned(p):
+    """An outline whose round stretches have twice the points that `detail` asks for, or more, with as many as it asks for: each would cost a row of faces
+    around the edge. Corners, points on straight sides and what turns the other way stay; the others are picked from the given ones."""
+    n = len(p); e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); e = e / l[:, None]; b, bl = np.roll(e, 1, 0), np.roll(l, 1); t = np.arctan2(b[:, 0] * e[:, 1] - b[:, 1] * e[:, 0], (b * e).sum(1)); a = np.abs(t)
+    need = a / (2 * np.arccos(1 - _sag((l + bl) / 2 / np.maximum(a, 1e-9)))); soft = (a > .004) & (a < .35) & (need < .75) & (np.maximum(l, bl) < 3 * np.minimum(l, bl))
+    if soft.sum() < 4: return p
+    keep = np.ones(n, bool); s = int(np.flatnonzero(~soft)[0]) if not soft.all() else 0; i = 1 if not soft.all() else 0
+    while i < n:
+        j = (s + i) % n; k = 0
+        if soft[j]:
+            while i + k < n and soft[(j + k) % n] and t[(j + k) % n] * t[j] > 0: k += 1
+            at = (j + np.arange(k)) % n; c = np.cumsum(need[at]); m = max(int(math.ceil(c[-1] + need[at[0]] - 1e-6)), 8 if k == n else 1)  # so many facets
+            if k >= 2 * m: keep[at] = False; keep[at[np.unique(np.abs(c[:, None] - c[-1] * np.arange(0 if k == n else 1, m) / m).argmin(0))] if m > 1 or k == n else []] = True
+        i += max(k, 1)
+    q = p[keep]; return q if len(q) >= 3 and _simple(q) else p
 def _eased(p, need, far):
     """An outline without the short sides that would leave no room for an edge of radius `need` although the line hardly turns there: two points in nearly one
     place, a point beside a corner, the gap between two round corners. The sides beside it are made longer until they meet, if that moves the line by next to nothing."""
