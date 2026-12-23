@@ -15,7 +15,7 @@ def _leave():
         S.touch()
 @op('object.mode_set', 'ACTIVE')
 def _(mode='OBJECT', toggle=False):
-    o = _active(); ok = {'MESH': ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'), 'ARMATURE': ('OBJECT', 'EDIT', 'POSE'), 'CURVE': ('OBJECT', 'EDIT'), 'SURFACE': ('OBJECT', 'EDIT'), 'FONT': ('OBJECT', 'EDIT'), 'CURVES': ('OBJECT', 'EDIT', 'SCULPT_CURVES')}.get(o.type, ('OBJECT',))
+    o = _active(); ok = {'MESH': ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'), 'ARMATURE': ('OBJECT', 'EDIT', 'POSE'), 'CURVE': ('OBJECT', 'EDIT'), 'SURFACE': ('OBJECT', 'EDIT'), 'FONT': ('OBJECT', 'EDIT'), 'CURVES': ('OBJECT', 'EDIT', 'SCULPT_CURVES'), 'LATTICE': ('OBJECT', 'EDIT', 'WEIGHT_PAINT'), 'META': ('OBJECT', 'EDIT'), 'POINTCLOUD': ('OBJECT', 'EDIT')}.get(o.type, ('OBJECT',))
     if mode not in ok: raise TypeError(f'Converting py args to operator properties: enum "{mode}" not found in {ok}')
     if toggle and S.mode == mode: mode = 'OBJECT'
     if mode == S.mode: return DONE
@@ -94,7 +94,7 @@ def _(location=True, rotation=True, scale=True, properties=True, isolate_users=F
     done = False
     for o in _sel():
         d = o.data
-        if d is not None and o.type not in ('MESH', 'ARMATURE', 'CURVE', 'SURFACE', 'FONT', 'CURVES'):
+        if d is not None and o.type not in ('MESH', 'ARMATURE', 'CURVE', 'SURFACE', 'FONT', 'CURVES', 'LATTICE', 'META'):
             if location or rotation and o.type != 'EMPTY': raise RuntimeError(f"Error: Objects have no data to transform" if d is None else f"Error: Can't apply to a {o.type.lower()} object '{o.name}'")
             continue
         if d is None: raise RuntimeError('Error: Objects have no data to transform')
@@ -132,14 +132,14 @@ def _(type='OBJECT', xmirror=False, keep_transform=False):
                 if keep_transform: o.matrix_world = w
                 o.modifiers.new('CurveDeform', 'CURVE').object = p
         S.touch(); return
-    if type not in ('OBJECT', 'ARMATURE', 'ARMATURE_NAME', 'ARMATURE_AUTO', 'ARMATURE_ENVELOPE', 'BONE', 'BONE_RELATIVE', 'VERTEX', 'VERTEX_TRI'): raise RuntimeError(f'not supported by Xen3D: object.parent_set type {type}')
+    if type not in ('OBJECT', 'ARMATURE', 'ARMATURE_NAME', 'ARMATURE_AUTO', 'ARMATURE_ENVELOPE', 'BONE', 'BONE_RELATIVE', 'VERTEX', 'VERTEX_TRI', 'LATTICE'): raise RuntimeError(f'not supported by Xen3D: object.parent_set type {type}')
     if type.startswith('VERTEX'):
-        if type == 'VERTEX_TRI': raise RuntimeError('not supported by Xen3D: parenting to three vertices')
         if p.type != 'MESH': raise RuntimeError(f'not supported by Xen3D: vertex parents on {p.type.lower()} objects')
         e = p.evaluated_get(_ctx().evaluated_depsgraph_get()).data; co = X.mesh_array(e, 'v.co').reshape(-1, 3)
         if len(co) < (3 if type == 'VERTEX_TRI' else 1): raise RuntimeError('Error: the parent does not have enough vertices')
         m = np.array(p.matrix_world, 'f8'); at = co @ m[:3, :3].T + m[:3, 3]
     if type.startswith('ARMATURE') and p.type != 'ARMATURE': raise RuntimeError('Error: the active object must be an armature')
+    if type == 'LATTICE' and p.type != 'LATTICE': raise RuntimeError('Error: the active object must be a lattice')
     for o in _sel():
         if o == p: continue
         w = o.matrix_world.copy(); o.parent = p; o.parent_type = 'OBJECT'
@@ -157,6 +157,7 @@ def _(type='OBJECT', xmirror=False, keep_transform=False):
             o.parent_type = 'BONE'; o.parent_bone = b.name; pb = p.pose.bones[b.name]; o.matrix_parent_inverse = (p.matrix_world @ pb.matrix @ Matrix.Translation((0, b.length, 0))).inverted_safe()
         else: o.matrix_parent_inverse = p.matrix_world.inverted_safe()
         if keep_transform: o.matrix_world = w
+        if type == 'LATTICE' and o.type in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'LATTICE') and not any(m.type == 'LATTICE' and m.object == p for m in o.modifiers): o.modifiers.new('Lattice', 'LATTICE').object = p
         if type.startswith('ARMATURE') and o.type == 'MESH':
             if not any(m.type == 'ARMATURE' and m.object == p for m in o.modifiers): o.modifiers.new(p.name, 'ARMATURE').object = p
             if type != 'ARMATURE':
@@ -171,15 +172,23 @@ def _(type='CLEAR'):
         o.parent = None; o.matrix_parent_inverse = Matrix()
         if type == 'CLEAR_KEEP_TRANSFORM': o.matrix_world = w
     S.touch()
+def _spots(o, handles=False):
+    """The points of an object's data; with the handles of Bezier curves too."""
+    d = o.data; k = o.type
+    if k == 'MESH': return X.mesh_array(d, 'v.co').reshape(-1, 3)
+    if k == 'LATTICE': p = [q.co_deform for q in d.points]
+    elif k == 'META': p = [e.co for e in d.elements]
+    elif k in ('CURVE', 'SURFACE'): p = [c for s in d.splines for c in ((c for q in s.bezier_points for c in ((q.co, q.handle_left, q.handle_right) if handles else (q.co,))) if s.type == 'BEZIER' else (q.co[:3] for q in s.points))]
+    else: raise RuntimeError(f'not supported by Xen3D: object.origin_set on a {k.lower()} object')
+    return np.array([tuple(c) for c in p], 'f8').reshape(-1, 3)
 @op('object.origin_set', 'OBJECT')
 def _(type='GEOMETRY_ORIGIN', center='MEDIAN'):
     for o in _sel():
-        if o.type != 'MESH': raise RuntimeError('not supported by Xen3D: object.origin_set on other than meshes')
-        co = X.mesh_array(o.data, 'v.co').reshape(-1, 3)
+        co = _spots(o)
         if not len(co): continue
         if type == 'ORIGIN_CURSOR': c = o.matrix_world.inverted_safe() @ S.scene().cursor.location
-        elif type in ('ORIGIN_CENTER_OF_MASS', 'ORIGIN_CENTER_OF_VOLUME'): c = Vector(X.mesh_center(o.data, type.endswith('VOLUME')))
-        else: c = Vector((co.min(0) + co.max(0)) / 2 if center == 'BOUNDS' else co.mean(0, dtype='f8'))
+        elif o.type == 'MESH' and type in ('ORIGIN_CENTER_OF_MASS', 'ORIGIN_CENTER_OF_VOLUME'): c = Vector(X.mesh_center(o.data, type.endswith('VOLUME')))
+        else: c = Vector((co.min(0) + co.max(0)) / 2 if center == 'BOUNDS' or o.type == 'META' else (co if o.type == 'MESH' else _spots(o, True)).mean(0, dtype='f8'))
         o.data.transform(Matrix.Translation(-c))
         if type != 'GEOMETRY_ORIGIN':
             o.location = o.matrix_basis @ c

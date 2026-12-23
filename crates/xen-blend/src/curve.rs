@@ -4,6 +4,8 @@ use xen_core::*;
 
 impl<'a> Loader<'a> {
     pub fn curve(&self, v: &View<'a>) -> Result<Curve> {
+        // Whether it is a surface only the objects that use it say, or points in two directions.
+        let surface = self.surfaces.contains(&v.id_name()) || v.list("nurb")?.iter().any(|n| n.int("pntsv") > 1);
         let name = v.id_name(); let what = format!("curve '{name}'"); let font = v.ptr("vfont") != 0; let schema = if font { "types/TextCurve" } else { "types/Curve" }; let mut props = PropBag::new(schema); self.fill(&mut props, v, &what);
         let fill = map::name_of(if props.str("dimensions") == "3D" { "parts/Fill3D" } else { "parts/Fill2D" }, "fill_mode", v.int("flag")); if schema::default_of(schema, "fill_mode").and_then(|d| d.as_str()) != Some(fill) { props.set_raw("fill_mode", fill); }
         for (f, k) in [("vfont", "font"), ("vfontb", "font_bold"), ("vfonti", "font_italic"), ("vfontbi", "font_bold_italic")] { if let Some(t) = v.to(f).filter(|_| font) { props.set_raw(k, t.str(if t.has("filepath") { "filepath" } else { "name" })); if t.ptr("packedfile") != 0 { self.note(format!("{what}: the font packed in the file is not imported, only its path")); } } }
@@ -14,14 +16,14 @@ impl<'a> Loader<'a> {
         let mut splines = vec![];
         for n in v.list("nurb")? {
             let kind = map::name_of("parts/Spline", "type", n.int("type") & 7); if kind.is_empty() { self.note(format!("{what}: a spline of type {} is not imported", n.int("type"))); continue; }
-            let count = usize::try_from(n.int("pntsu")).map_err(|_| invalid(format!("{what} has a negative point count")))?;
+            let count = usize::try_from(n.int("pntsu") * if surface { n.int("pntsv").max(1) } else { 1 }).map_err(|_| invalid(format!("{what} has a negative point count")))?;
             let points = if kind == "BEZIER" { n.array("bezt", count)?.iter().map(|b| { let c: [f32; 9] = b.floats("vec"); let h = |r| map::name_of("parts/BezierSplinePoint", "handle_left_type", r).to_string();
                 SplinePoint { co: Vec3::new(c[3], c[4], c[5]), handle_left: Vec3::new(c[0], c[1], c[2]), handle_right: Vec3::new(c[6], c[7], c[8]), handle_left_type: h(b.int("h1")), handle_right_type: h(b.int("h2")), w: 1.0, radius: b.f32("radius"), tilt: b.f32("alfa"), flags: 0 } }).collect()
             } else { n.array("bp", count)?.iter().map(|b| { let c: [f32; 4] = b.floats("vec"); point(Vec3::new(c[0], c[1], c[2]), c[3], b.f32("radius"), b.f32("alfa")) }).collect() };
             let f = |k| map::flag(&n, "Spline", k); if n.int("tilt_interp") != 0 || n.int("radius_interp") != 0 { self.note(format!("{what}: tilt and radius interpolation of a spline is imported as linear")); }
-            splines.push(Spline { kind: kind.into(), points, cyclic: f("use_cyclic_u"), order: n.int("orderu").max(0) as u32, use_endpoint: f("use_endpoint_u"), use_bezier: f("use_bezier_u"), resolution: n.int("resolu").max(0) as u32, smooth: f("use_smooth"), material_index: n.int("mat_nr").max(0) as u32 });
+            splines.push(Spline { kind: kind.into(), points, cyclic: f("use_cyclic_u"), order: n.int("orderu").max(0) as u32, use_endpoint: f("use_endpoint_u"), use_bezier: f("use_bezier_u"), resolution: n.int("resolu").max(0) as u32, smooth: f("use_smooth"), material_index: n.int("mat_nr").max(0) as u32, across: (surface).then(|| { let k = |k| n.int(k).max(0) as u32; Across { count: k("pntsv").max(1), cyclic: f("use_cyclic_v"), order: k("orderv"), use_endpoint: f("use_endpoint_v"), use_bezier: f("use_bezier_v"), resolution: k("resolv") } }) });
         }
-        Ok(Curve { kind: if font { "FONT" } else { "CURVE" }.into(), splines, materials: self.materials(v, "mat", usize::try_from(v.int("totcol")).unwrap_or(0))?, bevel_object: self.object_ref(v, "bevobj"), props, anim: self.anim(v, "", &what)?, custom: self.custom(v, "id.properties"), name })
+        Ok(Curve { kind: if font { "FONT" } else if surface { "SURFACE" } else { "CURVE" }.into(), splines, materials: self.materials(v, "mat", usize::try_from(v.int("totcol")).unwrap_or(0))?, bevel_object: self.object_ref(v, "bevobj"), props, anim: self.anim(v, "", &what)?, custom: self.custom(v, "id.properties"), name })
     }
     /// Hair curves: one spline a strand. Other attributes become number lists in `props` under their names.
     pub fn hair(&self, v: &View<'a>) -> Result<Curve> {
@@ -44,7 +46,7 @@ impl<'a> Loader<'a> {
         // Catmull-Rom strands (Blender's hair default) are drawn smooth; the renderer reads it from here.
         if let Some(k) = &kinds { props.set_raw("curve_type", PropValue::Floats(k.iter().map(|x| *x as f64).collect())); }
         self.spend(np, size_of::<SplinePoint>())?; self.spend(nc, size_of::<Spline>())?;
-        let splines = offsets.windows(2).enumerate().map(|(i, w)| Spline { kind: "POLY".into(), points: (w[0] as usize..w[1] as usize).map(|p| point(pos[p], 1.0, radius.as_ref().map_or(0.01, |r| r[p]), 0.0)).collect(), cyclic: cyclic.as_ref().is_some_and(|c| c[i]), order: 2, use_endpoint: false, use_bezier: false, resolution: 1, smooth: true, material_index: 0 }).collect();
+        let splines = offsets.windows(2).enumerate().map(|(i, w)| Spline { kind: "POLY".into(), points: (w[0] as usize..w[1] as usize).map(|p| point(pos[p], 1.0, radius.as_ref().map_or(0.01, |r| r[p]), 0.0)).collect(), cyclic: cyclic.as_ref().is_some_and(|c| c[i]), order: 2, use_endpoint: false, use_bezier: false, resolution: 1, smooth: true, material_index: 0, across: None }).collect();
         Ok(Curve { kind: "HAIR".into(), splines, materials: self.materials(v, "mat", usize::try_from(v.int("totcol")).unwrap_or(0))?, bevel_object: None, props, anim: self.anim(v, "", &what)?, custom: self.custom(v, "id.properties"), name })
     }
     pub fn curve_mapping(&self, c: &View<'a>) -> Result<CurveMap> {

@@ -30,9 +30,17 @@ fn splines_write(c: &Bound<'_, Struct>, list: Vec<Bound<'_, PyDict>>) -> PyResul
         let (co, l, r, tl, tr, ra, ti, fl) = (floats("co")?, to_v3(&floats("left")?), to_v3(&floats("right")?), small("tl")?, small("tr")?, floats("radius")?, floats("tilt")?, small("flags")?); let n = co.len() / 4;
         if co.len() % 4 != 0 || [l.len(), r.len(), tl.len(), tr.len(), ra.len(), ti.len(), fl.len()].iter().any(|x| *x != n) { return Err(PyValueError::new_err("the arrays of a spline differ in length")); } let ty = |i: usize| HANDLES.get(i).copied().unwrap_or("FREE").to_string();
         let points = (0..n).map(|i| SplinePoint { co: Vec3::new(co[4 * i], co[4 * i + 1], co[4 * i + 2]), w: co[4 * i + 3], handle_left: l[i], handle_right: r[i], handle_left_type: ty(tl[i]), handle_right_type: ty(tr[i]), radius: ra[i], tilt: ti[i], flags: fl[i] as u8 }).collect();
-        out.push(Spline { kind: get("kind")?.extract()?, points, cyclic: get("cyclic")?.extract()?, order: get("order")?.extract()?, use_endpoint: get("endpoint")?.extract()?, use_bezier: get("bezier")?.extract()?, resolution: get("resolution")?.extract()?, smooth: get("smooth")?.extract()?, material_index: get("material")?.extract()? });
+        out.push(Spline { kind: get("kind")?.extract()?, points, cyclic: get("cyclic")?.extract()?, order: get("order")?.extract()?, use_endpoint: get("endpoint")?.extract()?, use_bezier: get("bezier")?.extract()?, resolution: get("resolution")?.extract()?, smooth: get("smooth")?.extract()?, material_index: get("material")?.extract()?, across: None });
     }
-    write(c, |d, id, _| match id { Some(DataRef::Curve(i)) => { d.curves.get_mut(i).ok_or_else(|| err(XenError::invalid("the curve was removed")))?.splines = out; Ok(()) } _ => Err(err(XenError::invalid("expected a curve"))) })
+    write(c, |d, id, _| match id { Some(DataRef::Curve(i)) => {
+        let c = d.curves.get_mut(i).ok_or_else(|| err(XenError::invalid("the curve was removed")))?;
+        // The arrays say nothing of a surface's second direction: it stays with a patch that keeps its points.
+        if c.kind == "SURFACE" {
+            if c.splines.len() != out.len() || c.splines.iter().zip(&out).any(|(a, b)| a.points.len() != b.points.len()) { return Err(err(XenError::unsupported("adding or removing points of surface patches with curve operators"))); }
+            for (a, b) in c.splines.iter().zip(&mut out) { b.across = a.across.clone(); }
+        }
+        c.splines = out; Ok(())
+    } _ => Err(err(XenError::invalid("expected a curve"))) })
 }
 /// Places the computed handles of one point; an aligned handle follows the other side, the left one when both are aligned.
 fn lay(s: &mut Spline, i: usize) {

@@ -239,8 +239,14 @@ impl Default for SplinePoint { fn default() -> Self { Self { handle_left_type: "
 /// `kind`: POLY BEZIER NURBS.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Spline { pub kind: String, pub points: Vec<SplinePoint>, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32, pub smooth: bool, pub material_index: u32 }
-impl Default for Spline { fn default() -> Self { Self { kind: "POLY".into(), order: 4, resolution: 12, smooth: true, points: Default::default(), cyclic: Default::default(), use_endpoint: Default::default(), use_bezier: Default::default(), material_index: Default::default() } } }
+pub struct Spline { pub kind: String, pub points: Vec<SplinePoint>, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32, pub smooth: bool, pub material_index: u32, /// The other direction of a surface's points: `points` holds `count` rows. None for curves.
+    pub across: Option<Across> }
+/// How the rows of a surface follow one another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Across { pub count: u32, pub cyclic: bool, pub order: u32, pub use_endpoint: bool, pub use_bezier: bool, pub resolution: u32 }
+impl Default for Across { fn default() -> Self { Self { count: 1, order: 4, resolution: 4, cyclic: false, use_endpoint: false, use_bezier: false } } }
+impl Default for Spline { fn default() -> Self { Self { kind: "POLY".into(), order: 4, resolution: 12, smooth: true, points: Default::default(), cyclic: Default::default(), use_endpoint: Default::default(), use_bezier: Default::default(), material_index: Default::default(), across: None } } }
 /// `kind`: CURVE or FONT ("types/Curve" / "types/TextCurve": dimensions, bevel_depth, extrude, body, size ...) or HAIR.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -300,7 +306,7 @@ pub struct Scene {
     /// Which scene of the file this is, for those that hold on to one while another is current.
     pub uid: u32,
 }
-pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
+pub const SCENE_SETTINGS: [&str; 12] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading", "View3DCursor"];
 impl Scene {
     /// `kind` is one of SCENE_SETTINGS.
     pub fn get(&self, kind: &str) -> &PropBag {

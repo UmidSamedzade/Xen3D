@@ -43,8 +43,10 @@ def evaluated(render=False):
 def eval_object(o):
     """Gives an evaluated object its evaluated mesh, once."""
     for render, e in _eval.items():
-        if e['doc'] is o._doc and o._h not in e['done'] and X.Struct(o._doc, o._h)._get('type') == 'MESH':
-            e['done'].add(o._h); X.adopt_mesh(o._doc, o._h, X.eval_mesh(e['base'], o._h, render))
+        if e['doc'] is o._doc and o._h not in e['done']:
+            k = X.Struct(o._doc, o._h)._get('type')
+            if k == 'MESH': e['done'].add(o._h); X.adopt_mesh(o._doc, o._h, X.eval_mesh(e['base'], o._h, render))
+            elif k in ('LATTICE', 'VOLUME') and X.modifier_names(o): e['done'].add(o._h); (X.eval_lattice if k == 'LATTICE' else X.eval_volume)(e['base'], o._h, o._doc)
 
 
 def blend_path():

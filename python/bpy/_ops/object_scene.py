@@ -301,27 +301,6 @@ def _(name='', type='MESH', session_uid=0, location=(0, 0, 0), rotation=(0, 0, 0
     all_ = getattr(_data(), kinds[type]); d = next((x for x in all_ if x.session_uid == session_uid), None) if session_uid else all_.get(name)
     if d is None: raise RuntimeError(f"Error: {type.title()} '{name}' not found")
     _new_object(d.name, d, location, rotation); S.touch()
-@op('object.duplicates_make_real', 'OBJECT')
-def _(use_base_parent=False, use_hierarchy=False):
-    done = False
-    for e in _sel():
-        if e.instance_type in ('VERTS', 'FACES'): raise RuntimeError(f'not supported by Xen3D: duplicates_make_real of {e.instance_type.lower()} instances')
-        c = e.instance_collection
-        if e.instance_type != 'COLLECTION' or c is None: continue
-        base = e.matrix_world @ Matrix.Translation(-c.instance_offset); made = {}
-        for o in c.all_objects:
-            n = o.copy(); made[o] = (n, base @ o.matrix_world)
-            for target in e.users_collection: target.objects.link(n)
-        for o, (n, w) in made.items():
-            n.parent = None; n.matrix_parent_inverse = Matrix()
-        for o, (n, w) in made.items():
-            if use_hierarchy and o.parent in made:
-                p, pw = made[o.parent]; n.parent = p; n.matrix_parent_inverse = Matrix(); n.matrix_basis = pw.inverted_safe() @ w
-            elif use_base_parent: n.parent = e; n.matrix_parent_inverse = e.matrix_world.inverted_safe(); n.matrix_basis = w
-            else: n.matrix_basis = w
-            S.selected[n._h] = True
-        e.instance_type = 'NONE'; e.instance_collection = None; S.selected.pop(e._h, None); done = True
-    S.touch(); return _done(done)
 @op('object.instance_offset_from_cursor', 'ACTIVE')
 def _():
     c = _offset_collection(); c.instance_offset = S.scene().cursor.location

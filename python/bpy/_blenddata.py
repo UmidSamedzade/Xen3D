@@ -60,7 +60,10 @@ class Curves(Blocks):
     def __init__(self, what, kinds, rna): super().__init__('Curve', what, rna); self._kinds = kinds
     def _hs(self): return [h for h in S.doc.list('Curve') if X.Struct(S.doc, h)._get('kind') in self._kinds]
     def _named(self, k): h = S.doc.find('Curve', k); return wrap(S.doc, h) if h in self._hs() else None
-    def new(self, name, type=None): return wrap(S.doc, S.doc.create('Curve', name, 'HAIR' if 'HAIR' in self._kinds else type))
+    def new(self, name, type=None):
+        c = wrap(S.doc, S.doc.create('Curve', name, 'HAIR' if 'HAIR' in self._kinds else type))
+        if type == 'SURFACE': c._set('resolution_u', 4); c._set('resolution_v', 4)
+        return c
 class Textures(Blocks):
     def new(self, name, type):
         from ._rna import _TEX

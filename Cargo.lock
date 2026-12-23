@@ -3233,8 +3233,11 @@ version = "0.1.0"
 dependencies = [
  "rayon",
  "serde_json",
+ "xen-anim",
  "xen-core",
  "xen-mesh",
+ "xen-sdf",
+ "xen-shade",
 ]
 
 [[package]]

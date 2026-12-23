@@ -97,7 +97,6 @@ class Object:
     @parent_type.setter
     def parent_type(self, v):
         if v not in ('OBJECT', 'ARMATURE', 'LATTICE', 'VERTEX', 'VERTEX_3', 'BONE'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in Object.parent_type')
-        if v in ('LATTICE', 'VERTEX_3'): raise X.Error(f'not supported by Xen3D: Object.parent_type {v}')
         self.__dict__['_ptype'] = v; self._set('parent_type', v)
         if v != 'BONE': self._set('parent_bone', '')
     @property
@@ -154,7 +153,8 @@ class Object:
         d = self.data
         if d is None: return (0, 0, 0), (0, 0, 0)
         m = d if isinstance(d, cls('Mesh')) else None
-        if m is None and self._get('type') in ('CURVE', 'FONT', 'SURFACE'): m = self.evaluated_get(depsgraph()).to_mesh()
+        if m is None and self._get('type') in ('CURVE', 'FONT', 'SURFACE', 'META'): m = self.evaluated_get(depsgraph()).to_mesh()
+        if m is None and self._get('type') in ('LATTICE', 'POINTCLOUD', 'VOLUME'): from ._blocks import bounds; return bounds(self)
         b = X.mesh_measure(m)[2] if m is not None else None
         return b or ((-1, -1, -1), (1, 1, 1))
     @property
@@ -169,7 +169,7 @@ class Object:
     def to_mesh(self, preserve_all_data_layers=False, depsgraph=None):
         d = self.data
         if isinstance(d, cls('Mesh')) and self._doc is S.doc: d = wrap(S.doc, S.doc.copy(d._h)); self.__dict__['_tmp'] = d
-        if isinstance(d, cls('Curve')):
+        if isinstance(d, cls('Curve')) or isinstance(d, cls('MetaBall')):
             src = X.eval_mesh(self._doc, self._h); doc = self._doc; d = wrap(doc, doc.create('Mesh', d.name, '')); X.mesh_replace(d, src); self.__dict__['_tmp'] = d
         if d is None or not isinstance(d, cls('Mesh')): raise RuntimeError('Error: Object does not have geometry data')
         return d
@@ -237,9 +237,10 @@ def depsgraph(): return DEPSGRAPH()
 
 
 # ---- modifiers and constraints ----
+_MODS = {'LAPLACIANDEFORM': 'LaplacianDeformModifier', 'LAPLACIANSMOOTH': 'LaplacianSmoothModifier', 'UV_PROJECT': 'UVProjectModifier', 'UV_WARP': 'UVWarpModifier'}
 _CONS = {'IK': 'KinematicConstraint', 'SPLINE_IK': 'SplineIKConstraint', 'LIMIT_DISTANCE': 'LimitDistanceConstraint'}
 def _typed(kind, suffix, special=None):
-    n = (special or {}).get(kind) or ''.join(w.capitalize() for w in kind.split('_')) + suffix
+    n = (special or _MODS).get(kind) or ''.join(w.capitalize() for w in kind.split('_')) + suffix
     return cls(n) if info(n) else cls({'Modifier': 'Modifier', 'Constraint': 'Constraint'}[suffix])
 
 
@@ -248,7 +249,10 @@ class Modifiers(bpy_prop_collection):
     def __init__(self, o): self._o = o
     def _names(self): return [n for n, _ in X.modifier_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Modifier'), self._o, ('mod', n), _object=self._o) for n, k in X.modifier_names(self._o)]
-    def new(self, name, type): n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); return self[n]
+    def new(self, name, type):
+        from ._blocks import fits
+        if not fits(self._o._get('type'), type): notice(f"Object '{self._o.name}'", 'modifiers', f'takes no {type} modifier in Blender: none was added'); return None
+        n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); return self[n]
     def remove(self, m): X.modifier_remove(self._o, m.name); forget(self._o, ('mod', m.name))
     def clear(self):
         for n in self._names(): X.modifier_remove(self._o, n)
@@ -351,7 +355,7 @@ class ConstraintTargets(bpy_prop_collection):
 # ---- vertex groups ----
 class VertexGroups(bpy_prop_collection):
     _what = 'VertexGroups'
-    def __init__(self, o): self._o = o; self._m = o.data if o._get('type') == 'MESH' else None
+    def __init__(self, o): self._o = o; self._m = o.data if o._get('type') in ('MESH', 'LATTICE') else None
     def _names(self): return X.group_names(self._m) if self._m is not None else []
     def _items(self): return [self._wrap(i, n) for i, n in enumerate(self._names())]
     def _wrap(self, i, n):
@@ -400,7 +404,7 @@ class VertexGroup:
 class MaterialSlots(bpy_prop_collection):
     _what = 'Object.material_slots'
     def __init__(self, o): self._o = o
-    def __len__(self): d = self._o._get('data'); return len(X.material_slots(self._o.data)) if d and d.kind in ('Mesh', 'Curve') else 0
+    def __len__(self): d = self._o._get('data'); return len(X.material_slots(self._o.data)) if d and (d.kind in ('Mesh', 'Curve') or self._o._get('type') in ('META', 'VOLUME', 'POINTCLOUD')) else 0
     def _names(self): return [s.name for s in self._items()]
     def _items(self): return [free('MaterialSlot', self._o._doc, _o=self._o, _i=i) for i in range(len(self))]
 
@@ -1830,6 +1834,7 @@ class PoseBone:
 # ---- curves ----
 @impl('Curve')
 class Curve:
+    resolution_u, resolution_v = (property(lambda self, k=k: self._get(k), lambda self, v, k=k: (self._set(k, v), [setattr(s, k, v) for s in self.splines])[0]) for k in ('resolution_u', 'resolution_v'))
     splines = property(lambda self: Splines(self)); materials = property(lambda self: Materials(self))
     @property
     def bevel_object(self): v = self._get('bevel_object'); return wrap(self._doc, v.h) if v else None
@@ -1850,7 +1855,10 @@ class Splines(bpy_prop_collection):
     def _items(self): return [sub(cls('Spline'), self._c, ('spl', i), _c=self._c, _i=i) for i in range(len(X.spline_kinds(self._c)))]
     def new(self, type):
         if type not in ('POLY', 'BEZIER', 'NURBS'): raise TypeError(f'CurveSplines.new(): enum "{type}" not found in (\'POLY\', \'BEZIER\', \'NURBS\')')
-        return self[X.spline_new(self._c, type)]
+        s = self[X.spline_new(self._c, type)]
+        for k in ('resolution_u', 'resolution_v'):
+            if getattr(s, k) != (v := getattr(self._c, k)): setattr(s, k, v)
+        return s
     def remove(self, s): i = s._i; X.spline_remove(self._c, i); reindex(self._c, ('spl',), i); reindex(self._c, ('pt',), i); [setattr(x, '_i', k) for k, x in enumerate(self._items())]
     def clear(self): X.spline_remove(self._c, None); forget(self._c, ('spl',)); forget(self._c, ('pt',))
     active = property(lambda self: self[-1] if len(self) else None)
