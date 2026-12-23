@@ -58,8 +58,32 @@ def bounds(mesh: Mesh) -> tuple[np.ndarray, np.ndarray]:
     b = X.mesh_measure(mesh)[2]
     if not b: raise Error('the mesh has no vertices')
     return np.array(b[0]), np.array(b[1])
-def move_verts(mesh: Mesh, positions: Points) -> Mesh: "The same mesh with new vertex positions."; m = copy(mesh); X.mesh_assign(m, 'v.co', _finite(positions, 'move_verts').ravel()); return _weigh(m) if _marked(m) else m
-def deform(mesh: Mesh, fn: Callable[[np.ndarray], np.ndarray]) -> Mesh: "Positions passed through `fn((n, 3) array) -> (n, 3) array`."; return move_verts(mesh, fn(verts(mesh)))
+def _axis(axis, what):
+    a = str(axis).strip().upper()
+    if a not in ('X', 'Y', 'Z'): raise Error(f"{what}: the axis is {axis!r}; it must be 'X', 'Y' or 'Z'")
+    return 'XYZ'.index(a)
+def _three(v, what, hint):
+    "Three finite numbers, or an error that shows how to write them."
+    try: a = np.asarray(v, 'f8')
+    except (TypeError, ValueError): a = None
+    if a is None or a.shape != (3,) or not np.isfinite(a).all(): raise Error(f'{what}: {v!r} is not three numbers x, y, z; write {hint}')
+    return a
+def move_verts(mesh: Mesh, positions: Points) -> Mesh:
+    "The same mesh with new vertex positions, one row x, y, z a vertex."
+    n = X.mesh_counts(mesh)[0]; q = np.asarray(positions, 'f4')
+    if q.shape != (n, 3) and q.size != n * 3 or q.ndim == 2 and q.shape[0] == 3 != n: raise Error(f'move_verts: positions have the shape {q.shape}; the mesh needs ({n}, 3), one row x, y, z a vertex' + (': turn the array round with .T' if q.shape == (3, n) else ''))
+    m = copy(mesh); X.mesh_assign(m, 'v.co', _finite(positions, 'move_verts').ravel()); return _weigh(m) if _marked(m) else m
+def deform(mesh: Mesh, fn: Callable[[np.ndarray], np.ndarray]) -> Mesh:
+    """Positions passed through `fn((n, 3) array) -> (n, 3) array`, all points at once: x is `p[:, 0]`. A function that changes its array in place need not return it.
+    Too few points along a bend stay straight between them: `subdivide(mesh, 2, simple=True)` first."""
+    p = verts(mesh); old = p.copy(); q = fn(p); n = len(old)
+    if q is None:
+        if (p == old).all(): raise Error('deform: the function returned nothing (None) and changed nothing; end it with `return p`')
+        q = p
+    try: shape = np.asarray(q, 'f4').shape
+    except (TypeError, ValueError): shape = 'uneven rows'
+    if shape != (n, 3): raise Error(f'deform: the function returned {shape} but must return an array of ({n}, 3), all points at once: x is p[:, 0]; ' + ('it is turned round, use np.stack([x, y, z], 1)' if shape == (3, n) else 'np.stack([x, y, z], 1) puts columns together'))
+    return move_verts(mesh, q)
 def facts(mesh: Mesh) -> dict[str, Any]:
     """Counts, size, area, volume, UV maps, materials used and vertex groups: what to look at first."""
     v, e, f, c = X.mesh_counts(mesh); vol, area, box = X.mesh_measure(mesh); mi = X.mesh_array(mesh, 'p.material_index') if f else np.zeros(0, int); sizes = np.diff(_off(mesh)) if f else np.zeros(0, int)
@@ -69,11 +93,16 @@ def facts(mesh: Mesh) -> dict[str, Any]:
 # ---- moving and joining ----
 def matrix(move: Sequence[float] = (0, 0, 0), rotate: Sequence[float] = (0, 0, 0), scale: float | Sequence[float] = 1.0) -> np.ndarray:
     """4 x 4 matrix: scale, then turn about X, Y, Z (degrees), then move."""
+    rotate, move = _three(rotate, 'rotate', 'rotate=(0, 0, 90), degrees about X, Y and Z'), _three(move, 'move', 'move=(0, 0, .1)')
+    if hasattr(scale, '__iter__'): _three(scale, 'scale', 'scale=2 or scale=(1, 1, 2)')
     x, y, z = np.radians(np.asarray(rotate, 'f8')); cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
     r = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]); m = np.eye(4); m[:3, :3] = r * (np.asarray(scale, 'f8') if hasattr(scale, '__iter__') else float(scale)); m[:3, 3] = move; return m
 def transform(mesh: Mesh, m: Any = None, *, move: Sequence[float] = (0, 0, 0), rotate: Sequence[float] = (0, 0, 0), scale: float | Sequence[float] = 1.0) -> Mesh:
     """Moved by a 4 x 4 matrix, or by move/rotate (degrees)/scale. A mirroring matrix also turns the faces, so they keep facing outward."""
-    q = np.asarray(m if m is not None else matrix(move, rotate, scale), 'f8').reshape(4, 4); o = copy(mesh); X.mesh_transform(o, q.tolist())
+    q = matrix(move, rotate, scale) if m is None else np.asarray(m, 'f8')
+    if q.shape == (16,): q = q.reshape(4, 4)
+    if q.shape != (4, 4) or not np.isfinite(q).all(): raise Error(f'transform: the second argument is a finite 4 x 4 matrix, not {m!r}'[:200] + '; to move, turn or scale name it: transform(mesh, move=(0, 0, .1), rotate=(0, 0, 90), scale=2)')
+    o = copy(mesh); X.mesh_transform(o, q.tolist())
     if np.linalg.det(q[:3, :3]) < 0: X.mesh_flip(o)
     return o
 def place(what: Any, origin: Sequence[float] = (0, 0, 0), *, z: Sequence[float] = (0, 0, 1), x: Sequence[float] | None = None) -> Any:
@@ -89,17 +118,37 @@ def turn(what: Any, angle: float, axis: Sequence[float] = (0, 0, 1), about: Sequ
 def flip(mesh: Mesh) -> Mesh: "All faces turned round."; o = copy(mesh); X.mesh_flip(o); return o
 def join(meshes: Iterable[Mesh], name: str = '') -> Mesh:
     """One mesh from many. Material slot numbers are kept as they are: give parts the numbers they shall have with `set_material`."""
+    if isinstance(meshes, X.MeshData): raise Error('join takes one list: join([a, b])')
     l = list(meshes)
     if not l: raise Error('join needs at least one mesh')
     b = X.BMeshCore(); [b.append(m) for m in l]; o, _ = b.finish(); o._set_name(name or l[0]._get_name()); return o
 def separate(mesh: Mesh, by: str = 'LOOSE') -> list[Mesh]: "Parts of a mesh by 'LOOSE' pieces or by 'MATERIAL'."; o = copy(mesh); r = X.separate(o, by); return [o, *r]
-def array(mesh: Mesh, count: int, step: Sequence[float]) -> Mesh: "`count` copies in a row, each `step` further."; return join(transform(mesh, move=[s * i for s in step]) for i in range(count))
-def radial(mesh: Mesh, count: int, axis: str = 'Z', angle: float = 360.0) -> Mesh: "`count` copies turned about an axis through the origin, spread over `angle` degrees."; k = 'XYZ'.index(axis); n = count if abs(angle) >= 360 else count - 1; return join(transform(mesh, rotate=[angle * i / n if a == k else 0 for a in range(3)]) for i in range(count))
+def _count(n, what):
+    if int(n) != n or n < 1: raise Error(f'{what}: count is {n!r}; it must be a whole number of 1 or more')
+    return int(n)
+def array(mesh: Mesh, count: int, step: Sequence[float]) -> Mesh: "`count` copies in a row, each `step` = (x, y, z) further."; count = _count(count, 'array'); step = _three(step, 'array: step', 'step=(.1, 0, 0)'); return join(transform(mesh, move=[s * i for s in step]) for i in range(count))
+def radial(mesh: Mesh, count: int, axis: str = 'Z', angle: float = 360.0) -> Mesh:
+    "`count` copies turned about an axis ('X', 'Y' or 'Z') through the origin, spread over `angle` degrees: the first stays, at less than 360 the last stands at `angle`."
+    k = _axis(axis, 'radial'); count = _count(count, 'radial'); n = count if abs(angle) >= 360 else max(count - 1, 1); return join(transform(mesh, rotate=[angle * i / n if a == k else 0 for a in range(3)]) for i in range(count))
 def mirror(mesh: Mesh, axis: str = 'X', merge: float = 1e-5) -> Mesh:
-    """The mesh and its mirror image, welded where they meet within `merge`; faces lying in the mirror plane go, so halves join into one solid."""
-    k = 'XYZ'.index(axis); on = np.abs(verts(mesh)[:, k]) <= merge; f = np.array([all(on[v] for v in x) for x in faces(mesh)], bool); half = delete_faces(mesh, f) if f.any() else mesh
-    return weld(join([half, transform(half, scale=[-1 if a == k else 1 for a in range(3)])]), merge)
-
+    """Returns BOTH: the mesh together with its mirror image in the plane through the origin square to `axis`, as one mesh; do not join the original again. The image
+    alone is `transform(mesh, scale=(-1, 1, 1))`. The two are welded where they meet within `merge`; faces lying in the mirror plane go, so halves join into one solid.
+    A closed piece that reaches over the plane is united with its image."""
+    k = _axis(axis, 'mirror'); flip3 = [-1 if a == k else 1 for a in range(3)]; c = verts(mesh)[:, k]
+    if len(c) and c.min() < -merge and c.max() > merge:
+        over, rest = [], []
+        for q in separate(mesh): z = verts(q)[:, k]; (over if z.min() < -merge and z.max() > merge else rest).append(q)
+        if over:
+            solid = [_rims(q) == (0, 0) for q in over]
+            if not all(solid): _warn(f"mirror: an open piece reaches {min(-c.min(), c.max()):.4g} over the mirror plane, so it and its image cross; cut it there first: bisect(mesh, (0, 0, 0), {tuple(int(a == k) for a in range(3))}, keep='front')")
+            out = []
+            for q, ok in zip(over, solid): i = transform(q, scale=flip3); out.append(_plain(boolean_report(q, i, 'UNION')[0]) if ok else join([q, i]))
+            return join(out + ([mirror(join(rest), 'XYZ'[k], merge)] if rest else []), mesh._get_name())
+    on = np.abs(c) <= merge; f = np.array([all(on[v] for v in x) for x in faces(mesh)], bool); half = delete_faces(mesh, f) if f.any() else mesh
+    return _op(join([half, transform(half, scale=flip3)]), 'remove_doubles', dist=float(merge))
+def _plain(m):
+    "A boolean's result without the marks of this one."
+    a = np.array(X.mesh_array(m, 'a.xen_cut_edge')).astype(bool) & (np.asarray(X.mesh_array(m, 'a.xen_cut_id')) < 0); X.mesh_assign(m, 'a.xen_cut_edge', a); return m
 
 # ---- solids ----
 def box(size: float | Sequence[float] = 1.0, center: Sequence[float] = (0, 0, 0)) -> Mesh: "A box of the given full size."; s = [size] * 3 if not hasattr(size, '__iter__') else size; return transform(X.primitive('cube', {'size': 1.0}), move=center, scale=s)
@@ -249,17 +298,54 @@ def circle(radius: float, segments: int | None = None) -> np.ndarray: "Outline o
 
 # ---- combining ----
 def boolean(a: Mesh, others: Mesh | Sequence[Mesh], op: str = 'DIFFERENCE', *, self_intersect: bool = False, tolerance: float | None = None) -> Mesh:
-    """`a` minus / with / within all `others` at once: 'DIFFERENCE', 'UNION' or 'INTERSECT'. The seam is kept in the edge attribute "xen_cut_edge",
-    so `bevel(result, 'xen_cut_edge', width)` rounds it. Raises if the result is left open although the inputs were closed."""
-    m, r = boolean_report(a, others, op, self_intersect=self_intersect, tolerance=tolerance)
+    """`a` minus / with / within all `others` at once: 'DIFFERENCE', 'UNION' or 'INTERSECT'. The seam is kept in the edge attribute "xen_cut_edge", together with
+    the seams of earlier booleans, so `bevel(result, 'xen_cut_edge', width)` rounds them all. Raises if nothing is left, or if the result is open although the inputs
+    were closed; warns about a part that has no effect: a tool that misses, a part that touches no other."""
+    return _boolean({'DIFFERENCE': 'cut', 'UNION': 'union', 'INTERSECT': 'intersect'}.get(op, 'boolean'), a, others, op, self_intersect, tolerance)
+def _boolean(name, a, others, op, self_intersect=False, tolerance=None):
+    o = [others] if isinstance(others, X.MeshData) else list(others)
+    for i, q in enumerate([a, *o]):
+        if not isinstance(q, X.MeshData): raise Error(f'{name}: part {i} is a {type(q).__name__}, not a mesh; give the parts one by one, a list as *parts')
+        if not X.mesh_counts(q)[2]: raise Error(f'{name}: ' + (f'part {i}' if i else 'the first mesh') + ' has no faces: something before this left it empty')
+    m, r = boolean_report(a, o, op, self_intersect=self_intersect, tolerance=tolerance)
+    if not o: return _sound(m)
+    I = np.eye(4).tolist(); box = lambda q: ' to '.join('(' + ', '.join(f'{v:.4g}' for v in c) + ')' for c in bounds(q)); word = 'tool' if op == 'DIFFERENCE' else 'part'
+    def apart(x, y):
+        g = X.clearance(x, I, y, I); d = g[0] if g else 0.0; c = '(' + ', '.join(f'{v:.4g}' for v in g[1]) + ')' if g else ''
+        return (f'the nearest distance is {d:.3g}, at {c}' if d > 0 else 'they only touch') + f'; boxes {box(x)} and {box(y)}'
+    def meet(x, y): lo, hi = bounds(x); l, h = bounds(y); return bool((lo < h).all() and (l < hi).all()) and X.mesh_counts(boolean_report(x, y, 'INTERSECT')[0])[2] > 0
+    if not X.mesh_counts(m)[2]:
+        if op == 'INTERSECT':
+            for i, q in enumerate(o, 1):
+                if not meet(a, q): raise Error(f'intersect: nothing is left: part {i} and the first mesh have nothing in common; {apart(a, q)}')
+            raise Error('intersect: nothing is left: no place lies in all parts at once; boxes ' + ', '.join(box(q) for q in [a, *o][:6]))
+        raise Error(f'{name}: nothing is left: the tools cover the whole mesh; boxes {box(a)} and ' + ', '.join(box(q) for q in o[:6]))
+    src = np.asarray(X.mesh_array(m, 'a.xen_cut_face')).astype(int); seen = np.bincount(src + 1, minlength=len(o) + 1) > 0
+    if op == 'UNION':
+        ce = np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int); f = np.repeat(src, np.diff(_off(m))) + 1; k = np.argsort(ce, kind='stable'); e, f = ce[k], f[k]; same = np.flatnonzero((e[1:] == e[:-1]) & (f[1:] != f[:-1])); up = list(range(len(o) + 1))
+        def top(i):
+            while up[i] != i: i = up[i]
+            return i
+        for x, y in np.unique(np.stack([f[same], f[same + 1]], 1), axis=0).tolist(): up[top(x)] = top(y)
+        L = [a, *o]; g = {}; [g.setdefault(top(i), []).append(i) for i in range(len(L)) if seen[i]]
+        if len(g) > 1:
+            main = max(g.values(), key=len); main = next((v for v in g.values() if 0 in v and len(v) == len(main)), main); far = [i for v in g.values() if v is not main for i in v]; i = far[0]; near = min(main, key=lambda j: (X.clearance(L[i], I, L[j], I) or (0,))[0]) if len(main) <= 64 else main[0]
+            _warn(f'union: part {i} (counted from 0) does not meet the others' + (f', nor do {len(far) - 1} more' if len(far) > 1 else '') + f', so the result is in loose pieces; to part {near} {apart(L[near], L[i])}. Let the parts reach into each other')
+        if not seen[1:].any(): _warn(f'union: nothing was added: every other part lies inside the first mesh; boxes {box(a)} and ' + ', '.join(box(q) for q in o[:4]))
+    elif op == 'DIFFERENCE':
+        gone = [i for i in range(1, len(o) + 1) if not seen[i] and not meet(a, o[i - 1])]
+        if gone: i = gone[0]; _warn(f'{name}: {word} {i} of {len(o)} misses' + (f', and {len(gone) - 1} more' if len(gone) > 1 else '') + f': it takes nothing from the mesh; {apart(a, o[i - 1])}')
+    elif op == 'INTERSECT' and seen[0] and not seen[1:].any(): _warn(f'intersect: nothing was taken away: the first mesh lies wholly inside the other parts; boxes {box(a)} and ' + ', '.join(box(q) for q in o[:4]))
     if r['open_edges'] and not r['open_operands']: raise Error(f"the boolean left {r['open_edges']} open edges; move the operands slightly apart or set tolerance, or use boolean_report to take the result as it is")
-    if r['uncertain']: import warnings; warnings.warn('the boolean could not tell inside from outside everywhere; look at the result (boolean_report tells more)', stacklevel=2)
-    return _sound(m)
+    if r['uncertain']: _warn('the boolean could not tell inside from outside everywhere; look at the result (boolean_report tells more)')
+    m = _sound(m); n = _rims(m)[1]
+    if n and n > sum(_rims(q)[1] for q in [a, *o]): _warn(f'{name}: {n} edges are shared by more than two faces: the parts meet along an edge only, or lie almost in one place; let them overlap clearly or move them apart')
+    return m
 def boolean_report(a: Mesh, others: Mesh | Sequence[Mesh], op: str = 'DIFFERENCE', *, self_intersect: bool = False, tolerance: float | None = None) -> tuple[Mesh, dict]:
     """As `boolean`, with a report and no error: new_verts, cut_edges, merged_verts, merged_slivers, slivers, backward_tris, open_edges, non_manifold_edges, open_operands, self_crossing, uncertain (inside and outside contradicted each other: look at the result)."""
     o = [others] if isinstance(others, X.MeshData) else list(others); i = np.eye(4).tolist(); return X.boolean(a, [(m, i) for m in o], op, self_intersect, False, False, tolerance)
-def cut(a: Mesh, *others: Mesh) -> Mesh: "`a` with the others cut away."; return boolean(a, list(others), 'DIFFERENCE')
-def union(a: Mesh, *others: Mesh) -> Mesh: "All of them as one closed skin."; return boolean(a, list(others), 'UNION')
+def cut(a: Mesh, *others: Mesh) -> Mesh: "`a` with the others cut away; a warning names a tool that misses."; return boolean(a, list(others), 'DIFFERENCE')
+def union(a: Mesh, *others: Mesh) -> Mesh: "All of them as one closed skin; they may meet face to face. A warning names a part that touches no other."; return boolean(a, list(others), 'UNION')
 def intersect(a: Mesh, *others: Mesh) -> Mesh: "What they have in common."; return boolean(a, list(others), 'INTERSECT')
 
 def fuse(a: Mesh, *others: Mesh, radius: float, segments: int | None = None) -> Mesh:
@@ -372,7 +458,7 @@ def drill(mesh: Mesh, points: Points, radius: float, *, direction: Sequence[floa
     d = np.asarray(direction, 'f8'); d = d / np.linalg.norm(d); p = np.asarray(points, 'f8').reshape(-1, 3); v = verts(mesh); far = float(np.linalg.norm(np.ptp(v, 0))) * 1.1; L = far if depth is None else float(depth); up = far * .01 if depth is None else min(far * .01, L * .2)
     if sink is not None and sink <= radius: raise Error('drill: the countersink must be wider than the hole')
     s = [(0, -L), (radius, -L), (radius, up)] if sink is None else [(0, -L), (radius, -L), (radius, radius - sink), (sink + up, up)]; tool = outward(revolve(s + [(0, up)], segments=_steps(sink or radius)))
-    return smooth(cut(mesh, *(place(tool, q, z=-d) for q in p)), 35)
+    return smooth(_boolean('drill', mesh, [place(tool, q, z=-d) for q in p], 'DIFFERENCE'), 35)
 
 
 # ---- edges ----
@@ -381,12 +467,12 @@ def edge_angles(mesh: Mesh) -> np.ndarray:
     ne = X.mesh_counts(mesh)[1]; o = _off(mesh); ce = np.asarray(X.mesh_array(mesh, 'l.edge_index')); cv = np.asarray(X.mesh_array(mesh, 'l.vertex_index')); f = np.repeat(np.arange(len(o) - 1), np.diff(o)); s = np.argsort(ce, kind='stable'); n = np.bincount(ce, minlength=ne); st = np.concatenate([[0], np.cumsum(n)[:-1]]); two = np.flatnonzero(n == 2); a, b = s[st[two]], s[st[two] + 1]; N = normals(mesh).astype('f8'); P = verts(mesh).astype('f8'); E = edges(mesh)[two]
     d = P[E[:, 1]] - P[E[:, 0]]; d = np.where((cv[a] == E[:, 0])[:, None], d, -d); x = np.cross(N[f[a]], N[f[b]]); out = np.full(ne, np.nan); out[two] = np.degrees(np.arctan2(np.linalg.norm(x, axis=1), (N[f[a]] * N[f[b]]).sum(1))) * np.where((x * d).sum(1) >= 0, 1, -1); return out
 def edges_where(mesh: Mesh, *, angle: float | None = None, concave: bool | None = None, inside: Sequence[Sequence[float]] | None = None, direction: Sequence[float] | None = None, test: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None) -> np.ndarray:
-    """Indices of edges that meet all conditions: sharper than `angle` degrees; `concave` inward (True) or outward (False) corners;
+    """Indices of edges that meet all conditions: sharper than `angle` degrees (by .05, so that rounding never decides about sides that meet at just that angle); `concave` inward (True) or outward (False) corners;
     both ends `inside` a (min, max) box; along `direction`; `test(ends_a, ends_b) -> mask`."""
     e = edges(mesh); p = verts(mesh); a, b = p[e[:, 0]], p[e[:, 1]]; k = np.ones(len(e), bool)
     if angle is not None or concave is not None:
         g = edge_angles(mesh)
-        with np.errstate(invalid='ignore'): k &= np.abs(g) > (1.0 if angle is None else angle); k &= True if concave is None else (g < 0) == concave
+        with np.errstate(invalid='ignore'): k &= np.abs(g) > (1.0 if angle is None else angle) + .05; k &= True if concave is None else (g < 0) == concave
     if inside is not None: lo, hi = np.asarray(inside, 'f8'); k &= ((a >= lo) & (a <= hi) & (b >= lo) & (b <= hi)).all(1)
     if direction is not None: d = (b - a) / np.maximum(np.linalg.norm(b - a, axis=1), 1e-12)[:, None]; q = np.asarray(direction, 'f8'); k &= np.abs(d @ (q / np.linalg.norm(q))) > 0.999
     if test is not None: k &= np.asarray(test(a, b), bool)
@@ -504,6 +590,15 @@ def _bevel(m, e, share, k, before, spots=False):
     c = X.self_crossings(r); lo, hi = P.min(0), P.max(0); Q = verts(r); out = np.flatnonzero(((Q < lo - (hi - lo).max() * 2e-6) | (Q > hi + (hi - lo).max() * 2e-6)).any(1)); at = []
     if len(c) > before: F = faces(r); at += [Q[F[f]].mean(0) for x in c for f in x][:400]
     at += [Q[v] for v in out[:400]]
+    g = edge_angles(m)[e]; far = float((hi - lo).max())
+    if len(Q) < 60000 and (g > 1).all():  # rounding an outward edge only takes away: no vertex may come out into the air, and none of the edge may be left
+        t = X.BVHTree._of(m); old = set(map(tuple, P.astype('f4').tolist()))
+        for q in Q[[tuple(x) not in old for x in Q.tolist()]]:
+            c, n, _, d = t.find_nearest(q)
+            if d > far * 2e-6 and (q - np.asarray(c)) @ np.asarray(n) > d * .5: at.append(q)
+        if k['profile'] == .5 and k['offset_type'] == 'OFFSET':
+            t = X.BVHTree._of(r); th = np.radians(180 - g); full = w * share * np.tan(th / 2) * (1 / np.sin(th / 2) - 1); l = np.linalg.norm(P[E[e][:, 0]] - P[E[e][:, 1]], axis=1); mid = P[E[e]].mean(1)
+            at += [mid[i] for i in np.flatnonzero((l > w * .3) & (g > 15)) if t.find_nearest(mid[i])[3] < full[i] * .6]
     if at:
         A, B = P[E[e][:, 0]], P[E[e][:, 1]] - P[E[e][:, 0]]; ll = np.maximum((B * B).sum(1), 1e-30)
         for q in at: t = np.clip(((q - A) * B).sum(1) / ll, 0, 1); near.append(int(np.argmin(np.linalg.norm(A + B * t[:, None] - q, axis=1))))
@@ -529,7 +624,7 @@ def _ball(m, e, loop, w, seg, before):
     P = verts(m).astype('f8'); E = edges(m); g = edge_angles(m)
     if not (g[e] > 15).all(): return None
     # The two sides: faces that hang together beside the loop, without crossing it or a sharp edge.
-    o = _off(m); ce = np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int); cv = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); f = np.repeat(np.arange(len(o) - 1), np.diff(o)); s = np.argsort(ce, kind='stable'); at = np.searchsorted(ce[s], np.arange(len(E) + 1)); stop = np.zeros(len(E), bool); stop[e] = True; stop |= ~(np.abs(g) < 62); stop |= np.isnan(g); step = {(a, b): i for i, (a, b) in enumerate(zip(loop, loop[1:] + loop[:1]))}; near = np.linalg.norm(P - P[loop].mean(0), axis=1) < np.linalg.norm(P[loop] - P[loop].mean(0), axis=1).max() + w * 8
+    o = _off(m); ce = np.asarray(X.mesh_array(m, 'l.edge_index')).astype(int); cv = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); f = np.repeat(np.arange(len(o) - 1), np.diff(o)); s = np.argsort(ce, kind='stable'); at = np.searchsorted(ce[s], np.arange(len(E) + 1)); stop = np.zeros(len(E), bool); stop[e] = True; stop |= ~(np.abs(g) < 62); stop |= np.isnan(g); step = {(a, b): i for i, (a, b) in enumerate(zip(loop, loop[1:] + loop[:1]))}; mid = P[loop].mean(0); d = P[E[:, 1]] - P[E[:, 0]]; near = np.linalg.norm(P[E[:, 0]] + d * np.clip(((mid - P[E[:, 0]]) * d).sum(1) / np.maximum((d * d).sum(1), 1e-30), 0, 1)[:, None] - mid, axis=1) < np.linalg.norm(P[loop] - mid, axis=1).max() + w * 8
     side = [set(), set()]
     for x in e:
         for c in s[at[x]:at[x + 1]]: a = int(cv[c]); side[0 if (a, int(E[x].sum()) - a) in step else 1].add(int(f[c]))
@@ -537,12 +632,17 @@ def _ball(m, e, loop, w, seg, before):
         l = list(q)
         for y in l:
             for x in ce[o[y]:o[y + 1]]:
-                if stop[x] or not near[E[x]].any(): continue
+                if stop[x] or not near[x]: continue
                 for z in f[s[at[x]:at[x + 1]]].tolist():
                     if z not in q: q.add(z); l.append(z)
     if side[0] & side[1]: return None
     def patch(q): k = np.ones(len(o) - 1, bool); k[list(q)] = False; return X.BVHTree._of(triangulate(delete_faces(m, k)) if k.any() else triangulate(m))
-    trees = [patch(q) for q in side]
+    trees = [patch(q) for q in side]; rim = []
+    for q in side: k = np.zeros(len(o) - 1, bool); k[list(q)] = True; n = np.bincount(ce[k[f]], minlength=len(E)); n[e] = 0; z = E[n == 1]; rim.append((P[z[:, 0]], P[z[:, 1]] - P[z[:, 0]]))
+    def ends(i, q):  # the place where the ball touches is where that side stops
+        a, d = rim[i]
+        if not len(a): return False
+        t = np.clip(((q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-30), 0, 1); return bool(np.linalg.norm(a + d * t[:, None] - q, axis=1).min() < w * .02)
     def look(t, c):  # how deep c lies in the material under this side, the way deeper, the nearest place
         h = t.find_nearest(c); q = np.asarray(h[0], 'f8'); n = np.asarray(h[1], 'f8'); d = c - q; k = float(np.linalg.norm(d)); inside = d @ n <= 0; return (k if inside else -k), ((d / k if inside else -d / k) if k > w * 1e-3 else -n), q, n
     p = P[loop]; keep = list(range(len(p)))  # corners that are none, and points that crowd, out of the way
@@ -569,7 +669,7 @@ def _ball(m, e, loop, w, seg, before):
             err, c, qa, qb = best; k = w * 2 / max(float(np.linalg.norm(qa - x) + np.linalg.norm(qb - x)), w * .2)
             if err > r * .04 or abs(k - 1) < .03 or turn == 4: break
             k = min(max(k, .5), 2); k = min(k, w * 5 / r); c = x + (c - x) * k; r = r * k
-        if err > r * .04: return None
+        if err > r * .04 or ends(0, qa) or ends(1, qb) or min(np.linalg.norm(qa - x), np.linalg.norm(qb - x)) < w * .2: return None  # a side that ends before the ball touches it
         ea, eb = qa - c, qb - c; ra, rb = np.linalg.norm(ea), np.linalg.norm(eb); ea, eb = ea / ra, eb / rb; a = math.acos(max(min(ea @ eb, 1), -1))
         if a < .15: return None
         v = eb - ea * (ea @ eb); v /= np.linalg.norm(v); f = np.linspace(0, a, seg + 1); q = c + (np.outer(np.cos(f), ea) + np.outer(np.sin(f), v)) * np.linspace(ra, rb, seg + 1)[:, None]; a, b = q[0] - q[1], q[-1] - q[-2]; q[0] = q[0] + a * .35; q[-1] = q[-1] + b * .35
@@ -595,17 +695,26 @@ def _ball(m, e, loop, w, seg, before):
     if rep['open_edges'] > _rims(m)[0] or rep['uncertain']: return None
     r = _sound(r, w * .002, w * .01); a = np.array(X.mesh_array(r, 'a.xen_cut_edge')).astype(bool) & (np.asarray(X.mesh_array(r, 'a.xen_cut_id')) < 0); X.mesh_assign(r, 'a.xen_cut_edge', a); a, b = _rims(m), _rims(r)
     if b[0] > a[0] or b[1] > a[1] or len(X.self_crossings(r)) > before: return None
-    q = (p + np.roll(p, -1, 0)) / 2; t = X.BVHTree._of(r)  # rounded all along?
-    if min(t.find_nearest(x)[3] for x in q[l > w * .3]) < w * .2: return None
+    t = X.BVHTree._of(r); th = np.radians(180 - g[e]); l0 = np.linalg.norm(P[E[e][:, 0]] - P[E[e][:, 1]], axis=1)  # rounded all along?
+    if any(t.find_nearest(P[E[x]].mean(0))[3] < w * math.tan(a / 2) * (1 / math.sin(a / 2) - 1) * .5 for x, a, y in zip(e, th, l0) if y > w * .1): return None
     gone = facts(m)['volume'] - facts(r)['volume']; return r if 0 < gone < w * w * l.sum() * 4 else None
 
 # ---- edits ----
 def _op(mesh, name, **k): b = X.BMeshCore(mesh); b.op(name, k); return b.finish()[0]
-def weld(mesh: Mesh, distance: float = 1e-5) -> Mesh: "Vertices nearer than `distance` made one."; return _op(mesh, 'remove_doubles', dist=float(distance))
+def _whole(old, new, what, cure):
+    "The new mesh, or the old one with a warning where the edit would break a closed shell."
+    a = _rims(old)
+    if a != (0, 0): return new
+    b = _rims(new)
+    if b == (0, 0) and X.mesh_counts(new)[2]: return new
+    _warn(f'{what}: left the mesh as it was: it is closed and would have ' + (f'{b[0]} open edges and {b[1]} edges with more than two faces' if X.mesh_counts(new)[2] else 'no faces left') + f'; {cure}'); return old
+def weld(mesh: Mesh, distance: float = 1e-5) -> Mesh:
+    "Vertices nearer than `distance` made one. A closed mesh that this would break stays as it is, with a warning."
+    return _whole(mesh, _op(mesh, 'remove_doubles', dist=float(distance)), 'weld', 'take a smaller distance; parts that stand wall to wall need union')
 def outward(mesh: Mesh) -> Mesh: "All faces of closed pieces facing out."; return _op(mesh, 'recalc_face_normals')
 def triangulate(mesh: Mesh) -> Mesh: "Only triangles."; return _op(mesh, 'triangulate')
 def quads(mesh: Mesh, angle: float = 40.0) -> Mesh: "Triangles paired into quads where nearly flat."; return _op(mesh, 'join_triangles', angle_face_threshold=math.radians(angle), angle_shape_threshold=math.radians(angle))
-def simplify_flat(mesh: Mesh, angle: float = 1.0, delimit: Sequence[str] = ('MATERIAL', 'SEAM', 'UV')) -> Mesh: "Flat regions merged into single faces."; return _op(mesh, 'dissolve_limit', angle_limit=math.radians(angle), delimit=list(delimit))
+def simplify_flat(mesh: Mesh, angle: float = 1.0, delimit: Sequence[str] = ('MATERIAL', 'SEAM', 'UV')) -> Mesh: "Flat regions merged into single faces."; return _whole(mesh, _op(mesh, 'dissolve_limit', angle_limit=math.radians(angle), delimit=list(delimit)), 'simplify_flat', 'take a smaller angle')
 def fill_holes(mesh: Mesh, sides: int = 0) -> Mesh: "Closes open loops of up to `sides` edges (0: any)."; return _op(mesh, 'holes_fill', edges=list(range(X.mesh_counts(mesh)[1])), sides=sides)
 def delete_faces(mesh: Mesh, which: Sequence[int] | np.ndarray) -> Mesh: "Without the given faces (indices or mask)."; a = np.asarray(which); return _op(mesh, 'delete', faces=(np.flatnonzero(a) if a.dtype == bool else a).tolist(), context='FACES')
 def bisect(mesh: Mesh, point: Sequence[float], normal: Sequence[float], *, keep: str = 'both') -> Mesh: "Cut by a plane; `keep` 'both', 'front' (the normal's side) or 'back'."; return _op(mesh, 'bisect_plane', plane_co=list(map(float, point)), plane_no=list(map(float, normal)), clear_inner=keep == 'front', clear_outer=keep == 'back')
@@ -631,8 +740,16 @@ def modify(mesh: Mesh, kind: str, **props: Any) -> Mesh:
     for k, v in props.items(): setattr(m, k, v)
     return X.eval_mesh(d, o)
 def subdivide(mesh: Mesh, levels: int = 1, simple: bool = False) -> Mesh: "Catmull-Clark subdivision (or `simple` splitting)."; return modify(mesh, 'SUBSURF', levels=levels, subdivision_type='SIMPLE' if simple else 'CATMULL_CLARK')
-def solidify(mesh: Mesh, thickness: float, offset: float = -1.0) -> Mesh: "A wall from a surface; `offset` -1 grows inward, 1 outward."; return modify(mesh, 'SOLIDIFY', thickness=thickness, offset=offset)
-def decimate(mesh: Mesh, ratio: float) -> Mesh: "Fewer triangles, to about `ratio` of the count."; return modify(mesh, 'DECIMATE', ratio=ratio)
+def solidify(mesh: Mesh, thickness: float, offset: float = -1.0) -> Mesh:
+    "A wall from a surface, as thick in the corners as on the flats; `offset` -1 grows inward, 1 outward. A warning tells where the wall is too thick for the shape."
+    r = modify(mesh, 'SOLIDIFY', thickness=thickness, offset=offset, use_even_offset=True); c = X.self_crossings(r)
+    if len(c) > len(X.self_crossings(mesh)): f = faces(r)[c[0][0]]; _warn(f'solidify: a wall of {thickness:g} runs through itself near ({", ".join(f"{v:.4f}" for v in verts(r)[f].mean(0))}): the surface bends more tightly than that; take a thinner wall or a rounder shape')
+    return r
+def decimate(mesh: Mesh, ratio: float) -> Mesh:
+    "Fewer triangles, to about `ratio` of the count, above 0 and up to 1."
+    n = facts(mesh)['tris']
+    if not 0 < ratio <= 1: raise Error(f'decimate: the ratio is {ratio:g}; it is the share of the triangles to keep, above 0 and up to 1' + (f'. For {ratio:g} of these {n} triangles: ratio={ratio:g} / {n}' if 1 < ratio < n else ''))
+    return modify(mesh, 'DECIMATE', ratio=ratio)
 def nearest(mesh: Mesh, points: Points) -> list[tuple[float, tuple, int]]: "For each point the distance to the surface, the place and the face."; t = X.BVHTree._of(mesh); return [(d, tuple(c), f) for c, _, f, d in (t.find_nearest(p) for p in points)]
 def _which(w): a = np.asarray(w); return (np.flatnonzero(a) if a.dtype == bool else a.astype(int)).tolist()
 def _made(mesh, name, **k):
@@ -659,13 +776,41 @@ def extrude_faces(mesh: Mesh, which: Sequence[int] | np.ndarray, distance: float
     n = X.mesh_array(m, 'p.loop_total').astype(int); on = np.zeros(len(n), bool); on[f] = True; lv = X.mesh_array(m, 'l.vertex_index')[np.repeat(on, n)]; face = np.repeat(np.arange(len(n)), n)[np.repeat(on, n)]; N = normals(m)[face]; p = np.array(X.mesh_array(m, 'v.co')).reshape(-1, 3); d = np.stack([np.bincount(lv, N[:, i], len(p)) for i in range(3)], 1); l = np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30); d /= l
     far = np.bincount(lv, 1 / np.maximum((d[lv] * N).sum(1), .2), len(p)) / np.maximum(np.bincount(lv, minlength=len(p)), 1); p += (d * far[:, None] * distance).astype('f4'); X.mesh_assign(m, 'v.co', p.ravel()); return m
 def inset(mesh: Mesh, which: Sequence[int] | np.ndarray, thickness: float, depth: float = 0.0, *, individual: bool = False) -> Mesh:
-    """A border of even width inside the faces, as one region or each by itself; `depth` pushes the inner part along the normal."""
-    return _op(mesh, 'inset_individual' if individual else 'inset_region', faces=_which(which), thickness=float(thickness), depth=float(depth), use_even_offset=True, use_interpolate=True, **({} if individual else {'use_boundary': True}))
+    """A border of even width inside the faces, as one region or each by itself; `depth` pushes the inner part along the normal. Where the inner edges of a flat
+    region are in the way of a wide border, they give way. Raises if the border is wider than the faces have room for, and tells what fits."""
+    q = _which(which); had = len(X.self_crossings(mesh)); F = faces(mesh)
+    if not q: raise Error('inset was given no faces')
+    V = verts(mesh); N = normals(mesh)[q]; flat = (N @ N[0] > .99999).all()
+    def run(m, f, t, d):
+        r = _op(m, 'inset_individual' if individual else 'inset_region', faces=f, thickness=float(t), depth=float(d), use_even_offset=True, use_interpolate=True, **({} if individual else {'use_boundary': True})); c = len(X.self_crossings(r)) > had
+        if flat and not c and thickness > 0:  # nothing may come out beside the faces
+            p = verts(r); lo, hi = V.min(0), V.max(0); e = float((hi - lo).max()) * 1e-5; far = np.maximum(lo - p, p - hi).max(0); far = far - np.abs(N[0]) * abs(d); c = bool((far > e).any())
+        return None if c else r
+    r = run(mesh, q, thickness, depth)
+    if r is not None: return r
+    m, f = mesh, q
+    if flat and not individual and len(q) > 1:
+        k = np.zeros(len(F), bool); k[q] = True; ce = np.asarray(X.mesh_array(mesh, 'l.edge_index')).astype(int); fc = np.repeat(k, np.diff(_off(mesh))); inner = np.flatnonzero(np.bincount(ce[fc], minlength=X.mesh_counts(mesh)[1]) == 2)
+        o = copy(mesh); X.mesh_add_attribute(o, '__in', 'BOOLEAN', 'FACE', True); X.mesh_assign(o, 'a.__in', k); m = _op(o, 'dissolve_edges', edges=inner.tolist(), use_verts=True); f = np.flatnonzero(np.asarray(X.mesh_array(m, 'a.__in'))).tolist(); X.mesh_remove_attribute(m, '__in'); r = run(m, f, thickness, depth) if f else None
+        if r is not None: return r
+        if not f: m, f = mesh, q
+    fit = 0.0; lo, hi = 0.0, float(thickness)
+    for _ in range(9):
+        t = (lo + hi) / 2
+        if run(m, f, t, depth) is not None: lo = fit = t
+        else: hi = t
+    raise Error(f'inset: a border of {thickness:g} does not fit in these faces: it folds over itself; up to about {fit:.3g} fits' + ('' if fit else ' nothing: the depth goes through the other side, or the faces cross already'))
 def dissolve_edges(mesh: Mesh, which: Edges) -> Mesh: "Faces beside the edges joined, and vertices left on a straight run removed."; return _op(mesh, 'dissolve_edges', edges=_edges(mesh, which).tolist(), use_verts=True)
 def split_edges(mesh: Mesh, which: Edges) -> Mesh: "The surface cut open along the edges."; return _op(mesh, 'split_edges', edges=_edges(mesh, which).tolist())
 def bridge(mesh: Mesh, which: Edges) -> Mesh: "Faces between open edge loops."; return _op(mesh, 'bridge_loops', edges=_edges(mesh, which).tolist())
 def grid_fill(mesh: Mesh, which: Edges) -> Mesh: "A closed loop of edges, or two facing lines of them, filled with a grid of quads."; return _op(mesh, 'grid_fill_span', edges=_edges(mesh, which).tolist())
-def symmetrize(mesh: Mesh, direction: str = '-X', distance: float = 1e-5) -> Mesh: "The half on one side ('-X': the negative one) mirrored over the other."; return _op(mesh, 'symmetrize', direction=direction, dist=float(distance))
+def symmetrize(mesh: Mesh, direction: str = '-X', distance: float = 1e-5) -> Mesh:
+    "The half on one side ('-X': the negative one) mirrored over the other."
+    d = str(direction).upper().replace('POSITIVE_', '+').replace('NEGATIVE_', '-'); d = d if d[:1] in '+-' else '+' + d
+    if d[1:] not in ('X', 'Y', 'Z'): raise Error(f"symmetrize: the direction is {direction!r}; it must be '-X', '+X', '-Y', '+Y', '-Z' or '+Z', the side that is kept")
+    c = verts(mesh)[:, 'XYZ'.index(d[1])] * (1 if d[0] == '+' else -1)
+    if not len(c) or c.max() <= distance: raise Error(f"symmetrize: the mesh has nothing on the side {d} that is kept; it lies wholly on the other: direction='{'-' if d[0] == '+' else '+'}{d[1]}', or `mirror`")
+    return _op(mesh, 'symmetrize', direction=direction, dist=float(distance))
 def to_json(mesh: Mesh) -> str: "Vertices, faces and UVs as JSON."; return json.dumps({'verts': verts(mesh).tolist(), 'faces': faces(mesh), **({'uvs': uvs(mesh).tolist()} if X.mesh_uvs(mesh)[0] else {})})
 
 
