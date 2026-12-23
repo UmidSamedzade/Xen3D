@@ -52,7 +52,7 @@ One picture with many views. With two files each view shows before and after sid
   xen sheet part.xen --out sheet.png
   xen sheet part.xen --views front,right,top --ruler --dimensions
   xen sheet old.blend new.xen --views front,left34 --style clay",
-        "build" => "xen build SCRIPT.py [--max-tris N] [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--view NAME] [--out FOLDER] [--open] [--no-render] [-- args]
+        "build" => "xen build SCRIPT.py [--max-tris N] [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--view NAME] [--out FOLDER] [--open] [--no-render] [--timeout SECONDS] [-- args]
 
 Runs a script that makes a model and does all that comes after it. The script only has to end with a scene that holds its parts:
   s = x.Scene(max_tris=30000); s.add('Name', mesh, materials=[...])

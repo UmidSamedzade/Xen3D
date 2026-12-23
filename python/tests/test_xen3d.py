@@ -276,6 +276,14 @@ def test_guide_matches():
         with contextlib.redirect_stdout(o): assert build.main([p, '--no-render', '--max-tris', '30000']) == 0, o.getvalue()
 
 
+def test_slow_scripts_are_named():
+    import subprocess
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'slow.py'); body = "import time\nimport xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('A', m.box(1))\ntime.sleep(%g)\n"
+    run = lambda t, *a: (open(p, 'w').write(body % t), subprocess.run([sys.executable, '-c', 'import sys; from xen3d import build; sys.exit(build.main(sys.argv[1:]))', p, '--no-render', *a], capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': sys.path[0]}))[1]
+    r = run(20, '--timeout', '4'); assert r.returncode == 3 and 'slow.py:5: time.sleep(20)' in r.stderr and '--timeout' in r.stderr, (r.returncode, r.stderr)
+    r = run(5.3); assert r.returncode == 0 and 'in line 5: time.sleep' in r.stdout, (r.stdout, r.stderr)
+
+
 def test_triangle_limit():
     "Close under the limit, things rounder than the tolerance asks for coarser before large outlines, and never a failure because of a facet size the build chose itself."
     from xen3d import build
