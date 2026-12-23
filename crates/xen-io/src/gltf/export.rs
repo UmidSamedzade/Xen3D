@@ -2,8 +2,8 @@
 use crate::util;
 use serde_json::{json, Map, Value};
 use std::{collections::{HashMap, HashSet}, path::Path};
-use xen_anim::Evaluator;
-use xen_core::{AttrData, DataRef, Document, Domain, EvalScene, Id, Image, Mat3, Mat4, Material, Mesh, Node, NodeTree, Object, ObjectData, PropBag, PropValue, Quat, Result, Vec2, Vec3, XenError};
+use xen_anim::{path::Tok, Evaluator};
+use xen_core::{Action, AnimData, AttrData, NlaStrip, DataRef, Document, Domain, EvalScene, Id, Image, Mat3, Mat4, Material, Mesh, Node, NodeTree, Object, ObjectData, PropBag, PropValue, Quat, Result, Vec2, Vec3, XenError};
 
 /// Fields as Blender's `export_scene.gltf` operator.
 #[derive(Clone, Debug)]
@@ -23,16 +23,25 @@ pub struct GltfExport {
     /// AUTO (keep PNG and JPEG), JPEG, or NONE.
     pub export_image_format: String,
     pub export_jpeg_quality: u8,
+    /// Off: the joints' nodes stand in the present pose instead of at rest.
+    pub export_rest_position_armature: bool,
+    /// ACTIONS (the active ones, those on NLA tracks, and with a single armature all that move its bones) or ACTIVE_ACTIONS.
+    pub export_animation_mode: String,
+    pub export_anim_single_armature: bool,
+    /// Bones that a clip does not key are at rest in it, not where another clip left them.
+    pub export_reset_pose_bones: bool,
+    /// Finished meshes to write for these objects, whatever `export_apply` says.
+    pub meshes: HashMap<Id<Object>, std::sync::Arc<Mesh>>,
 }
 impl Default for GltfExport {
-    fn default() -> Self { Self { export_format: String::new(), export_yup: true, export_apply: false, export_texcoords: true, export_normals: true, export_tangents: false, export_materials: "EXPORT".into(), export_all_vertex_colors: true, export_skins: true, export_def_bones: false, export_all_influences: false, export_influence_nb: 4, export_morph: true, export_morph_normal: true, export_animations: true, export_lights: false, export_cameras: false, export_extras: false, export_image_format: "AUTO".into(), export_jpeg_quality: 75 } }
+    fn default() -> Self { Self { export_format: String::new(), export_yup: true, export_apply: false, export_texcoords: true, export_normals: true, export_tangents: false, export_materials: "EXPORT".into(), export_all_vertex_colors: true, export_skins: true, export_def_bones: false, export_all_influences: false, export_influence_nb: 4, export_morph: true, export_morph_normal: true, export_animations: true, export_lights: false, export_cameras: false, export_extras: false, export_image_format: "AUTO".into(), export_jpeg_quality: 75, export_rest_position_armature: true, export_animation_mode: "ACTIONS".into(), export_anim_single_armature: true, export_reset_pose_bones: true, meshes: HashMap::new() } }
 }
 impl GltfExport {
     /// From "operators/export_scene.gltf" properties.
     pub fn from_props(p: &PropBag) -> Result<Self> {
         if p.bool("export_draco_mesh_compression_enable") { return Err(XenError::unsupported("Draco mesh compression")); }
         if p.bool("export_gpu_instances") { return Err(XenError::unsupported("glTF GPU instancing export")); }
-        Ok(Self { export_format: p.str("export_format").into(), export_yup: p.bool("export_yup"), export_apply: p.bool("export_apply"), export_texcoords: p.bool("export_texcoords"), export_normals: p.bool("export_normals"), export_tangents: p.bool("export_tangents"), export_materials: p.str("export_materials").into(), export_all_vertex_colors: p.bool("export_all_vertex_colors"), export_skins: p.bool("export_skins"), export_def_bones: p.bool("export_def_bones"), export_all_influences: p.bool("export_all_influences"), export_influence_nb: p.i32("export_influence_nb").max(1) as u32, export_morph: p.bool("export_morph"), export_morph_normal: p.bool("export_morph_normal"), export_animations: p.bool("export_animations"), export_lights: p.bool("export_lights"), export_cameras: p.bool("export_cameras"), export_extras: p.bool("export_extras"), export_image_format: p.str("export_image_format").into(), export_jpeg_quality: p.i32("export_jpeg_quality").clamp(1, 100) as u8 })
+        Ok(Self { export_format: p.str("export_format").into(), export_yup: p.bool("export_yup"), export_apply: p.bool("export_apply"), export_texcoords: p.bool("export_texcoords"), export_normals: p.bool("export_normals"), export_tangents: p.bool("export_tangents"), export_materials: p.str("export_materials").into(), export_all_vertex_colors: p.bool("export_all_vertex_colors"), export_skins: p.bool("export_skins"), export_def_bones: p.bool("export_def_bones"), export_all_influences: p.bool("export_all_influences"), export_influence_nb: p.i32("export_influence_nb").max(1) as u32, export_morph: p.bool("export_morph"), export_morph_normal: p.bool("export_morph_normal"), export_animations: p.bool("export_animations"), export_lights: p.bool("export_lights"), export_cameras: p.bool("export_cameras"), export_extras: p.bool("export_extras"), export_image_format: p.str("export_image_format").into(), export_jpeg_quality: p.i32("export_jpeg_quality").clamp(1, 100) as u8, ..Self::default() })
     }
 }
 
@@ -89,11 +98,12 @@ fn op(n: &Node) -> &str { n.props.get("operation").and_then(|v| v.as_str()).unwr
 
 /// What feeds a socket, reduced to glTF's terms: a constant factor and at most one image channel.
 #[derive(Clone)]
-struct Input { factor: [f32; 4], image: Option<(Id<Image>, usize)>, tex_node: Option<String> }
+struct Input { factor: [f32; 4], image: Option<(Id<Image>, usize)>, tex_node: Option<String>, /// Nodes on the way that glTF has no word for.
+    odd: Vec<String> }
 
 /// Walks back from a linked output through multiplications, mixes and channel splits.
 fn trace(t: &NodeTree, s: Source, depth: u32) -> Input {
-    let mut out = Input { factor: [1.0; 4], image: None, tex_node: None };
+    let mut out = Input { factor: [1.0; 4], image: None, tex_node: None, odd: vec![] };
     let Some(n) = t.nodes.get(s.node) else { return out };
     if depth > 16 { return out; }
     let constant = |key: &str| -> [f32; 4] {
@@ -110,30 +120,32 @@ fn trace(t: &NodeTree, s: Source, depth: u32) -> Input {
             }
         }
         "ShaderNodeMath" | "ShaderNodeMix" => {
+            let how = if n.idname == "ShaderNodeMath" { op(n) } else { n.props.get("blend_type").and_then(|v| v.as_str()).unwrap_or("MIX") }; if how != "MULTIPLY" { out.odd.push(format!("{} ({how})", &n.idname[10..])); }
             let (a, b) = if n.idname == "ShaderNodeMath" { ("Value", "Value_001") } else { ("A_Color", "B_Color") };
             for key in [a, b] {
                 let other = match source(t, s.node, key) {
                     Some(src) => trace(t, src, depth + 1),
-                    None => Input { factor: constant(key), image: None, tex_node: None },
+                    None => Input { factor: constant(key), image: None, tex_node: None, odd: vec![] },
                 };
                 // Vertex colours are exported as COLOR_0, which glTF multiplies in.
                 for k in 0..4 { out.factor[k] *= other.factor[k]; }
-                if out.image.is_none() { out.image = other.image; out.tex_node = other.tex_node; }
+                if out.image.is_none() { out.image = other.image; out.tex_node = other.tex_node; } out.odd.extend(other.odd);
             }
         }
-        "ShaderNodeVertexColor" => {}
+        "ShaderNodeVertexColor" | "ShaderNodeAttribute" => {}
         "ShaderNodeValue" | "ShaderNodeRGB" => {
             if let Some(o) = n.outputs.first() { if let Some(v) = o.default.as_floats() { for (a, b) in out.factor.iter_mut().zip(v) { *a = *b as f32; } } else if let Some(v) = o.default.as_f64() { out.factor = [v as f32; 4]; } }
         }
         _ => {
             // Any other adapter (gamma, clamp, ramp ...): follow its first linked input.
             if let Some(src) = (0..n.inputs.len()).find_map(|i| t.source(s.node, i)) { out = trace(t, Source { node: &src.from_node, output: src.from_socket }, depth + 1); }
+            if n.idname != "NodeReroute" { out.odd.push(n.idname.strip_prefix("ShaderNode").unwrap_or(&n.idname).to_string()); }
         }
     }
     out
 }
 
-struct Materials<'a> { doc: &'a Document, opt: &'a GltfExport, images: HashMap<(Id<Image>, Option<(Id<Image>, usize, usize)>), usize>, textures: HashMap<(usize, usize), usize>, done: HashMap<Id<Material>, usize> }
+struct Materials<'a> { doc: &'a Document, opt: &'a GltfExport, images: HashMap<(Id<Image>, Option<(Id<Image>, usize, usize)>), usize>, textures: HashMap<(usize, usize), usize>, done: HashMap<Id<Material>, usize>, notes: Vec<String> }
 
 impl Materials<'_> {
     fn loaded(&self, id: Id<Image>) -> Result<Image> {
@@ -261,22 +273,29 @@ impl Materials<'_> {
                 Some(s) => trace(t, s, 0),
                 None => {
                     let factor = match node.input(key).map(|s| &s.default) { Some(PropValue::Floats(v)) => [0, 1, 2, 3].map(|k| v.get(k).copied().unwrap_or(1.0) as f32), Some(v) => [v.as_f64().unwrap_or(0.0) as f32; 4], None => [0.0; 4] };
-                    Input { factor, image: None, tex_node: None }
+                    Input { factor, image: None, tex_node: None, odd: vec![] }
                 }
             }
         };
         let unit = |v: f32| v.clamp(0.0, 1.0);
-        let base = input("Base Color");
+        // What the file cannot say about this material.
+        let mut lost: Vec<String> = vec![];
+        let told = |lost: &mut Vec<String>, key: &str, x: &Input| if !x.odd.is_empty() { let mut l = x.odd.clone(); l.dedup(); lost.push(format!("{key} ({}{})", if x.image.is_some() { "the picture is written without " } else { "from " }, l.join(", "))); };
+        let plain = |key: &str| match node.input(key).map(|s| &s.default) { Some(PropValue::Floats(v)) => [0, 1, 2, 3].map(|k| v.get(k).copied().unwrap_or(1.0) as f32), _ => [1.0; 4] };
+        let mut base = input("Base Color");
+        told(&mut lost, "Base Color", &base);
+        // Without its nodes the colour that the socket itself holds is the nearest there is.
+        if base.image.is_none() && !base.odd.is_empty() { base.factor = plain("Base Color"); }
         let mut alpha = input("Alpha");
         // Alpha clip: (1 - (a < cutoff)).
         let mut cutoff = None;
         if let Some(s) = source(t, &name, "Alpha") && let Some(sub) = t.nodes.get(s.node) && sub.idname == "ShaderNodeMath" && matches!(op(sub), "SUBTRACT" | "GREATER_THAN") {
             if op(sub) == "GREATER_THAN" {
                 cutoff = sub.inputs.get(1).and_then(|x| x.default.as_f64()).map(|v| v as f32);
-                alpha = source(t, s.node, "Value").map_or(Input { factor: [1.0; 4], image: None, tex_node: None }, |x| trace(t, x, 0));
+                alpha = source(t, s.node, "Value").map_or(Input { factor: [1.0; 4], image: None, tex_node: None, odd: vec![] }, |x| trace(t, x, 0));
             } else if let Some(l) = source(t, s.node, "Value_001") && let Some(less) = t.nodes.get(l.node) && op(less) == "LESS_THAN" {
                 cutoff = less.inputs.get(1).and_then(|x| x.default.as_f64()).map(|v| v as f32);
-                alpha = source(t, l.node, "Value").map_or(Input { factor: [1.0; 4], image: None, tex_node: None }, |x| trace(t, x, 0));
+                alpha = source(t, l.node, "Value").map_or(Input { factor: [1.0; 4], image: None, tex_node: None, odd: vec![] }, |x| trace(t, x, 0));
             }
         }
         if let Some(c) = cutoff { j["alphaMode"] = "MASK".into(); j["alphaCutoff"] = c.into(); }
@@ -295,7 +314,8 @@ impl Materials<'_> {
                 pbr["baseColorTexture"] = self.texture(out, t, tex, i, uv_maps);
             }
         }
-        let (metal, rough) = (input("Metallic"), input("Roughness"));
+        let (mut metal, mut rough) = (input("Metallic"), input("Roughness"));
+        for (key, x) in [("Metallic", &mut metal), ("Roughness", &mut rough)] { told(&mut lost, key, x); if x.image.is_none() && !x.odd.is_empty() { x.factor = [node.input(key).and_then(|s| s.default.as_f64()).unwrap_or(0.5) as f32; 4]; } }
         pbr["metallicFactor"] = unit(metal.factor[0]).into();
         pbr["roughnessFactor"] = unit(rough.factor[0]).into();
         if let Some(i) = self.metallic_roughness(out, rough.image, metal.image)? && let Some(tex) = rough.tex_node.as_ref().or(metal.tex_node.as_ref()) {
@@ -314,6 +334,7 @@ impl Materials<'_> {
                 }
             }
         }
+        if let Some(s) = source(t, &name, "Normal") && let Some(n) = t.nodes.get(s.node) && n.idname != "ShaderNodeNormalMap" { lost.push(format!("Normal (from {})", n.idname.strip_prefix("ShaderNode").unwrap_or(&n.idname))); }
         // Occlusion through the "glTF Material Output" group.
         for (gname, g) in &t.nodes {
             if g.idname != "ShaderNodeGroup" || !g.group.and_then(|x| self.doc.node_groups.get(x)).is_some_and(|x| x.name.starts_with("glTF Material Output")) { continue; }
@@ -334,6 +355,7 @@ impl Materials<'_> {
         }
         let mut ext = Map::new();
         let emission = input("Emission Color");
+        if input("Emission Strength").factor[0] > 0.0 { told(&mut lost, "Emission Color", &emission); }
         let strength = if source(t, &name, "Emission Strength").is_some() { 1.0 } else { input("Emission Strength").factor[0] };
         // Keep the colour and the strength apart, as they were authored.
         let mut e = [emission.factor[0], emission.factor[1], emission.factor[2]];
@@ -368,6 +390,39 @@ impl Materials<'_> {
             out.used.insert("KHR_materials_ior");
             ext.insert("KHR_materials_ior".into(), json!({"ior": ior}));
         }
+        // Coat, sheen, specular and anisotropy: numbers, and where glTF reads the same channel the picture.
+        let one = |key: &str| node.input(key).and_then(|s| s.default.as_f64()).unwrap_or(0.0) as f32;
+        let coat = input("Coat Weight");
+        if coat.image.is_some() || coat.factor[0] > 0.0 {
+            told(&mut lost, "Coat Weight", &coat); let rough = input("Coat Roughness"); told(&mut lost, "Coat Roughness", &rough);
+            let mut v = json!({"clearcoatFactor": unit(coat.factor[0]), "clearcoatRoughnessFactor": unit(rough.factor[0])});
+            for (x, key, tex, ok) in [(&coat, "Coat Weight", "clearcoatTexture", [0, 2]), (&rough, "Coat Roughness", "clearcoatRoughnessTexture", [0, 3])] {
+                let (Some((img, ch)), Some(from)) = (x.image, &x.tex_node) else { continue };
+                if ok.contains(&ch) { let i = self.image(out, img)?; v[tex] = self.texture(out, t, from, i, uv_maps); } else { lost.push(format!("{key} (its picture uses another channel than glTF reads)")); }
+            }
+            if source(t, &name, "Coat Normal").is_some() { lost.push("Coat Normal".into()); }
+            out.used.insert("KHR_materials_clearcoat");
+            ext.insert("KHR_materials_clearcoat".into(), v);
+        }
+        for key in ["Sheen Weight", "Sheen Tint", "Sheen Roughness", "Specular IOR Level", "Specular Tint", "Anisotropic", "Anisotropic Rotation"] { if source(t, &name, key).is_some() { lost.push(format!("{key} (from nodes)")); } }
+        if one("Sheen Weight") > 0.0 {
+            let tint = plain("Sheen Tint");
+            out.used.insert("KHR_materials_sheen");
+            ext.insert("KHR_materials_sheen".into(), json!({"sheenColorFactor": ([0, 1, 2].map(|k| unit(tint[k] * one("Sheen Weight")))), "sheenRoughnessFactor": unit(one("Sheen Roughness"))}));
+        }
+        let (level, tint) = (node.input("Specular IOR Level").and_then(|s| s.default.as_f64()).unwrap_or(0.5) as f32, plain("Specular Tint"));
+        if (level - 0.5).abs() > 1e-6 || tint[..3].iter().any(|c| (c - 1.0).abs() > 1e-6) {
+            // Above glTF's largest factor the colour carries the rest.
+            let (factor, more) = if level <= 0.5 { (level * 2.0, 1.0) } else { (1.0, level * 2.0) };
+            out.used.insert("KHR_materials_specular");
+            ext.insert("KHR_materials_specular".into(), json!({"specularFactor": factor.max(0.0), "specularColorFactor": ([0, 1, 2].map(|k| tint[k] * more))}));
+        }
+        if one("Anisotropic") > 0.0 {
+            out.used.insert("KHR_materials_anisotropy");
+            ext.insert("KHR_materials_anisotropy".into(), json!({"anisotropyStrength": unit(one("Anisotropic")), "anisotropyRotation": one("Anisotropic Rotation") * std::f32::consts::TAU}));
+        }
+        if one("Subsurface Weight") > 0.0 { lost.push("Subsurface Weight".into()); }
+        if !lost.is_empty() { self.notes.push(format!("material '{}': glTF cannot hold {}; bake it to pictures (xen3d.bake) to keep it", m.name, lost.join(", "))); }
         if !ext.is_empty() { j["extensions"] = ext.into(); }
         out.materials.push(j);
         self.done.insert(id, index);
@@ -516,8 +571,8 @@ fn primitives(out: &mut Out, mats: &mut Materials, mesh: &Mesh, slots: &[Option<
 struct Bones { object: Id<Object>, /// (name, node index) in joint order.
     joints: Vec<(String, usize)>, neutral: Option<usize> }
 
-/// Writes the listed objects (and the armatures their skins need) as .gltf or .glb.
-pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &GltfExport) -> Result<()> {
+/// Writes the listed objects (and the armatures their skins need) as .gltf or .glb. Returns what the file cannot say.
+pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &GltfExport) -> Result<Vec<String>> {
     let path = path.as_ref(); eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let binary = match opt.export_format.as_str() {
         "GLB" => true, "GLTF_SEPARATE" => false,
@@ -547,7 +602,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
     let node_world = |id: Id<Object>, w: Mat4| -> Mat4 { if is_view(id) { c * w } else { c * w * c.transpose() } };
 
     let mut out = Out::default();
-    let mut mats = Materials { doc, opt, images: HashMap::new(), textures: HashMap::new(), done: HashMap::new() };
+    let mut mats = Materials { doc, opt, images: HashMap::new(), textures: HashMap::new(), done: HashMap::new(), notes: vec![] };
     let mut node_of: HashMap<Id<Object>, usize> = HashMap::new();
     let mut global: Vec<Mat4> = vec![];
     let mut children: Vec<Vec<usize>> = vec![];
@@ -608,6 +663,11 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
         });
         match parent { Some(p) => children[p].push(node), None => roots.push(node) }
     }
+    // Skins bind at rest, whatever pose the joints are written in.
+    let rest = global.clone();
+    if !opt.export_rest_position_armature {
+        for r in &rigs { let w = c * world[&r.object]; let pose = eval_now.pose(r.object)?; for (name, n) in &r.joints { if let Some(p) = pose.bones.get(name) { global[*n] = w * *p; } } }
+    }
     let mut parent_of: HashMap<usize, usize> = HashMap::new();
     for (p, ch) in children.iter().enumerate() { for &k in ch { parent_of.insert(k, p); } }
     for i in 0..out.nodes.len() {
@@ -628,11 +688,12 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
                 let stored = match o.data { ObjectData::Mesh(m) => doc.mesh(m), _ => None };
                 let skin = skinned.iter().find(|s| s.0 == id).map(|s| s.1);
                 let apply = opt.export_apply || stored.is_none();
-                if apply && skin.is_some() {
+                let given = opt.meshes.get(&id);
+                if apply && skin.is_some() && given.is_none() {
                     let ObjectData::Armature(a) = get(rigs[skin.unwrap_or(0)].object)?.data else { return Err(XenError::not_found("armature")) };
                     if !doc.armatures.get(a).is_some_and(|a| a.rest_position) { return Err(XenError::invalid(format!("'{}' is skinned: to export with export_apply, evaluate the scene with the armature's rest_position set (or export_apply=False)", o.name))); }
                 }
-                let mesh: &Mesh = if apply { match inst { Some(i) => &i.mesh, None => continue } } else { stored.ok_or_else(|| XenError::not_found("mesh"))? };
+                let mesh: &Mesh = if let Some(m) = given { m } else if apply { match inst { Some(i) => &i.mesh, None => continue } } else { stored.ok_or_else(|| XenError::not_found("mesh"))? };
                 if mesh.faces_len() == 0 { continue; }
                 let slots: Vec<Option<Id<Material>>> = match inst { Some(i) => i.materials.clone(), None => (0..mesh.materials.len()).map(|s| doc.slot_material(o, mesh, s)).collect() };
                 // Skinned vertices are written in world bind space; others in object space.
@@ -715,7 +776,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
             Some(&s) => s,
             None => {
                 let joints: Vec<usize> = rigs[r].joints.iter().map(|j| j.1).chain(rigs[r].neutral).collect();
-                let ibm: Vec<[f32; 16]> = joints.iter().map(|&j| global[j].inverse().to_cols_array()).collect();
+                let ibm: Vec<[f32; 16]> = joints.iter().map(|&j| rest.get(j).unwrap_or(&global[j]).inverse().to_cols_array()).collect();
                 let accessor = out.floats(&ibm, None, false);
                 out.skins.push(json!({"name": get(rigs[r].object)?.name, "joints": joints, "inverseBindMatrices": accessor}));
                 skin_index.insert(r, out.skins.len() - 1);
@@ -725,7 +786,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
         out.nodes[node].insert("skin".into(), s.into());
     }
 
-    if opt.export_animations { animations(&mut out, doc, &list, &rigs, &node_of, &parent_of, &morph_nodes, &global, c, is_view)?; }
+    if opt.export_animations { animations(&mut out, doc, opt, &list, &rigs, &node_of, &parent_of, &morph_nodes, &global, c, is_view)?; }
 
     // Assemble.
     for (i, ch) in children.iter().enumerate() { if !ch.is_empty() { out.nodes[i].insert("children".into(), ch.clone().into()); } }
@@ -755,25 +816,57 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
             for x in [out.bin.len() as u32, 0x004E_4942] { file.extend_from_slice(&x.to_le_bytes()); }
             file.extend_from_slice(&out.bin);
         }
-        util::write_atomic(path, &file)
+        util::write_atomic(path, &file)?;
     } else {
         if !out.bin.is_empty() { util::write_atomic(&path.with_file_name(bin_name), &out.bin)?; }
-        util::write_atomic(path, &serde_json::to_vec_pretty(&j).map_err(|e| XenError::file(path, e))?)
+        util::write_atomic(path, &serde_json::to_vec_pretty(&j).map_err(|e| XenError::file(path, e))?)?;
     }
+    Ok(mats.notes)
+}
+
+/// The actions on the tracks that are not muted, with their slots.
+fn on_tracks(a: &AnimData) -> Vec<(Id<Action>, &str)> {
+    fn walk<'a>(l: &'a [NlaStrip], out: &mut Vec<(Id<Action>, &'a str)>) { for s in l.iter().filter(|s| !s.mute) { if let Some(a) = s.action { out.push((a, &s.slot)); } walk(&s.strips, out); } }
+    let mut out = vec![]; if a.use_nla { for t in a.nla.iter().filter(|t| !t.mute) { walk(&t.strips, &mut out); } } out
+}
+/// Whether the action moves this armature: a bone of it, and no bone that it lacks.
+fn moves_bones(a: &Action, rig: &Bones) -> bool {
+    let mut any = false;
+    for c in &a.curves { match xen_anim::path::parse(&c.data_path).as_deref() { Ok([Tok::Attr(p), Tok::Attr(b), Tok::Key(k), ..]) if p == "pose" && b == "bones" => { if !rig.joints.iter().any(|j| &j.0 == k) { return false; } any = true; } Ok([Tok::Attr(p), ..]) if matches!(p.as_str(), "location" | "rotation_euler" | "rotation_quaternion" | "rotation_axis_angle" | "scale") => {} _ => return false } } any
 }
 
 /// One glTF animation a used action, sampled at every frame with constraints and drivers applied.
 #[allow(clippy::too_many_arguments)]
-fn animations(out: &mut Out, doc: &Document, list: &[Id<Object>], rigs: &[Bones], node_of: &HashMap<Id<Object>, usize>, parent_of: &HashMap<usize, usize>, morph_nodes: &[(usize, Id<Object>)], global: &[Mat4], c: Mat4, is_view: impl Fn(Id<Object>) -> bool) -> Result<()> {
+fn animations(out: &mut Out, doc: &Document, opt: &GltfExport, list: &[Id<Object>], rigs: &[Bones], node_of: &HashMap<Id<Object>, usize>, parent_of: &HashMap<usize, usize>, morph_nodes: &[(usize, Id<Object>)], global: &[Mat4], c: Mat4, is_view: impl Fn(Id<Object>) -> bool) -> Result<()> {
     let render = doc.scene.get("RenderSettings");
     let fps = render.f32("fps") / render.f32("fps_base").max(1e-6);
     let fps = if fps > 0.0 { fps } else { 24.0 };
     let mesh_of = |id: Id<Object>| match doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(m)) => Some(m), _ => None };
-    let shape_action = |id: Id<Object>| mesh_of(id).and_then(|m| doc.mesh(m)).and_then(|m| m.shape_keys.as_ref()).and_then(|k| k.anim.action);
+    if !matches!(opt.export_animation_mode.as_str(), "ACTIONS" | "ACTIVE_ACTIONS") { return Err(XenError::unsupported(format!("export_animation_mode '{}'; use ACTIONS or ACTIVE_ACTIONS", opt.export_animation_mode))); }
+    let tracks = opt.export_animation_mode == "ACTIONS";
+    // The slot by which something plays an action, if it does.
+    let plays = |a: &AnimData, id: Id<Action>| -> Option<String> { if a.action == Some(id) { Some(a.action_slot.clone()) } else if tracks { on_tracks(a).into_iter().find(|x| x.0 == id).map(|x| x.1.to_string()) } else { None } };
+    let shape_anim = |id: Id<Object>| mesh_of(id).and_then(|m| doc.mesh(m)).and_then(|m| m.shape_keys.as_ref()).map(|k| &k.anim);
+    let object_plays = |id: Id<Object>, a: Id<Action>, action: &Action| -> Option<String> {
+        let o = doc.objects.get(id)?; plays(&o.anim, a).or_else(|| match rigs { [r] if tracks && opt.export_anim_single_armature && r.object == id && moves_bones(action, r) => Some(String::new()), _ => None })
+    };
+    let clips = |id: Id<Object>| doc.actions.iter().filter(|(a, x)| object_plays(id, *a, x).is_some()).count();
     for (action_id, action) in doc.actions.iter() {
-        let objects: Vec<Id<Object>> = list.iter().copied().filter(|&id| doc.objects.get(id).is_some_and(|o| o.anim.action == Some(action_id))).collect();
-        let shapes: Vec<(usize, Id<Object>)> = morph_nodes.iter().copied().filter(|x| shape_action(x.1) == Some(action_id)).collect();
+        let objects: Vec<Id<Object>> = list.iter().copied().filter(|&id| object_plays(id, action_id, action).is_some()).collect();
+        let shapes: Vec<(usize, Id<Object>)> = morph_nodes.iter().copied().filter(|x| shape_anim(x.1).is_some_and(|a| plays(a, action_id).is_some())).collect();
         if objects.is_empty() && shapes.is_empty() { continue; }
+        // The clip alone: this action on what plays it, no tracks, and no pose left over from another clip.
+        let mut own = None;
+        for &id in &objects {
+            let (Some(o), Some(slot)) = (doc.objects.get(id), object_plays(id, action_id, action)) else { continue }; let reset = opt.export_reset_pose_bones && rigs.iter().any(|r| r.object == id) && clips(id) > 1;
+            if o.anim.action == Some(action_id) && o.anim.nla.is_empty() && !reset { continue; }
+            if let Some(o) = own.get_or_insert_with(|| doc.clone()).objects.get_mut(id) { o.anim.action = Some(action_id); o.anim.action_slot = slot; o.anim.nla.clear(); if reset { for b in o.pose.values_mut() { b.trs = xen_core::Trs { mode: b.trs.mode, ..Default::default() }; } } }
+        }
+        for &(_, id) in &shapes {
+            let (Some(m), Some(a)) = (mesh_of(id), shape_anim(id)) else { continue }; let Some(slot) = plays(a, action_id) else { continue }; if a.action == Some(action_id) && a.nla.is_empty() { continue; }
+            if let Some(k) = own.get_or_insert_with(|| doc.clone()).meshes.get_mut(m).and_then(|m| std::sync::Arc::make_mut(m).shape_keys.as_mut()) { k.anim.action = Some(action_id); k.anim.action_slot = slot; k.anim.nla.clear(); }
+        }
+        let doc = own.as_ref().unwrap_or(doc);
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
         for k in action.curves.iter().flat_map(|c| &c.keys) { lo = lo.min(k.frame); hi = hi.max(k.frame); }
         if let Some([a, b]) = action.frame_range { lo = a; hi = b; }
@@ -789,7 +882,7 @@ fn animations(out: &mut Out, doc: &Document, list: &[Id<Object>], rigs: &[Bones]
         let mut weights: Vec<Vec<f32>> = vec![vec![]; shapes.len()];
         let plans = Default::default();
         for &f in &frames {
-            let mut ev = Evaluator::new(doc, f).lenient(true).sharing(&plans);
+            let mut ev = Evaluator::new(doc, f).lenient(true).fresh(true).sharing(&plans);
             let mut now: HashMap<usize, Mat4> = HashMap::new();
             for (&id, &n) in node_of {
                 let w = ev.world(id)?.as_mat4();

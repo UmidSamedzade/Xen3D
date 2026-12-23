@@ -19,6 +19,8 @@ os.dup2(2, 1)
 sys.stdin = open(os.devnull, encoding="utf-8")
 
 namespace = {}
+# The documents as the last call left them: bpy's, and the xen3d scenes that the script's variables hold.
+known = {"bpy": None, "scenes": {}, "show": None}
 
 
 def setup():
@@ -49,6 +51,7 @@ def run(request):
     if request.get("load"):
         with open(request["load"], "rb") as f:
             session.from_bytes(f.read())
+        known.update(bpy=session.to_bytes(), show=None)
     reply = {"ok": True, "output": "", "value": None, "error": None}
     with tempfile.TemporaryFile("w+b") as capture:
         saved = os.dup(1), os.dup(2), sys.stdout, sys.stderr
@@ -81,10 +84,37 @@ def run(request):
             stream.close()
         capture.seek(0)
         reply["output"] = capture.read().decode("utf-8", "replace")
-    data = session.to_bytes()
+    data, note = shown(session)
+    if note:
+        reply["output"] += ("" if not reply["output"] or reply["output"].endswith("\n") else "\n") + note + "\n"
     with open(request["save"], "wb") as f:
         f.write(data)
     return reply
+
+
+def shown(session):
+    """What the other tools are to see: bpy's document, or the xen3d.Scene() that the script worked on while it left bpy's alone."""
+    import _xen3d
+    from bpy import _state
+    from xen3d.scene import Scene
+    data = session.to_bytes()
+    held = {id(s.doc): s for s in namespace.values() if isinstance(s, Scene) and s.doc is not _state.doc and s.doc.count("Object")}
+    now = {k: bytes(_xen3d.doc_to_bytes(s.doc)) for k, s in held.items()}
+    changed = [k for k, b in now.items() if known["scenes"].get(k) != b]
+    touched = known["bpy"] is not None and known["bpy"] != data
+    empty = not _state.doc.count("Object")
+    known.update(bpy=data, scenes=now)
+    if not changed and not touched and known["show"] in now:
+        return now[known["show"]], None
+    known["show"] = None
+    if not changed:
+        lost = Scene._last is not None and Scene._last() is None and empty
+        Scene._last = None if lost else Scene._last
+        return data, "note: an xen3d.Scene() was made and is gone, since no variable of the script holds it; the other tools see xen3d.Scene.current()" if lost else None
+    if touched and not empty:
+        return data, "note: this script changed both bpy's document and an xen3d.Scene(); the other tools see bpy's. Work in xen3d.Scene.current(), which is bpy's document"
+    known["show"] = changed[-1]
+    return now[changed[-1]], "note: the other tools now see this xen3d.Scene(), not bpy's document; xen3d.Scene.current() is both"
 
 
 def describe(name, thing):

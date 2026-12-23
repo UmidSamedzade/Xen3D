@@ -3,7 +3,7 @@ from _xen3d_lazy import re
 import _xen3d as X
 from . import _state as S
 from ._nla import memo
-from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, forget, reindex, kind_of, fill
+from ._rna import impl, cls, wrap, sub, mine, free, bpy_prop_collection, forget, reindex, kind_of, fill
 from ._nla import CurveModifiers, NlaTracks, PoseMarkers, _kin, _KEYS, _shift, _unique
 
 _ID = {'Object': 'OBJECT', 'Material': 'MATERIAL', 'World': 'WORLD', 'Light': 'LIGHT', 'Camera': 'CAMERA', 'Armature': 'ARMATURE', 'Mesh': 'KEY', 'NodeGroup': 'NODETREE', 'Curve': 'CURVE', 'Image': 'IMAGE', 'Collection': 'COLLECTION',
@@ -175,7 +175,8 @@ class AnimData:
     def action(self): h, _ = anim_action(self); return wrap(self._doc, h) if h is not None else None
     @action.setter
     def action(self, a):
-        if a is None: return anim_action(self, -1) and None
+        if a is None: self._owner.__dict__['_anim'] = True; return anim_action(self, -1) and None  # the animation data stays, as in Blender
+        mine(self._doc, a)
         anim_action(self, a._h, fitting_slot(self._owner, a, last_slot(self), False) or no_slot(last_slot(self) if anim_action(self)[0] is None else ''))
     @property
     def action_slot(self): a = self.action; _, s = anim_action(self); return a.slots.get(s) if a and s else None

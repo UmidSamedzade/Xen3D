@@ -178,7 +178,7 @@ class _Job:
         if self.empty: return
         p = np.concatenate([s.p[s.on if s.mid is None else s.mid] for s in self.sets] + [np.array([w[:3, 3] for _, w, *_x in self.items]).reshape(-1, 3)]); self.chosen = p; c = k.get('center_override')
         pivot = T.transform_pivot_point if _view() else 'BOUNDING_BOX_CENTER'
-        if c is not None and any(c): self.c = np.array(c, 'f8')
+        if c is not None: self.c = np.array(c, 'f8')
         elif pivot == 'CURSOR': self.c = np.array(S.scene().cursor.location, 'f8')
         elif pivot in ('MEDIAN_POINT', 'INDIVIDUAL_ORIGINS'): self.c = p.mean(0)
         elif pivot == 'ACTIVE_ELEMENT' and S.mode == 'OBJECT' and _active(): self.c = np.array(_active().matrix_world.to_translation(), 'f8')

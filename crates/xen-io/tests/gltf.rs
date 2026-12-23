@@ -198,3 +198,16 @@ fn damaged_gltf_is_an_error_not_a_crash() {
         if gltf::import(&mut doc, &path, &Default::default()).is_ok() { for (_, m) in doc.meshes.iter() { m.validate().ok(); } } else { assert!(doc.objects.is_empty()); }
     }
 }
+
+/// The active action and those on tracks each make a clip, sampled from its own first frame even while the scene holds that frame.
+#[test]
+fn every_clip_starts_at_its_first_frame() {
+    let mut doc = Document::new(); let o = doc.add_object("Door", ObjectData::Empty);
+    let mut slide = |name: &str, from: f32, to: f32| { let keys = [(5.0, from), (9.0, to)].map(|(frame, value)| Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation: "LINEAR".into(), ..Default::default() }).to_vec(); doc.actions.insert(Action { name: name.into(), curves: vec![FCurve { data_path: "location".into(), slot: "OBDoor".into(), keys, ..Default::default() }], ..Default::default() }) };
+    let (open, shut) = (slide("Open", 1.0, 3.0), slide("Shut", 7.0, 2.0)); doc.scene.frame = 5.0;
+    let a = &mut doc.objects.get_mut(o).unwrap().anim; a.action = Some(open); a.action_slot = "OBDoor".into(); a.nla.push(NlaTrack { name: "Shut".into(), strips: vec![NlaStrip { name: "Shut".into(), action: Some(shut), slot: "OBDoor".into(), frame_start: 5.0, frame_end: 9.0, action_start: 5.0, action_end: 9.0, ..Default::default() }], ..Default::default() });
+    let eval = EvalScene { frame: 5.0, instances: vec![], lights: vec![], camera: None, doc: std::sync::Arc::new(doc.clone()) }; let path = scratch("gltf-clips").join("c.glb"); gltf::export(&eval, &[o], &path, &Default::default()).unwrap();
+    let mut back = Document::new(); gltf::import(&mut back, &path, &Default::default()).unwrap(); let mut found: Vec<(String, f32, f32)> = back.actions.iter().map(|(_, a)| { let c = a.curves.iter().find(|c| c.data_path == "location" && c.array_index == 0).unwrap(); (a.name.clone(), c.keys[0].value, c.keys.last().unwrap().value) }).collect(); found.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(found.len(), 2, "{found:?}"); for (f, (name, from, to)) in found.iter().zip([("Open", 1.0, 3.0), ("Shut", 7.0, 2.0)]) { assert!(f.0.starts_with(name) && (f.1 - from).abs() < 1e-5 && (f.2 - to).abs() < 1e-5, "{found:?}"); }
+    let bad = gltf::GltfExport { export_animation_mode: "SCENE".into(), ..Default::default() }; assert!(gltf::export(&eval, &[o], &path, &bad).unwrap_err().to_string().contains("export_animation_mode"));
+}

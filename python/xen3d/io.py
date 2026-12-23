@@ -19,8 +19,12 @@ def load(path: str, scene: Scene | None = None, **options: Any) -> list[Any]:
     s = scene or Scene(); r = X.import_file(s.doc, _IN[e], os.path.abspath(path), options); s.split = True; s.doc.update(); return [s._w(h) for h in r]
 def read_mesh(path: str, **options: Any) -> _m.Mesh: "All geometry of a file as one mesh in world space."; s = Scene(); o = [x for x in load(path, s, **options) if x.type == 'MESH']; return _m.join(s.mesh(x, world=True) for x in o)
 def export(what: Scene | _m.Mesh, path: str, objects: Iterable[Any] | None = None, **options: Any) -> str:
-    """Writes a scene, some of its objects, or one mesh. Options carry the names of Blender's exporters."""
+    """Writes what the scene shows, some of its objects, or one mesh: modifiers are applied, hidden objects left out (those named in `objects` are written, hidden
+    or not), the copies of collection instances are objects. In .glb and .fbx skeletons, weights, shape keys and every clip go along. What a format
+    cannot hold comes as a warning. Options carry the names of Blender's exporters; .glb: export_apply=False writes meshes without their modifiers."""
     e = os.path.splitext(path)[1].lower(); s = what
     if e not in _OUT: raise Error(f"'{path}': cannot export '{e}'; use {', '.join(_OUT)}, or Scene.save for .xen")
-    if isinstance(what, X.MeshData): s = Scene(); s.add(what._get_name() or 'Mesh', what)
-    s.doc.update(); os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True); X.export_file(s.doc, _OUT[e], os.path.abspath(path), [s._o(o)._h for o in objects] if objects is not None else s.doc.scene_objects(), options); return path
+    if isinstance(what, X.MeshData): s = Scene(X.Doc()); s.add(what._get_name() or 'Mesh', what)
+    if isinstance(objects, str): objects = [objects]
+    for k in ('use_visible', 'use_renderable'): options.pop(k, None)  # hidden objects stay out by themselves
+    s.doc.update(); os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True); X.export_file(s.doc, _OUT[e], os.path.abspath(path), [s._o(o)._h for o in objects] if objects is not None else None, {**options, 'seen': True}); return path

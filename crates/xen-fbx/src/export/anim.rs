@@ -105,7 +105,7 @@ fn takes(doc: &Document, space: &Space, opt: &FbxExport) -> Vec<Take> {
     for (id, o) in objects {
         let bones: HashSet<&str> = match o.data { ObjectData::Armature(a) => doc.armatures.get(a).into_iter().flat_map(|a| a.bones.iter().map(|b| b.name.as_str())).collect(), _ => HashSet::new() };
         // Blender looks at objects that have animation data; an armature whose bones an action drives counts too.
-        let animated = o.anim.action.is_some() || !o.anim.drivers.is_empty()
+        let animated = o.anim.action.is_some() || !o.anim.drivers.is_empty() || !o.anim.nla.is_empty()
             || actions.iter().any(|(_, a)| a.curves.iter().any(|c| matches!(path::parse(&c.data_path).as_deref(), Ok([_, _, Tok::Key(b), ..]) if c.data_path.starts_with("pose.bones") && bones.contains(b.as_str()))));
         let before = takes.len();
         for &(aid, action) in &actions {
@@ -153,10 +153,12 @@ fn sample_take(scene: &mut Document, take: &Take, now: &Sample, space: &Space, m
     let count = ((last - first) / step + 1e-6).floor() as usize + 1;
     if count > 1_000_000 { return Err(XenError::invalid(format!("take '{}' spans {count} frames; raise bake_anim_step", take.label))); }
     let times: Vec<i64> = (0..count).map(|i| (i as f64 * step / fps * SECOND).round() as i64).collect();
+    // The clip alone: no tracks, and for `reset_pose` no pose left over from another clip.
     let mut restore = None;
-    if let Some((id, action)) = take.assign && let Some(o) = scene.objects.get_mut(id) && o.anim.action != Some(action) {
-        restore = Some((id, o.anim.action, std::mem::take(&mut o.anim.action_slot)));
-        o.anim.action = Some(action);
+    if let Some((id, action)) = take.assign && let Some(o) = scene.objects.get_mut(id) && (o.anim.action != Some(action) || !o.anim.nla.is_empty() || opt.reset_pose) {
+        restore = Some((id, o.anim.clone(), o.pose.clone())); o.anim.nla.clear();
+        if o.anim.action != Some(action) { o.anim.action_slot.clear(); o.anim.action = Some(action); }
+        if opt.reset_pose { for b in o.pose.values_mut() { b.trs = xen_core::Trs { mode: b.trs.mode, ..Default::default() }; } }
     }
     let meshes: Vec<Id<std::sync::Arc<Mesh>>> = shapes.iter().map(|s| s.1).collect();
     let only = take.assign.map(|a| a.0);
@@ -201,10 +203,7 @@ fn sample_take(scene: &mut Document, take: &Take, now: &Sample, space: &Space, m
             channels.push(channel_of(target, "DeformPercent", "DeformPercent", &times, vec![("d|DeformPercent", values)], vec![key.value * 100.0], factor));
         }
     }
-    if let Some((id, action, slot)) = restore && let Some(o) = scene.objects.get_mut(id) {
-        o.anim.action = action;
-        o.anim.action_slot = slot;
-    }
+    if let Some((id, anim, pose)) = restore && let Some(o) = scene.objects.get_mut(id) { (o.anim, o.pose) = (anim, pose); }
     Ok(Baked { label: take.label.clone(), end: times.last().copied().unwrap_or(0), channels })
 }
 

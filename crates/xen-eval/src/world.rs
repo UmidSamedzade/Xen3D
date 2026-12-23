@@ -189,6 +189,7 @@ impl Frame {
             _ if crate::sim::is_sim(m) => Ok(crate::sim::modifier(self, id, m, now, done)?.map(|m| (m, Notes::default()))),
             "BOOLEAN" => self.cuts(id, &[m], now, done),
             "MESH_TO_VOLUME" | "VOLUME_DISPLACE" => crate::volumes::step(self, id, m, now, done),
+            "NODES" if let Some((angle, over)) = crate::files::by_angle(&self.doc, m) => cached(h.add(&angle.to_bits()).add(&over).end(), || { let mut n = (*now.mesh).clone(); crate::files::shade(&mut n, angle, over)?; Ok((n, vec![])) }).map(Some),
             "NODES" => Err(XenError::unsupported("geometry nodes on a mesh (they work on hair curves)")),
             _ => {
                 let mut sure = true; h.props(&p.values); if matches!(m.kind.as_str(), "WAVE" | "BUILD" | "OCEAN" | "MESH_CACHE") { h.add(&self.doc.scene.frame); }

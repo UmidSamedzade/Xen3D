@@ -30,7 +30,7 @@ def _default_scene():
     cube = data.objects.new('Cube', me); li = data.lights.new('Light', 'POINT'); li.energy = 1000.0; li.shadow_soft_size = 0.1; lo = data.objects.new('Light', li); lo.location = (4.076245307922363, 1.0054539442062378, 5.903861999511719); lo.rotation_euler = (0.6503279805183411, 0.055217113345861435, 1.8663908243179321)
     ca = data.objects.new('Camera', data.cameras.new('Camera')); ca.data.clip_end = 100.0; ca.location = (7.358891487121582, -6.925790786743164, 4.958309173583984); ca.rotation_euler = (1.1093189716339111, 0.0, 0.8149281740188599)
     for o in (cube, lo, ca): c.objects.link(o)
-    S.scene().camera = ca; S.selected[cube._h] = True; S.active = cube._h
+    S.scene().camera = ca; S.selected[cube._h] = True; S.active = cube._h; S.active_collection = c._h
 
 
 def sibling(path): return os.path.splitext(path)[0] + '.xen'

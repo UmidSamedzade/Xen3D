@@ -71,9 +71,10 @@ def _read(kind, filepath, files=(), directory='', **k):
             S.selected[h] = True
         if new: S.active = new[0] if kind != 'obj' else new[-1]
     S.touch()
-def _write(kind, filepath, picked, **k):
+def _write(kind, filepath, picked, name=None, **k):
     from ..path import abspath
-    o = [x._h for x in (_sel() if picked else S.scene().objects)]; p = abspath(filepath); os.makedirs(os.path.dirname(p) or '.', exist_ok=True); X.export_file(S.doc, kind, p, o, {a: v for a, v in k.items() if a not in _KEEP and not a.startswith('filter_')})
+    o = [x for x in (_sel() if picked else S.scene().objects) if not (k.get('use_visible') and not x.visible_get() or k.get('use_renderable') and x.hide_render)]; o = [x._h for x in o]; [k.pop(x, None) for x in ('use_visible', 'use_renderable')]; p = abspath(filepath); os.makedirs(os.path.dirname(p) or '.', exist_ok=True); rest = X.export_file(S.doc, kind, p, o, {a: v for a, v in k.items() if a not in _KEEP and not a.startswith('filter_')})
+    if rest: import sys; print(f"xen3d: {name or f'wm.{kind}_export'} ignores {', '.join(sorted(rest))}", file=sys.stderr)
 @op('wm.obj_import')
 def _(filepath='', **k): _read('obj', filepath, **k)
 @op('wm.ply_import')
@@ -91,10 +92,10 @@ def _(filepath='', export_selected_objects=False, **k): _write('obj', filepath, 
 def _(filepath='', export_selected_objects=False, **k): _write('ply', filepath, export_selected_objects, **k)
 @op('wm.stl_export')
 def _(filepath='', export_selected_objects=False, **k): _write('stl', filepath, export_selected_objects, **k)
-_GLTF = ('export_yup', 'export_apply', 'export_texcoords', 'export_normals', 'export_tangents', 'export_materials', 'export_all_vertex_colors', 'export_skins', 'export_def_bones', 'export_all_influences', 'export_influence_nb', 'export_morph', 'export_morph_normal', 'export_animations', 'export_lights', 'export_cameras', 'export_extras', 'export_image_format', 'export_jpeg_quality')
+_GLTF = ('export_yup', 'export_apply', 'export_texcoords', 'export_normals', 'export_tangents', 'export_materials', 'export_all_vertex_colors', 'export_skins', 'export_def_bones', 'export_all_influences', 'export_influence_nb', 'export_morph', 'export_morph_normal', 'export_animations', 'export_lights', 'export_cameras', 'export_extras', 'export_image_format', 'export_jpeg_quality', 'export_rest_position_armature', 'export_animation_mode', 'export_anim_single_armature', 'export_reset_pose_bones', 'use_visible', 'use_renderable')
 @op('export_scene.gltf')
 def _(filepath='', use_selection=False, export_format='GLB', **k):
-    for x in ('export_draco_mesh_compression_enable', 'export_gpu_instances', 'use_visible', 'use_renderable', 'use_active_collection', 'collection'):
+    for x in ('export_draco_mesh_compression_enable', 'export_gpu_instances', 'use_active_collection', 'collection'):
         if k.pop(x, None): raise RuntimeError(f'not supported by Xen3D: export_scene.gltf {x}')
     rest = [x for x in k if x not in _GLTF and not x.startswith(('gltf', 'ui_', 'will_', 'check_', 'filter_'))]
     if rest: import sys; print(f"xen3d: export_scene.gltf ignores {', '.join(sorted(rest))}", file=sys.stderr)
@@ -103,6 +104,6 @@ def _(filepath='', use_selection=False, export_format='GLB', **k):
 @op('export_scene.fbx')
 def _(filepath='', use_selection=False, object_types=None, **k):
     for x in ('use_metadata', 'path_mode', 'batch_mode', 'use_batch_own_dir', 'bake_anim_use_all_bones', 'bake_anim_force_startend_keying', 'bake_anim_use_nla_strips', 'use_mesh_modifiers_render', 'prioritize_active_color') : x != 'path_mode' and k.pop(x, None)
-    if k.pop('use_visible', False) or k.pop('use_active_collection', False) or k.pop('collection', ''): raise RuntimeError('not supported by Xen3D: export_scene.fbx use_visible / use_active_collection / collection; select the objects and use use_selection=True')
+    if k.pop('use_active_collection', False) or k.pop('collection', ''): raise RuntimeError('not supported by Xen3D: export_scene.fbx use_active_collection / collection; select the objects and use use_selection=True')
     if object_types is not None: k['object_types'] = sorted(object_types)
-    _write('fbx', filepath, use_selection, **k)
+    _write('fbx', filepath, use_selection, 'export_scene.fbx', **k)

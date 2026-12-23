@@ -86,25 +86,26 @@ pub fn evaluate_lenient(doc: &Document, frame: Option<f32>) -> Res<(EvalScene, V
     Ok((scene, report.cycles.into_iter().chain(report.problems).collect()))
 }
 
-/// Writes every format but `.blend` (see convert.rs). `objects` empty: all of the scene's.
-pub fn save(doc: &Document, path: &Path, frame: Option<f32>, objects: &[Id<Object>]) -> Res {
+/// Writes every format but `.blend` (see convert.rs) as the scene shows it: with modifiers, without what is hidden. Returns what the file lacks. `objects` empty: all of the scene's.
+pub fn save(doc: &Document, path: &Path, frame: Option<f32>, objects: &[Id<Object>]) -> Res<Vec<String>> {
     let ext = extension(path);
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) { std::fs::create_dir_all(dir)?; }
     if ext == "xen" {
         if !objects.is_empty() { return Err(Fail::usage("a .xen file holds the whole document; drop --objects")); }
-        return Ok(xen_io::xen::save(doc, path)?);
+        xen_io::xen::save(doc, path)?; return Ok(vec![]);
     }
-    let eval = evaluate(doc, frame, false)?;
-    let objects: Vec<Id<Object>> = if objects.is_empty() { doc.scene_objects().into_iter().map(|x| x.0).collect() } else { objects.to_vec() };
+    let kind = if ext == "glb" { "gltf" } else { ext.as_str() };
+    let out = xen_eval::outgoing(doc, &xen_eval::Wanted { frame: frame.unwrap_or(doc.scene.frame), render: false, kind, seen: true, objects: Some(objects).filter(|o| !o.is_empty()), apply: true, skins: true, others: true })?;
+    let (eval, objects) = (out.eval, out.objects); let mut notes = out.notes;
     match ext.as_str() {
         "obj" => xen_io::obj::export(&eval, &objects, path, &Default::default())?,
         "ply" => xen_io::ply::export(&eval, &objects, path, &Default::default())?,
         "stl" => xen_io::stl::export(&eval, &objects, path, &Default::default())?,
-        "fbx" => xen_fbx::export(doc, &eval, &objects, path, &Default::default())?,
-        "glb" | "gltf" => xen_io::gltf::export(&eval, &objects, path, &Default::default())?,
+        "fbx" => notes.extend(xen_fbx::export(&out.doc, &eval, &objects, path, &xen_fbx::FbxExport { reset_pose: true, ..Default::default() })?),
+        "glb" | "gltf" => notes.extend(xen_io::gltf::export(&eval, &objects, path, &xen_io::gltf::GltfExport { export_apply: true, export_rest_position_armature: false, meshes: out.meshes, ..Default::default() })?),
         e => return Err(Fail::job(format!("{}: cannot write '.{e}' files; supported: .xen .blend .fbx .glb .gltf .obj .ply .stl", path.display()))),
     }
-    Ok(())
+    Ok(out.report.cycles.into_iter().chain(out.report.problems).chain(notes).collect())
 }
 
 /// Object ids from comma separated names; unknown names list what there is.

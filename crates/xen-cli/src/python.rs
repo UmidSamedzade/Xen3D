@@ -107,6 +107,7 @@ pub fn run_args(args: &[String]) -> Res<Vec<String>> {
             o if o.starts_with('-') => return Err(Fail::usage(format!("`xen run` has no option '{o}'; script arguments go after `--`"))),
             path => match load::extension(Path::new(path)).as_str() {
                 "blend" | "xen" if file.is_none() && !ran => file = Some(path.to_string()),
+                e if e != "py" && load::IMPORTS.split(' ').any(|x| x[1..] == *e) => return Err(Fail::usage(format!("`xen run` runs Python scripts and opens .xen and .blend, not '{path}'; read it in the script with xen3d.Scene.open('{path}'), or `xen convert {path} part.xen` first"))),
                 _ if !ran => { out.extend(["--python".into(), path.to_string()]); ran = true; }
                 _ => return Err(Fail::usage(format!("unexpected argument '{path}'; script arguments go after `--`"))),
             },
@@ -128,6 +129,7 @@ mod tests {
         assert_eq!(run_args(&v(&["s.py"])).unwrap(), v(&["--python", "s.py"]));
         assert_eq!(run_args(&v(&["a.xen", "--expr", "print(1)"])).unwrap(), v(&["a.xen", "--python-expr", "print(1)"]));
         assert_eq!(run_args(&v(&[])).unwrap_err().code, 2);
+        assert!(run_args(&v(&["part.glb"])).unwrap_err().msg.contains("Scene.open"));
         assert_eq!(run_args(&v(&["s.py", "extra"])).unwrap_err().code, 2);
     }
 }

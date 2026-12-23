@@ -18,7 +18,8 @@ const TEXT_LIMIT: usize = 30_000;
 const INSTRUCTIONS: &str = "Xen3D is a headless 3D modeller that replaces Blender. One document stays in memory across calls. \
 Build and edit with run_python (bpy, bmesh, mathutils as in Blender 5.2, plus xen3d and numpy as np; Z is up, units are metres). \
 Then look: contact_sheet shows many views at once, render_views gives single larger pictures. Then check_mesh for holes, \
-flipped normals, self intersections and UV faults. undo reverts the last change. export_file writes .blend .xen .fbx .obj .ply .stl.";
+flipped normals, self intersections and UV faults. undo reverts the last change. export_file writes .blend .xen .glb .gltf .fbx .obj .ply .stl. With xen3d work in s = xen3d.Scene.current(), which is this document; \
+an xen3d.Scene() of its own is shown by the tools as long as a variable of the script holds it and bpy's own document was left alone.";
 
 struct Worker { child: Child, stdin: ChildStdin, lines: mpsc::Receiver<String> }
 impl Drop for Worker {
@@ -159,9 +160,9 @@ impl Server {
                 let path = PathBuf::from(need("path")?);
                 let objects = a["objects"].as_array().map(|v| v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","));
                 let force = a["overwrite"] == json!(true);
-                convert::write(&self.doc, &path, force, None, objects.as_deref())?;
+                let notes = convert::write(&self.doc, &path, force, None, objects.as_deref())?;
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                text(format!("wrote {} ({size} bytes)", std::path::absolute(&path)?.display()))
+                text(format!("wrote {} ({size} bytes){}", std::path::absolute(&path)?.display(), notes.iter().map(|n| format!("\nwarning: {n}")).collect::<String>()))
             }
             "undo" => {
                 let steps = a["steps"].as_u64().unwrap_or(1).max(1) as usize;
@@ -200,6 +201,8 @@ impl Server {
         look.dimensions = a["dimensions"] == json!(true);
         look.names = a["names"] == json!(true);
         look.zoom = a["zoom"].as_f64().unwrap_or(1.0) as f32;
+        for (on, x) in [(a["style"].is_string() && look.style != xen_gpu::preview::Style::Material, "style"), (look.wire, "wire"), (look.ruler, "ruler"), (look.dimensions, "dimensions"), (look.names, "names")] { if on { look.drawn.push(x); } }
+        look.sure()?;
         if let Some(o) = a["objects"].as_array() { look.objects = load::named(&self.doc, &o.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","))?; }
         Ok((look, matcap))
     }
@@ -276,7 +279,7 @@ fn tools() -> Value {
     let style = format!("Preview shading: {}. Default solid.", render::STYLES);
     let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name": name, "description": description, "inputSchema": {"type": "object", "properties": properties, "required": required, "additionalProperties": false}});
     json!([
-        tool("run_python", "Run Python on the document. bpy, bmesh, mathutils (Blender 5.2 API), xen3d and np are already imported; variables persist between calls. Prints are returned, and the value of a final expression. Z is up, units are metres. Blender's default scene is not there: you start empty. After open_file, import_file, undo or reset, fetch objects again by name.",
+        tool("run_python", "Run Python on the document. bpy, bmesh, mathutils (Blender 5.2 API), xen3d and np are already imported; variables persist between calls. Prints are returned, and the value of a final expression. Z is up, units are metres. Blender's default scene is not there: you start empty. xen3d.Scene.current() is this document as a Scene, for s.add, s.report and so on. After open_file, import_file, undo or reset, fetch objects again by name.",
             json!({"code": s("Python source"), "timeout_seconds": n("Stop the script after this long (default 300)")}), &["code"]),
         tool("scene_info", "List objects with type, triangle counts, sizes and bounds in metres, modifiers, materials, bones, animation and images.",
             json!({"json": b("Return JSON instead of text"), "frame": n("Evaluate at this frame")}), &[]),
@@ -288,7 +291,7 @@ fn tools() -> Value {
             json!({"views": list(&views), "columns": n("Grid columns"), "compare_with": s("'undo' or a file path"), "engine": s("preview (default) or cpu"), "style": s(&style), "wire": b("Draw edges"), "ruler": b("Millimetre ruler; orthographic"), "dimensions": b("Bounding box with its size"), "names": b("Object names"), "objects": list("Only these objects"), "frame": n("Animation frame")}), &[]),
         tool("open_file", "Replace the document with a file: .blend .xen .fbx .glb .gltf .obj .ply .stl.", json!({"path": s("File path, absolute is safest")}), &["path"]),
         tool("import_file", "Add a .fbx .glb .gltf .obj .ply or .stl file's contents to the document.", json!({"path": s("File path")}), &["path"]),
-        tool("export_file", "Write the document; the extension chooses the format: .xen (keeps everything), .blend (needs Blender installed), .fbx .obj .ply .stl.",
+        tool("export_file", "Write the document; the extension chooses the format: .xen (keeps everything), .blend (needs Blender installed), .glb .gltf .fbx .obj .ply .stl. Modifiers are applied and hidden objects left out.",
             json!({"path": s("Output path"), "objects": list("Only these objects (not for .xen or .blend)"), "overwrite": b("Allow replacing an existing .blend")}), &["path"]),
         tool("undo", "Take back the last change to the document (a run_python call, open, import or reset).", json!({"steps": n("How many changes, default 1")}), &[]),
         tool("reset", "Start again with an empty scene and a fresh Python namespace.", json!({}), &[]),

@@ -269,6 +269,31 @@ pub(super) fn build(doc: &mut Document, images: &mut Images, i: Option<usize>, v
     }
     if let Some(ior) = ext["KHR_materials_ior"]["ior"].as_f64() { set_input(&mut b.t, &bsdf, "IOR", ior as f32)?; }
 
+    // Coat, sheen, specular and anisotropy.
+    let cc = &ext["KHR_materials_clearcoat"];
+    for (key, factor, map, channel) in [("Coat Weight", "clearcoatFactor", "clearcoatTexture", "Red"), ("Coat Roughness", "clearcoatRoughnessFactor", "clearcoatRoughnessTexture", "Green")] {
+        if cc.is_null() { break; }
+        let f = number(&cc[factor], 0.0);
+        if cc[map].is_null() || f == 0.0 { set_input(&mut b.t, &bsdf, key, f)?; continue; }
+        let tex = b.texture(&cc[map], "CLEARCOAT", true, [-800.0, 0.0])?;
+        let sep = node(&mut b.t, "ShaderNodeSeparateColor", [-500.0, 0.0])?;
+        b.t.link_named(&tex, "Color", &sep, "Color")?;
+        let v = b.scaled((sep, channel), f, "Coat Factor", [-300.0, 0.0])?;
+        b.link(&v, &bsdf, key)?;
+    }
+    let sheen = &ext["KHR_materials_sheen"];
+    if !sheen.is_null() {
+        let c: [f32; 3] = floats(&sheen["sheenColorFactor"], [0.0; 3]); let top = c[0].max(c[1]).max(c[2]);
+        if top > 0.0 { set_input(&mut b.t, &bsdf, "Sheen Weight", top)?; set_input(&mut b.t, &bsdf, "Sheen Tint", [c[0] / top, c[1] / top, c[2] / top, 1.0])?; set_input(&mut b.t, &bsdf, "Sheen Roughness", number(&sheen["sheenRoughnessFactor"], 0.0))?; }
+    }
+    let sp = &ext["KHR_materials_specular"];
+    if !sp.is_null() {
+        let c: [f32; 3] = floats(&sp["specularColorFactor"], [1.0; 3]); let top = c[0].max(c[1]).max(c[2]).max(1.0);
+        set_input(&mut b.t, &bsdf, "Specular IOR Level", number(&sp["specularFactor"], 1.0) * 0.5 * top)?; set_input(&mut b.t, &bsdf, "Specular Tint", [c[0] / top, c[1] / top, c[2] / top, 1.0])?;
+    }
+    let an = &ext["KHR_materials_anisotropy"];
+    if !an.is_null() { set_input(&mut b.t, &bsdf, "Anisotropic", number(&an["anisotropyStrength"], 0.0))?; set_input(&mut b.t, &bsdf, "Anisotropic Rotation", number(&an["anisotropyRotation"], 0.0) / std::f32::consts::TAU)?; }
+
     // Normal map.
     let nt = &m["normalTexture"];
     if !nt.is_null() {
