@@ -49,14 +49,16 @@ def _masks(a):
     s = np.dstack([_soft(p[..., i]) for i in range(3)]); g = np.hypot(np.gradient(s, axis=0), np.gradient(s, axis=1)).max(-1) * min(max(h, w) / 256, 1); least = 3 * np.percentile(g[e], 75)
     def add(k):
         if .01 < k.mean() < .9 and all((k & o).sum() < .985 * (k | o).sum() for o in out): out.append(k)
-    if out:
-        lin = lambda v: np.clip(v / 255, 1e-4, 1) ** 2.2; r = lin(p) / lin(np.clip(B @ q, 1, 255)); b = r.mean(-1); dull = (np.ptp(r, -1) < .07 + .1 * (1 - b)) & (b < 1.02); k = m & ~_open(dull & m)
+    dark = None
+    if out or least < 5:
+        lin = lambda v: np.clip(v / 255, 1e-4, 1) ** 2.2; r = lin(p) / lin(np.clip(B @ q, 1, 255)); b = r.mean(-1); dull = (np.ptp(r, -1) < .07 + .1 * (1 - b)) & (b < 1.02); k = m & ~_open(dull & m); dark = _open(dull & (b < .85))
         if k.any(): add(_filled(_clean(k)))
     for v in (1.5, 2.2, 3.3, 5, 8, 13, 20, 30):
         if v < least: continue
         for wide in (1, 3):  # an edge may be lost in places: wide closes gaps
             k = _filled(_grow(g > v, wide)); k = _open(~_grow(~k, wide + 1))
             if k.any(): add(_clean(k))
+            if dark is not None and v < 9 and (k & dark).any() and (q := _open(k & ~dark)).any(): add(_filled(_clean(q)))
     return out
 def _soft(g): a = np.pad(g, 1, 'edge'); return (a[:-2, 1:-1] + a[2:, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:] + 2 * a[1:-1, 1:-1]) / 6
 def _grow(m, n):
@@ -72,9 +74,16 @@ def _norm(m, n=32, k=4):
     x0, y0, x1, y1 = _box(m); a = np.pad(_shrink(m[y0:y1, x0:x1, None].astype('f4'), n, n)[..., 0], k); w = 2 * k + 1
     for _ in (0, 1): c = np.cumsum(np.pad(a, ((1, 0), (0, 0))), 0); a = ((c[w:] - c[:-w]) / w).T
     return a, (x1 - x0) / (y1 - y0)
-def _eye(s, a, fov):
-    "The view (azimuth, elevation) through a lens of `fov` degrees that takes in the whole scene."
-    lo, hi = s.bounds(); c = (lo + hi) / 2; r = max(float(np.linalg.norm(hi - lo)) / 2, 1e-9); p, q = np.radians(a); d = np.array([math.sin(p) * math.cos(q), -math.cos(p) * math.cos(q), math.sin(q)]); return {'eye': (c + d * r * 1.02 / math.sin(math.radians(fov) / 2)).tolist(), 'target': c.tolist(), 'fov': fov}
+def _reach(s):
+    "The points of the scene that lie outermost, enough to frame it by."
+    from . import mesh as _m; p = np.concatenate([_m.verts(s.mesh(o, world=True)) for o in s.objects.values() if o.type == 'MESH' and not o.hide_render]).astype('f8')
+    if len(p) > 600: k = np.arange(500) + .5; a, z = k * 2.399963, 1 - k / 250; r = np.sqrt(1 - z * z); p = p[np.unique((p @ np.stack([np.cos(a) * r, np.sin(a) * r, z])).argmax(0))]
+    return p
+def _eye(p, a, fov):
+    "The view (azimuth, elevation) through a lens of `fov` degrees, framed on the points as `render` and `preview` do it."
+    a, e = np.radians(a); back = np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]); right, up = np.array([math.cos(a), math.sin(a), 0.0]), np.array([-math.sin(a) * math.sin(e), math.cos(a) * math.sin(e), math.cos(e)]); t = math.tan(math.radians(fov) / 2) / 1.08
+    x, y, z = p @ right, p @ up, p @ back; x1, x0, y1, y0 = (x + z * t).max(), (z * t - x).max(), (y + z * t).max(), (z * t - y).max(); mid = right * (x1 - x0) / 2 + up * (y1 - y0) / 2; k = max((x1 + x0) / 2 / t, (y1 + y0) / 2 / t, z.max() + (z.max() - z.min()) * .02)
+    return {'eye': (mid + back * k).tolist(), 'target': (mid + back * (k - max(z.max() - z.min(), 1e-6))).tolist(), 'fov': fov}
 def _shapes(s, views, size=128):
     "Silhouettes of the scene."
     return [a[..., 3] > 127 for a in R.preview(s, views, size=(size, size), style='albedo', supersample=1, background='transparent')]
@@ -88,7 +97,7 @@ def _find(s, picture, angle=None):
     With `angle` only the lens and the likeness from there. None when the picture's backdrop is too busy."""
     small = _shrink(picture, *(max(int(d * min(256 / max(picture.shape[:2]), 1)), 1) for d in picture.shape[1::-1])); l = _masks(small)
     if not l: return None
-    want, wide = (np.array(x) for x in zip(*map(_norm, l))); score = lambda v: [_like(want, wide, q) for q in _shapes(s, [_eye(s, a, f) for a, f in v])]; LENS = (55., 28., 8.)  # near, usual, far away
+    want, wide = (np.array(x) for x in zip(*map(_norm, l))); P = _reach(s); score = lambda v: [_like(want, wide, q) for q in _shapes(s, [_eye(P, a, f) for a, f in v])]; LENS = (55., 40., 28., 8.)  # near ... far away
     if angle is not None: v = [(tuple(angle), f) for f in LENS]; k, b = max(zip(score(v), v)); return {'angle': b[0], 'fov': b[1], 'likeness': k[0], 'others': []}
     v = [((float(a), float(e)), 28.) for e in (-45, -30, -15, 0, 10, 20, 30, 45, 65) for a in range(-180, 180, 15)] + [((float(a), float(e)), 28.) for e in (-88, 88) for a in range(-180, 180, 30)]; order = sorted(zip(score(v), v), reverse=True); tops = []
     for k, b in order:
@@ -100,8 +109,14 @@ def _find(s, picture, angle=None):
             (a, e), f = best[1]; v = [((a + i * d, min(max(e + j * d, -89.), 89.)), g) for i in (-2, -1, 0, 1, 2) for j in (-1, 0, 1) for g in (LENS if d == 4 else (f,))]; best = max(best, max(zip(score(v), v)))
         if all(_turned(best[1][0], b[1][0]) > 12 for b in done): done.append(best)
     done.sort(reverse=True); done = [(k, ((a + 180) % 360 - 180, e), f) for k, ((a, e), f) in done if k[0] > done[0][0][0] - .05]
-    if len(done) > 1:  # outlines that fit alike: what is seen inside them decides
-        inside = _inside(s, small, [l[-k[1]] for k, _, _ in done], [_eye(s, a, f) for _, a, f in done]); done = [d for _, d in sorted(zip([k[0] + .08 * i for (k, _, _), i in zip(done, inside)], done), reverse=True)]
+    # A bit of shadow in the outline turns it by some degrees, and outlines that fit alike are common: what is seen inside them decides.
+    def both(v): c = score(v); return [(k[0] + .1 * i, k, x) for k, i, x in zip(c, _inside(s, small, [l[-k[1]] for k in c], [_eye(P, a, f) for a, f in v]), v)]
+    final = []
+    for k, a, f in done[:4]:
+        best = both([(a, f)])[0]
+        for d in (10, 5, 2.5): (a, e), f = best[2]; best = max(best, max(both([((a + i * d, min(max(e + j * d, -89.), 89.)), f) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j])))
+        if all(_turned(best[2][0], b[2][0]) > 10 for b in final): final.append(best)
+    done = [(k, ((a + 180) % 360 - 180, e), f) for _, k, ((a, e), f) in sorted(final, reverse=True)]
     k, a, f = done[0]; return {'angle': a, 'fov': f, 'likeness': k[0], 'others': [(*b, round(q[0], 3)) for q, b, _ in done[1:] if q[0] > k[0] - .03]}
 def _inside(s, picture, masks, views):
     "How well edges and colours within the outline agree from each view, -1..1; `masks`: the outline in the picture for each."
@@ -118,14 +133,14 @@ def match(s: Scene, picture: np.ndarray) -> tuple[float, float, float] | None:
     f = _find(s, picture); return f and (*f['angle'], f['likeness'])
 def _outline_over(ref, s, view, w, h):
     "The reference with the model's outline over it, middle on middle and at one scale for width and height; and how much wider the model is for its height."
-    a = _fit(ref, w, h); l = _masks(a); q = _shapes(s, [view], max(w, h))[0]
+    a = _fit(ref, w, h); g = max(480 / max(w, h), 1.0); l = _masks(_fit(ref, int(w * g), int(h * g))); q = _shapes(s, [view], 480)[0]  # measured finely, also for a small picture
     if not l or not q.any(): return None, None
-    want, wide = (np.array(x) for x in zip(*map(_norm, l))); x0, y0, x1, y1 = _box(l[-_like(want, wide, q)[1]]); u0, v0, u1, v1 = _box(q); kx, ky = (x1 - x0) / (u1 - u0), (y1 - y0) / (v1 - v0); k = math.sqrt(kx * ky); n, m = max(round((u1 - u0) * k), 1), max(round((v1 - v0) * k), 1)
-    u = _shrink(q[v0:v1, u0:u1, None].astype('f4'), n, m)[..., 0] > .5; f = np.zeros((h + 2 * m + 2, w + 2 * n + 2), bool); y, x = m + 1 + (y0 + y1 - m) // 2, n + 1 + (x0 + x1 - n) // 2; f[y:y + m, x:x + n] = u
+    want, wide = (np.array(x) for x in zip(*map(_norm, l))); x0, y0, x1, y1 = np.array(_box(l[-_like(want, wide, q)[1]])) / g; u0, v0, u1, v1 = _box(q); kx, ky = (x1 - x0) / (u1 - u0), (y1 - y0) / (v1 - v0); k = math.sqrt(kx * ky); n, m = max(round((u1 - u0) * k), 1), max(round((v1 - v0) * k), 1)
+    u = _shrink(q[v0:v1, u0:u1, None].astype('f4'), n, m)[..., 0] > .5; f = np.zeros((h + 2 * m + 2, w + 2 * n + 2), bool); y, x = m + 1 + int((y0 + y1 - m) / 2), n + 1 + int((x0 + x1 - n) / 2); f[y:y + m, x:x + n] = u
     e = f & ~(np.roll(f, 1, 0) & np.roll(f, -1, 0) & np.roll(f, 1, 1) & np.roll(f, -1, 1)); e |= np.roll(e, 1, 0) | np.roll(e, 1, 1); a[e[m + 1:m + 1 + h, n + 1:n + 1 + w]] = (255, 40, 40, 255); return a, ky / kx
 
 
-def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | None = None, angle: tuple[float, float] | None = None, max_tris: int | None = None, closed: bool = True, size: int = 480, first: Any = None) -> Any:
+def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | None = None, angle: tuple[float, float] | None = None, max_tris: int | None = None, closed: bool = True, size: int = 480, first: Any = None, seen: Any = None) -> Any:
     """Writes the picture to `path` and returns the report (see `Scene.report`), which prints as text, with `legend` and, with `ref`,
     `angle`, `likeness`, `others` (sides whose outline fits about as well) and `proportion` (how many times as wide the model is for its height as the reference)."""
     s = R._as_scene(scene)
@@ -135,16 +150,16 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
     r = s.report(max_tris, closed=closed); w, h = int(size), int(size * 5 / 6); tiles, notes = [], []; add = lambda a, t: tiles.append(_label(np.array(a), t)); shot = lambda v, style='clay', **k: R.preview(s, v, size=(w, h), style=style, **k)
     main = angle
     if ref is not None:
-        p = read_picture(ref); found = _find(s, p, angle); say = lambda a: f'{a[0]:.0f}:{a[1]:.0f}'
+        p = read_picture(ref); found = seen or _find(s, p, angle); say = lambda a: f'{a[0]:.0f}:{a[1]:.0f}'
         if found is None: notes.append('the backdrop of the reference is too busy to find its outline' + ('' if angle is not None else '; give --angle AZIMUTH:ELEVATION'))
         else:
             r['likeness'] = round(found['likeness'], 3); r['others'] = found['others']; main = found['angle']
-            if angle is None and found['likeness'] < .65: notes.append(f"no side of the model has the outline of the reference (best {found['likeness'] * 100:.0f} %): compare by eye or give --angle")
+            if (angle is None or seen) and found['likeness'] < .65: notes.append(f"no side of the model has the outline of the reference (best {found['likeness'] * 100:.0f} %): compare by eye or give --angle")
             if found['others']: notes.append(f"the side is not certain, the outline also fits from {', '.join(f'{say(o)} ({o[2] * 100:.0f} %)' for o in found['others'])}: compare by eye, and give --angle if it is another")
-        main = main or (-35.0, 20.0); r['angle'] = main; add(_fit(p, w, h), 'reference'); view = _eye(s, main, found['fov']) if found else main; o, wide = _outline_over(p, s, view, w, h); add(shot([view])[0], say(main))
+        main = main or (-35.0, 20.0); r['angle'] = main; add(_fit(p, w, h), 'reference'); view = _eye(_reach(s), main, found['fov']) if found else main; o, wide = _outline_over(p, s, view, w, h); add(shot([view])[0], say(main))
         if o is not None:
             add(o, 'outline over'); r['proportion'] = round(wide, 3)
-            if abs(math.log(wide)) > .04: notes.append(f"proportions differ: seen from {say(main)} the model is {wide:.2f} times as wide for its height as the reference")
+            if abs(math.log(wide)) > .05: notes.append(f"proportions differ: seen from {say(main)} the model is {wide:.2f} times as wide for its height as the reference")
     if first is not None: tiles.append(None); final_at = len(tiles) - 1
     for v, t in zip(shot([(-35, 20), (145, 20), 'front', 'right', 'top', 'low']), ('left34', 'rear34', 'front', 'right', 'top', 'low')): add(v, t)
     if first is not None:
@@ -167,7 +182,7 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
     MOST = 12; left = picks[MOST // 2:-MOST // 2] if len(picks) > MOST else []; picks = [j for j in picks if not any(j is k for k in left)]  # of the largest parts and of the smallest
     for i, j in enumerate(picks):
         p, q = (r['parts'][j[k]] for k in 'ab'); lo, hi = np.maximum(p['min'], q['min']), np.minimum(p['max'], q['max']); solid = p['islands'] == q['islands'] == 1 and (lo <= hi + 1e-4).all(); at = (lo + hi) / 2 if solid else np.array(j['at'])  # where both are; of several pieces the place that was measured
-        small = min((p['size'], q['size']), key=np.linalg.norm); d = max(float(np.sort(small)[1]) * 2.2, min(float((hi - lo).max()) * 1.6, float(np.linalg.norm(small)) * 1.5) if solid else 0, whole * .004); unit = lambda v: v / max(np.linalg.norm(v), 1e-9); thin = min((p, q), key=lambda p: abs(p['volume']))
+        small = min((p['size'], q['size']), key=np.linalg.norm); d = max(float(np.sort(small)[1]) * 2.8, min(float((hi - lo).max()) * 1.6, float(np.linalg.norm(small)) * 1.5) if solid else 0, whole * .004); d = min(d, whole * .8); unit = lambda v: v / max(np.linalg.norm(v), 1e-9); thin = min((p, q), key=lambda p: abs(p['volume']))
         to = unit((np.array(thin['min']) + thin['max']) / 2 - at); out = (at - mid) * [1, 1, 0]; out = unit(out) if np.linalg.norm(out) > whole * .02 and out @ to > -.2 * np.linalg.norm(out) else np.array([-.5, -.86, 0.]); out = out - min(out @ to, 0) * to; out = to * .6 + unit(out) * .8 + [0, 0, -.3 if to[2] < -.4 else .35]  # from the side where the part that goes in stands
         turn = lambda a: at + np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]) @ unit(out) * d * 2; eye = min((turn(math.radians(a)) for a in (0, 35, -35, 70, -70, 110, -110)), key=lambda e: hidden(e, at, d))
         add(shot([{'eye': eye.tolist(), 'target': at.tolist(), 'fov': 30}], 'solid')[0], f'joint {i + 1}'); notes.append(f"joint {i + 1}: {j['a']} - {j['b']}" + (f" (and {j['like']} alike)" if j['like'] else ''))

@@ -56,11 +56,15 @@ def _joints(world, closed, touch):
     n = list(world); r = json.loads(X.assembly([world[k] for k in n], [bool(closed[k]) for k in n], float(touch))); l = []
     for j in r['joints']: l.append({'a': n[j['a']], 'b': n[j['b']], 'through': any(j['through']), 'depth': j['depth'], 'distance': j['distance'], 'crossing': j['crossing'], 'enclosed': None if j['enclosed'] is None else n[j['enclosed']], 'at': [(x + y) / 2 for x, y in zip(j['point_a'], j['point_b'])], **{k: j[k] for k in ('point_a', 'point_b', 'face_a', 'face_b')}})
     return l, [{'pieces': [(n[p], i) for p, i in g['pieces']], 'distance': g['distance'], 'to': n[g['to'][0]]} for g in r['loose']], dict(zip(n, r['pieces']))
+def _get(s, o):
+    "An object's evaluated mesh without `Scene.mesh`'s update of the document, which many parts would pay for one by one: call s.doc.update() first."
+    return X.eval_mesh(s.doc, o._h)
+def _placed(m, o): return _m.transform(m, np.array([list(r) for r in o.matrix_world]))
 def _scene(s, closed, clearance, uvs=None, split=False):
-    pr, warn, objs, world, bare = [], [], {}, {}, []
+    s.doc.update(); pr, warn, objs, world, bare = [], [], {}, {}, []
     for n, o in s.objects.items():
         if o.type != 'MESH': continue
-        m = s.mesh(o); r = _mesh(m, closed, uvs, split, uvs is not False and X.pictures_by_uv(s.doc, o._h, m)); objs[n] = r; k = [round(x, 5) for x in o.scale]
+        m = _get(s, o); r = _mesh(m, closed, uvs, split, uvs is not False and X.pictures_by_uv(s.doc, o._h, m)); objs[n] = r; k = [round(x, 5) for x in o.scale]
         if o.hide_render: r['problems'] = [p for p in r['problems'] if not p.startswith('the mesh is empty')]
         pr += [f"{n}: {p}" for p in r['problems']]; warn += [f"{n}: {w}" for w in r['warnings']]
         if any(abs(x - 1) > 1e-4 for x in k): pr.append(f'{n}: its scale is {tuple(k)}; apply it')
@@ -71,7 +75,7 @@ def _scene(s, closed, clearance, uvs=None, split=False):
         for i in (i for m in slots if m and m.node_tree for i in (x.image for x in m.node_tree.nodes if x.type == 'TEX_IMAGE') if i is not None):
             import os
             if i.source == 'FILE' and not i.packed_file and not os.path.isfile(i.filepath_from_user() if hasattr(i, 'filepath_from_user') else i.filepath): pr.append(f"{n}: picture '{i.name}' is missing: {i.filepath}")
-        if not o.hide_render: world[n] = s.mesh(o, world=True)
+        if clearance is not None and not o.hide_render: world[n] = _placed(m, o)
     if bare: warn.append(f"{len(bare)} object{'s have' if len(bare) > 1 else ' has'} no material: {', '.join(bare[:4])}{' ...' if len(bare) > 4 else ''}")
     gaps = []
     if clearance is not None:
@@ -111,18 +115,21 @@ def report(s: Any, max_tris: int | None = None, *, closed: bool = True, touch: f
     s.doc.update(); parts, world, warn, pr, empty = {}, {}, [], [], []; split = getattr(s, 'split', False)
     for n, o in s.objects.items():
         if o.type != 'MESH' or o.hide_render: continue
-        m = s.mesh(o, world=True); f = _m.facts(m); r = _mesh(m, closed, False, split, X.pictures_by_uv(s.doc, o._h, m)); pr += [f'{n}: {p}' for p in r['problems']]; warn += [f'{n}: {w}' for w in r['warnings']]
+        m = _placed(_get(s, o), o); f = _m.facts(m); r = _mesh(m, closed, False, split, X.pictures_by_uv(s.doc, o._h, m)); pr += [f'{n}: {p}' for p in r['problems']]; warn += [f'{n}: {w}' for w in r['warnings']]
         if not f['faces']: empty.append(n); continue
         world[n] = m; parts[n] = {'tris': f['tris'], 'size': f['size'], 'min': f['min'], 'max': f['max'], 'volume': f['volume'], 'islands': r['islands'], 'closed': r['closed'], 'problems': r['problems'], 'warnings': r['warnings']}
     if not parts: from . import Error; raise Error('there is nothing to report on: no visible mesh has faces' + (f"; empty: {', '.join(empty[:8])}" if empty else ''))
     lo, hi = np.min([p['min'] for p in parts.values()], 0), np.max([p['max'] for p in parts.values()], 0)
     joints, loose, count = _joints(world, {n: p['closed'] for n, p in parts.items()}, touch); floating = []
+    one = {}  # loose pieces of one part are told together
     for g in loose:
         k = {}
         for n, _ in g['pieces']: k[n] = k.get(n, 0) + 1
-        whole = [n for n in k if k[n] == count[n]]; some = [n for n in k if n not in whole]; names = whole + [f"{k[n]} of the {count[n]} pieces of {n}" for n in some]; one = len(names) == 1 and (whole or k[some[0]] == 1)
+        whole = [n for n in k if k[n] == count[n]]
         if whole: floating.append(whole)
-        warn.append(f"{', '.join(names[:4])}{' ...' if len(names) > 4 else ''} float{'s' if one else ''} free: {_mm(g['distance'])} from {'the rest of it' if g['to'] in k else g['to']}")
+        if len(k) == 1 and not whole: n, c = next(iter(k.items())); o = one.setdefault(n, [0, g['distance'], g['to'], 0]); o[0] += c; o[3] += 1; o[1:3] = min((o[1], o[2]), (g['distance'], g['to'])); continue
+        names = whole + [f"{k[n]} of the {count[n]} pieces of {n}" for n in k if n not in whole]; warn.append(f"{', '.join(names[:4])}{' ...' if len(names) > 4 else ''} float{'s' if len(names) == 1 else ''} free: {_mm(g['distance'])} from {'the rest of it' if g['to'] in k else g['to']}")
+    for n, (c, d, to, k) in one.items(): warn.append(f"{c} of the {count[n]} pieces of {n} float{'s' if c == 1 else ''} free: {'at least ' if k > 1 else ''}{_mm(d)} from {'the rest of it' if to == n else to}")
     if empty: parts.update({n: {'tris': 0, 'size': [0.0] * 3, 'min': [0.0] * 3, 'max': [0.0] * 3, 'volume': 0.0, 'islands': 0, 'closed': False, 'problems': [p.partition(': ')[2] for p in pr if p.startswith(n + ': ')], 'warnings': []} for n in empty})
     t = sum(p['tris'] for p in parts.values())
     if max_tris and t > max_tris: pr.insert(0, f"{t} triangles are {t - max_tris} over the limit of {max_tris}; most are in {', '.join(sorted(parts, key=lambda n: -parts[n]['tris'])[:3])}")
