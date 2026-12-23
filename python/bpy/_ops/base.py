@@ -16,18 +16,21 @@ _user = {}     # operators scripts registered
 class _Impl(dict):
     """Implementations by operator name. A file is imported when one of its operators is first asked for: `_index.py`, written by
     python/dev/index_ops.py, says which files have a hand in each. Without the index every file is imported at once."""
-    def _load(self, n):
+    def __setitem__(self, n, f):
+        """The last file of FILES that has the operator wins, whichever is imported first; it counts once all of them are there."""
+        m = f.__module__.rpartition('.')[2]; k = _FILES.index(m) if m in _FILES else len(_FILES)
+        if _best.get(n, (-1,))[0] <= k: _best[n] = k, f
+        if all('bpy._ops.' + x in sys.modules for x in _INDEX.get(n, ()) if x in _FILES): dict.__setitem__(self, n, _best[n][1])
+    def __missing__(self, n):
         for f in _INDEX.get(n, ()):
             if f in _FILES: import_module('bpy._ops.' + f)
-    def __missing__(self, n):
-        self._load(n)
-        if dict.__contains__(self, n): return dict.__getitem__(self, n)
-        raise KeyError(n)
+        if n not in _best: raise KeyError(n)
+        f = _best[n][1]; dict.__setitem__(self, n, f); return f
     def get(self, n, d=None):
         try: return self[n]
         except KeyError: return d
     def __contains__(self, n): return dict.__contains__(self, n) or any(f in _FILES for f in _INDEX.get(n, ()))
-_impl = _Impl(); _of = {}
+_best = {}; _impl = _Impl()
 def _load_all():
     for f in _FILES: import_module('bpy._ops.' + f)
 DONE, NO = {'FINISHED'}, {'CANCELLED'}
@@ -42,10 +45,7 @@ def _table():
 
 def op(name, mode=None):
     """Registers an implementation; `mode` names what must be active for the operator's poll to pass."""
-    def deco(f):
-        f._mode = mode; m = f.__module__.rpartition('.')[2]; k = _FILES.index(m) if m in _FILES else 0
-        if _of.get(name, 0) <= k: _of[name] = k; _impl[name] = f  # a later file of FILES has the last word, whichever is imported first
-        return f
+    def deco(f): f._mode = mode; _impl[name] = f; return f
     return deco
 
 
