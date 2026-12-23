@@ -44,7 +44,7 @@ b = a.bones['spine']
 for k, v in (('bbone_curveinx', .2), ('bbone_curveoutz', .1), ('bbone_rollin', .3), ('bbone_rollout', .2), ('bbone_easein', 1.5), ('bbone_easeout', .5), ('bbone_scalein', (1.1, 1, .9)), ('bbone_scaleout', (1, 1.2, 1)), ('use_endroll_as_inroll', True), ('use_scale_easing', True), ('bbone_mapping_mode', 'CURVED')): setattr(b, k, v); seg('rest ' + k)
 for k in ('ABSOLUTE', 'RELATIVE', 'TANGENT', 'AUTO'):
     b.bbone_handle_type_start = b.bbone_handle_type_end = k; b.bbone_custom_handle_start = a.bones['root']; b.bbone_custom_handle_end = a.bones['hand.L']; seg('handles ' + k)
-b.bbone_handle_type_start = b.bbone_handle_type_end = 'ABSOLUTE'; P['root'].scale = (1.2, 1.3, 1); P['hand.L'].scale = (.8, 1.1, 1.4)
+b.bbone_handle_type_start = b.bbone_handle_type_end = 'ABSOLUTE'; P['root'].scale = (1.2, 1.2, 1.2); P['hand.L'].scale = (.8, 1.1, 1.4)
 for k in ('bbone_handle_use_scale_start', 'bbone_handle_use_scale_end'): setattr(b, k, (True, True, True)); seg(k)
 for k in ('bbone_handle_use_ease_start', 'bbone_handle_use_ease_end'): setattr(b, k, True); seg(k)
 mesh('skinned'); m.use_deform_preserve_volume = True; mesh('skinned with volume'); m.use_deform_preserve_volume = False; m.use_bone_envelopes = True; m.use_vertex_groups = False; mesh('skinned by envelopes')

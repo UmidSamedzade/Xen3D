@@ -106,16 +106,24 @@ def _():
 def _(selected=False):
     """The pose becomes the rest pose. With `selected` bones that are not selected keep their place on their parent, and their pose."""
     from .._bake import matrices
-    o = _active(); a = o.data; bones = list(a.bones); s = {b.name for b in _posed(selected)}; M = matrices([(o, b.name, 'pose') for b in bones], [S.doc.frame])[0]; old = {b.name: (b.matrix_local.copy(), b.length) for b in bones}; new = {}
+    o = _active(); a = o.data; bones = list(a.bones); s = {b.name for b in _posed(selected)}; M = matrices([(o, b.name, 'pose') for b in bones], [S.doc.frame])[0]; old = {b.name: (b.matrix_local.copy(), b.length) for b in bones}; new = {}; pos = {b.name: i for i, b in enumerate(bones)}
     for b, m in zip(bones, M):
         n = b.name; r, l = old[n]; p = b.parent
-        if n in s: m = Matrix(m.tolist()); new[n] = (m.to_translation(), m.to_3x3().normalized(), l * m.to_scale()[1])
+        if n in s:
+            m = Matrix(m.tolist())
+            # On a parent that keeps its rest place, the bone lies as it now lies on the posed parent.
+            if p is not None and p.name not in s: q = Matrix(M[pos[p.name]].tolist()); m = old[p.name][0] @ q.inverted() @ m
+            new[n] = (m.to_translation(), _upright(m), l * m.to_scale()[1])
         elif p is None: new[n] = (r.to_translation(), r.to_3x3(), l)
-        else: h, t, q = new[p.name]; rel = old[p.name][0].inverted() @ r; new[n] = (h + t @ (rel.to_translation() + Vector((0, q - old[p.name][1], 0))), t @ rel.to_3x3(), l)
+        else: h, t, q = new[p.name]; rel = old[p.name][0].inverted() @ r; new[n] = (h + t @ (rel.to_translation() + Vector((0, q - old[p.name][1], 0))), t @ rel.to_3x3(), l * (q / old[p.name][1] if old[p.name][1] else 1))
     for n, (h, r, l) in new.items(): x = X.Struct(S.doc, a._h, ('bone', n)); x._set('head', list(h)); x._set('tail', list(h + r @ Vector((0, l, 0)))); x._set('roll', X.roll_from_matrix(r.to_4x4()))
     for b in o.pose.bones:
-        if b.name in s: b.matrix_basis = Matrix()
+        if b.name in s: b.matrix_basis = Matrix(); b.rotation_quaternion = (1, 0, 0, 0); b.rotation_euler = (0, 0, 0)
     S.touch()
+def _upright(m):
+    """The rotation along Y whose X and Z are equally far from those of a sheared matrix."""
+    x, y, z = (v.normalized() for v in m.to_3x3().col); x = (x - y * x.dot(y)).normalized(); z = (z - y * z.dot(y)).normalized(); x = (x + y.cross(z)).normalized()
+    return Matrix((x, y, x.cross(y))).transposed()
 
 
 # ---- copying ----

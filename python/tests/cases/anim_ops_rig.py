@@ -48,7 +48,7 @@ O.armature.collection_unassign_named(name='Bones', bone_name='arm.L'); c('unassi
 import random; R = random.Random(5); u = R.uniform
 def posed(*names):
     o, a = rig(); O.object.mode_set(mode='POSE')
-    for i, b in enumerate(o.pose.bones): b.location = (.1 * i, .2, -.1); b.rotation_quaternion = (.9, .1 * i, .2, -.1); b.scale = (1, 1.1, .9); b.select = b.name in names
+    for i, b in enumerate(o.pose.bones): b.location = (.1 * i, .2, -.1); b.rotation_quaternion = (.9, .1 * i, .2, -.1); b.rotation_quaternion.normalize(); b.scale = (1, 1.1, .9); b.select = b.name in names
     a.bones.active = a.bones[names[0]] if names else None; b = o.pose.bones['leg.R']; b.rotation_mode = 'XYZ'; b.rotation_euler = (.2, .3, .4); return o, a
 def pshow(n, o): C.view_layer.update(); fact(n, [[b.name, [*b.location], [*b.rotation_quaternion], [*b.rotation_euler], [*b.scale], b.rotation_mode, b.select] for b in o.pose.bones]); fact(n + ' matrices', [b.matrix for b in o.pose.bones])
 def pose(name, names, label='', prep=None, **kw):
@@ -56,14 +56,16 @@ def pose(name, names, label='', prep=None, **kw):
     try: getattr(O.pose, name)(**kw)
     except (RuntimeError, TypeError) as e: fact(f'pose {name} {names} {label} {kw} fails', type(e).__name__)
     pshow(f'pose {name} {names} {label} {kw}', o); return o, a
+def even(o): [setattr(b, 'scale', (1.1, 1.1, 1.1)) for b in o.pose.bones]  # without shear: how it is taken out of a roll differs by up to .01
 for f in ('loc_clear', 'rot_clear', 'scale_clear', 'transforms_clear', 'quaternions_flip', 'visual_transform_apply'): pose(f, ('arm.L', 'leg.R'))
-def con(o): c = o.pose.bones['arm.L'].constraints.new('LIMIT_ROTATION'); c.use_limit_x = True; c.max_x = .1; c.owner_space = 'LOCAL'; c = o.pose.bones['leg.R'].constraints.new('COPY_ROTATION'); c.target = o; c.subtarget = 'spine'
+def con(o): even(o); c = o.pose.bones['arm.L'].constraints.new('LIMIT_ROTATION'); c.use_limit_x = True; c.max_x = .1; c.owner_space = 'LOCAL'; c = o.pose.bones['leg.R'].constraints.new('COPY_ROTATION'); c.target = o; c.subtarget = 'spine'
 pose('visual_transform_apply', ('arm.L', 'leg.R'), 'constrained', con)
 for m in ('XYZ', 'ZYX', 'AXIS_ANGLE', 'QUATERNION'): o, a = pose('rotation_mode_set', ('arm.L', 'leg.R'), type=m); fact('axis angle ' + m, [[*b.rotation_axis_angle] for b in o.pose.bones])
 for fl in (False, True):
     o, a = posed('arm.L', 'leg.L'); O.pose.copy(); O.pose.transforms_clear(); O.pose.paste(flipped=fl); pshow(f'pasted {fl}', o)
 o, a = posed('arm.L', 'leg.L'); O.pose.copy(); O.pose.select_all(action='SELECT'); O.pose.transforms_clear(); [setattr(b, 'select', b.name == 'leg.L') for b in o.pose.bones]; O.pose.paste(selected_mask=True); pshow('pasted on selected', o)
-o, a = pose('armature_apply', ('arm.L',)); O.object.mode_set(mode='EDIT'); eshow('applied rest', a); o, a = pose('armature_apply', ('arm.L',), selected=True); O.object.mode_set(mode='EDIT'); eshow('applied rest of one', a)
+def rest(n, a): O.object.mode_set(mode='EDIT'); [(setattr(e, 'select', False), setattr(e, 'select_head', False), setattr(e, 'select_tail', False)) for e in a.edit_bones]; eshow(n, a)
+o, a = pose('armature_apply', ('arm.L',), 'even', even); rest('applied rest', a); o, a = pose('armature_apply', ('arm.L',), 'even', even, selected=True); rest('applied rest of one', a)
 o, a = pose('flip_names', ('arm.L', 'leg.L')); fact('names', [b.name for b in a.bones]); o, a = pose('autoside_names', ('spine', 'arm.L'), axis='XAXIS'); fact('sides', [b.name for b in a.bones])
 for t in ('CHILDREN', 'CHILDREN_IMMEDIATE', 'PARENT', 'SIBLINGS', 'LENGTH', 'COLLECTION', 'SHAPE'):
     o, a = posed('spine')
@@ -87,7 +89,7 @@ def moved(o): keyed(o); o.pose.bones['arm.L'].location = (5, 5, 5)
 pose('user_transforms_clear', ('arm.L',), 'moved', moved); keys = lambda o, n: fact(n, [[c.data_path, c.array_index, [tuple(k.co) for k in c.keyframe_points]] for c in o.animation_data.action.layers[0].strips[0].channelbags[0].fcurves if 'arm.L' in c.data_path])
 for m in ('NEXT_KEY', 'LAST_KEY', 'BEFORE_FRAME', 'BEFORE_END'): o, a = pose('propagate', ('arm.L',), 'moved', moved, mode=m, end_frame=20); keys(o, 'propagated ' + m)
 # IK and constraints by operator
-o, a = pose('ik_add', ('hand.L',), with_targets=True); fact('ik', [[k.type, k.name, k.target and k.target.name, k.subtarget] for b in o.pose.bones for k in b.constraints]); fact('ik target', [[x.name, x.type, [*x.matrix_world.translation]] for x in D.objects]); O.pose.ik_clear(); fact('ik cleared', [len(b.constraints) for b in o.pose.bones])
+o, a = pose('ik_add', ('hand.L',), 'even', even, with_targets=True); fact('ik', [[k.type, k.name, k.target and k.target.name, k.subtarget] for b in o.pose.bones for k in b.constraints]); fact('ik target', [[x.name, x.type, [*x.matrix_world.translation]] for x in D.objects]); O.pose.ik_clear(); fact('ik cleared', [len(b.constraints) for b in o.pose.bones])
 o, a = posed('leg.L', 'leg.R'); O.pose.constraint_add(type='COPY_LOCATION'); O.pose.constraint_add_with_targets(type='COPY_ROTATION'); cs = lambda n: fact(n, [[b.name, [[k.type, k.name, getattr(k, 'target', None) and k.target.name, getattr(k, 'subtarget', '')] for k in b.constraints]] for b in o.pose.bones]); cs('constraints'); O.pose.constraints_copy(); cs('constraints copied'); O.pose.constraints_clear(); cs('constraints cleared')
 def two():
     O.object.mode_set(mode='OBJECT') if C.object and C.object.mode != 'OBJECT' else None

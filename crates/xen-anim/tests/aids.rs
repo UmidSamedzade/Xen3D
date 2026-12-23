@@ -42,3 +42,27 @@ fn linear_extrapolation_follows_the_end_handles() {
         recalc_handles(&mut c); for (f, w) in [30.0, -4.0].into_iter().zip(want) { let v = eval_fcurve(&c, f); assert!((v - w).abs() < 1e-4, "{kind} at {f}: {v} for {w}"); }
     }
 }
+fn key(frame: f32, value: f32) -> Keyframe { Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into(), ..Default::default() } }
+/// Eight rigs with an action, of which four follow the one before: solved side by side they stand where they do one at a time.
+fn crowd() -> (Document, Vec<Id<Object>>) {
+    let mut d = Document::new(); let mut ids = vec![];
+    let act = d.actions.insert(Action { name: "act".into(), curves: vec![FCurve { data_path: "pose.bones[\"b\"].location".into(), array_index: 0, keys: vec![key(1.0, 0.0), key(11.0, 5.0)], extrapolation: "CONSTANT".into(), ..Default::default() }], ..Default::default() });
+    for i in 0..8 {
+        let o = rig(&mut d, vec![bone("a", None, Vec3::ZERO, Vec3::Z, 0.3), bone("b", None, Vec3::Z, Vec3::Z * 2.0, 0.1)]); let x = d.objects.get_mut(o).unwrap(); x.trs.location.y = i as f32; x.anim.action = Some(act);
+        if i % 2 == 1 { on_bone(&mut d, o, "a", constraint("COPY_LOCATION", vec![("target", PropValue::Ref(DataRef::Object(ids[i - 1]))), ("subtarget", "b".into())])); }
+        ids.push(o);
+    }
+    (d, ids)
+}
+#[test]
+fn side_by_side_is_the_same_as_in_turn() {
+    let (d, ids) = crowd(); let all = Evaluator::new(&d, 7.0).solve_all().unwrap(); let mut moved = 0;
+    for o in ids { let mut e = Evaluator::new(&d, 7.0); let p = e.pose(o).unwrap(); assert_eq!(p.bones, all[&o].bones); moved += (p.get("b").unwrap().w_axis.truncate() != Vec3::Z) as usize; }
+    assert_eq!(moved, 8);
+}
+#[test]
+fn held_datablocks_keep_their_values() {
+    let (mut d, ids) = crowd(); let at = |d: &Document, f: f32, fresh: bool| Evaluator::new(d, f).fresh(fresh).pose(ids[0]).unwrap().get("b").unwrap().w_axis; let there = at(&d, 7.0, false);
+    d.held = Held { frame: 7.0, owners: [DataRef::Object(ids[0])].into() };
+    assert_eq!(at(&d, 7.0, false).truncate(), Vec3::Z); assert_eq!(at(&d, 7.0, true), there); assert_ne!(at(&d, 8.0, false).truncate(), Vec3::Z);
+}

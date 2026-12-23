@@ -96,12 +96,24 @@ pub fn recalc_handles(c: &mut FCurve) {
     for r in 0..2 * side + 1 { let f = r as f32 - side as f32; for k in &c.keys[..m] { let mut k = k.clone(); for h in [&mut k.handle_left, &mut k.handle_right] { h[0] += dx * f; h[1] += dy * f; } k.frame += dx * f; k.value += dy * f; long.push(k); } }
     // Where rounds meet, what arrives is the last key's handle and what leaves the first's.
     let joint = [&c.keys[0], &c.keys[m]].iter().any(|k| k.handle_left_type == "AUTO_CLAMPED" || k.handle_right_type == "AUTO_CLAMPED");
-    let (hl, tl, p) = (c.keys[m].handle_left, c.keys[m].handle_left_type.clone(), [c.keys[m].frame, c.keys[m].value]); for r in 0..=2 * side { let k = &mut long[r * m]; k.handle_left = [k.frame + hl[0] - p[0], k.value + hl[1] - p[1]]; k.handle_left_type = tl.clone(); if joint { k.handle_left_type = "AUTO_CLAMPED".into(); k.handle_right_type = "AUTO_CLAMPED".into(); } }
-    let mut end = long[0].clone(); end.frame += dx * (2 * side + 1) as f32; end.value += dy * (2 * side + 1) as f32; long.push(end); lay(&mut long, true);
-    for (i, k) in c.keys.iter_mut().enumerate() { let s = &long[side * m + i]; if computed(&k.handle_left_type) { k.handle_left = [k.frame + s.handle_left[0] - s.frame, k.value + s.handle_left[1] - s.value]; } if computed(&k.handle_right_type) { k.handle_right = [k.frame + s.handle_right[0] - s.frame, k.value + s.handle_right[1] - s.value]; } }
-    // Beyond the ends handles are as long as on the inner side.
-    let (a, b) = (c.keys[1].frame - c.keys[0].frame, c.keys[m].frame - c.keys[m - 1].frame); let turn = |h: &mut [f32; 2], p: [f32; 2], f: f32| *h = [p[0] + (h[0] - p[0]) * f, p[1] + (h[1] - p[1]) * f];
-    if a > 0.0 && b > 0.0 { let (l, r) = c.keys.split_at_mut(m); let (k, e) = (&mut l[0], &mut r[0]); if computed(&k.handle_left_type) { turn(&mut k.handle_left, [k.frame, k.value], a / b); } if computed(&e.handle_right_type) { turn(&mut e.handle_right, [e.frame, e.value], b / a); } }
+    // At a peak where rounds meet, one clamped side makes both flat. (`dy` keeps the rounds joined.)
+    let (before, here, after) = (c.keys[m - 1].value - dy, c.keys[0].value, c.keys[1].value); let peak = joint && (before - here) * (after - here) >= 0.0;
+    let mut end = long[0].clone(); end.frame += dx * (2 * side + 1) as f32; end.value += dy * (2 * side + 1) as f32; long.push(end); let (first, last) = (c.keys[0].clone(), c.keys[m].clone());
+    let put = |k: &mut Keyframe, s: &Keyframe| { if computed(&k.handle_left_type) { k.handle_left = [k.frame + s.handle_left[0] - s.frame, k.value + s.handle_left[1] - s.value]; } if computed(&k.handle_right_type) { k.handle_right = [k.frame + s.handle_right[0] - s.frame, k.value + s.handle_right[1] - s.value]; } };
+    let mut solve = |left: &Keyframe, right: &Keyframe, flat: bool| {
+        for r in 0..=2 * side + 1 { let k = &mut long[r * m]; k.handle_left = [k.frame + left.handle_left[0] - left.frame, k.value + left.handle_left[1] - left.value]; k.handle_right = [k.frame + right.handle_right[0] - right.frame, k.value + right.handle_right[1] - right.value];
+            (k.handle_left_type, k.handle_right_type) = if flat { ("AUTO_CLAMPED".into(), "AUTO_CLAMPED".into()) } else { (left.handle_left_type.clone(), right.handle_right_type.clone()) }; }
+        let mut l = long.clone(); lay(&mut l, true); l
+    };
+    if alone {
+        // Without smoothing over the whole curve each end key follows its own types.
+        let l = solve(&first, &first, peak); for (i, k) in c.keys[..m].iter_mut().enumerate() { put(k, &l[side * m + i]); } let l = solve(&last, &last, peak); put(&mut c.keys[m], &l[side * m + m]);
+    } else {
+        let l = solve(&last, &first, joint); for (i, k) in c.keys.iter_mut().enumerate() { put(k, &l[side * m + i]); }
+        // Beyond the ends handles are as long as on the inner side, but for flat ones.
+        let (a, b) = (c.keys[1].frame - c.keys[0].frame, c.keys[m].frame - c.keys[m - 1].frame); let turn = |h: &mut [f32; 2], p: [f32; 2], f: f32| *h = [p[0] + (h[0] - p[0]) * f, p[1] + (h[1] - p[1]) * f];
+        if a > 0.0 && b > 0.0 && !peak { let (l, r) = c.keys.split_at_mut(m); let (k, e) = (&mut l[0], &mut r[0]); if computed(&k.handle_left_type) { turn(&mut k.handle_left, [k.frame, k.value], a / b); } if computed(&e.handle_right_type) { turn(&mut e.handle_right, [e.frame, e.value], b / a); } }
+    }
     align(&mut c.keys);
 }
 fn computed(t: &str) -> bool { t == "VECTOR" || t.starts_with("AUTO") }
