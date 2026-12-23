@@ -26,6 +26,14 @@ impl Plan {
         let any = !rows.is_empty() || crypto.contains(&true); Self { rows, light, mist, vector, guide, groups, aovs, crypto, ids, any }
     }
     pub fn pairs(&self) -> usize { self.crypto.iter().filter(|c| **c).count() * self.ids }
+    /// For other renderers: where everything goes, u32::MAX for nowhere. 12 kinds of light, mist, vector, three guides, the first pair of each Cryptomatte
+    /// (counted from 0), then pairs of each, light groups, AOVs and rows; then the rows of the groups and of the AOVs.
+    pub fn table(&self) -> Vec<u32> {
+        let at = |i: &u16| if *i == NO { u32::MAX } else { *i as u32 }; let mut n = 0; let first = self.crypto.map(|c| if c { n += self.ids as u32; n - self.ids as u32 } else { u32::MAX });
+        self.light.iter().chain([&self.mist, &self.vector]).chain(&self.guide).map(at).chain(first).chain([self.ids, self.groups.len(), self.aovs.len(), self.rows.len()].map(|x| x as u32)).chain(self.groups.iter().chain(&self.aovs).map(at)).collect()
+    }
+    /// Whether anything is to be gathered.
+    pub fn any(&self) -> bool { self.any }
     fn by_lobe(&self) -> bool { self.light[..11].iter().any(|x| *x != NO) }
 }
 /// The share of the light towards `d` that the diffuse and the glossy lobes send on.

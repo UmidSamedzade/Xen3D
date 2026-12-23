@@ -12,11 +12,12 @@
     case M_LAYER: {
       let q = directs[slot]; let base = hits[slot]; let f = founds[P.slots + slot]; h = hit_of(f, q.at, q.d, q.pdf); k = shader_at(f.inst, f.prim); h.flags |= 2u; h.ray_depth = base.ray_depth + 1u; h.diffuse_depth = base.diffuse_depth; h.glossy_depth = base.glossy_depth; h.transmission_depth = base.transmission_depth; h.transparent_depth = base.transparent_depth + q.layers - 1u;
     }
+    case M_AOV: { if (!p_has(&p, F_TELL)) { return; } h = hits[slot]; k = words[P.names + shader_at(h.instance, h.prim) * (1u + plan(L_AOVS)) + 1u + go.arg]; if (k == NONE) { return; } }
     case M_LAMP: { let f = founds[slot]; var l = lamps[f.prim]; let at = p.o + p.d * f.t; k = l.shader; h = lamp_point(&p, &l, f.prim, at, lamp_normal(&l, at, p.d), p.d, f.t); }
     case M_SUN: { var l = lamps[go.arg]; k = l.shader; h = lamp_point(&p, &l, go.arg, p.d, -p.d, p.d, 3.4028234e38); }
     default: { h = sky_point(&p, p.d, P.cam_dd); }
   }
-  let s = shaders[k]; if (h.instance != NONE) { var i = insts[h.instance]; now.sources = words[slot_of(&i, h.prim) + 1u]; now.attribute_base = s.bases.z; if ((s.flags & SH_BUMP_CORRECTION) != 0u) { h.flags |= 1024u; } }
+  let s = shaders[k]; if (h.instance != NONE) { var i = insts[h.instance]; now.sources = words[slot_of(&i, h.prim) + 1u]; if (go.mode == M_AOV) { let a = words[now.sources - 1u - go.arg]; if (a != NONE) { now.sources = a; } } now.attribute_base = s.bases.z; if ((s.flags & SH_BUMP_CORRECTION) != 0u) { h.flags |= 1024u; } }
   var c = closures_new(slot, h.normal); var seen = h;
   if (HAIR && (s.flags & SH_FLAT_HAIR) != 0u && h.instance != NONE) { var i = insts[h.instance]; if ((i.flags & INST_HAIR) != 0u) { let a = i.normals + h.prim * 6u; seen.ng = i_normal(&i, mix(w_v3(a), w_v3(a + 3u), h.u)); } }
   xen_eval(s.function, s.bases, &seen, &c); closures_done(slot, &h, &c);

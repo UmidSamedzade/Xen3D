@@ -55,8 +55,8 @@ pub struct RenderOptions {
     pub mist: [f32; 3],
 }
 impl Pass {
-    /// What only the CPU renders.
-    pub fn is_new(&self) -> bool { !matches!(self, Self::Combined | Self::Depth | Self::Normal | Self::Position | Self::Albedo | Self::Emission | Self::Ao | Self::ObjectId | Self::MaterialId | Self::Uv | Self::ShadowCatcher | Self::Samples) }
+    /// What the first surface tells about itself, kept in records of its own.
+    pub fn is_data(&self) -> bool { matches!(self, Self::Depth | Self::Normal | Self::Position | Self::Emission | Self::Ao | Self::ObjectId | Self::MaterialId | Self::Uv) }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FastGi { pub add: bool, pub bounces: u32, pub distance: f32, pub factor: f32 }

@@ -7,7 +7,7 @@ use xen_render::{Pass, RenderOptions};
 /// Exists once `prepare` has gone through for these very kernels.
 fn mark() -> Option<PathBuf> {
     let mut h = DefaultHasher::new();
-    for s in [super::prelude(super::Traits::PLAIN).as_str(), include_str!("state.wgsl"), include_str!("kernels.wgsl"), include_str!("host.wgsl"), include_str!("subsurface.wgsl"), include_str!("shade.wgsl"), &xen_shade::wgsl::bsdf_wgsl(u64::MAX), &xen_shade::wgsl::library_wgsl(&["c_principled"])] { s.hash(&mut h); }
+    for s in [super::prelude(super::Traits::PLAIN).as_str(), include_str!("state.wgsl"), include_str!("passes.wgsl"), include_str!("kernels.wgsl"), include_str!("host.wgsl"), include_str!("subsurface.wgsl"), include_str!("shade.wgsl"), &xen_shade::wgsl::bsdf_wgsl(u64::MAX), &xen_shade::wgsl::library_wgsl(&["c_principled"])] { s.hash(&mut h); }
     Some(cache_dir()?.join(format!("prepared-{:016x}", h.finish())))
 }
 

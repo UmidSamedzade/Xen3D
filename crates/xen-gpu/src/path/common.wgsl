@@ -31,7 +31,7 @@ struct Params {
   cam_pano: array<vec4<f32>, 2>,
   cam_dp: f32, cam_dd: f32, see_through: u32, local_count: u32,
   only: u32, slots: u32, lobes: u32, pending: u32,                // bakes: which light to keep (0: all); how many paths and closures a path there is room for
-  clear_glass: f32, pad0: u32, pad1: u32, pad2: u32,              // glass up to this roughness (to the fourth) shows a transparent film
+  clear_glass: f32, plan: u32, names: u32, views: u32,             // places of what passes.wgsl reads; glass up to this roughness (to the fourth) shows a transparent film
 }
 struct Inst {
   w0: vec4<f32>, w1: vec4<f32>, w2: vec4<f32>,          // rows: object to world
@@ -41,7 +41,7 @@ struct Inst {
   tris: u32, corners: u32, faces: u32, normals: u32,    // offsets into `words`; for hair `tris` are the segments and `corners` their places
   slots: u32, tri_slot: u32, glow_base: u32, visible: u32,
   flags: u32, strands: u32, uv: u32, corner_vert: u32,
-  lit_in: vec2<u32>, shades_in: vec2<u32>, sets: u32, pad0: u32, pad1: u32, pad2: u32,  // the linking sets that hold it; as a light: `sets_lights` and others
+  lit_in: vec2<u32>, shades_in: vec2<u32>, sets: u32, name: u32, top_name: u32, flow: u32,  // the linking sets that hold it; as a light: `sets_lights` and others; for passes.wgsl
 }
 const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u; const INST_HIDDEN: u32 = 16u;
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: vec4<u32>, glow: vec3<f32>, may: u32 }

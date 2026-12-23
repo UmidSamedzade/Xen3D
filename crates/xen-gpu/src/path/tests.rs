@@ -111,6 +111,35 @@ fn light_linking_matches() {
     } all(list);
 }
 
+/// Every other pass: light by its way, groups, AOVs, mist, motion, Cryptomatte and what the denoiser is given. Pixel by pixel, all channels.
+#[test]
+fn passes_match() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } use std::sync::Arc; use xen_core::block::Motion;
+    let film = |inputs: Vec<(&'static str, PropValue)>| move |b: &mut Builder| { let m = b.material("Test", &inputs); let n = node(b, m, "ShaderNodeTexChecker", &[("Scale", 6.0.into()), ("Color1", col(0.8, 0.3, 0.1)), ("Color2", col(0.1, 0.5, 0.7))], &[]); wire(b, m, &n, "Color", P, "Base Color"); let a = node(b, m, "ShaderNodeOutputAOV", &[], &[("aov_name", "tint".into())]); wire(b, m, &n, "Color", &a, "Color"); node(b, m, "ShaderNodeOutputAOV", &[("Value", 0.7.into())], &[("aov_name", "much".into())]); m };
+    let setup = |mut s: EvalScene| { let ids: Vec<_> = [s.lights[0].object, s.instances[3].object].into(); let d = Arc::make_mut(&mut s.doc); d.objects.get_mut(ids[0]).unwrap().props.set_raw("lightgroup", "key"); d.objects.get_mut(ids[1]).unwrap().props.set_raw("lightgroup", "ring"); let w = d.scene.world.unwrap(); d.worlds.get_mut(w).unwrap().props.set_raw("lightgroup", "sky");
+        // The ball moves, the block bends, the camera turns.
+        let m = s.instances[1].matrix; let go = |k: f32| Mat4::from_translation(Vec3::new(0.2 * k, 0.0, 0.1 * k)) * m * Mat4::from_rotation_z(0.2 * k); s.instances[1].more.motion = Some(Arc::new(Motion { times: vec![-1.0, 0.0, 1.0], matrices: vec![go(-1.0), m, go(1.0)], positions: vec![] }));
+        let p = s.instances[2].mesh.positions.clone(); let bent = |k: f32| Arc::new(p.iter().map(|v| *v + Vec3::X * (v.z * 0.3 * k)).collect::<Vec<_>>()); s.instances[2].more.motion = Some(Arc::new(Motion { times: vec![-1.0, 0.0, 1.0], matrices: vec![], positions: vec![bent(-1.0), bent(0.0), bent(1.0)] }));
+        let c = s.camera.as_mut().unwrap(); let m = c.matrix; c.motion = Some(Motion { times: vec![-1.0, 0.0, 1.0], matrices: vec![m * Mat4::from_rotation_y(0.02), m, m * Mat4::from_rotation_y(-0.03)], positions: vec![] }); s };
+    let mut passes = vec![Pass::Combined, Pass::Mist, Pass::Vector, Pass::DenoisingDepth, Pass::DenoisingNormal, Pass::DenoisingSpecular, Pass::DenoisingRoughness, Pass::Noisy, Pass::Samples]; passes.extend(xen_render::passes::LIGHT); passes.extend((0..3).map(Pass::LightGroup)); passes.extend((0..2).map(Pass::Aov)); for k in 0..3 { passes.extend((0..3).map(|l| Pass::Crypto(k, l))); }
+    let o = RenderOptions { passes, light_groups: ["key", "ring", "sky"].map(String::from).to_vec(), aovs: vec![("tint".into(), true), ("much".into(), false)], mist: [4.0, 8.0, 2.0], ..options(32) }; let mut bad = String::new(); let mut filled = std::collections::HashSet::new();
+    // Mean relative difference, each number counting for at most 1, so that no single huge one hides the others.
+    let apart = |a: &[[f32; 4]], b: &[[f32; 4]]| -> f64 { a.iter().flatten().zip(b.iter().flatten()).map(|(a, b)| if a == b { 0.0 } else { ((a - b).abs() / (b.abs() + 0.01)).min(1.0) as f64 }).sum::<f64>() / a.len() as f64 / 4.0 }; let caught = |mut s: EvalScene| { s.instances[0].visibility.shadow_catcher = true; s };
+    for (name, s, o) in [("rough", setup(stage(film(vec![("Roughness", 0.4.into()), ("Metallic", 0.3.into())]))), o.clone()), ("see_through", setup(stage(film(vec![("Alpha", 0.4.into())]))), o.clone()), ("glass", setup(stage(film(vec![("Transmission Weight", 0.8.into()), ("Roughness", 0.1.into())]))), RenderOptions { transparent_film: true, ..o.clone() }), ("skin", setup(stage(film(vec![("Subsurface Weight", 0.6.into()), ("Subsurface Scale", 0.3.into())]))), o.clone()), ("pane", { let mut s = setup(stage(film(vec![("Transmission Weight", 1.0.into()), ("Roughness", 0.5.into())]))); let mut p = s.instances[4].clone(); p.materials = s.instances[1].materials.clone(); p.matrix = Mat4::from_translation(Vec3::new(1.0, -3.0, 2.2)) * Mat4::from_rotation_x(1.2) * Mat4::from_scale(Vec3::splat(0.12)); s.instances.push(p); s }, o.clone()), ("caught", caught(setup(stage(film(vec![])))), o.clone()), ("sky", { let mut s = setup(stage(film(vec![("Metallic", 1.0.into()), ("Roughness", 0.05.into())]))); s.instances.truncate(4); s }, o.clone())] {
+        let t = std::time::Instant::now(); let g = crate::render(&s, &o, &|_| true).unwrap(); let tg = t.elapsed(); let t = std::time::Instant::now(); let k = xen_render::render(&s, &o, &|_| true).unwrap(); println!("SAME {name}: gpu {tg:.2?} cpu {:.2?}", t.elapsed()); let seeds = xen_render::render(&s, &RenderOptions { seed: 7, ..o.clone() }, &|_| true).unwrap(); assert_eq!(g.passes.keys().collect::<Vec<_>>(), k.passes.keys().collect::<Vec<_>>()); let mut shown = vec![]; let mut line = String::new();
+        for (p, a) in &g.passes { let b = &k.passes[p];
+            let e = if let Pass::Crypto(..) = p { // Names where they weigh something, and the weights.
+                let off = a.iter().zip(b).filter(|(a, b)| [0, 2].iter().any(|&i| (a[i + 1] - b[i + 1]).abs() > 0.01 || b[i + 1] > 0.02 && a[i].to_bits() != b[i].to_bits() && (b[1] - b[3]).abs() > 0.02)).count(); off as f64 / a.len() as f64
+            } else { apart(a, b) }; let other = if matches!(p, Pass::Crypto(..)) { 0.0 } else { apart(b, &seeds.passes[p]) }; let empty = b.iter().all(|v| (0..3).all(|i| (v[i] - b[0][i]).abs() < 1e-4));
+            if e > 0.002 { bad += &format!("{name} {p:?}: {e:.5}\n"); } line += &format!(" {p:?} {e:.0e}/{other:.0e}{}", if empty { " EMPTY" } else { "" }); if !empty { filled.insert(*p); } if other > 1e-5 && e > 0.3 * other { bad += &format!("{name} {p:?}: {e:.1e}, no nearer than another seed: {other:.1e}\n"); } shown.push((*p, a, b)); }
+        println!("SAME {name}:{line}"); let show2 = |f: &[[f32; 4]]| -> Vec<[u8; 4]> { show(&f.iter().map(|p| p.map(|x| x.abs())).collect::<Vec<_>>()) }; let sheets: Vec<_> = shown.iter().filter(|x| !matches!(x.0, Pass::Combined | Pass::Samples | Pass::Noisy | Pass::Crypto(..))).flat_map(|x| [show2(x.1), show2(x.2)]).collect(); let (px, w, h) = sheet(&sheets, o.width, o.height, 8); save(&format!("passes_{name}.png"), &px, w, h);
+        // Passes without anything in them would say nothing.
+        for p in [Pass::Mist, Pass::Vector, Pass::DiffuseDirect, Pass::DiffuseIndirect, Pass::GlossyDirect, Pass::Aov(0), Pass::Aov(1), Pass::LightGroup(0), Pass::LightGroup(1), Pass::Crypto(0, 0)] { if name != "caught" { assert!(k.passes[&p].iter().any(|v| v[0].abs() + v[1].abs() > 0.05), "{name} {p:?} is empty"); } }
+    }
+    for p in &o.passes { if !matches!(p, Pass::Samples | Pass::VolumeDirect | Pass::VolumeIndirect | Pass::Crypto(..)) { assert!(filled.contains(p), "{p:?} is empty in all scenes"); } }
+    assert!(bad.is_empty(), "{bad}");
+}
+
 #[test]
 fn time_limits_and_stops_hold() {
     if !gpu() || !crate::available().unwrap().ray_query { return; } let s = stage(|b| b.material("Test", &[])); let o = RenderOptions { passes: vec![Pass::Combined], ..options(1 << 20) };

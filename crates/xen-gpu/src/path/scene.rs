@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use std::{collections::HashMap, sync::Arc};
 use wgpu::BufferUsages as U;
 use xen_core::{AttrData, Domain, Mesh, Result, Vec3, Vec4, XenError};
-use xen_render::{RenderOptions, camera::{Kind, Pano}, geom::{Geom, Source, element, value}, light::Shape, rng, scene::{Body, NONE, Prepared, see}};
+use xen_render::{Pass, RenderOptions, camera::{Kind, Pano}, geom::{Geom, Source, element, value}, light::Shape, rng, scene::{Body, NONE, Prepared, see}};
 use xen_shade::{Extension, Interpolation, has, texture::TexturePixels, wgsl::Entry};
 
 /// Marks objects that rays kept to one object (subsurface, bevel) are asked of.
@@ -25,11 +25,11 @@ pub struct Params {
     pub env_rows: u32, pub env_cols: u32, pub env_value: u32, pub env_w: u32, pub env_h: u32, pub env_total: f32, pub exposure: f32, pub threshold: f32,
     pub cam_world: [[f32; 4]; 4], pub cam_local: [[f32; 4]; 4], pub cam_window: [[f32; 4]; 4], pub cam_center: [f32; 2], pub cam_half: [f32; 2], pub cam_near: f32, pub cam_length: f32, pub cam_focus: f32, pub cam_aperture: f32,
     pub cam_blades: f32, pub cam_rotation: f32, pub cam_squeeze: f32, pub cam_kind: u32, pub cam_pano: [f32; 8], pub cam_dp: f32, pub cam_dd: f32, pub see_through: u32, pub local_count: u32, pub only: u32, pub slots: u32, pub lobes: u32, pub pending: u32,
-    pub clear_glass: f32, pub pad: [u32; 3],
+    pub clear_glass: f32, pub plan: u32, pub names: u32, pub views: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct Inst { world: [[f32; 4]; 3], local: [[f32; 4]; 3], color: [f32; 4], index: f32, random: f32, terminator: f32, shading_offset: f32, tris: u32, corners: u32, faces: u32, normals: u32, slots: u32, tri_slot: u32, glow_base: u32, visible: u32, flags: u32, strands: u32, uv: u32, corner_vert: u32, lit_in: [u32; 2], shades_in: [u32; 2], sets: u32, pad: [u32; 3] }
+struct Inst { world: [[f32; 4]; 3], local: [[f32; 4]; 3], color: [f32; 4], index: f32, random: f32, terminator: f32, shading_offset: f32, tris: u32, corners: u32, faces: u32, normals: u32, slots: u32, tri_slot: u32, glow_base: u32, visible: u32, flags: u32, strands: u32, uv: u32, corner_vert: u32, lit_in: [u32; 2], shades_in: [u32; 2], sets: u32, names: [f32; 2], flow: u32 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: [u32; 4], glow: [f32; 3], may: u32 }
@@ -74,10 +74,10 @@ fn numbers(a: &AttrData, each: impl Iterator<Item = usize>, out: &mut Pool) -> (
 pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data: &[f32], points: Option<&super::Points>) -> Result<SceneGpu> {
     let mut w = Pool::default(); let mut p = Params { sobol: w.u(rng::SOBOL[2].iter().flatten().map(|x| x.reverse_bits())), ..Default::default() };
     let mut placed: HashMap<usize, Placed> = HashMap::new(); let mut insts = vec![]; let mut verts: HashMap<usize, u32> = HashMap::new(); let mut attrs: HashMap<(usize, usize, bool), (u32, u32)> = HashMap::new(); let mut arrays: HashMap<usize, u32> = HashMap::new();
-    let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut shapes: Vec<Arc<Geom>> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
+    let aovs = o.aovs.len(); let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut shapes: Vec<Arc<Geom>> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
     let mut corner_vert = |m: &Arc<Mesh>, w: &mut Pool| *verts.entry(Arc::as_ptr(m) as usize).or_insert_with(|| w.u(m.corner_vert.iter().copied()));
     for i in &s.insts {
-        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, lit_in: halves(i.lit_in), shades_in: halves(i.shades_in), sets: sets(&i.origin), ..Default::default() };
+        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, lit_in: halves(i.lit_in), shades_in: halves(i.shades_in), sets: sets(&i.origin), names: i.names, flow: NONE, ..Default::default() };
         match &i.shape {
             Body::Mesh(m) => {
                 let q = *placed.entry(Arc::as_ptr(m) as usize).or_insert_with(|| {
@@ -117,13 +117,23 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
                 Source::Generated(d, lo, k) => { let at = *arrays.entry(Arc::as_ptr(d) as usize).or_insert_with(|| w.f(bytemuck::cast_slice(d))); r[..4].copy_from_slice(&[4, 3, at, corner_vert(m, w)]); v4(&mut r, 4, lo.extend(0.0)); v4(&mut r, 8, k.extend(0.0)); }
             } r
         };
-        for q in &i.slots { let r: Vec<u32> = q.sources.iter().flat_map(|x| source(x, &mut w)).collect(); let at = w.u(r); slots.extend([q.shader, at]); }
+        // Programs of AOV outputs have attributes of their own; words before the material's tell where.
+        for q in &i.slots { let more: Vec<u32> = if aovs == 0 { vec![] } else { let at: HashMap<u32, u32> = q.more.iter().map(|(k, l)| { let r: Vec<u32> = l.iter().flat_map(|x| source(x, &mut w)).collect(); (*k, w.u(r)) }).collect(); let mine = &s.shaders[q.shader as usize].aovs; (0..aovs).rev().map(|n| mine.iter().find(|a| a.0 as usize == n).and_then(|a| at.get(&a.1)).copied().unwrap_or(NONE)).collect() };
+            let r: Vec<u32> = q.sources.iter().flat_map(|x| source(x, &mut w)).collect(); w.u(more); let at = w.u(r); slots.extend([q.shader, at]); }
         if let Some(k) = i.geom().and_then(|_| m.uv_maps.get(m.active_render_uv).or(m.uv_maps.first())).and_then(|n| m.attributes.get_index_of(n)).filter(|k| matches!(m.attributes[*k].data, AttrData::Float2(_))) { let r = source(&Source::Uv(k), &mut w); g.uv = w.u(r); }
         g.slots = w.u(slots);
         // Rays kept to one object are asked of those with subsurface scattering, bevels or local AO.
         if i.slots.iter().any(|q| { let h = &s.shaders[q.shader as usize].program.info; h.may & has::BSSRDF != 0 || h.uses_bevel || h.uses_ao }) { g.visible |= LOCAL; }
+        // Where it was a frame ago and will be in one, for the Vector pass.
+        if o.passes.contains(&Pass::Vector) && let Some(m) = &i.flow {
+            let turns = m.matrices.len() == 3; let bends = m.positions.len() == 3 && i.geom().is_some(); let at = |k: usize, w: &mut Pool| if bends { w.f(bytemuck::cast_slice(&m.positions[k])) } else { NONE }; let (a, b) = (at(0, &mut w), at(2, &mut w)); let cv = if bends { corner_vert(&i.mesh, &mut w) } else { NONE };
+            g.flow = w.u([a, b, cv]); for k in [0, 2] { let t = if turns { glam::Affine3A::from_mat4(m.matrices[k]) } else { i.to_world }; w.f(rows(&t).as_flattened()); }
+        }
         insts.push(g);
     }
+    // The passes: where they go, light group of the sky and mist; name and AOV programs of each shader; the camera a frame ago, now and in one.
+    p.plan = w.u([s.sky.group as u32, o.mist[0].to_bits(), o.mist[1].to_bits(), o.mist[2].to_bits()].into_iter().chain(xen_render::passes::Plan::new(o).table())); p.names = w.u(s.shaders.iter().flat_map(|h| std::iter::once(h.name.to_bits()).chain((0..aovs).map(|n| h.aovs.iter().find(|a| a.0 as usize == n).map_or(NONE, |a| a.1)))).collect::<Vec<_>>());
+    p.views = s.camera.as_ref().map_or(NONE, |c| w.f(c.views().map(|m| rows(&m)).as_flattened().as_flattened()));
     // Lights.
     p.local_lamps = w.u(s.local_lamps.iter().copied()); p.solid_lamps = w.u(s.solid_lamps.iter().copied()); p.suns = w.u(s.suns.iter().copied()); p.glow_of = w.u(s.glow_of.iter().copied()); p.leaf_of = w.u(s.lights.leaf_of.iter().copied());
     (p.local_count, p.lamp_count, p.solid_count, p.sun_count) = (s.local_lamps.len() as u32, s.lamps.len() as u32, s.solid_lamps.len() as u32, s.suns.len() as u32);

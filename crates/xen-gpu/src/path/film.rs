@@ -2,6 +2,7 @@
 use super::{Engine, Programs, Setup, principled};
 use crate::ctx::{Ctx, ctx};
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 use std::time::Instant;
 use xen_core::{EvalScene, Result, Vec3, Vec4, XenError};
 use xen_render::{Frame, Pass, RenderOptions, Stats, film::{Film, develop, warnings}, path, scene::Prepared};
@@ -43,10 +44,10 @@ pub fn render(scene: &EvalScene, opt: &RenderOptions, progress: &dyn Fn(f32) -> 
 
 pub fn trace(c: &Ctx, s: &Prepared, p: &Programs, opt: &RenderOptions, start: Instant, progress: &dyn Fn(f32) -> bool) -> Result<Frame> {
     if s.camera.is_none() { return Err(XenError::invalid("the scene has no camera")); } let [x0, y0, x1, y1] = opt.window(); let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0)); if w == 0 || h == 0 { return Err(XenError::invalid("the render region is empty")); } let area = w * h;
-    let guided = opt.denoise || opt.passes.contains(&Pass::Albedo); let extra = guided || opt.passes.iter().any(|p| *p != Pass::Combined); let samples = opt.samples.max(1);
+    let guided = opt.denoise || opt.passes.iter().any(super::guides); let extra = guided || opt.passes.iter().any(|p| *p != Pass::Combined); let samples = opt.samples.max(1);
     let threshold = opt.adaptive_threshold.map(|t| if t > 0.0 { t } else { (1.0 / samples as f32).max(0.001) }); let least = threshold.map_or(samples, |t| if opt.adaptive_min_samples > 0 { opt.adaptive_min_samples } else { ((16.0 / t.powf(0.3)).ceil() as u32).max(4) });
     // A plain denoised picture is finished on the GPU; anything else comes back as sums, for xen-render to develop.
-    let whole = [w, h] == [opt.width, opt.height]; let direct = opt.denoise && whole && !s.catchers && !xen_render::oidn::has_library() && opt.passes.iter().all(|p| *p == Pass::Combined); let data = extra && opt.passes.iter().any(|p| !matches!(p, Pass::Combined | Pass::Albedo));
+    let whole = [w, h] == [opt.width, opt.height]; let direct = opt.denoise && whole && !s.catchers && !xen_render::oidn::has_library() && opt.passes.iter().all(|p| *p == Pass::Combined); let data = opt.passes.iter().any(|p| p.is_data()); let plan = xen_render::passes::Plan::new(opt);
     let (film, picture, mut stats) = c.job(|| {
         let mut e = Engine::new(c, s, opt, p, Setup { area: area as u64, want: area as u64 * samples.min(ROUND) as u64, record: extra, only: 0, bake: None })?; if let Some(t) = threshold { e.scene.params.threshold = t; c.queue.write_buffer(&e.scene.params_buffer, 0, bytemuck::bytes_of(&e.scene.params)); }
         c.queue.write_buffer(&e.pixels, 0, bytemuck::cast_slice(&(0..area).collect::<Vec<u32>>())); let mut live = area; let prepare = start.elapsed(); let begin = Instant::now(); let mut stopped = false; let mut from = 0; let mut total = 0u64;
@@ -61,7 +62,10 @@ pub fn trace(c: &Ctx, s: &Prepared, p: &Programs, opt: &RenderOptions, start: In
         let stats = Stats { samples: total, max_samples: from, triangles: e.scene.triangles, lights: s.lamps.len() + s.glows.len(), prepare, trace: begin.elapsed(), stopped, ..Default::default() };
         if direct { let (core, guides) = (e.film[0].clone(), e.film[3].clone()); drop(e); let t = Instant::now(); let v = crate::denoise::of_film(c, &core, &guides, w as usize, h as usize, opt.exposure)?; return Ok((None, v, Stats { denoiser: Some("xen"), denoise: t.elapsed(), ..stats })); }
         let n = area as usize; let core: Vec<Core> = e.fetch(&e.film[0], n)?; let xs: Vec<Extra> = if data { e.fetch(&e.film[1], n)? } else { vec![] }; let gs: Vec<Guide> = if extra { e.fetch(&e.film[3], n)? } else { vec![] }; let cs: Vec<Catch> = if s.catchers { e.fetch(&e.film[2], n)? } else { vec![] };
-        let film = Film { plan: xen_render::passes::Plan::new(&RenderOptions { passes: vec![], ..Default::default() }), view: Default::default(), more: vec![], ids: vec![],
+        // Pass by pass on the GPU, pixel by pixel here.
+        let (rows, pairs) = (plan.rows.len(), plan.pairs()); let all: Vec<Vec4> = if plan.any() { e.fetch(&e.film[5], n * (rows + pairs / 2))? } else { vec![] }; let mut more = vec![Vec4::ZERO; n * rows]; more.par_chunks_mut(rows.max(1)).enumerate().for_each(|(i, r)| for (k, r) in r.iter_mut().enumerate() { *r = all[i + k * n]; });
+        if let Some(k) = plan.rows.iter().position(|p| *p == Pass::DenoisingDepth) { for r in more.chunks_mut(rows) { if r[k].x >= 1e29 { r[k].x = f32::INFINITY; } } } let mut ids = vec![(0.0, 0.0); n * pairs]; ids.par_chunks_mut(pairs.max(1)).enumerate().for_each(|(i, r)| for (k, r) in r.chunks_mut(2).enumerate() { let v = all[i + (rows + k) * n]; r[0] = (v.x, v.y); r[1] = (v.z, v.w); });
+        let film = Film { plan: plan.clone(), view: s.camera.as_ref().map_or_else(Default::default, |c| c.to_camera), more, ids,
             core: core.iter().map(|c| path::Core { rgb: c.rgb, clear: c.clear, half: c.half, n: c.n }).collect(),
             extra: gs.iter().enumerate().map(|(i, g)| { let e = xs.get(i).copied().unwrap_or_default(); path::Extra { albedo: g.albedo, albedo_half: g.albedo_half, normal: g.normal, normal_half: g.normal_half, shown_normal: e.shown, emission: e.emission, ao: e.ao, uv: e.uv, position: e.position, depth: e.depth, object: e.object, material: e.material } }).collect(),
             catch: cs.iter().map(|c| path::Catch { matte: c.matte, catcher: c.catcher, n: c.n, back: c.back }).collect(), done: vec![],

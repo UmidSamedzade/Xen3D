@@ -84,6 +84,8 @@ impl Camera {
         let s = match &self.kind { Kind::Perspective => if q.z == 0.0 { return Vec2::ZERO } else { q.truncate() / q.z }, Kind::Orthographic => q.truncate(), Kind::Panorama(p) => { let d = q.normalize_or_zero(); return match p { Pano::Equirect(r) => { let v = Vec3::new(d.z, -d.x, d.y); Vec2::new((v.y.atan2(v.x) - r[1]) / r[0], (v.z.clamp(-1.0, 1.0).acos() - r[3]) / r[2]) * self.size } _ => Vec2::ZERO }; } };
         ((s - self.center) / self.half * 0.5 + 0.5) * self.size
     }
+    /// World to camera one frame before, now and one frame after, as `project` uses them.
+    pub fn views(&self) -> [Affine3A; 3] { let at = |k: usize| self.flow.as_ref().map_or(self.to_camera, |m| rigid(&Affine3A::from_mat4(m[k])).inverse()); [at(0), self.to_camera, at(1)] }
     pub fn moves(&self) -> bool { self.track.is_some() }
     /// The moment a pixel of row `y` is taken at, for a uniform number.
     pub fn time(&self, y: u32, u: f32) -> f32 {
