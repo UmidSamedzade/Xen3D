@@ -261,7 +261,7 @@ def test_guide_matches():
     import inspect, re
     from xen3d import build, sdf
     import contextlib, io as txt
-    t = open(os.path.join(os.path.dirname(__file__), '../../docs/AGENTS_LITE.md'), encoding='utf8').read(); block = next(b for b in t.split('```')[1::2] if 'm.outline(points' in b); seen = 0
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'); t = open(next(p for p in (os.path.join(root, 'docs', 'AGENTS_LITE.md'), os.path.join(root, 'AGENTS.md')) if os.path.exists(p)), encoding='utf8').read(); block = next(b for b in t.split('```')[1::2] if 'm.outline(points' in b); seen = 0
     for name, args in re.findall(r'\bm\.(\w+)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)', block):
         if 'which = m.' + name in block: continue
         p = inspect.signature(getattr(M, name)).parameters; seen += 1
