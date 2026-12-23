@@ -42,7 +42,7 @@ fn unchanged_meshes_are_shared_and_edits_are_seen() {
 }
 #[test]
 fn what_is_missing_is_named() {
-    let mut d = Document::new(); let a = cube(&mut d, "a", 2.0, Vec3::ZERO); push(&mut d, a, "Fluff", "CLOTH", &[]); let e = evaluate(&d, &opt()).unwrap_err().to_string(); assert!(e.contains("'a'") && e.contains("'Fluff'"), "{e}");
+    let mut d = Document::new(); let a = cube(&mut d, "a", 2.0, Vec3::ZERO); push(&mut d, a, "Fluff", "OCEAN", &[]); let e = evaluate(&d, &opt()).unwrap_err().to_string(); assert!(e.contains("'a'") && e.contains("'Fluff'"), "{e}");
     let (s, r) = evaluate_report(&d, &opt()).unwrap(); assert_eq!((s.instances.len(), r.problems.len()), (1, 1)); assert_eq!(s.instances[0].mesh.faces_len(), 6);
 }
 

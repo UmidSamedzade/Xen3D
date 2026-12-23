@@ -90,7 +90,7 @@ impl Liquid {
     }
     /// The water's surface as a field `scale` times finer, below nought inside, by the averaged centres of the particles around (Zhu and Bridson 2005). `size` is a particle's reach in cells of the finer grid.
     pub fn surface(&self, scale: usize, size: f32, wall: Option<&Wall>) -> ([usize; 3], Vec<f32>) {
-        let k = scale.max(1); let n = self.d.0.map(|n| (n - 2) * k + 1); let h = 1.0 / k as f32; let reach = (size * h * 2.0).max(0.9 / self.rest.max(1.0).cbrt() * 2.0); let ball = reach * 0.34; let near = Near::new(&self.pos, |_| true, reach); let nn = Dims(self.d.0.map(|n| n - 2)); let mut o = vec![reach; n[0] * n[1] * n[2]];
+        let k = scale.max(1); let n = self.d.0.map(|n| (n - 2) * k + 1); let h = 1.0 / k as f32; let reach = (size * h * 2.0).max(0.9 / self.rest.max(1.0).cbrt() * 2.0); let ball = reach * 0.385; let near = Near::new(&self.pos, |_| true, reach); let nn = Dims(self.d.0.map(|n| n - 2)); let mut o = vec![reach; n[0] * n[1] * n[2]];
         o.par_chunks_mut(n[0] * n[1]).enumerate().for_each(|(z, o)| for y in 0..n[1] { for x in 0..n[0] { let p = Vec3::new(x as f32, y as f32, z as f32) * h + 1.0; let (mut c, mut w) = (Vec3::ZERO, 0.0); near.each(p, reach, |_, q, d2| { let t = 1.0 - d2 / (reach * reach); let t = t * t * t; c += q * t; w += t; }); let mut v = if w > 1e-9 { p.distance(c / w) - ball * (w / (w + 0.02)) } else { reach }; let i = [x, y, z]; if (0..3).any(|a| i[a] == 0 || i[a] == n[a] - 1) { v = v.max(1e-4 * h); } if let Some(b) = wall { v = v.max(-sample(nn, &b.distance, p - 1.0, CENTRE)); } o[y * n[0] + x] = v / h; } }); (n, o)
     }
 }

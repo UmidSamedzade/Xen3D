@@ -4,7 +4,7 @@ use xen_core::*;
 fn from(m: &Mesh, v: &[u32], e: &[u32], edges: Vec<[u32; 2]>, f: &[u32], c: &[u32], corner_vert: Vec<u32>) -> Mesh {
     let mut o = Mesh { name: m.name.clone(), materials: m.materials.clone(), vertex_groups: m.vertex_groups.clone(), uv_maps: m.uv_maps.clone(), active_uv: m.active_uv, ..Default::default() }; o.positions = v.iter().map(|i| m.positions[*i as usize]).collect(); if !m.weights.is_empty() { o.weights = v.iter().map(|i| m.weights.get(*i as usize).cloned().unwrap_or_default()).collect(); } o.edges = edges; o.corner_vert = corner_vert;
     o.face_offsets = Vec::with_capacity(f.len() + 1); o.face_offsets.push(0); for i in f { let n = m.face(*i as usize).len() as u32; o.face_offsets.push(o.face_offsets[o.face_offsets.len() - 1] + n); }
-    for (k, a) in &m.attributes { let by = match a.domain { Domain::Point => v, Domain::Edge => e, Domain::Face => f, Domain::Corner => c }; o.attributes.insert(k.clone(), Attribute { domain: a.domain, data: a.data.gather(by) }); } o
+    for (k, a) in &m.attributes { let by = match a.domain { Domain::Point => v, Domain::Edge => e, Domain::Face => f, Domain::Corner => c }; o.attributes.insert(k.clone(), Attribute { domain: a.domain, data: a.data.gather(by) }); } o.rebuild_edges(); o
 }
 /// The mesh once for every matrix.
 pub fn repeat(m: &Mesh, at: &[Mat4]) -> Mesh {

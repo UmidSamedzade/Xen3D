@@ -172,7 +172,7 @@ impl Rigid {
         for s in 0..n {
             let t = (s + 1) as f32 / n as f32; for (i, m) in start.iter().enumerate() { if let Some((p, r, p1, r1)) = m { self.bodies[self.of[i]].set_next_kinematic_position(pose(p.lerp(*p1, t), r.slerp(*r1, t))); } }
             self.pipeline.step(v(gravity), &p, &mut self.islands, &mut self.broad, &mut self.narrow, &mut self.bodies, &mut self.colliders, &mut self.joints, &mut self.multi, &mut self.soft, &mut self.ccd, &Hooks, &());
-            for l in &mut self.links { if let Some((h, Some(most))) = l { let hit = self.joints.get(*h).is_some_and(|j| { let i: [Real; 6] = j.impulses.into(); (i[0] * i[0] + i[1] * i[1] + i[2] * i[2]).sqrt() * inner as f32 > *most }); if hit { self.joints.remove(*h, true); *l = None; } } }
+            for l in &mut self.links { if let Some((h, Some(most))) = l { let hit = self.joints.get(*h).is_some_and(|j| { let i: [Real; 6] = j.impulses; (i[0] * i[0] + i[1] * i[1] + i[2] * i[2]).sqrt() * inner as f32 > *most }); if hit { self.joints.remove(*h, true); *l = None; } } }
         }
     }
     pub fn state(&self) -> Vec<Pos> { self.of.iter().map(|h| { let b = &self.bodies[*h]; Pos { pos: back(b.position().translation), rot: turn(b.position().rotation), vel: back(b.linvel()), spin: back(b.angvel()) } }).collect() }
