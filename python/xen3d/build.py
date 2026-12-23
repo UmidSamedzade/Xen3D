@@ -115,7 +115,7 @@ def _fill(run, lim, s, said, n, each, sound):
     "The other way round: a finer version that uses the room in the limit, in few runs. `sound` tells whether a scene has no more problems than the first."
     lo, hi, found, x, start = (0.0, n), None, [], max(-1.5 - 1.9 * math.log2(.93 * lim / n), LAST), time.perf_counter()
     for i in range(5):
-        if time.perf_counter() - start + each > (1.5 if found and found[-1][2] > .7 * lim else 5): break
+        if time.perf_counter() - start + each > (1.5 if max([n] + [m[2] for m in found]) > .7 * lim else 5): break
         try: t, words = run(x); c = _count(t)
         except Error: x *= .93; continue
         if c > lim: hi = (x, c)
@@ -217,8 +217,8 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     n = _count(s)
     if not .6 < best / tol < 1.7:
         try:
-            t, words = _run(script, argv, best, k, timeout); c = _count(t); tol = best
-            if c != n: s, said, n = t, words, c
+            again = time.perf_counter(); t, words = _run(script, argv, best, k, timeout); again = time.perf_counter() - again; c = _count(t); tol = best
+            if c != n: s, said, n, went = t, words, c, again  # what a run costs at this fineness
         except Error: pass  # what worked at first counts, not a facet size nobody asked for
     first, fine = n, s; had = []
     def was():  # problems of the first version, which no other may exceed
