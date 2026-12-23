@@ -122,6 +122,12 @@ def test_sweeps_that_close_and_turn_back():
 
 
 # ---- plates, outlines, extrusions ----
+def test_solids_lie_on_their_surface():
+    r = np.array([.07, .045, .02])
+    for v in (None, .004):
+        p = M.verts(sound(sdf.ellipsoid(tuple(r)).mesh(v))).astype('f8'); d = (((p / r) ** 2).sum(1) - 1) / (2 * np.linalg.norm(p / r ** 2, axis=1)); assert np.abs(d).max() < 1.5e-5, d  # they were .2 mm off, which showed as dents
+    f = sdf.sphere(.04) - sdf.box(.05, center=(0, 0, .04)); m = sound(f.mesh()); d = np.abs(f.distance(M.verts(m))); assert np.sqrt((d * d).mean()) < 1e-5  # 24 before
+    m = sound(sdf.box((.1, .05, .03)).mesh()); near(M.facts(m)['size'], [.1, .05, .03]); near(vol(m), 1.5e-4, 1e-8)
 def test_deform_turns_the_shading_along():
     N = lambda m: np.asarray(X.mesh_array(m, 'l.normal'), 'f8').reshape(-1, 3); off = lambda a, b: np.degrees(np.arccos(np.clip((a * b).sum(1), -1, 1))).max()
     ring = [(.03 * math.cos(a), .035 * math.sin(a), 0) for a in np.arange(24) * math.tau / 24]; cone = M.revolve([(0, 0), (.02, 0), (.025, .01), (0, .015)])

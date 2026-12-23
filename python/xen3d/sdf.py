@@ -4,7 +4,7 @@
     body = sdf.box((1, .6, .3), round=.05) | sdf.sphere(.25).move((0, 0, .2))
     m = (body.blend(sdf.capsule((0, 0, 0), (1, 0, 0), .1), .04) - sdf.cylinder(.1, 1)).mesh()"""
 from __future__ import annotations
-import math, warnings
+import json, math, warnings
 from typing import Sequence
 from _xen3d_lazy import np
 import _xen3d as X
@@ -49,7 +49,23 @@ class Solid:
             if not lost or voxel is not None or v <= least or i == 2: break
             v = max(min(lost[1] / 2.5, v * .7), least)
         if lost: p, w = lost; warnings.warn(f"sdf.mesh: cells of {v:.3g} are too coarse for the part or hole {w:.2g} wide near ({p[0]:.4g}, {p[1]:.4g}, {p[2]:.4g}): it is missing or broken in the mesh; take voxel={w / 2.5:.2g} or less" + (', or leave voxel out' if voxel is not None else ', or make it thicker'), stacklevel=2)
-        return m
+        return self._settled(m, v, crisp)
+    def _settled(self, m, v, crisp):
+        "The mesh with its points moved onto the true surface, from which cells leave them off by some hundredths of their size: that shows as dents. Points at creases stay."
+        p = _m.verts(m).astype('f8'); n = len(p)
+        if not n: return m
+        i, f = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int), np.repeat(np.arange(X.mesh_counts(m)[2]), np.diff(_m._off(m))); F = _m.normals(m).astype('f8')[f]; A = np.stack([np.bincount(i, F[:, k], n) for k in range(3)], 1); A /= np.maximum(np.linalg.norm(A, axis=1), 1e-30)[:, None]
+        least = np.ones(n); np.minimum.at(least, i, (F * A[i]).sum(1)); at = np.flatnonzero(least > .9); q = p[at]; h = v * .01; d = self.distance(q)  # faces within 25 degrees
+        for _ in range(2):
+            k = np.flatnonzero(np.abs(d) > v * 1e-3)
+            if not len(k): break
+            a, b = q[k], d[k]; g = np.stack([self.distance(a + e) - b for e in np.eye(3) * h], 1) / h; l = (g * g).sum(1); s = g * (b / np.maximum(l, 1e-30))[:, None]; e = self.distance(a - s)
+            ok = (l > .25) & (np.linalg.norm(s, axis=1) < v * .25) & (np.abs(e) < np.abs(b)) & ((g * A[at[k]]).sum(1) > .9 * np.sqrt(l)); q[k[ok]] = (a - s)[ok]; d[k[ok]] = e[ok]
+        p[at] = q; o = _m.move_verts(m, p)
+        if crisp:  # beside a crease a moved point can cross another face: then the cells' own points are better
+            a, b = (json.loads(X.lint(x)) for x in (m, o))
+            if len(b['problems']) > len(a['problems']) or b['folded_faces'] > a['folded_faces']: return m
+        return o
     def _crisp(self):
         "Whether the surface has creases."
         k = self._k; kind = self._kind
