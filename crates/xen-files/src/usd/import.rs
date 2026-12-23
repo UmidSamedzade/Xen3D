@@ -87,6 +87,7 @@ impl Im<'_> {
     fn collection(&mut self, name: &str) -> Id<Collection> { let name = unique_name(name, |s| self.doc.collections.iter().any(|c| c.1.name == s)); self.doc.collections.insert(Collection { name, ..Default::default() }) }
     fn place(&mut self, id: Id<Object>, chain: &[&Prim], top: bool) -> Result<()> {
         let base = if top { self.base } else { Mat4::IDENTITY }; let at = |t: f64| chain.iter().fold((base, false), |(m, r), p| { let (l, alone) = local(p, t); (if alone { l } else { m * l }, r || alone) }); let (m, alone) = at(self.t); let mut times: Vec<f64> = chain.iter().flat_map(|p| move_times(p)).collect(); times.sort_by(f64::total_cmp); times.dedup();
+        if !m.is_finite() || times.iter().any(|t| !t.is_finite() || !at(*t).0.is_finite()) { return Err(bad(format!("the transform of '{}' is not a number", chain[0].name))); }
         let Some(o) = self.doc.objects.get_mut(id) else { return Ok(()) }; o.trs.set_matrix(&m); if alone { o.parent = None; } if times.is_empty() { return Ok(()); }
         let l: Vec<(f64, Mat4)> = times.iter().map(|t| (*t, at(*t).0)).collect(); bake::transform(self.doc, id, &l); Ok(())
     }
