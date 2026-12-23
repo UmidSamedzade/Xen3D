@@ -632,12 +632,16 @@ def _clear_flat(mesh, e, width):
     A, B = P[E[e][:, 0]], P[E[e][:, 1]] - P[E[e][:, 0]]; ll = np.maximum((B * B).sum(1), 1e-30); flat = np.nan_to_num(ang, nan=99) < .05; far = np.full(len(P), np.inf); R = width * 2.5
     for v in np.unique(E[flat & ~on]): t = np.clip(((P[v] - A) * B).sum(1) / ll, 0, 1); far[v] = np.linalg.norm(A + B * t[:, None] - P[v], axis=1).min()
     o = name_edges(mesh, '__run', e); L = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1); pick = flat & ~on & (far[E].min(1) < R)
-    if not pick.any(): return None, None
+    if not pick.any() and not (L[e] < width * .05).any(): return None, None
     o = name_edges(o, '__go', pick); d = ['MATERIAL', 'SEAM'] + (['UV'] if X.mesh_uvs(mesh)[0] else [])
     for f in (1.0, np.inf):  # short ones first, so that a long one stays where one has to
         g = edges_named(o, '__go'); Q = verts(o)[edges(o)[g]]; g = g[np.linalg.norm(Q[:, 0] - Q[:, 1], axis=1) < R * f]
         if len(g): v = np.unique(edges(o)[g]); o = _op(o, 'dissolve_limit', angle_limit=math.radians(.05), delimit=d, edges=g.tolist(), verts=v.tolist())
-    r = edges_named(o, '__run'); [X.mesh_remove_attribute(o, n) for n in ('__run', '__go')]; return (o, r) if len(r) and _rims(o) == _rims(mesh) else (None, None)
+    r = edges_named(o, '__run'); Q = verts(o)[edges(o)[r]]; tiny = r[np.linalg.norm(Q[:, 0] - Q[:, 1], axis=1) < width * .05]
+    if len(tiny):  # crumbs in the run itself, where another line passes close by a corner, leave a bevel no room: their ends join
+        q = _op(o, 'remove_doubles', verts=np.unique(edges(o)[tiny]).tolist(), dist=width * .05); a, b = facts(o), facts(q)
+        if not _worse(o, q) and abs(a['volume'] - b['volume']) < width * .05 * a['area'] * .01: o = q; r = edges_named(o, '__run')
+    [X.mesh_remove_attribute(o, n) for n in ('__run', '__go')]; return (o, r) if len(r) and _rims(o) == _rims(mesh) else (None, None)
 def _tidy(r, w):
     "`_sound` with its small repairs, or with fewer where these fold a face over itself, which shows in the area."
     size = facts(r)['area']

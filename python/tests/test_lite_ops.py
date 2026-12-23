@@ -88,6 +88,12 @@ def test_bevel_returns_a_sound_mesh_or_an_error():
     assert seen == {'error', 'rounded'}
 
 
+def test_plate_holes_beside_a_grid_line():
+    pl = M.plate(M.rounded_rect(.1, .1, .01), .02, .003)
+    for n in (2, 33, 32, 7):  # the first two put a corner of the hole 10 and 32 um from a line of the plate's grid
+        g = np.random.default_rng(n); r = float(g.uniform(.003, .02)); c = M.cut(pl, T(M.cylinder(r, .1, 32), move=(*g.uniform(-.02, .02, 2), 0))); q = quiet(lambda: M.bevel(c, 'xen_cut_edge', .001, 3)); assert sound(q) and not M._worse(c, q) and vol(q) < vol(c)
+
+
 def test_flush_volumes_are_exact():
     a, b = M.box((.1, .1, .02)), M.box((.1, .1, .02), (.05, 0, 0)); assert np.isclose(vol(M.union(a, b)), .0003, rtol=1e-6) and np.isclose(vol(M.cut(a, b)), .0001, rtol=1e-6)
     r = np.random.default_rng(3); c, d = M.cylinder(.005, .005, 24), T(M.cylinder(.025, .015, 24), move=(0, 0, -.01))
