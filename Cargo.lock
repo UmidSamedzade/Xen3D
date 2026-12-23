@@ -3075,6 +3075,7 @@ name = "xen-blend"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "flate2",
  "glam",
  "indexmap",
  "rayon",
@@ -3165,6 +3166,25 @@ dependencies = [
  "xen-core",
  "xen-mesh",
  "xen-modify",
+]
+
+[[package]]
+name = "xen-files"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "quick-xml",
+ "rayon",
+ "serde_json",
+ "xen-anim",
+ "xen-core",
+ "xen-eval",
+ "xen-io",
+ "xen-mesh",
+ "zstd",
 ]
 
 [[package]]

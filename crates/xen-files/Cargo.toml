@@ -1,0 +1,20 @@
+[package]
+name = "xen-files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xen-core.workspace = true
+xen-anim.workspace = true
+xen-mesh.workspace = true
+xen-eval.workspace = true
+xen-io.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+zstd.workspace = true
+bytemuck.workspace = true
+indexmap = "2"
+flate2 = "1"
+quick-xml = "0.41"
+memchr = "2"
