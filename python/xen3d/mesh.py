@@ -488,6 +488,13 @@ class _Skin:
     def rise(self, c):
         "From a place on the surface to the round one that its shading stands for, and whether the face there is a flat one."
         q, _, _ = self(c); p, n = self.p[self.i], self.n[self.i]; k = np.linalg.solve(np.array([p[1] - p[0], p[2] - p[0], self.flat]).T, q - p[0]); w = 1 - k[0] - k[1], k[0], k[1]; return .5 * sum(f * ((x - q) @ m) * m for f, x, m in zip(w, p, n)), self.even
+def _say(p): return '(' + ', '.join(f'{float(v):.4g}' for v in p) + ')'
+def _spot(m, t):
+    "The first place that a report of `lint` names, or None."
+    for k in ('self_intersections_at', 'folded_faces_at', 'duplicate_faces_at', 'zero_area_faces_at'):
+        if t.get(k): return verts(m)[faces(m)[int(np.ravel(t[k][0])[0])]].mean(0)
+    for k in ('open_edges_at', 'non_manifold_edges_at', 'inconsistent_edges_at'):
+        if t.get(k): return verts(m)[edges(m)[int(t[k][0])]].mean(0)
 def _roll(l, trees, r, step, shift=0.0):
     "The path of a ball of radius r along a closed seam, touching both sides: per place the seam point, the ball's middle, where it touches and the directions from there to the middle."
     def near(t, c):  # as if the surface were as round as it is shaded: the place whose shading normal points at c
@@ -526,16 +533,17 @@ def _roll(l, trees, r, step, shift=0.0):
             if turn < .965 or (turn < .998 and far * math.acos(max(turn, -1)) / 8 > _DETAIL[0] * _DETAIL[1]) or np.linalg.norm(z[1] - s[1]) > r * step * 2: out.append(rest((s[0] + z[0]) / 2, unit(s[6] + z[6]))); more = True
         o = out
         if not more: break
-        if len(o) > n * 4 + 64: raise Error(f'fuse: a fillet of {r:g} does not fit: beside a sharp edge of the parts the ball leaps; take a smaller radius or move the parts')
+        if len(o) > n * 4 + 64: raise Error(f'fuse: a fillet of {r:g} does not fit: beside a sharp edge of the parts, near {_say(o[-1][0])}, the ball leaps; move the parts apart from that edge or take a smaller radius')
     x, c, qa, qb, na, nb, t = (np.array(k) for k in zip(*o)); f = np.roll(t, -1, 0) + t; lim = r * -.02
     for k in (c, qa, qb):
-        if (((np.roll(k, -1, 0) - k) * f).sum(1) < lim).any(): raise Error(f'fuse: a fillet of {r:g} does not fit: along the seam the ball would turn back on itself; take a smaller radius')
+        back = ((np.roll(k, -1, 0) - k) * f).sum(1)
+        if (back < lim).any(): raise Error(f'fuse: a fillet of {r:g} does not fit: near {_say(x[int(back.argmin())])} the ball would turn back on itself; take a smaller radius, or move the parts so that the seam turns less sharply there')
     return x, c, qa, qb, na, nb, ta, tb
 _BAND = '_xen_band'
 def _band(u, rolls, r, segments, plain, lift, skirts):
     """The union with the corner along each seam cut out as far as the ball touches, and the gap closed by a band of quads that follows the ball. The lines where it
     touches lie on the round surfaces that the parts' shading stands for; there the facets round about give way to a skirt of triangles from their outline to that line."""
-    no = lambda s: Error(f'fuse: a fillet of {r:g} does not fit: {s}; take a smaller radius or move the parts'); fine = _DETAIL[1] <= 2; tools = []
+    no = lambda s, at=None: Error(f'fuse: a fillet of {r:g} does not fit: {s}' + (f', near {_say(at)}' if at is not None else '') + '; move the parts a little, or take a smaller radius if an edge, a rim or a hole of theirs is beside that place'); fine = _DETAIL[1] <= 2; tools = []
     for x, c, qa, qb, na, nb, ta, tb in rolls:
         d = na + nb; low = x - d * r * .12 / np.maximum((d * d).sum(1) / 2, .06)[:, None]
         def under(q, n, t):  # straight below the surface, and along it only where it is hollow
@@ -548,17 +556,18 @@ def _band(u, rolls, r, segments, plain, lift, skirts):
             return o
         g = outward(loft(list(np.stack([qa + na * r * .3, qa - na * r * .12, *under(qa, na, ta), low, *under(qb, nb, tb)[::-1], qb - nb * r * .12, qb + nb * r * .3], 1)), cyclic=True, caps=False)); tools.append(g)
     m = boolean_report(u, tools, 'DIFFERENCE', self_intersect=True)[0]; m = delete_faces(m, np.asarray(X.mesh_array(m, 'a.xen_cut_face')) >= 0); P = verts(m).astype('f8'); n0 = n = len(P); le, corner = (np.asarray(X.mesh_array(m, k)).astype(int) for k in ('l.edge_index', 'l.vertex_index')); use = np.bincount(le, minlength=X.mesh_counts(m)[1]); rim = np.flatnonzero(use == 1); loops = _loops(m, rim); touch = 'beside the seam it would touch another edge of the parts'
-    if (use > 2).any() or sum(map(len, loops)) != len(rim) or len(loops) != 2 * len(rolls): raise no(touch)
+    if (use > 2).any() or sum(map(len, loops)) != len(rim) or len(loops) != 2 * len(rolls):
+        k = np.unique(edges(m)[use != 2]); d = np.min([np.linalg.norm(P[k][None] - z[::max(len(z) // 200, 1), None], axis=2).min(0) for roll in rolls for z in roll[2:4]], 0) if len(k) else None; raise no(touch, None if d is None else P[k[int(d.argmax())]])
     face = np.repeat(np.arange(len(_off(m)) - 1), np.diff(_off(m))); even = np.zeros(n0, bool); names = X.mesh_uvs(m)[0]; uv = [uvs(m, k).astype('f8') for k in names]; slot = np.asarray(X.mesh_array(m, 'p.material_index')); gone = np.zeros(len(slot), bool); pull = {}; V, F, kind, mat, UV = [], [], [], [], [[] for _ in names]
     rise = [[np.array(k) for k in zip(*[t.rise(q) for q in p])] for x, c, qa, qb, na, nb, ta, tb in rolls for p, t in ((qa, ta), (qb, tb))]; lift *= min(1, r * .15 / max(max(float(np.linalg.norm(k, axis=1).max()) for k, _ in rise), 1e-30)); look = X.BVHTree._of(m), le, corner, face
     for g, (x, c, qa, qb, na, nb, ta, tb) in enumerate(rolls):
         N = len(x); chain = []
         for z, q in enumerate((qa, qb)):
             up, flat = rise[2 * g + z]; l = np.array(loops[min(range(len(loops)), key=lambda k: np.linalg.norm(P[loops[k]] - q[0], axis=1).min())]); D = np.linalg.norm(P[l][None] - q[:, None], axis=2); at = D.argmin(1); L = len(l)
-            if D.min(1).max() > r * .02: raise no(touch)
+            if D.min(1).max() > r * .02: raise no(touch, q[int(D.min(1).argmax())])
             if ((np.roll(at, -1) - at) % L).sum() != L: l = l[::-1]; at = L - 1 - at
             gap = (np.roll(at, -1) - at) % L; ids = l[at]
-            if gap.sum() != L: raise no('the line where the ball touches crosses itself')
+            if gap.sum() != L: raise no('the line where the ball touches crosses itself', q[int(gap.argmax())])
             even[ids[flat]] = True; skirt = _skirt(m, look, l, ids, q, q + up * lift, r, z and tb or ta, uv, slot) if skirts and not flat.any() and gap.min() else None; P[ids] = q + up * lift; e = []
             if skirt: gone[skirt[0]] = True; F += skirt[1]; kind += [0] * len(skirt[1]); mat += [skirt[2]] * len(skirt[1]); [k.append(w) for k, w in zip(UV, skirt[3])]
             for i in range(N):  # the line from each place to the next; what lies too close to a place is pulled into it, the rest put straight
@@ -588,15 +597,16 @@ def _band(u, rolls, r, segments, plain, lift, skirts):
     k = np.array(X.mesh_array(m, 'a.' + _STRENGTH)) if _marked(m) else np.zeros(len(slot), 'i4'); k[face[even[corner]]] = 16384; put(m, _STRENGTH, 'INT', 'FACE', k)  # flat faces and the narrow rows set the normals
     put(band, _STRENGTH, 'INT', 'FACE', np.array([0, -16384, 16384 if fine else -16384], 'i4')[kind]); put(band, _BAND, 'INT', 'FACE', kind); X.mesh_assign(band, 'p.material_index', np.array(mat, 'i4')); [put(band, k, 'FLOAT2', 'CORNER', np.concatenate(w).astype('f4').ravel()) for k, w in zip(names, UV)]
     put(m, _BAND, 'INT', 'FACE', -gone.astype('i4')); m = join([m, band]); m = _op(m, 'weld_verts', target=goal); k = np.asarray(X.mesh_array(m, 'a.' + _BAND)) < 0; m = _sound(delete_faces(m, k) if k.any() else m); t = json.loads(X.lint(m))
-    if not t['closed'] or t['problems'] or X.shared_diagonals(m) or not t['volume'] > plain: raise no('the band would run into the parts')
+    if not t['closed'] or t['problems'] or X.shared_diagonals(m) or not t['volume'] > plain: raise no('the band would run into the parts', _spot(m, t))
     def steps(q): k = np.asarray(X.mesh_array(q, 'l.edge_index')).astype(int); e = np.zeros(X.mesh_counts(q)[1], bool); e[k[np.repeat(np.asarray(X.mesh_array(q, 'a.' + _BAND)) > 0, 3)]] = True; return e & (np.abs(edge_angles(q)) > 40), k
-    if steps(triangulate(m))[0].any(): raise no('beside the seam lies a sharp edge')
+    q = triangulate(m); e = steps(q)[0]
+    if e.any(): raise no('beside the seam lies a sharp edge', verts(q)[edges(q)[int(e.argmax())]].mean(0))
     for _ in range(3):  # a file divides bent faces along another line; where that makes a step, the better line is put in here
         q = copy(m); X.mesh_add_attribute(q, '_xen_from', 'INT', 'FACE', True); X.mesh_assign(q, 'a._xen_from', np.arange(X.mesh_counts(q)[2], dtype='i4')); q = _op(q, 'triangulate', quad_method='FIXED', ngon_method='EAR_CLIP'); e, k = steps(q); at = np.unique(np.asarray(X.mesh_array(q, 'a._xen_from'))[np.flatnonzero(e[k]) // 3]); at = at[np.diff(_off(m))[at] > 3]
         if not len(at): break
         m = _op(m, 'triangulate', faces=at.tolist())
     t = json.loads(X.lint(m))
-    if e.any() or t['problems'] or not t['closed'] or X.shared_diagonals(m): raise no('beside the seam lies a sharp edge')
+    if e.any() or t['problems'] or not t['closed'] or X.shared_diagonals(m): raise no('beside the seam lies a sharp edge', verts(q)[edges(q)[int(e.argmax())]].mean(0) if e.any() else _spot(m, t))
     X.mesh_remove_attribute(m, _BAND); X.mesh_remove_attribute(m, 'xen_cut_edge'); return smooth(m, 40)
 def _skirt(m, look, l, ids, q, to, r, skin, uv, slot):
     """The faces of a round side near the line l go, and triangles take their place from their outline to the line's points `ids`, now at `to`: (faces, triangles, slot, UVs); None where
@@ -1343,17 +1353,37 @@ def bar(start: Sequence[float], end: Sequence[float], radius: float | Sequence[f
         out.append(a + d * x + o)
     n = len(out); i = np.arange(segments); j = (i + 1) % segments; F = [f for k in range(n - 1) for f in np.c_[k * segments + i, k * segments + j, (k + 1) * segments + j, (k + 1) * segments + i].tolist()]
     return smooth(from_arrays(np.concatenate(out), F + [i[::-1].tolist(), (i + (n - 1) * segments).tolist()]), 35)
+def _rows(q, s, of, wide):
+    """Where along a line of small steps `q` (at the lengths `s`) a tube gets its rows: closer where it bends or its radius does, with the distance changing little from one to the
+    next, and one at every sharp corner. `of` gives the radius at a length."""
+    L = float(s[-1]); e = np.diff(q, axis=0) / np.maximum(np.diff(s), 1e-30)[:, None]; turn = np.r_[0, np.arccos(np.clip((e[1:] * e[:-1]).sum(1), -1, 1)), 0]; hard = np.flatnonzero(turn > .35); turn[hard] = 0; tol, k = _DETAIL
+    n = 800; x = np.linspace(0, L, n + 1); r = of(x) * wide; big = float(r.max()); bend = np.gradient(np.interp(x, s, np.cumsum(turn)), x); near = max(big, L / 60)
+    box = max(int(near / 2 / (L / n)), 1); smooth_ = lambda v: np.convolve(np.pad(v, box, 'edge'), np.ones(2 * box + 1) / (2 * box + 1), 'valid'); bend = np.maximum(smooth_(bend), 0); hollow = np.abs(np.gradient(np.gradient(r, x), x)); hollow[[0, 1, -2, -1]] = hollow[2], hollow[2], hollow[-3], hollow[-3]
+    R = 1 / np.maximum(bend, 1e-9) + r; step = 2 * np.arccos(1 - np.minimum(np.minimum(tol / R, .02 * k), .5)); each = np.maximum(np.maximum(bend / step, np.sqrt(smooth_(hollow) / (8 * tol * k))), 1 / (6 * r))
+    for _ in range(3): each = np.maximum(each, smooth_(each))  # no sudden change
+    sum_ = np.r_[0, np.cumsum((each[1:] + each[:-1]) / 2 * (L / n))]; stops = np.r_[0, s[hard], L]; out = [np.zeros(1)]
+    for a, b in zip(stops, stops[1:]):
+        if b - a < L * 1e-6: continue
+        u, v = np.interp([a, b], x, sum_); c = max(int(math.ceil(v - u - 1e-6)), 1); out.append(np.r_[np.interp(np.linspace(u, v, c + 1)[1:-1], sum_, x), b])
+    return np.concatenate(out)
 def tube(points: Sequence[Sequence[Any]], radius: float | Sequence[float] | None = None, *, profile: Points | None = None, rounding: float = 0.0, closed: bool = False, segments: int | None = None, up: Sequence[float] | None = None) -> Mesh:
     """A bent bar, wire, pipe or strip along 3D points, written as in `path`: `(x, y, z)`, `(x, y, z, bend radius)`, `(x, y, z, '~')`. `radius` is one number, or
     several spread evenly over the length. `profile` takes the place of the circle: a closed 2D outline, for a strip of sheet or a square bar; `radius` then scales
     it (1 when left out), and `up` is the direction that its y axis keeps to. `rounding` rounds the ends, up to a half ball. `closed` joins the end to the start."""
-    q = path(points, closed=closed, segments=None); k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8'))
+    k = np.atleast_1d(np.asarray(1.0 if radius is None else radius, 'f8')); free = len(k) > 2 or any(len(p) > 3 and p[3] == '~' for p in points); kept = list(_DETAIL)
+    try:
+        if free: _DETAIL[:] = [kept[0] / 30, min(kept[1], 1)]  # the line itself first; its rows follow below
+        q = path(points, closed=closed, segments=None)
+    finally: _DETAIL[:] = kept
     if not closed and len(q) > 3 and _again(q) and k[0] == k[-1]: closed = True; q = q[:-1]
+    if free and closed: q = np.concatenate([q, q[:1]])
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; L = float(s[-1])
     if radius is None and profile is None: raise Error('tube: give a radius or a profile')
     if not (k > 0).all(): raise Error('tube: every radius must be above 0')
     of = (lambda x: np.full(np.shape(x), k[0])) if len(k) == 1 else (lambda x: np.interp(x, np.linspace(0, L, len(k)), k) if len(k) == 2 else _curve(np.linspace(0, L, len(k)), k, np.asarray(x)))
-    if len(k) > 2: t = np.unique(np.r_[s, np.linspace(0, L, 6 * (len(k) - 1) + 1)]); t = t[np.r_[True, np.diff(t) > L * 1e-4]]
+    if free:
+        t = _rows(q, s, of, 1.0 if profile is None else float(np.linalg.norm(np.asarray(profile, 'f8'), axis=1).max()))
+        if closed: t = t[:-1]
     else: t = s
     r = of(t)
     if rounding > 0 and not closed:
