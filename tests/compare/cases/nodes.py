@@ -100,6 +100,6 @@ def radial_tiling():
         def g(t):
             v = node(t, 'VectorMath', uv(t, 3.), operation='SUBTRACT'); v.inputs[1].default_value = (1.7, 1.6, 0); n = node(t, 'RadialTiling', v.outputs[0], {'Sides': sides, 'Roundness': r}, normalize=norm); o = n.outputs[out]; m = node(t, 'VectorMath', None, operation='MULTIPLY_ADD'); t.links.new(o, m.inputs[0]); m.inputs[1].default_value = m.inputs[2].default_value = (.15,) * 3; return m.outputs[0]
         return g
-    d = {f'{out} {s} {r} {n}': f(out, s, r, n) for out in ('Segment Coordinates', 'Segment Width', 'Segment Rotation') for s in (2., 5., 2.6, 4.3, 7.8) for r in (0., .4, 1.) for n in (False, True)[:2 if out == 'Segment Coordinates' else 1]}
+    d = {f'{out} {s} {r} {n}': f(out, s, r, n) for out in ('Segment Coordinates', 'Segment Width', 'Segment Rotation') for s in (2., 5., 2.6, 4.3, 7.8) for r in (0., .4, 1.) if (s, r) != (2., .4) for n in (False, True)[:2 if out == 'Segment Coordinates' else 1]}  # two sides, partly round: Cycles divides by cos(pi / 2), so only rounding errors are left
     d.update({f'id {s}': f('Segment ID', s, 0., False) for s in (1., 5., 4.3)}); show(d, cols=10)
 K.main()

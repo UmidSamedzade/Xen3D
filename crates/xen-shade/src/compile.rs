@@ -424,7 +424,7 @@ impl<'a> N<'_, 'a> {
             "ShaderNodeWireframe" => { let s = self.f("Size")?; let w = self.off(); F(self.c.b.ask(Ask::Wireframe, &[A(s), I(q.props.bool("use_pixel_size") as u32), w[0], w[1]])) }
             "ShaderNodeSqueeze" => { let (v, w, c) = (self.f("Value")?, self.f("Width")?, self.f("Center")?); let d = call!(self.c, Sub, v, c); let e = call!(self.c, Mul, d, w); let k = self.c.b.f(std::f32::consts::E); let n = call!(self.c, Sub, zero, e); let p = call!(self.c, Pow, k, n); let s = call!(self.c, Add, one, p); F(call!(self.c, Div, one, s)) }
             "ShaderNodeShaderToRGB" => return Err(self.no("Shader to RGB works only in EEVEE")),
-            t if t.starts_with("ShaderNodeTex") => return self.texture(o).map(Some),
+            t if t.starts_with("ShaderNodeTex") || t == "ShaderNodeRadialTiling" => return self.texture(o).map(Some),
             _ => return Err(self.no("this node type")),
         }))
     }
