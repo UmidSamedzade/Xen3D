@@ -618,8 +618,6 @@ def _clear_flat(mesh, e, width):
     for f in (1.0, np.inf):  # short ones first, so that a long one stays where one has to
         g = edges_named(o, '__go'); Q = verts(o)[edges(o)[g]]; g = g[np.linalg.norm(Q[:, 0] - Q[:, 1], axis=1) < R * f]
         if len(g): v = np.unique(edges(o)[g]); o = _op(o, 'dissolve_limit', angle_limit=math.radians(.05), delimit=d, edges=g.tolist(), verts=v.tolist())
-    twice = [i for i, f in enumerate(faces(o)) if len(set(f)) < len(f)]  # a face round a hole that hangs on one edge touches itself there: cut it in two
-    if twice: o = _split_round(o, twice)
     r = edges_named(o, '__run'); [X.mesh_remove_attribute(o, n) for n in ('__run', '__go')]; return (o, r) if len(r) and _rims(o) == _rims(mesh) else (None, None)
 def _tidy(r, w):
     "`_sound` with its small repairs, or with fewer where these fold a face over itself, which shows in the area."
@@ -627,19 +625,6 @@ def _tidy(r, w):
     for q in (_sound(r, w * .002, w * .01), _sound(r)):
         if abs(facts(q)['area'] - size) < size * 1e-5: return q
     return r
-def _split_round(o, which):
-    "Faces that touch themselves along an edge, in two or more plain ones: triangles, joined again as long as none touches itself."
-    old = {tuple(sorted(x)) for x in edges(o).tolist()}; o = _op(o, 'triangulate', faces=which)
-    for _ in range(4000):
-        E = edges(o); P = verts(o); ce = np.asarray(X.mesh_array(o, 'l.edge_index')).astype(int); f = np.repeat(np.arange(X.mesh_counts(o)[2]), np.diff(_off(o))); F = faces(o); s = np.argsort(ce, kind='stable'); at = np.searchsorted(ce[s], np.arange(len(E) + 1)); used = set(); go = []
-        new = [i for i, x in enumerate(E.tolist()) if tuple(sorted(x)) not in old]; new.sort(key=lambda i: float(np.linalg.norm(P[E[i][0]] - P[E[i][1]])))
-        for i in new:
-            a, b = (int(x) for x in f[s[at[i]:at[i + 1]]])
-            if a in used or b in used or len(set(F[a]) & set(F[b])) != 2: continue
-            go.append(i); used |= {a, b}
-        if not go: break
-        o = _op(o, 'dissolve_edges', edges=go, use_verts=False)
-    return o
 def _ball(m, e, loop, w, seg, before):
     """A closed loop of outward edges rounded as by a ball that rolls inside the material and touches both sides `w` from the edge: what lies outside it is cut
     away. None where that does not come out clean."""

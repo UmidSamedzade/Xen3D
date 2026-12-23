@@ -19,6 +19,12 @@ fn flip_keeps_uvs_with_vertices() {
     assert!(m.uv("UVMap").unwrap().iter().zip(&m.corner_vert).all(|(u, v)| u.x == *v as f32));
 }
 #[test]
+fn custom_normals_stay_on_the_side_of_their_faces() {
+    let mut m = cube(); let of = m.corner_faces(); let n = m.face_normals(); m.set_attr("custom_normal", Domain::Corner, AttrData::Float3(of.iter().map(|&f| n[f as usize]).collect())).unwrap();
+    let with = |m: &Mesh| { let (of, n) = (m.corner_faces(), m.face_normals()); m.vec3s("custom_normal", Domain::Corner).unwrap().iter().zip(of).all(|(c, f)| c.dot(n[f as usize]) > 0.999) };
+    m.transform(&Mat4::from_scale(Vec3::new(-1.0, 2.0, 1.0))); assert!(with(&m) && m.volume() < 0.0); m.flip_faces(None); assert!(with(&m) && m.volume() > 0.0);
+}
+#[test]
 fn corner_normals_follow_sharpness() {
     let mut m = cube(); let c = m.corner_normals();
     assert!((c[0] - Vec3::splat(-1.0).normalize()).length() < 1e-5, "all smooth: vertex 0 points along -1 -1 -1, got {}", c[0]);
