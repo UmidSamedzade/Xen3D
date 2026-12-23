@@ -111,6 +111,57 @@ def test_mcp_sees_the_scene():
         p.stdin.close()
         try: p.wait(5)
         except subprocess.TimeoutExpired: p.kill()
+def test_bpy_centre_and_collections():
+    import bpy, math; from xen3d import session; session.reset(); bpy.ops.mesh.primitive_cube_add(size=1, location=(1, 0, 0)); o = bpy.context.object; bpy.ops.transform.rotate(value=math.radians(90), orient_axis='Z', center_override=(0, 0, 0)); near(np.abs(o.location[:]), (0, 1, 0), 1e-5)
+    bpy.ops.transform.resize(value=(2, 2, 2), center_override=(0, 0, 0)); near(np.abs(o.location[:]), (0, 2, 0), 1e-5)
+    session.reset(empty=False); assert bpy.context.collection.name == 'Collection'
+    for c in list(bpy.data.collections): bpy.data.collections.remove(c)
+    p = bpy.data.collections.new('Parts'); bpy.context.scene.collection.children.link(p); assert bpy.context.collection == bpy.context.scene.collection; bpy.ops.mesh.primitive_cube_add(); p.objects.link(bpy.context.object)
+    bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children['Parts']; assert bpy.context.collection.name == 'Parts'; session.from_bytes(session.to_bytes()); assert bpy.context.collection.name == 'Parts'; session.reset()
+def test_bpy_curves_and_repair():
+    import bpy; from xen3d import session; session.reset(); c = bpy.data.curves.new('Plate', 'CURVE'); c.dimensions = '3D'; raises(lambda: setattr(c, 'fill_mode', 'BOTH'), 'HALF'); c.dimensions = '2D'; c.extrude = .1; s = c.splines.new('POLY'); s.points.add(3); s.use_cyclic_u = True
+    for p, q in zip(s.points, ((-1, -1), (1, -1), (1, 1), (-1, 1))): p.co = (*q, 0, 1)
+    o = bpy.data.objects.new('Plate', c); bpy.context.collection.objects.link(o)
+    for k, n in (('BOTH', 4), ('FRONT', 2), ('NONE', 0)): c.fill_mode = k; assert c.fill_mode == k; bpy.context.view_layer.update(); assert sum(abs(p.normal.z) > .9 for p in o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh().polygons) == n, k
+    raises(lambda: setattr(c, 'fill_mode', 'FULL'), 'BOTH'); m = bpy.data.meshes.new('v'); m.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2), (1, 2, 0)]); assert m.validate() and len(m.polygons) == 1 and not m.validate(); m.edges.add(1); assert m.validate() and len(m.edges) == 3; session.reset()
+def test_auto_smooth_is_a_modifier():
+    import bpy, math; from xen3d import session; session.reset(); bpy.ops.mesh.primitive_plane_add(size=1); o = bpy.context.object; bpy.ops.object.shade_auto_smooth(angle=math.radians(30)); m = o.modifiers['Smooth by Angle']; near(m['Input_1'], math.radians(30)); o.modifiers.new('S', 'SOLIDIFY').thickness = .1; assert [i.name for i in o.modifiers] == ['S', 'Smooth by Angle']
+    off = lambda: max(math.degrees(e.corner_normals[l].vector.angle(p.normal)) for e in [o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()] for p in e.polygons for l in p.loop_indices); assert off() < .1; m['Input_1'] = 3.2; o.update_tag(); bpy.context.view_layer.update(); assert off() > 40; bpy.ops.object.shade_auto_smooth(angle=math.radians(30)); assert len(o.modifiers) == 2 and off() < .1
+    said(bpy.ops.export_scene.gltf, filepath=P('as.glb'), export_apply=True); g = Glb(P('as.glb')); assert g.tris() == 12 and g.j['accessors'][g.j['meshes'][0]['primitives'][0]['attributes']['POSITION']]['count'] == 24; bpy.ops.object.shade_smooth(); assert [i.name for i in o.modifiers] == ['S']; session.reset()
+def test_fbx_pictures_and_curves():
+    import bpy; from xen3d import session; session.reset(); p = P('red.png'); render.save(p, np.full((4, 4, 3), 200, 'u1')); s = x.Scene.current(); s.add('B', uv.smart(M.box(1)), materials=[x.Material('T', texture=p)])
+    c = bpy.data.curves.new('Tube', 'CURVE'); c.dimensions = '3D'; c.bevel_depth = .1; c.splines.new('POLY').points.add(1); c.splines[0].points[1].co = (0, 0, 1, 1); o = bpy.data.objects.new('Tube', c); bpy.context.collection.objects.link(o)
+    os.makedirs(P('f'), exist_ok=True); said(bpy.ops.export_scene.fbx, filepath=P('f/a.fbx'), path_mode='COPY'); assert os.path.isfile(P('f/red.png')); r = x.Scene.open(P('f/a.fbx')); assert r['Tube'].type == 'MESH' and len(r['Tube'].data.polygons) > 4 and o.type == 'CURVE'
+    said(bpy.ops.export_scene.fbx, filepath=P('f/b.fbx'), path_mode='COPY', embed_textures=True); assert open(p, 'rb').read() in open(P('f/b.fbx'), 'rb').read(); session.reset()
+def test_bmesh_slots():
+    import bmesh; b = bmesh.new(); bmesh.ops.create_cube(b, size=1); v = b.verts.new((0, 0, 0)); r = bmesh.ops.convex_hull(b, input=b.verts[:]); assert r['geom_interior'] == [v] == r['geom_unused']; bmesh.ops.delete(b, geom=r['geom_interior'], context='VERTS'); assert len(b.verts) == 8
+    old = [*b.verts, *b.edges, *b.faces]; r = bmesh.ops.duplicate(b, geom=old[::-1]); assert all(r['vert_map'][a].co == a.co and r['vert_map'][r['vert_map'][a]] == a for a in old if isinstance(a, bmesh.types.BMVert)) and len(r['face_map']) == 2 * sum(isinstance(a, bmesh.types.BMFace) for a in old) and all((r['face_map'][a].calc_center_median() - a.calc_center_median()).length < 1e-6 for a in r['face_map']); raises(lambda: r['nothing'], 'geom')
+    import bpy; b = bmesh.new(); bmesh.ops.create_cube(b); d = b.verts.layers.deform.verify(); b.verts.ensure_lookup_table(); b.verts[0][d][0] = .5; m = bpy.data.meshes.new('m'); b.to_mesh(m); c = bmesh.new(); c.from_mesh(m); c.from_mesh(m); assert len(c.verts) == 16; bpy.data.meshes.remove(m)
+def test_old_names():
+    import bpy; m = bpy.data.meshes.new('o'); raises(lambda: m.use_auto_smooth, 'shade_auto_smooth'); raises(lambda: m.calc_normals(), 'up to date'); raises(lambda: bpy.ops.export_scene.obj(filepath='a'), 'wm.obj_export'); bpy.data.meshes.remove(m)
+def test_two_documents():
+    import bpy; from xen3d import session; session.reset(empty=False); s = x.Scene(); s.add('Arm', M.box(1)); a = bpy.data.actions.new('Wave'); rig.animate(s, 'Arm', 'location', {1: (0, 0, 0), 9: (1, 0, 0)})
+    for f in (lambda: setattr(s['Arm'].animation_data, 'action', a), lambda: s['Arm'].evaluated_get(bpy.context.evaluated_depsgraph_get()), lambda: setattr(s['Arm'], 'parent', bpy.data.objects['Camera']), lambda: setattr(s.modifier('Arm', 'BOOLEAN'), 'object', bpy.data.objects['Cube'])): assert 'Scene.current()' in raises(f)
+    session.reset()
+def test_rig_keeps_places_and_modes():
+    s = x.Scene(); o = s.add('B', M.box((.2, .2, 1), center=(0, 0, .5)), matrix=[[1, 0, 0, 3], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]); a = rig.armature(s, 'Rig', {'b': {'head': (0, 0, 0), 'tail': (0, 0, 1)}, 'n': {'head': (0, 0, 0), 'tail': (0, 0, 1), 'deform': False}}, matrix=[[.5, 0, 0, 3], [0, .5, 0, 0], [0, 0, .5, 0], [0, 0, 0, 1]]); was = M.facts(s.mesh('B', world=True))
+    rig.skin(s, 'B', 'Rig', 'b'); now = M.facts(s.mesh('B', world=True)); near(was['min'], now['min'], 1e-5); near(was['max'], now['max'], 1e-5); raises(lambda: rig.skin(s, 'B', 'Rig', 'n'), 'deform'); raises(lambda: rig.pose(s, 'Rig', {'b': {'rotation': (1, 0, 0)}}), 'rotate')
+    top = lambda: rig.bones(s, 'Rig')['b']['tail']; t = top(); rig.pose(s, 'Rig', {'b': {'rotate': (90, 0, 0)}}); assert np.linalg.norm(np.subtract(top(), t)) > .5; rig.rest(s, 'Rig'); near(top(), t)
+    rig.animate(s, 'Rig', 'pose.bones["b"].rotation_euler', {1: (0, 0, 0), 11: (1.5, 0, 0)}, clip='Nod', interpolation='LINEAR'); rig.set_frame(s, 11); assert np.linalg.norm(np.subtract(top(), t)) > .5; raises(lambda: rig.animate(s, 'Rig', 'pose.bones["b"].rotation_quaternion', {1: (1, 0, 0, 0)}), 'already')
+    rig.animate(s, 'Rig', 'pose.bones["b"].rotation_euler', {1: (0, 0, 0), 5: (0, 0, 1)}, clip='Turn'); assert set(out(s, 'clips.glb')[0].clips()) == {'Nod', 'Turn'}; rig.animate(s, 'Rig', 'location', {1: (3, 0, 0), 11: (4, 0, 0)}, clip='Nod'); assert len(s.doc.list('Action')) == 2
+    raises(lambda: rig.armature(s, 'R', {'a': {'head': (0, 0, 0), 'tail': (0, 0, 1), 'parent': 'b'}, 'b': {'head': (0, 0, 1), 'tail': (0, 0, 2), 'parent': 'a'}}), 'circle'); raises(lambda: rig.armature(s, 'R', {'a': {'head': (0, 0, 0), 'tail': (0, 0, 1)}, 'b': {'head': (0, 0, 2), 'tail': (0, 0, 3), 'parent': 'a', 'connected': True}}), 'connected')
+def test_shape_key_interpolation():
+    s = x.Scene(); o = s.add('F', M.box(1)); o.shape_key_add(name='Basis'); o.shape_key_add(name='Up'); rig.animate(s, 'F', 'data.shape_keys.key_blocks["Up"].value', {1: 0., 11: 1.}, interpolation='LINEAR'); assert {k.interpolation for c in rig._curves(o.data.shape_keys.key_blocks['Up']) for k in c.keyframe_points} == {'LINEAR'}
+def test_cage_fits_the_part():
+    base = M.box((1, 1, .1)); low = uv.smart(base, margin=.008); hi = M.union(base, M.transform(M.box((.5, .5, .13)), move=(0, 0, .015))); s = x.Scene(); s.add('Low', low); s.add('High', hi, materials=[x.Material('p', '#ffffff')])
+    r, t = said(bake.bake, s, 'Low', 'High', 'normal', size=128); assert not t and r['normal']['inward'] == 0, t; near(bake.reach(s, 'Low', 'High'), .03 * 1.15, 1e-3); r, t = said(bake.bake, s, 'Low', ['High'], ('normal',), size=128, cage_extrusion=.01); assert 'cage_extrusion' in t and r['normal']['inward'] > 100
+    s.add('Bare', base); r, t = said(bake.bake, s, 'Low', 'Bare', ('color', 'roughness'), size=64); assert 'Bare' in t and 'no material' in t; c = r['color']['pixels']; near(c[..., 0].max(), .8, .02); near(r['roughness']['pixels'][..., 0].max(), .5, .02)
+def test_orm_of_two_sizes():
+    p = lambda n, v: bake.Map(pixels=np.full((n, n, 4), v, 'f4')); o = bake.orm({'ao': p(4, .2), 'roughness': p(8, .6)}); assert o.shape == (8, 8, 4); near(o[0, 0], (51, 153, 0, 255)); raises(lambda: bake.orm({}), 'ao')
+def test_unwrap_margin_and_seams():
+    gap = lambda m: min(min(c.min(), 1 - c.max()) for c in [np.asarray(X.mesh_array(m, 'a.' + X.mesh_uvs(m)[0][0]))])
+    import _xen3d as X; b = M.box((.2, .1, .05)); near(gap(uv.smart(b, margin=.01)), gap(uv.pack(uv.smart(b), margin=.01)), 2e-3); assert gap(uv.smart(b, margin=.01)) > .004
+    c = M.cylinder(.05, .2, 48); c = M.name_edges(c, 'seam', M.edges_where(c, angle=30)); m, r = uv.unwrap_report(c); assert not uv.stats(m)['collapsed_faces'] and r['method'] == 'CONFORMAL'; assert 'stretched' in said(uv.unwrap, b)[1]
 
 
 if __name__ == '__main__':

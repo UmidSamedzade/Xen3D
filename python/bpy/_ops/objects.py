@@ -229,9 +229,12 @@ def _(target='MESH', keep_original=False, **k):
         m = _data().meshes.new_from_object(o.evaluated_get(_ctx().evaluated_depsgraph_get())); n = o.copy() if keep_original else o; n._set('data', m); n.modifiers.clear()
         if keep_original: [c.objects.link(n) for c in o.users_collection]
     S.touch()
-def _shade(f):
+def _by_angle(o): return next((m for m in o.modifiers if m.type == 'NODES' and m.node_group is not None and m.node_group.name.startswith('Smooth by Angle')), None)
+def _shade(f, keep=False):
     s = [o for o in _sel() if o.type == 'MESH'] or [o for o in [_active()] if o and o.type == 'MESH']
-    for o in s: f(o.data)
+    for o in s:
+        f(o.data); m = _by_angle(o)
+        if m is not None and not keep: o.modifiers.remove(m)
     S.touch(); return DONE if s else NO
 @op('object.shade_smooth')
 def _(keep_sharp_edges=True): return _shade(lambda m: (X.mesh_shade(m, True), keep_sharp_edges or X.mesh_remove_attribute(m, 'sharp_edge')))
@@ -240,4 +243,13 @@ def _(keep_sharp_edges=True): return _shade(lambda m: X.mesh_shade(m, False))
 @op('object.shade_smooth_by_angle')
 def _(angle=0.5235987901687622, keep_sharp_edges=True): return _shade(lambda m: X.shade_smooth_by_angle(m, angle, keep_sharp_edges))
 @op('object.shade_auto_smooth')
-def _(use_auto_smooth=True, angle=0.5235987901687622): return _shade(lambda m: X.shade_smooth_by_angle(m, angle, True) if use_auto_smooth else X.mesh_shade(m, False))
+def _(use_auto_smooth=True, angle=0.5235987901687622):
+    "As Blender: smooth faces, and a modifier that stays last and finds the hard edges of the finished shape."
+    r = _shade(lambda m: X.mesh_shade(m, use_auto_smooth), keep=use_auto_smooth)
+    if use_auto_smooth:
+        for o in [o for o in _sel() if o.type == 'MESH'] or [o for o in [_active()] if o and o.type == 'MESH']:
+            m = _by_angle(o)
+            if m is None:
+                m = o.modifiers.new('Smooth by Angle', 'NODES'); g = _data().node_groups.get('Smooth by Angle') or _data().node_groups.new('Smooth by Angle', 'GeometryNodeTree'); m.node_group = g; m['Socket_1'] = False; m.use_pin_to_last = True
+            m['Input_1'] = angle
+    S.touch(); return r

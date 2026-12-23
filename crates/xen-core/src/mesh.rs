@@ -236,7 +236,7 @@ impl Mesh {
         if !o.weights.is_empty() || !self.weights.is_empty() {
             self.weights.resize(nv, Default::default());
             let g: Vec<u16> = o.vertex_groups.iter().map(|n| self.vertex_groups.iter().position(|x| x == n).unwrap_or_else(|| { self.vertex_groups.push(n.clone()); self.vertex_groups.len() - 1 }) as u16).collect();
-            self.weights.extend(o.weights.iter().map(|w| w.iter().map(|&(i, x)| (g[i as usize], x)).collect::<VertWeights>()));
+            self.weights.extend(o.weights.iter().map(|w| w.iter().map(|&(i, x)| (g.get(i as usize).copied().unwrap_or(i), x)).collect::<VertWeights>()));
             self.weights.resize(self.positions.len(), Default::default());
         }
         if let Some(k) = &mut self.shape_keys {

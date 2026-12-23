@@ -49,6 +49,7 @@ def op(name, mode=None):
     return deco
 
 
+_LATER = {'export_scene.obj': 'wm.obj_export', 'import_scene.obj': 'wm.obj_import', 'export_mesh.stl': 'wm.stl_export', 'import_mesh.stl': 'wm.stl_import', 'export_mesh.ply': 'wm.ply_export', 'import_mesh.ply': 'wm.ply_import'}
 class _Op:
     def __init__(self, name): self._n = name
     def idname(self): a, b = self._n.split('.'); return f'{a.upper()}_OT_{b}'
@@ -63,7 +64,7 @@ class _Op:
         u = _user.get(self._n)
         if u: return _run_user(self._n, u, kw, a)
         args = _table().get(self._n)
-        if args is None and self._n not in _impl: raise AttributeError(f'Calling operator "bpy.ops.{self._n}" error, could not be found{nearest(self._n, _table())}')
+        if args is None and self._n not in _impl: raise AttributeError(f'Calling operator "bpy.ops.{self._n}" error, could not be found{f'; its successor is bpy.ops.{_LATER[self._n]}' if self._n in _LATER else nearest(self._n, _table())}')
         kw = _check(self._n, args or {}, kw); f = _impl.get(self._n)
         if f is None:
             if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows

@@ -6,7 +6,7 @@ from mathutils import Vector, Matrix, Euler, Quaternion, Color
 from . import _state as S
 from . import _rigs, _nla
 from ._rigs import BoneCollections
-from ._rna import (impl, cls, wrap, sub, free, bpy_struct, bpy_prop_collection, EmptyCollection, relocate, forget, reindex, fill, notice, nearest, kind_of, info, all_props, MISSING)
+from ._rna import (impl, cls, wrap, sub, mine, free, bpy_struct, bpy_prop_collection, EmptyCollection, relocate, forget, reindex, fill, notice, nearest, kind_of, info, all_props, MISSING)
 
 IDENT = Matrix()
 
@@ -57,7 +57,10 @@ class ID:
     def user_clear(self): S.fake_users.discard(self._h)
     def user_remap(self, new_id): X.remap(self._doc, self._h, new_id._h)
     def user_of_id(self, id): return int(self._h in self._doc.uses(id._h))
-    def evaluated_get(self, depsgraph): return wrap(depsgraph._eval_doc(), self._h)
+    def evaluated_get(self, depsgraph):
+        if self._doc is not S.doc and all(self._doc is not e['doc'] for e in S._eval.values()):
+            n = self._get('name'); raise X.Error(f"'{n}' is in an xen3d.Scene() of its own, not in bpy's document, which this depsgraph covers: read the finished mesh with s.mesh('{n}'), or work in s = xen3d.Scene.current()")
+        return wrap(depsgraph._eval_doc(), self._h)
     def asset_mark(self): pass
     def asset_clear(self): pass
     def preview_ensure(self): return None
@@ -91,7 +94,7 @@ class Object:
     def parent(self): v = self._get('parent'); return wrap(self._doc, v.h) if v else None
     @parent.setter
     def parent(self, v):
-        if v is not None: _need(v, 'Object', 'bpy_struct: item.attr = val: Object.parent')
+        if v is not None: mine(self._doc, _need(v, 'Object', 'bpy_struct: item.attr = val: Object.parent'))
         if v == self: raise TypeError('bpy_struct: item.attr = val: Object.parent ID type does not support assignment to itself')
         self._set('parent', v)
         if v is not None and self.__dict__.get('_ptype') == 'BONE': self._set('parent_bone', self.__dict__.get('_pbone', ''))
@@ -258,7 +261,9 @@ class Modifiers(bpy_prop_collection):
     def new(self, name, type):
         from ._blocks import fits
         if not fits(self._o._get('type'), type): notice(f"Object '{self._o.name}'", 'modifiers', f'takes no {type} modifier in Blender: none was added'); return None
-        n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); return self[n]
+        n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); l = self._items(); at = next((i for i, m in enumerate(l[:-1]) if m.use_pin_to_last), None)
+        if at is not None: self.move(len(l) - 1, at)  # pinned ones stay last
+        return self[n]
     def remove(self, m): X.modifier_remove(self._o, m.name); forget(self._o, ('mod', m.name))
     def clear(self):
         for n in self._names(): X.modifier_remove(self._o, n)
@@ -434,7 +439,7 @@ class MaterialSlot:
         return wrap(self._o._doc, X.material_slots(self._o.data)[self._i])
     @material.setter
     def material(self, m):
-        if m is not None: _need(m, 'Material', 'bpy_struct: item.attr = val: MaterialSlot.material')
+        if m is not None: mine(self._o._doc, _need(m, 'Material', 'bpy_struct: item.attr = val: MaterialSlot.material'))
         if self.link == 'OBJECT': X.slot_override(self._o, self._i, -1 if m is None else m._h)
         else: self._o.data.materials[self._i] = m
     def __repr__(self): return f"bpy.data.objects['{self._o.name}'].material_slots[{self._i}]"
@@ -450,9 +455,9 @@ class Materials(bpy_prop_collection):
     def _items(self): return [wrap(self._d._doc, h) for h in self._hs()]
     def __contains__(self, k): return (k in self._names()) if isinstance(k, str) else handle(k) in self._hs()
     def __setitem__(self, i, m):
-        h = self._hs(); h[i] = handle(m); X.material_slots(self._d, h)
+        h = self._hs(); h[i] = handle(mine(self._d._doc, m)); X.material_slots(self._d, h)
     def append(self, m):
-        if m is not None: _need(m, 'Material', 'IDMaterials.append():')
+        if m is not None: mine(self._d._doc, _need(m, 'Material', 'IDMaterials.append():'))
         X.material_slots(self._d, self._hs() + [handle(m)])
     def pop(self, index=-1): h = self._hs(); m = h.pop(index); X.material_slots(self._d, h); return wrap(self._d._doc, m)
     def clear(self): X.material_slots(self._d, [])
@@ -627,7 +632,13 @@ class Mesh:
     def update_gpu_tag(self): pass
     def validate(self, verbose=False, clean_customdata=True):
         """True if something had to be repaired."""
-        p = X.mesh_validate(self)
+        p = X.mesh_validate(self); n = X.mesh_counts(self)[2]
+        if p is None and n > 1:  # the same corners twice
+            import numpy as np
+            v, s, c = (X.mesh_array(self, k) for k in ('l.vertex_index', 'p.loop_start', 'p.loop_total'))
+            for k in np.unique(c):
+                w = np.sort(v[s[c == k][:, None] + np.arange(k)], 1)
+                if len(np.unique(w, axis=0)) < len(w): p = 'faces with the same vertices'; break
         if p is None: return False
         if verbose: print(p)
         X.mesh_repair(self); return True
@@ -1046,7 +1057,7 @@ class _GroupNode:
     def node_tree(self): v = self._get('node_tree'); return wrap(self._doc, v.h) if v else None
     @node_tree.setter
     def node_tree(self, g):
-        if g is not None: _need(g, 'NodeTree', 'bpy_struct: item.attr = val: node_tree')
+        if g is not None: mine(self._doc, _need(g, 'NodeTree', 'bpy_struct: item.attr = val: node_tree'))
         self._set('node_tree', g); X.node_sync_group(self._tree, self.name)
 @impl('ShaderNodeGroup')
 class ShaderNodeGroup(_GroupNode): pass
@@ -1059,7 +1070,7 @@ class _ImageNode:
     def image(self): v = self._get('image'); return wrap(self._doc, v.h) if isinstance(v, X.Handle) else None
     @image.setter
     def image(self, i):
-        if i is not None: _need(i, 'Image', f'bpy_struct: item.attr = val: {type(self).__name__}.image')
+        if i is not None: mine(self._doc, _need(i, 'Image', f'bpy_struct: item.attr = val: {type(self).__name__}.image'))
         self._set('image', i)
     @property
     def image_user(self): return self.__dict__.setdefault('_iu', free('ImageUser', self._doc))
@@ -1550,9 +1561,9 @@ class CollObjects(bpy_prop_collection):
     _what = 'CollectionObjects'
     def __init__(self, c): self._c = c
     def _items(self): return [wrap(self._c._doc, h) for h in self._c._doc.collection_items(self._c._h)[0]]
-    def link(self, object): self._c._doc.link(self._c._h, _need(object, 'Object', 'CollectionObjects.link():')._h)
+    def link(self, object): self._c._doc.link(self._c._h, mine(self._c._doc, _need(object, 'Object', 'CollectionObjects.link():'))._h)
     def unlink(self, object):
-        self._c._doc.unlink(self._c._h, _need(object, 'Object', 'CollectionObjects.unlink():')._h)
+        self._c._doc.unlink(self._c._h, mine(self._c._doc, _need(object, 'Object', 'CollectionObjects.unlink():'))._h)
         if object._h not in self._c._doc.scene_objects():
             S.selected.pop(object._h, None)
             if S.active == object._h: S.active = None
@@ -1560,7 +1571,7 @@ class CollChildren(bpy_prop_collection):
     _what = 'CollectionChildren'
     def __init__(self, c): self._c = c
     def _items(self): return [wrap(self._c._doc, h) for h in self._c._doc.collection_items(self._c._h)[1]]
-    def link(self, child): self._c._doc.link(self._c._h, _need(child, 'Collection', 'CollectionChildren.link():')._h)
+    def link(self, child): self._c._doc.link(self._c._h, mine(self._c._doc, _need(child, 'Collection', 'CollectionChildren.link():'))._h)
     def unlink(self, child): self._c._doc.unlink(self._c._h, child._h)
 
 
@@ -1838,6 +1849,14 @@ class Curve:
     def bevel_object(self, o): self._set('bevel_object', o)
     @property
     def shape_keys(self): return None
+    # 2D curves are filled in front and behind, 3D ones around their bevel: other names for the same setting.
+    _fills = property(lambda self: ('NONE', 'FRONT', 'BACK', 'BOTH') if self._get('dimensions') == '2D' else ('FULL', 'BACK', 'FRONT', 'HALF'))
+    @property
+    def fill_mode(self): v = self._get('fill_mode') or 'FULL'; return {'FULL': 'NONE', 'HALF': 'BOTH'}.get(v, v) if self._get('dimensions') == '2D' else {'NONE': 'FULL', 'BOTH': 'HALF'}.get(v, v)
+    @fill_mode.setter
+    def fill_mode(self, v):
+        if v not in self._fills: raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in {self._fills} for a {self._get("dimensions")} curve; set dimensions first')
+        self._set('fill_mode', v)
     def transform(self, m, shape_keys=False):
         for s in self.splines:
             for p in s.bezier_points: p.handle_left = m @ p.handle_left; p.handle_right = m @ p.handle_right; p.co = m @ p.co

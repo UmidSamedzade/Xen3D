@@ -37,7 +37,35 @@ _OUT = {'bisect_plane': {'geom_cut': 've', 'geom': 'vef'}, 'duplicate': {'geom':
 _NONE = ('remove_doubles', 'recalc_face_normals', 'reverse_faces', 'dissolve_degenerate', 'delete', 'dissolve_verts', 'dissolve_edges', 'collapse', 'split_edges', 'circularize', 'flatten', 'flip_quad_tessellation', 'smooth_laplacian_vert', 'space_edge_loops_evenly', 'unsubdivide')
 
 
+class Result(dict):
+    "What an operator gives back; a slot of Blender's that is not filled here says so."
+    def __init__(self, name, d): super().__init__(d); self._n = name
+    def __missing__(self, k): raise KeyError(f"bmesh.ops.{self._n} gives no '{k}' in Xen3D; it gives: {', '.join(self)}")
+
+
+def _copies(old, new):
+    "Blender's maps from each element to its copy and back."
+    return {a: b for x, y in zip(old, new) for a, b in ((x, y), (y, x))}
 def _run(bm, name, kw):
+    if name == 'duplicate' and kw.get('dest') is None or name == 'convex_hull': kw = {**kw, **{k: list(kw[k]) for k in ('geom', 'input') if k in kw}}; given = kw.get('geom', kw.get('input', []))
+    if name == 'duplicate' and kw.get('dest') is None: return Result(name, _duplicate(bm, kw, given))
+    if name == 'convex_hull': return Result(name, _hull(bm, kw, given))
+    r = _result(bm, name, kw); return r if type(r) is not dict else Result(name, r)
+def _duplicate(bm, kw, given):
+    kind = lambda l, c: [x for x in l if isinstance(x, c)]; v, e, f = (kind(given, c) for c in (BMVert, BMEdge, BMFace)); inside = set(f); edge = [x for x in e if x.link_faces and any(y not in inside for y in x.link_faces) and any(y in inside for y in x.link_faces)]
+    ends = {y for x in e for y in x.verts}; lone = [x for x in v if x not in ends]; geom = _result(bm, 'duplicate', kw)['geom']; nv, ne, nf = (kind(geom, c) for c in (BMVert, BMEdge, BMFace)); out = {'geom_orig': given, 'geom': geom}
+    # The copies come in the order of the elements, not of the list.
+    order = lambda l: sorted({x.index: x for x in l}.values(), key=lambda x: x.index); known = [(order(a), order(b)) for a, b in ((v, nv), (e, ne), (f, nf))]
+    if all(len(a) == len(b) for a, b in known):
+        vm, em, fm = (_copies(a, b) for a, b in known)
+        if all(vm[a].co == a.co for a in known[0][0]) and all({vm[p] for p in a.verts if p in vm} <= set(m[a].verts) for m, (l, _) in ((em, known[1]), (fm, known[2])) for a in l): out.update(vert_map=vm, edge_map=em, face_map=fm, boundary_map={x: em[x] for x in edge}, isovert_map={x: vm[x] for x in lone})
+    return out
+def _hull(bm, kw, given):
+    g = _result(bm, 'convex_hull', kw)['geom']; on = set(g); inner = [x for x in given if x.is_valid and x not in on]; inn = set(inner)
+    # Unused: what may be deleted without breaking a face or edge that was not given.
+    free = lambda x: all(y in inn for y in (*getattr(x, 'link_edges', ()), *getattr(x, 'link_faces', ())))
+    return {'geom': g, 'geom_interior': inner, 'geom_unused': [x for x in inner if free(x)], 'geom_holes': [x for x in given if x.is_valid and x in on and not isinstance(x, BMVert)]}
+def _result(bm, name, kw):
     if not isinstance(bm, BMesh): raise TypeError(f'bmesh.ops.{name}(): argument 1, expected a BMesh, not {type(bm).__name__}')
     if name == 'triangulate':
         given = list(kw.get('faces', ())); v, e, f, _ = _call(bm, name, {**kw, 'faces': given}); return {'edges': [], 'faces': [x for x in given if x.is_valid], 'face_map': {}, 'face_map_double': {}}

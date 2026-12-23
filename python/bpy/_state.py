@@ -5,7 +5,7 @@ import _xen3d as X
 doc = X.Doc()
 selected, hidden = {}, set()      # object handles; dicts keep the order of selection
 active, mode = None, 'OBJECT'
-active_collection = None
+active_collection = None          # the collection new objects go to; None: the scene's own
 bones_selected = {}               # (armature handle) -> {bone name: 1 the bone | 2 its head | 4 its tail}
 active_bone = {}
 texts = {}
@@ -87,7 +87,7 @@ def activate(uid):
     _by_scene[old] = (dict(selected), active, active_collection)
     doc.scene_activate(uid)
     if uid in _by_scene: s, active, active_collection = _by_scene.pop(uid)
-    else: s, active, active_collection = {h: True for h in selected if h in set(doc.scene_objects(uid))}, None, None
+    else: s, active, active_collection = {h: True for h in selected if h in set(doc.scene_objects(uid))}, None, None; first_collection()
     selected.clear(); selected.update(s)
     touch()
 
@@ -95,7 +95,7 @@ def activate(uid):
 def save_state():
     """Selection, text blocks and fake users travel in the scene's hidden custom properties."""
     names = lambda hs: [n for h in hs if (n := _name(h))]
-    s = {'selected': names(selected), 'active': _name(active), 'hidden': names(hidden), 'texts': {k: {'text': t.as_string(), 'module': t.use_module, 'fake': True} for k, t in texts.items()}, 'fake': sorted([h >> 56, _name(h)] for h in fake_users if _name(h))}
+    s = {'selected': names(selected), 'active': _name(active), 'collection': _name(active_collection), 'hidden': names(hidden), 'texts': {k: {'text': t.as_string(), 'module': t.use_module, 'fake': True} for k, t in texts.items()}, 'fake': sorted([h >> 56, _name(h)] for h in fake_users if _name(h))}
     X.Struct(doc)._custom_set('_xen:state', json.dumps(s))
 
 
@@ -104,12 +104,20 @@ def _name(h):
     s = X.Struct(doc, h); return s._get('name') if s._alive() else None
 
 
+def first_collection():
+    "As after opening a file: the first collection below the scene is the active one."
+    global active_collection
+    c = scene().collection.children; active_collection = c[0]._h if len(c) else None
+
+
 def load_state():
-    global active
+    global active, active_collection
+    first_collection()
     from . import _rna, _data
     raw = X.Struct(doc)._custom_get('_xen:state')
     if not raw: return
     s = json.loads(raw); find = lambda n: doc.find('Object', n) if n else None
+    if 'collection' in s: active_collection = doc.find('Collection', s['collection']) if s['collection'] else None
     for n in s['selected']:
         if (h := find(n)) is not None: selected[h] = True
     active = find(s['active']); hidden.update(h for n in s['hidden'] if (h := find(n)) is not None)

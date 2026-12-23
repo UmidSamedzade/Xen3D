@@ -58,10 +58,10 @@ def layer_flagged(what, layer=None):
 
 
 def active_collection():
-    """The collection new objects go to: the chosen one, else the first below the scene, else the scene's own."""
+    """The collection new objects go to: the chosen one (after opening a file the first below the scene), else the scene's own."""
     r = S.scene().collection
-    if S.active_collection is not None and X.Struct(S.doc, S.active_collection)._alive(): return wrap(S.doc, S.active_collection)
-    c = r.children; return c[0] if len(c) else r
+    if S.active_collection is not None and X.Struct(S.doc, S.active_collection)._alive() and any(c._h == S.active_collection for c in r.children_recursive): return wrap(S.doc, S.active_collection)
+    return r
 
 
 class ViewLayer:

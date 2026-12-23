@@ -443,7 +443,7 @@ impl Struct {
     /// The stored value or Blender's default; `missing` if neither is known.
     #[pyo3(signature = (name, missing=None))]
     fn _get<'p>(&self, py: Python<'p>, name: &str, missing: Option<Bound<'p, PyAny>>) -> PyResult<Bound<'p, PyAny>> { match self.read_value(name)? { Some(v) => to_py(py, &v), None => Ok(missing.unwrap_or_else(|| py.None().into_bound(py))) } }
-    fn _set(&self, name: &str, v: &Bound<'_, PyAny>) -> PyResult<bool> { self.write_value(name, from_py(v)?) }
+    fn _set(&self, name: &str, v: &Bound<'_, PyAny>) -> PyResult<bool> { if let Ok(s) = v.cast::<Struct>() { self.shares(s.get())?; } self.write_value(name, from_py(v)?) }
     fn _mu_get<'p>(slf: &Bound<'p, Self>, key: &str) -> PyResult<Bound<'p, PyAny>> { crate::prop::mu_get(slf, key) }
     fn _mu_set(slf: &Bound<'_, Self>, key: &Bound<'_, PyString>, v: &Bound<'_, PyAny>) -> PyResult<()> { slf.as_any().setattr(key, v) }
     /// Whether the value was changed from the default.
@@ -459,6 +459,12 @@ impl Struct {
     fn _custom_del(&self, k: &str) -> PyResult<bool> { let mut had = false; self.with_custom_mut(|c| had = c.remove(k).is_some())?; Ok(had) }
 }
 impl Struct {
+    /// Whether a datablock may be named here: one of another document would silently become whatever has its number in this one.
+    fn shares(&self, o: &Struct) -> PyResult<()> {
+        if self.doc.as_ptr() == o.doc.as_ptr() { return Ok(()); } let Some(id) = o.id else { return Ok(()) }; let title = |s: &Struct| name_of(&s.doc.get().read().doc, id);
+        let n = title(o); if n.is_some() && title(self) == n { return Ok(()); }
+        Err(crate::doc::err(XenError::invalid(format!("'{}' belongs to another document: bpy.data and an xen3d.Scene() of its own share no datablocks. Work in s = xen3d.Scene.current(), which is bpy's document, or make it in the scene itself", n.unwrap_or_default()))))
+    }
     fn with_custom<T>(&self, f: impl FnOnce(&CustomProps) -> T) -> PyResult<T> {
         self.seen(|st| { let empty = CustomProps::new();
         let c = match self.location() { Loc::PoseBone(b) => obj(&st.doc, self.id).and_then(|o| o.pose.get(&b)).map(|p| &p.custom), Loc::Bone(b) => bone(&st.doc, self.id, &b).map(|b| &b.custom), _ => custom_ref(&st.doc, self.id) };

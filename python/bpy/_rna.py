@@ -36,6 +36,8 @@ def all_props(cls_name):
     return {k: v for p in reversed(chain) for k, v in p.items()}
 
 
+_GONE = {('Mesh', n): "Blender removed it in 4.1: use bpy.ops.object.shade_auto_smooth(angle=...), or mark hard edges with bpy.ops.object.shade_smooth_by_angle" for n in ('use_auto_smooth', 'auto_smooth_angle')}
+_GONE.update({('Mesh', n): 'Blender removed it: normals are always up to date (corner_normals, vertex_normals, polygon.normal)' for n in ('calc_normals', 'calc_normals_split', 'create_normals_split', 'free_normals_split')})
 def nearest(word, among):
     import difflib
     m = difflib.get_close_matches(word, list(among), 1, 0.6)
@@ -126,6 +128,7 @@ class bpy_struct(X.Struct, metaclass=Meta):
         self._unknown(name)
     def _unknown(self, name):
         t = type(self).__name__
+        if (t, name) in _GONE: raise AttributeError(f"'{t}' object has no attribute '{name}'; {_GONE[t, name]}")
         raise AttributeError(f"'{t}' object has no attribute '{name}'{nearest(name, all_props(t) if t in _INDEX else ())}")
     @property
     def id_data(self): return wrap(self._doc, self._h) if self._h is not None else getattr(self, '_owner', None)
@@ -331,6 +334,12 @@ def wrap(doc, h):
     key = (id(doc), h); w = _live.get(key)
     if w is None or not w._alive(): w = _live[key] = class_for(doc, h)(doc, h)
     return w
+def mine(doc, v):
+    """The datablock, if it lies in this document: a handle from another one would silently name a different thing here."""
+    if v is not None and v._doc is not doc:
+        n = v._get('name'); o = X.Struct(doc, v._h)
+        if not o._alive() or o._get('name') != n: raise X.Error(f"'{n}' belongs to another document: bpy.data and an xen3d.Scene() of its own share no datablocks. Work in s = xen3d.Scene.current(), which is bpy's document, or make it in the scene itself")
+    return v
 def sub(c, owner, loc, **attrs):
     """A part of a datablock: `loc` as _xen3d.Struct takes it."""
     if owner._scene is not None and loc[:1] != ('scene',): loc = ('scene', owner._scene) + loc
