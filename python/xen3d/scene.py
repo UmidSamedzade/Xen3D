@@ -76,7 +76,7 @@ class Scene:
     def add(self, name: str, mesh: _m.Mesh, *, materials: Iterable[Material | str] = (), matrix: Any = None, parent: Any = None) -> Any:
         """An object with a mesh. `materials` fill the slots in order (recipes, or names of materials already here)."""
         from bpy._rna import wrap
-        me = wrap(self.doc, self.doc.create('Mesh', name, '')); X.mesh_replace(me, mesh)
+        me = wrap(self.doc, self.doc.create('Mesh', name, '')); X.mesh_replace(me, _m._apart(mesh) if isinstance(mesh, X.MeshData) else mesh)
         while len(me.materials): me.materials.pop(index=0)
         for m in materials: me.materials.append(self.material(m) if isinstance(m, Material) else self.get_material(m))
         o = self._put(name, 'MESH', me._h, matrix)

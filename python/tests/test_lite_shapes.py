@@ -313,6 +313,14 @@ def test_flat_bars_get_an_even_edge_at_their_ends():
         else: p = M.outline([(-w / 2, -h / 2, h * .1), (w / 2, -h / 2, h * .1), (w / 2, -h * .1, h * .1), (-w / 2 + h * .4, -h * .1, h * .05), (-w / 2 + h * .4, w * .4, h * .1), (-w / 2, w * .4, h * .1)])
         with warnings.catch_warnings(): warnings.simplefilter('ignore'); m = M.tube([(0, 0, 0), (.05, 0, 0, .02), (.05, .04, .03, .015), (.1, .06, .03)], profile=p, rounding=e)
         assert check(m, closed=True, uv=False) and M._turned_back(m) == 0, i
+def test_points_in_line_in_the_middle_of_an_s():
+    turn = lambda q: (lambda d: np.degrees(np.arccos(np.clip((d[1:] * d[:-1]).sum(1), -1, 1))).max())((lambda d: d / np.linalg.norm(d, axis=1)[:, None])(np.diff(q, axis=0)))
+    S = [(0, 0), (.06, .02), (.09, .08), (.12, .14), (.15, .20), (.21, .22)]; assert turn(M.line([(*p, '~') for p in S], segments=16)) < 7 and turn(M.path([(a, 0, b, '~') for a, b in S], segments=16)) < 7  # 10 as a straight stretch
+def test_given_points_follow_the_size_and_a_plate_reads_corners():
+    o = M.outline(M.circle(.5), size=(.011, .016)); assert len(o) < 40 and np.allclose(np.ptp(o, 0), (.011, .016), atol=1e-12)
+    c = [(0, 0, .01), (.1, 0, .01), (.1, .05, .01), (0, .05, .01)]; a, b = M.plate(c, .01, .002), M.plate(M.outline(c), .01, .002); assert M.facts(a)['tris'] == M.facts(b)['tris'] and check(a, closed=True, uv=False)
+    try: M.plate(M.outline(c), .01, grid=(48, 10)); assert 0
+    except M.Error as e: assert 'one whole number' in str(e)
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

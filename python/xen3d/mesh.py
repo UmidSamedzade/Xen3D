@@ -314,7 +314,9 @@ def outline(points: Sequence[Sequence[Any]], *, size: Sequence[float] | None = N
         lo, hi = o.min(0), o.max(0); f = np.asarray(size, 'f8') / (hi - lo)
         if np.abs(f - 1).max() < 1e-9: break
         q = (q - (lo + hi) / 2) * f + mid
-    if size is not None: lo, hi = o.min(0), o.max(0); o = (o - (lo + hi) / 2) * (np.asarray(size, 'f8') / (hi - lo)) + mid
+    if size is not None:
+        fill = lambda o: (o - (o.min(0) + o.max(0)) / 2) * (np.asarray(size, 'f8') / np.ptp(o, 0)) + mid; o = fill(o)
+        if not segments: o = fill(_thinned(o))  # points given for a larger shape
     if step: e = np.roll(o, -1, 0) - o; m = np.maximum(np.ceil(np.linalg.norm(e, axis=1) / step - 1e-6), 1).astype(int); o = np.concatenate([a + d * (np.arange(k)[:, None] / k) for a, d, k in zip(o, e, m)])
     if segments and len(o) > 400: _warn(f'outline: {len(o)} points: segments={segments} counts for each round corner and each stretch between two points; leave it out for as many as the size asks for')
     return o
@@ -365,7 +367,8 @@ def _smaller(P, K, e, closed=True):
 def _cut3(x): f = 10 ** (2 - math.floor(math.log10(x))); return f'{math.floor(x * f) / f:g}'
 def _misfit(text, *at): e = Error(text); e.at = at; return e
 def _through(p, closed, seg):
-    """Centripetal Catmull-Rom through the points; without `seg` as finely as the tolerance asks. Three points or more in a row are a straight stretch and stay one up to its end,
+    """Centripetal Catmull-Rom through the points; without `seg` as finely as the tolerance asks. Three points or more in a row are a straight stretch and stay one up to its end, unless the line bends to
+    opposite sides at its two ends: then they are the middle of an S,
     and an open 3D line never sinks below its lowest point: a cable that lies on the floor does not dip into it."""
     if seg is None:
         q = _through(p, closed, 8); k = len(p) if closed else len(p) - 1; off = 0.0; q = np.concatenate([q, q[:1]]) if closed else q
@@ -381,8 +384,15 @@ def _through(p, closed, seg):
     return np.concatenate(out if closed else out + [p[-1:]])
 def _tangents(p, g, closed):
     "The directions at the points of `_through` that are not those of Catmull-Rom, by point."
-    n = len(p); e = np.diff(g, axis=0); l = np.maximum(np.linalg.norm(e, axis=1), 1e-12); k = l ** .5; u = e / l[:, None]; own = {}; at = range(n) if closed else range(1, n - 1)  # e[i] comes before point i
+    n = len(p); e = np.diff(g, axis=0); l = np.maximum(np.linalg.norm(e, axis=1), 1e-12); k = l ** .5; u = e / l[:, None]; own = {}; bent = set(); at = range(n) if closed else range(1, n - 1)  # e[i] comes before point i
     row = {i for i in at if np.linalg.norm(u[i] - u[i + 1]) < 1e-6}; of = lambda i: i % n if closed else i
+    if len(row) < n:  # the middle of an S is no straight stretch
+        for i in sorted(row):
+            a = b = i
+            while a in row: a = of(a - 1)
+            while b in row: b = of(b + 1)
+            if (closed or 0 < a and b < n - 1) and (u[a + 1] - u[a]) @ (u[b + 1] - u[b]) < 0: bent.add(i)
+        row -= bent
     for i in at:
         if i in row: continue
         a, b = of(i - 1) in row, of(i + 1) in row
@@ -788,7 +798,7 @@ def _sound(m, d=0.0, short=0.0):
         k, at = filed(q)
         if k >= n: break
         m, n = q, k
-    return m
+    return _apart(m)
 def drill(mesh: Mesh, points: Points, radius: float, *, direction: Sequence[float] = (0, 0, -1), depth: float | None = None, sink: float | None = None, segments: int | None = None) -> Mesh:
     """Round holes at points on the surface, along `direction` (into the material): right through, or `depth` deep. `sink` is the radius of a countersink for a
     screw head, 45 degrees steep; a warning says so where it goes right through a thin part. All holes are cut at once."""
@@ -843,20 +853,36 @@ def bevel(mesh: Mesh, which: Edges, width: float, segments: int = 2, *, profile:
         r = X.bevel(m, e.tolist(), dict(k, use_clamp_overlap=bool(clamp), clamp_local=False))
         if len(X.self_crossings(r)) > before: _warn(f'bevel: faces cross after a bevel of {width:g}: it is wider than the material beside the edges; take a smaller width or clamp=\'local\'')
         return r
-    r, said = _bevel_all(m, e, k, before); why = _worse(mesh, r)
+    r, said = _bevel_all(m, e, k, before); r = _apart(r); why = _worse(mesh, r)
     if why:
         for t in (.7, .5, .35, .25, .15, .1, .05):
-            try: q, w = _bevel_all(m, e, dict(k, width=width * t), before)
+            try: q, w = _bevel_all(m, e, dict(k, width=width * t), before); q = _apart(q)
             except Error: continue
             if not w and not _worse(mesh, q): fit = f'width={width * t:.3g} holds'; break
         else: fit = 'no width down to a twentieth of it holds: the faces beside these edges are too narrow. For a soft joint between parts use m.fuse or a smooth union of m.sdf in place of the union and the bevel'
         raise Error(f'bevel: a width of {width:g} breaks the mesh ({why}); {fit}')
     if said: _warn(said)
+    v = verts(r); E = edges(r); short = min(float(np.ptp(v, 0).max()) * 1e-4, width * .02)
+    if len(E) and np.linalg.norm(v[E[:, 0]] - v[E[:, 1]], axis=1).min() < short:  # crumbs that rounding to f32 turns over somewhere else
+        q = _sound(r, 0.0, short)
+        if not _worse(r, q): r = q
     return r
+def _apart(m):
+    """The mesh with triangles in place of neighbouring faces that a file would divide along the same line, which leaves that edge with more than two faces there
+    although the mesh is sound; `triangulate` finds other lines. For what goes into a file: only the place where a part ends up decides how its faces are divided."""
+    for _ in range(4):
+        f = X.shared_diagonals(m)
+        if not f: break
+        try: n = _op(m, 'triangulate', faces=list(f))
+        except (Error, RuntimeError, ValueError): break
+        if len(X.shared_diagonals(n)) >= len(f) or _rims(n) != _rims(m) or len(X.folds(n)) > len(X.folds(m)): break
+        m = n
+    return m
 def _worse(a, b):
     "What the lint finds in `b` and not, or less of, in `a`; empty if nothing."
     x, y = json.loads(X.lint(a)), json.loads(X.lint(b)); p, q = triangulate(a), triangulate(b); i, j = X.defects(p), X.defects(q)  # as the file will have it
     for n, k in (('open_edges', 0), ('non_manifold_edges', 1), ('zero_area_faces', 5)): x[n], y[n] = max(x.get(n, 0), i[k]), max(y.get(n, 0), j[k])
+    x['non_manifold_edges'] += len(X.shared_diagonals(a)); y['non_manifold_edges'] += len(X.shared_diagonals(b))
     x['back'], y['back'] = _turned_back(p), _turned_back(q); return ', '.join(f'{y[n]} {t}' for n, t in (('open_edges', 'open edges'), ('non_manifold_edges', 'edges shared by more than two faces'), ('inconsistent_edges', 'edges between faces that look opposite ways'), ('self_intersections', 'pairs of faces that cross'), ('duplicate_faces', 'double faces'), ('zero_area_faces', 'faces without area'), ('folded_faces', 'faces folded back'), ('inverted_shells', 'pieces inside out'), ('back', 'edges that turn back')) if y.get(n, 0) > x.get(n, 0))
 def _bevel_all(m, e, k, before):
     "The bevel with clamp 'local' and the warning that belongs to it."
@@ -1334,6 +1360,8 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
             if low >= most * .93: break
             r = (low + most) / 2 if low else r * .7
         return out if out is not None else make(0.0)
+    if grid is not None and not isinstance(grid, (int, np.integer)): raise Error(f'plate: grid is one whole number, about as many cells as go along the longer side, not {grid!r}')
+    if not isinstance(outline, np.ndarray) and any(len(q) > 2 for q in outline): outline = globals()['outline'](outline)  # written as for `outline`
     p = np.asarray(outline, 'f8').reshape(-1, 2); bottom_radius = top_radius if bottom_radius is None else bottom_radius
     if not np.isfinite(p).all(): raise Error('plate: the outline has a point that is not finite')
     segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _far(max(top_radius, bottom_radius)) > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * max(_DETAIL[1], 1)))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size

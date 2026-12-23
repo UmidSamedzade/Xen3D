@@ -173,7 +173,22 @@ def test_slots_and_sinks_leave_few_needles():
     n = [needles(q) for q in cut]; assert sum(n) <= 20, n  # 350 before
     n = [needles(M.smooth(M.drill(M.plate(M.rounded_rect(.05, .03, .004), t, .0006, 0), [(a * r.uniform(.012, .02), b * r.uniform(.006, .0105), t) for a in (-1, 1) for b in (-1, 1)], .0019, sink=r.uniform(.003, .0042)))) for _ in range(12)]; assert sum(n) <= 70, n  # 140 before
     q = M.cut(M.cylinder(.1, .1), M.box((.02, .3, .05), center=(0, 0, .05))); assert abs(M.facts(q)['volume'] - (M.facts(M.cylinder(.1, .1))['volume'] - M.facts(M.intersect(M.cylinder(.1, .1), M.box((.02, .3, .05), center=(0, 0, .05))))['volume'])) < 1e-9
-
+def test_bevelled_nuts_are_whole_in_the_file():
+    "Neighbouring faces that the file divides along the same line leave an edge with four faces, though the mesh is sound: seen only there, and only where the part ends up."
+    import tempfile
+    from xen3d import io
+    r = np.random.default_rng(1); f = os.path.join(tempfile.mkdtemp(), 'a.glb'); done = 0
+    for i in range(36):
+        R, h, c, w = r.uniform(.006, .012), r.uniform(.004, .008), r.uniform(.0005, .0014), float(r.choice([.0002, .0003, .0004])); a = np.radians(60 * np.arange(6)); P = np.c_[R * np.cos(a), R * np.sin(a)]
+        if i // 2 % 2: P = M.outline([(*p, .0004) for p in P.tolist()])
+        prof = ([(0, 0), (R - c, 0), (R + .0004, c * .6)] if i % 2 else [(0, 0), (R + .0004, 0)]) + [(R + .0004, h - c * .6), (R - c, h), (0, h)]; s = x.Scene()
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            try: q = M.smooth(M.bevel(M.intersect(M.extrude(P, h), M.revolve(prof, segments=int(r.choice([32, 48, 64])))), 'xen_cut_edge', w))
+            except Error: continue
+        for j in range(4): s.add(f'P{j}', T(q, rotate=tuple(r.uniform(-180, 180, 3)) if j else (0, 90, 0), move=(j * .05, r.uniform(-.1, .1), r.uniform(0, .1))))
+        done += 1; io.export(s, f); k = check(x.Scene.open(f), closed=True, uv=False); assert k, (i, k.problems)
+    assert done > 22, done
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
