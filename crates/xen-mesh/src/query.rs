@@ -125,8 +125,10 @@ impl Bvh {
         out.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(a.tri.cmp(&b.tri))); out
     }
     /// Pairs of nodes of either tree whose boxes meet, down to leaves; split into work for threads.
-    fn meet<T: Send>(&self, o: &Bvh, leaf: impl Fn(&Node, &Node, &mut Vec<T>) + Sync) -> Vec<T> {
-        if self.nodes.is_empty() || o.nodes.is_empty() { return vec![]; } let touch = |a: &Node, b: &Node| a.lo.cmple(b.hi).all() && b.lo.cmple(a.hi).all();
+    fn meet<T: Send>(&self, o: &Bvh, leaf: impl Fn(&Node, &Node, &mut Vec<T>) + Sync) -> Vec<T> { self.meet_near(o, 0.0, leaf) }
+    /// The same for boxes no further apart than `pad`.
+    fn meet_near<T: Send>(&self, o: &Bvh, pad: f32, leaf: impl Fn(&Node, &Node, &mut Vec<T>) + Sync) -> Vec<T> {
+        if self.nodes.is_empty() || o.nodes.is_empty() { return vec![]; } let touch = |a: &Node, b: &Node| (a.lo - pad).cmple(b.hi).all() && (b.lo - pad).cmple(a.hi).all();
         let step = |(i, j): (u32, u32), put: &mut dyn FnMut((u32, u32))| -> bool { let (a, b) = (&self.nodes[i as usize], &o.nodes[j as usize]); if !touch(a, b) { return false; } if a.count > 0 && b.count > 0 { return true; } if b.count > 0 || (a.count == 0 && half_area(a.lo, a.hi) >= half_area(b.lo, b.hi)) { put((a.first, j)); put((a.first + 1, j)); } else { put((i, b.first)); put((i, b.first + 1)); } false };
         let mut work = vec![(0u32, 0u32)]; for _ in 0..12 { let mut next = vec![]; for w in work { if step(w, &mut |x| next.push(x)) { next.push(w); } } work = next; if work.len() > 4096 { break; } }
         work.into_par_iter().map(|w| { let mut out = vec![]; let mut s = vec![w]; while let Some(w) = s.pop() { if step(w, &mut |x| s.push(x)) { leaf(&self.nodes[w.0 as usize], &o.nodes[w.1 as usize], &mut out); } } out }).flatten_iter().collect()
@@ -137,12 +139,23 @@ impl Bvh {
     }
     /// Pairs of its own faces that cross (sharing an edge or merely touching does not count), lower index first.
     /// Nor does one no deeper than the rounding of the coordinates: a large face's diagonals graze its nearly straight corners, on either side by chance.
-    pub fn self_crossings(&self) -> Vec<(u32, u32)> {
+    pub fn self_crossings(&self) -> Vec<(u32, u32)> { self.self_crossings_over(0.0) }
+    /// The same, without those no deeper than `least`.
+    pub fn self_crossings_over(&self, least: f32) -> Vec<(u32, u32)> {
         let mut v = self.meet(self, |a, b, out| for i in a.first as usize..(a.first + a.count) as usize { for j in b.first as usize..(b.first + b.count) as usize {
             if self.face[i] >= self.face[j] { continue; } let (x, y) = (self.verts[i], self.verts[j]); if x.iter().filter(|v| y.contains(v)).count() > 1 { continue; } let (s, t) = (&self.tris[i], &self.tris[j]);
-            let cross = |p: &[Vec3; 3], pv: &[u32; 3], q: &[Vec3; 3], qv: &[u32; 3]| (0..3).any(|e| { let f = (e + 1) % 3; !qv.contains(&pv[e]) && !qv.contains(&pv[f]) && pierce(p[e], p[f], q, true) && deep(p[e], p[f], q) }); if cross(s, &x, t, &y) || cross(t, &y, s, &x) { out.push((self.face[i], self.face[j])); }
+            let cross = |p: &[Vec3; 3], pv: &[u32; 3], q: &[Vec3; 3], qv: &[u32; 3]| (0..3).any(|e| { let f = (e + 1) % 3; !qv.contains(&pv[e]) && !qv.contains(&pv[f]) && pierce(p[e], p[f], q, true) && deep(p[e], p[f], q, least) }); if cross(s, &x, t, &y) || cross(t, &y, s, &x) { out.push((self.face[i], self.face[j])); }
         } }); v.par_sort_unstable(); v.dedup(); v
     }
+    /// Pairs of faces of different groups that lie in one plane, face the same way and cover each other by more than an edge. Of closed solids that means: they overlap,
+    /// though no edge of one goes through the other. `tol` is how far off one plane still counts.
+    pub fn flush_overlaps(&self, group: &[u32], tol: f32) -> Vec<(u32, u32)> {
+        let mut v = self.meet_near(self, tol, |a, b, out| for i in a.first as usize..(a.first + a.count) as usize { for j in b.first as usize..(b.first + b.count) as usize {
+            let (f, g) = (self.face[i], self.face[j]); if f < g && group[f as usize] != group[g as usize] && covers(&self.tris[i], &self.tris[j], tol as f64) { out.push((f, g)); }
+        } }); v.par_sort_unstable(); v.dedup(); v
+    }
+    /// Distance to the surface, above 0 inside a closed one, and the nearest place on it.
+    pub fn depth_of(&self, p: Vec3) -> (f32, Vec3) { let Some(h) = self.nearest(p, f32::INFINITY) else { return (f32::NEG_INFINITY, p) }; (if self.bounds().is_some_and(|(lo, hi)| p.cmpge(lo).all() && p.cmple(hi).all()) && point_inside(self, p) { h.distance } else { -h.distance }, h.position) }
     /// Generalized winding number about p: near 1 inside, 0 outside (Barill et al. 2018, far parts as dipoles).
     pub fn winding(&self, p: Vec3) -> f32 {
         if self.nodes.is_empty() { return 0.0; } let mut s = 0f64; let mut stack: SmallVec<[u32; 64]> = SmallVec::from_slice(&[0]);
@@ -159,11 +172,21 @@ fn pierce(p: Vec3, q: Vec3, t: &[Vec3; 3], strict: bool) -> bool {
     let (a, b) = (side(t[0], t[1], t[2], p), side(t[0], t[1], t[2], q)); if (a > 0.0 && b > 0.0) || (a < 0.0 && b < 0.0) || (a == 0.0 && b == 0.0) || (strict && (a == 0.0 || b == 0.0)) { return false; }
     let s = [side(p, q, t[0], t[1]), side(p, q, t[1], t[2]), side(p, q, t[2], t[0])]; if strict { s.iter().all(|x| *x > 0.0) || s.iter().all(|x| *x < 0.0) } else { s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0) }
 }
-/// Whether segment p-q, which goes through triangle t, does so by more than rounding: both ends off its plane and the crossing off its sides.
-fn deep(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> bool {
-    let big = [p, q, t[0], t[1], t[2]].iter().map(|p| p.abs().max_element()).fold(0.0, f32::max); let tol = big as f64 * 4.0 * f32::EPSILON as f64; let ([a, b, c], p, q) = (t.map(|p| p.as_dvec3()), p.as_dvec3(), q.as_dvec3());
+/// Whether segment p-q, which goes through triangle t, does so by more than rounding and `least`: both ends off its plane and the crossing off its sides.
+fn deep(p: Vec3, q: Vec3, t: &[Vec3; 3], least: f32) -> bool {
+    let big = [p, q, t[0], t[1], t[2]].iter().map(|p| p.abs().max_element()).fold(0.0, f32::max); let tol = (big as f64 * 4.0 * f32::EPSILON as f64).max(least as f64); let ([a, b, c], p, q) = (t.map(|p| p.as_dvec3()), p.as_dvec3(), q.as_dvec3());
     let n = (b - a).cross(c - a).normalize_or_zero(); let (d, e) = (n.dot(p - a), n.dot(q - a)); if d.abs().min(e.abs()) <= tol { return false; }
     let x = p + (q - p) * (d / (d - e)); [(a, b), (b, c), (c, a)].iter().all(|(a, b)| (*b - *a).cross(x - *a).dot(n) > tol * (*b - *a).length())
+}
+/// Whether two triangles lie in one plane to within `tol`, face the same way, and share a patch wider than that.
+fn covers(s: &[Vec3; 3], t: &[Vec3; 3], tol: f64) -> bool {
+    let (s, t) = (s.map(|p| p.as_dvec3()), t.map(|p| p.as_dvec3())); let normal = |t: &[DVec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero(); let (n, m) = (normal(&s), normal(&t)); if n.dot(m) < 0.999 { return false; }
+    // Cut the second by the three sides of the first; what is left lies over it.
+    let mut left: SmallVec<[DVec3; 8]> = SmallVec::from_slice(&t);
+    for i in 0..3 { let a = s[i]; let k = n.cross(s[(i + 1) % 3] - a).normalize_or_zero(); let mut next: SmallVec<[DVec3; 8]> = SmallVec::new();
+        for j in 0..left.len() { let (p, q) = (left[j], left[(j + 1) % left.len()]); let (x, y) = (k.dot(p - a), k.dot(q - a)); if x >= 0.0 { next.push(p); } if (x >= 0.0) != (y >= 0.0) { next.push(p + (q - p) * (x / (x - y))); } } left = next; if left.len() < 3 { return false; } }
+    if left.iter().any(|p| n.dot(*p - s[0]).abs() > tol) { return false; }
+    let (mut area, mut round) = (0.0, 0.0); for i in 0..left.len() { let (p, q) = (left[i], left[(i + 1) % left.len()]); area += n.dot((p - left[0]).cross(q - left[0])) * 0.5; round += p.distance(q); } area > round * tol * 4.0
 }
 fn tris_meet(a: &[Vec3; 3], b: &[Vec3; 3]) -> bool {
     let s = a.map(|p| side(b[0], b[1], b[2], p)); if s.iter().all(|x| *x > 0.0) || s.iter().all(|x| *x < 0.0) { return false; }
@@ -219,35 +242,120 @@ pub fn point_inside(b: &Bvh, p: Vec3) -> bool { b.winding(p).abs() > 0.5 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clearance { /// Smallest gap between the surfaces; 0 where they cross.
     pub distance: f32, pub point_a: Vec3, pub point_b: Vec3, pub face_a: u32, pub face_b: u32,
-    /// How deep the deepest vertex of either lies inside the other; 0 when apart. Needs closed meshes.
-    pub penetration: f32, /// That vertex, and the nearest surface point that would free it.
+    /// How deep the deepest place of either lies inside the other; 0 when apart. Needs closed meshes.
+    pub penetration: f32, /// That place, and the nearest surface point that would free it.
     pub deepest: Option<[Vec3; 2]> }
 /// Smallest distance between two surfaces and where. None if either has no faces.
 pub fn mesh_distance(a: &Mesh, b: &Mesh) -> Option<Clearance> { bvh_distance(&Bvh::new(a), &Bvh::new(b)) }
-pub fn bvh_distance(x: &Bvh, y: &Bvh) -> Option<Clearance> {
+pub fn bvh_distance(x: &Bvh, y: &Bvh) -> Option<Clearance> { bvh_distance_to(x, y, 0.0) }
+/// The same, content with any distance of at most `enough`.
+pub fn bvh_distance_to(x: &Bvh, y: &Bvh, enough: f32) -> Option<Clearance> {
     if x.is_empty() || y.is_empty() { return None; }
     // A first guess, then both trees together, nearest boxes first.
     let h = y.nearest(x.tris[0][0], f32::INFINITY)?; let (mut g, mut pa, mut pb) = tri_gap(&x.tris[0], &y.tris[y.id.iter().position(|i| *i == h.tri)?]); let (mut fa, mut fb) = (x.face[0], h.face); let mut stack = vec![(box_gap2(&x.nodes[0], &y.nodes[0]), 0u32, 0u32)];
     while let Some((d, i, j)) = stack.pop() {
-        if d >= g { continue; } let (m, n) = (&x.nodes[i as usize], &y.nodes[j as usize]);
+        if g <= enough * enough { break; } if d >= g { continue; } let (m, n) = (&x.nodes[i as usize], &y.nodes[j as usize]);
         if m.count > 0 && n.count > 0 { for i in m.first as usize..(m.first + m.count) as usize { for j in n.first as usize..(n.first + n.count) as usize { let r = tri_gap(&x.tris[i], &y.tris[j]); if r.0 < g { (g, pa, pb) = r; (fa, fb) = (x.face[i], y.face[j]); } } } if g == 0.0 { break; } continue; }
         let kids = if n.count > 0 || (m.count == 0 && half_area(m.lo, m.hi) >= half_area(n.lo, n.hi)) { [(m.first, j), (m.first + 1, j)] } else { [(i, n.first), (i, n.first + 1)] }; let mut k = kids.map(|(i, j)| (box_gap2(&x.nodes[i as usize], &y.nodes[j as usize]), i, j)); if k[0].0 < k[1].0 { k.swap(0, 1); } stack.extend(k.into_iter().filter(|k| k.0 < g));
     }
     Some(Clearance { distance: g.sqrt(), point_a: pa, point_b: pb, face_a: fa, face_b: fb, penetration: 0.0, deepest: None })
 }
-/// The same with each mesh under its own matrix (results in the shared space), plus penetration depth.
-/// In how many pieces `a` lies outside the closed mesh `b`: 1 for a part that ends in it, 2 for one that comes out again.
-pub fn outside_pieces(a: &Mesh, b: &Mesh) -> usize {
-    let t = Bvh::new(b); let Some((lo, hi)) = b.bounds() else { return 0 };
-    let out: Vec<bool> = a.positions.par_iter().with_min_len(64).map(|p| !(p.cmpge(lo).all() && p.cmple(hi).all() && point_inside(&t, *p))).collect();
-    let mut p: Vec<u32> = (0..a.verts_len() as u32).collect(); // An edge holds its ends together only where it does not pass through `b`.
-    let free: Vec<[u32; 2]> = a.edges.par_iter().with_min_len(64).copied().filter(|e| { let (x, y) = (a.positions[e[0] as usize], a.positions[e[1] as usize]); let d = y - x; let l = d.length(); out[e[0] as usize] && out[e[1] as usize] && (l == 0.0 || t.ray_cast(x, d / l, l).is_none()) }).collect();
-    for e in free { crate::ops::union(&mut p, e[0], e[1]); }
-    let mut roots: Vec<u32> = (0..p.len() as u32).filter(|v| out[*v as usize]).map(|v| crate::ops::root(&mut p, v)).collect(); roots.sort_unstable(); roots.dedup(); roots.len()
+/// The deepest place of the surface of `x` inside `y` found from where the two cross, with the nearest place on `y`; and whether they cross by more than `tol`.
+/// Corners alone do not tell: beams laid across each other have none inside.
+fn sunk(x: &Bvh, y: &Bvh, pairs: &[(u32, u32)], tol: f32) -> (Option<(f32, Vec3, Vec3)>, bool) {
+    let groups: Vec<&[(u32, u32)]> = pairs.chunk_by(|a, b| a.0 == b.0).collect();
+    let found: Vec<(f32, u32, Vec3, bool)> = groups.par_iter().with_min_len(16).map(|g| {
+        let i = g[0].0; let s = &x.tris[i as usize]; let mut on: Vec<Vec3> = vec![]; let mut cross = false;
+        for (_, j) in g.iter().take(256) { let t = &y.tris[*j as usize]; for (a, b) in [(s, t), (t, s)] { for e in 0..3 { let (p, q) = (a[e], a[(e + 1) % 3]); if !pierce(p, q, b, false) { continue; } cross |= !cross && pierce(p, q, b, true) && deep(p, q, b, tol); let (u, v) = (side(b[0], b[1], b[2], p), side(b[0], b[1], b[2], q)); on.push(p.lerp(q, (u / (u - v)) as f32)); } } }
+        let mut best = (f32::NEG_INFINITY, i, s[0], cross); if on.is_empty() { return best; }
+        // The surface inside lies between those places: try their middle, and the middles of neighbours along the longest way.
+        let far = |p: Vec3| on.iter().copied().fold(p, |a, b| if b.distance_squared(p) > a.distance_squared(p) { b } else { a }); let u = far(on[0]); let d = far(u) - u; on.sort_by(|a, b| a.dot(d).total_cmp(&b.dot(d)).then(a.to_array().partial_cmp(&b.to_array()).unwrap_or(std::cmp::Ordering::Equal)));
+        let step = (on.len() / 24).max(1); let mid = on.iter().sum::<Vec3>() / on.len() as f32; let tries = std::iter::once(mid).chain((0..on.len().saturating_sub(step)).step_by(step).flat_map(|k| [(on[k] + on[k + step]) * 0.5, (on[k] + on[(k + 2 * step).min(on.len() - 1)]) * 0.5]));
+        for p in tries { let d = y.depth_of(p).0; if d > best.0 { best.0 = d; best.2 = p; } } best
+    }).collect();
+    let cross = found.iter().any(|f| f.3); let mut top: Vec<_> = found.into_iter().filter(|f| f.0 > tol).collect(); top.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1))); top.truncate(6);
+    // Uphill from there, within the triangle.
+    let best = top.par_iter().map(|&(mut d, i, mut p, _)| {
+        let t = &x.tris[i as usize]; let u = (t[1] - t[0]).normalize_or_zero(); let v = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero().cross(u); let mut h = (0..3).map(|e| t[e].distance(t[(e + 1) % 3])).fold(0.0, f32::max) * 0.25; let mut turn = 0f32;
+        for _ in 0..40 { if h < d * 2e-3 { break; } let mut better = false; for k in 0..6 { let (s, c) = (turn + k as f32 * std::f32::consts::FRAC_PI_3).sin_cos(); let q = closest(p + (u * c + v * s) * h, t).0; let e = y.depth_of(q).0; if e > d { d = e; p = q; better = true; break; } } turn += 0.37; if !better { h *= 0.5; } }
+        (d, p, y.depth_of(p).1)
+    }).reduce_with(|a, b| if b.0 > a.0 { b } else { a }); (best, cross)
 }
+/// How deep two surfaces enter each other, with that place and the nearest one that would free it, and whether they cross at all.
+fn entering(x: &Bvh, px: &[Vec3], y: &Bvh, py: &[Vec3], tol: f32) -> (f32, Option<[Vec3; 2]>, bool) {
+    let mut pairs = x.meet(y, |a, b, out| for i in a.first..a.first + a.count { for j in b.first..b.first + b.count { if tris_meet(&x.tris[i as usize], &y.tris[j as usize]) { out.push((i, j)); } } }); pairs.par_sort_unstable();
+    let corners = |p: &[Vec3], t: &Bvh| { let (lo, hi) = t.bounds()?; p.par_iter().with_min_len(64).filter(|p| p.cmpge(lo).all() && p.cmple(hi).all() && point_inside(t, **p)).filter_map(|p| t.nearest(*p, f32::INFINITY).map(|h| (h.distance, *p, h.position))).reduce_with(|a, b| if b.0 > a.0 || (b.0 == a.0 && b.1.to_array() < a.1.to_array()) { b } else { a }) };
+    let (a, c) = sunk(x, y, &pairs, tol); let mut back: Vec<(u32, u32)> = pairs.iter().map(|p| (p.1, p.0)).collect(); back.par_sort_unstable(); let (b, d) = sunk(y, x, &back, tol);
+    let mut best = (0f32, None); for (d, p, q) in [corners(px, y), corners(py, x), a, b].into_iter().flatten() { if d > best.0 { best = (d, Some([p, q])); } } (best.0, best.1, c || d)
+}
+/// The same with each mesh under its own matrix (results in the shared space), plus penetration depth.
 pub fn clearance(a: &Mesh, a_mat: &Mat4, b: &Mesh, b_mat: &Mat4) -> Option<Clearance> {
     let tree = |m: &Mesh, t: &Mat4| { let p: Vec<Vec3> = m.positions.iter().map(|p| t.transform_point3(*p)).collect(); let lt = poly::loop_tris(m); let ix: Vec<[u32; 3]> = lt.iter().map(|t| t.corners.map(|c| m.corner_vert[c as usize])).collect(); let mut b = Bvh::from_tris(&p, &ix); b.face = b.id.iter().map(|&i| lt[i as usize].face).collect(); (b, p) };
-    let ((x, pa), (y, pb)) = (tree(a, a_mat), tree(b, b_mat)); let mut c = bvh_distance(&x, &y)?;
-    let deep = |p: &[Vec3], t: &Bvh| { let (lo, hi) = t.bounds()?; p.par_iter().filter(|p| p.cmpge(lo).all() && p.cmple(hi).all() && point_inside(t, **p)).filter_map(|p| t.nearest(*p, f32::INFINITY).map(|h| (h.distance, *p, h.position))).reduce_with(|a, b| if b.0 > a.0 || (b.0 == a.0 && b.1.to_array() < a.1.to_array()) { b } else { a }) };
-    for (d, p, q) in [deep(&pa, &y), deep(&pb, &x)].into_iter().flatten() { if d > c.penetration { c.penetration = d; c.deepest = Some([p, q]); } } Some(c)
+    let ((x, px), (y, py)) = (tree(a, a_mat), tree(b, b_mat)); let mut c = bvh_distance(&x, &y)?; let (d, at, _) = entering(&x, &px, &y, &py, 0.0); c.penetration = d; c.deepest = at; Some(c)
+}
+
+/// How two parts of a model meet.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Joint { pub a: usize, pub b: usize, pub distance: f32, pub point_a: Vec3, pub point_b: Vec3, pub face_a: u32, pub face_b: u32,
+    /// How deep one lies in the other, 0 for mere contact.
+    pub depth: f32, /// The surfaces run through each other.
+    pub crossing: bool, /// Whether a, or b, comes out of the other again.
+    pub through: [bool; 2], /// The part that lies wholly inside the other, touching nothing.
+    pub enclosed: Option<usize> }
+/// Pieces, as (part, piece), that nothing joins to the largest group, and how far the nearest other piece is.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Loose { pub pieces: Vec<(usize, usize)>, pub distance: f32, pub to: (usize, usize) }
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct Assembly { pub joints: Vec<Joint>, pub loose: Vec<Loose>, /// How many pieces each part has.
+    pub pieces: Vec<usize> }
+struct Piece { part: usize, tree: Bvh, volume: f64 }
+/// Which piece each vertex belongs to, vertices in one place counted as one, and how many there are with faces.
+fn pieces(m: &Mesh, one: &[u32]) -> (Vec<u32>, usize) {
+    let mut p: Vec<u32> = (0..one.len() as u32).collect(); for (v, t) in one.iter().enumerate() { crate::ops::union(&mut p, v as u32, *t); }
+    for f in 0..m.faces_len() { let v = m.face_verts(f); for w in &v[1..] { crate::ops::union(&mut p, v[0], *w); } } let root: Vec<u32> = (0..p.len() as u32).map(|v| crate::ops::root(&mut p, v)).collect();
+    let mut number = vec![u32::MAX; p.len()]; let mut n = 0; for f in 0..m.faces_len() { let r = root[m.face_verts(f)[0] as usize] as usize; if number[r] == u32::MAX { number[r] = n; n += 1; } } (root.iter().map(|r| number[*r as usize]).collect(), n as usize)
+}
+/// Whether a piece of `a` lies outside the closed `t` in several parts: it goes in and comes out again.
+fn comes_out(a: &Mesh, one: &[u32], t: &Bvh, tol: f32) -> bool {
+    let out: Vec<bool> = a.positions.par_iter().with_min_len(64).map(|p| t.depth_of(*p).0 < -tol).collect(); let mut p: Vec<u32> = (0..a.verts_len() as u32).collect(); for (v, w) in one.iter().enumerate() { crate::ops::union(&mut p, v as u32, *w); }
+    // An edge holds its ends together only where it does not pass through the other part.
+    let free: Vec<[u32; 2]> = a.edges.par_iter().with_min_len(64).copied().filter(|e| { let (x, y) = (a.positions[e[0] as usize], a.positions[e[1] as usize]); let d = y - x; let l = d.length(); out[e[0] as usize] && out[e[1] as usize] && (l == 0.0 || t.ray_cast(x, d / l, l).is_none()) }).collect(); for e in free { crate::ops::union(&mut p, e[0], e[1]); }
+    let (piece, n) = pieces(a, one); let mut first = vec![u32::MAX; n]; for v in 0..p.len() as u32 { let k = piece[v as usize]; if !out[v as usize] || k == u32::MAX { continue; } let r = crate::ops::root(&mut p, v); let f = &mut first[k as usize]; if *f == u32::MAX { *f = r; } else if *f != r { return true; } } false
+}
+/// Pairs of boxes no further apart than `gap`, lower index first.
+pub(crate) fn near_boxes(b: &[(Vec3, Vec3)], gap: f32) -> Vec<(usize, usize)> {
+    let mut o: Vec<usize> = (0..b.len()).collect(); o.sort_by(|a, c| b[*a].0.x.total_cmp(&b[*c].0.x)); let mut v: Vec<(usize, usize)> = o.par_iter().enumerate().flat_map_iter(|(k, &i)| { let (lo, hi) = (b[i].0 - gap, b[i].1 + gap); o[k + 1..].iter().copied().take_while(move |&j| b[j].0.x <= hi.x).filter(move |&j| lo.cmple(b[j].1).all() && b[j].0.cmple(hi).all()).map(move |j| (i.min(j), i.max(j))) }).collect(); v.par_sort_unstable(); v
+}
+/// How the parts of a model hold together: every pair no further apart than `touch`, and the pieces, also single ones within a part, that hang free. `closed` tells which parts are solids.
+pub fn assembly(parts: &[&Mesh], closed: &[bool], touch: f32) -> Assembly {
+    let size: Vec<f32> = parts.iter().map(|m| m.bounds().map_or(0.0, |(a, b)| (b - a).max_element())).collect(); let one: Vec<Vec<u32>> = parts.par_iter().zip(&size).map(|(m, s)| crate::ops::find_doubles(m, None, s * 1e-7)).collect(); let tree: Vec<Bvh> = parts.par_iter().map(|m| Bvh::new(m)).collect();
+    let boxes: Vec<_> = tree.iter().map(|t| t.bounds().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY))).collect(); let tol = |a: usize, b: usize| { let big = [boxes[a].0, boxes[a].1, boxes[b].0, boxes[b].1].iter().map(|p| p.abs().max_element()).fold(0.0, f32::max); (size[a].min(size[b]) * 1e-5).max(big * 8.0 * f32::EPSILON) };
+    let joints: Vec<Joint> = near_boxes(&boxes, touch).into_par_iter().filter_map(|(a, b)| {
+        let (x, y) = (&tree[a], &tree[b]); let c = bvh_distance(x, y)?; let e = tol(a, b); let (mut depth, mut crossing, mut enclosed, mut through) = (0.0, false, None, [false; 2]);
+        if c.distance <= touch.max(e) { let r = entering(x, &parts[a].positions, y, &parts[b].positions, e); depth = if r.0 > e { r.0 } else { 0.0 }; crossing = r.2 || (depth > 0.0 && c.distance <= e); if crossing { through = [closed[b] && comes_out(parts[a], &one[a], y, e), closed[a] && comes_out(parts[b], &one[b], x, e)]; } }
+        else { for (i, t, j, k) in [(a, y, b, x), (b, x, a, y)] { if closed[j] && k.tris.first().is_some_and(|t0| t.depth_of(t0[0]).0 > 0.0) { enclosed = Some(i); depth = c.distance; } } if enclosed.is_none() && c.distance > touch { return None; } }
+        Some(Joint { a, b, distance: c.distance, point_a: c.point_a, point_b: c.point_b, face_a: c.face_a, face_b: c.face_b, depth, crossing, through, enclosed })
+    }).collect();
+    // The pieces of every part, and what holds them.
+    let mut first = vec![0usize; parts.len()]; let mut list: Vec<Piece> = vec![]; let mut count = vec![0; parts.len()]; let volume = |t: &Bvh| { let o = t.tris.first().map_or(DVec3::ZERO, |t| t[0].as_dvec3()); t.tris.iter().map(|t| { let [a, b, c] = t.map(|p| p.as_dvec3() - o); a.dot(b.cross(c)) / 6.0 }).sum::<f64>().abs() };
+    for (i, (m, t)) in parts.iter().zip(tree).enumerate() {
+        first[i] = list.len(); let (of, n) = pieces(m, &one[i]); count[i] = n; if n <= 1 { let volume = volume(&t); list.push(Piece { part: i, tree: t, volume }); continue; }
+        let mut tris = vec![vec![]; n]; for t in poly::loop_tris(m) { let v = t.corners.map(|c| m.corner_vert[c as usize]); tris[of[v[0] as usize] as usize].push(v); } list.extend(tris.par_iter().map(|t| { let tree = Bvh::from_tris(&m.positions, t); let volume = volume(&tree); Piece { part: i, tree, volume } }).collect::<Vec<_>>());
+    }
+    let joined: std::collections::HashSet<(usize, usize)> = joints.iter().map(|j| (j.a, j.b)).collect(); let near: Vec<_> = list.iter().map(|p| p.tree.bounds().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY))).collect(); let mut p: Vec<u32> = (0..list.len() as u32).collect();
+    for (i, j) in near_boxes(&near, touch) {
+        let (x, y) = (&list[i], &list[j]); if crate::ops::root(&mut p, i as u32) == crate::ops::root(&mut p, j as u32) { continue; }
+        let same = x.part == y.part; if !same && !joined.contains(&(x.part, y.part)) { continue; } let most = if same { touch.min(size[x.part] * 1e-4) } else { touch.max(tol(x.part, y.part)) }; // pieces of one mesh are meant to be one: there a gap counts sooner
+        let inside = |x: &Piece, y: &Piece| closed[y.part] && x.tree.tris.first().is_some_and(|t| y.tree.depth_of(t[0]).0 > 0.0);
+        if (!same && count[x.part] == 1 && count[y.part] == 1) || bvh_distance_to(&x.tree, &y.tree, most).is_some_and(|c| c.distance <= most) || inside(x, y) || inside(y, x) { crate::ops::union(&mut p, i as u32, j as u32); }
+    }
+    let mut groups: std::collections::BTreeMap<u32, Vec<usize>> = Default::default(); for i in 0..list.len() { groups.entry(crate::ops::root(&mut p, i as u32)).or_default().push(i); } let mut groups: Vec<Vec<usize>> = groups.into_values().collect();
+    let weight = |g: &Vec<usize>| g.iter().map(|i| list[*i].volume).sum::<f64>(); groups.sort_by(|a, b| weight(b).total_cmp(&weight(a)));
+    let loose = groups.par_iter().skip(1).filter_map(|g| {
+        let gaps = || g.iter().flat_map(|&i| { let near = &near; let g = &g; (0..list.len()).filter(move |j| g.binary_search(j).is_err()).map(move |j| ((near[i].0 - near[j].1).max(near[j].0 - near[i].1).max(Vec3::ZERO).length(), i, j)) });
+        let (_, i, j) = gaps().min_by(|a, b| a.0.total_cmp(&b.0))?; let c = bvh_distance(&list[i].tree, &list[j].tree)?; let mut best = (c.distance, j); let mut o: Vec<(f32, usize, usize)> = gaps().filter(|x| x.0 < c.distance).collect(); o.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        for (d, i, j) in o { if d >= best.0 { break; } if let Some(c) = bvh_distance(&list[i].tree, &list[j].tree) && c.distance < best.0 { best = (c.distance, j); } }
+        let name = |i: usize| (list[i].part, i - first[list[i].part]); Some(Loose { pieces: g.iter().map(|&i| name(i)).collect(), distance: best.0, to: name(best.1) })
+    }).collect();
+    Assembly { joints, loose, pieces: count }
 }
