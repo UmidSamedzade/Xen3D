@@ -393,11 +393,11 @@ impl Struct {
     pub fn location(&self) -> Loc { lock(&self.loc).clone() }
     fn elsewhere(&self, st: &State) -> bool { self.scene.is_some_and(|u| u != st.doc.scene.uid) }
     /// Runs `f` with the document's current scene being this Struct's.
-    fn seen<T>(&self, f: impl FnOnce(&State) -> PyResult<T>) -> PyResult<T> {
+    pub(crate) fn seen<T>(&self, f: impl FnOnce(&State) -> PyResult<T>) -> PyResult<T> {
         { let st = self.doc.get().read(); self.check(&st)?; if !self.elsewhere(&st) { return f(&st); } }
         self.acted(|st| f(st))
     }
-    fn acted<T>(&self, f: impl FnOnce(&mut State) -> PyResult<T>) -> PyResult<T> {
+    pub(crate) fn acted<T>(&self, f: impl FnOnce(&mut State) -> PyResult<T>) -> PyResult<T> {
         let mut st = self.doc.get().write(); self.check(&st)?;
         let Some(i) = self.scene.filter(|_| self.elsewhere(&st)).and_then(|u| st.doc.other_scenes.iter().position(|s| s.uid == u)) else { return f(&mut st) };
         let d = &mut st.doc; std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); let r = f(&mut st);
@@ -420,7 +420,7 @@ impl Struct {
             if let Loc::Dot(i, p) = &loc { let up = i.map_or(Loc::Id, Loc::Particles); return Ok(match bag_mut(&mut st.doc, self.id, &up) { Some(b) => { b.set_raw(&format!("{p}.{name}"), v); true } None => false }); }
         crate::sim::ready(&mut st.doc, self.id, &loc);
         if set_field(st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { crate::splines::lay_after(&mut st.doc, self.id, &loc, name); return Ok(true); }
-            if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
+            if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); if let Loc::Node(k) = &loc && let Some(t) = tree_mut(&mut st.doc, self.id) && t.nodes.get(k).is_some_and(|n| name == "paired_output" || xen_core::geonodes::socket_keys(&n.idname).iter().any(|x| x == name)) { t.refresh(k); } return Ok(true); }
             if matches!(loc, Loc::Id) && let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); }
             Ok(false)
         })
@@ -516,7 +516,7 @@ impl Doc {
             _ => return Err(PyValueError::new_err(format!("cannot create a datablock of kind {kind}"))),
         }))
     }
-    fn create_image(&self, name: &str, width: u32, height: u32, color: [f32; 4], float: bool) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, width, height, color, float); if float { m.colorspace = "Linear Rec.709".into(); } handle(DataRef::Image(d.images.insert(m))) }
+    fn create_image(&self, name: &str, width: u32, height: u32, color: [f32; 4], float: bool) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, width, height, color, float); if color[3] == 1.0 { m.file_channels = 3; } if float { m.colorspace = "Linear Rec.709".into(); } handle(DataRef::Image(d.images.insert(m))) }
     /// An image that will be read from `path` when first needed.
     fn image_from_file(&self, name: &str, path: &str) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, 0, 0, [0.0; 4], false); m.source = "FILE".into(); m.filepath = path.into(); m.pixels = None; handle(DataRef::Image(d.images.insert(m))) }
     fn copy(&self, h: i64) -> PyResult<i64> {

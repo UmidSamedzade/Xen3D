@@ -21,12 +21,12 @@ bpy.ops.object.mode_set(mode='OBJECT')
 tex = D.textures.new('PTex', 'CLOUDS')
 IDS = {'Object': [obj('PTgt', mesh('PTgtM')), ao, obj('PCurveOb', D.curves.new('PCrv', 'CURVE')), obj('PCam', D.cameras.new('PCam')), obj('PLight', D.lights.new('PL', 'POINT')), obj('PEmpty', None), obj('PLat', D.lattices.new('PLat'))],
     'Material': [D.materials.new('PMat')], 'Image': [D.images.new('PImg', 4, 4)], 'Texture': [tex], 'Collection': [D.collections.new('PCol')], 'World': [D.worlds.new('PWorld')], 'Text': [D.texts.new('PText')],
-    'NodeTree': [D.node_groups.new('PGeo', 'GeometryNodeTree'), D.node_groups.new('PSh', 'ShaderNodeTree')], 'Action': [D.actions.new('PAct')], 'Mesh': [D.meshes['PTgtM']], 'VectorFont': list(D.fonts), 'Camera': [D.cameras['PCam']], 'Light': [D.lights['PL']]}
+    'NodeTree': [D.node_groups.new('PGeo', 'GeometryNodeTree'), D.node_groups.new('PSh', 'ShaderNodeTree'), D.node_groups.new('PCo', 'CompositorNodeTree')], 'Action': [D.actions.new('PAct')], 'Mesh': [D.meshes['PTgtM']], 'VectorFont': list(D.fonts), 'Camera': [D.cameras['PCam']], 'Light': [D.lights['PL']]}
 sc.collection.children.link(IDS['Collection'][0])
 for i in (*IDS['Material'], *IDS['NodeTree']): i.use_fake_user = True
 mods, cons = {}, {}
 for k in load('modifiers'):
-    for d in (mesh('m_' + k), D.curves.new('c_' + k, 'CURVE')):
+    for d in (mesh('m_' + k), D.curves.new('c_' + k, 'CURVE'), D.volumes.new('v_' + k)):
         try: mods[k] = obj('MOD_' + k, d).modifiers.new('x', k)
         except Exception: mods[k] = None
         if mods[k]:
@@ -44,8 +44,8 @@ for k in bpy.types.Attribute.bl_rna.properties['data_type'].enum_items:
 for k in bpy.types.Attribute.bl_rna.properties['domain'].enum_items:
     try: attrs.attributes.new('D_' + k.identifier, 'FLOAT', k.identifier)
     except Exception as e: print('no domain', k.identifier, e)
-trees = {}
-for table, tree in (('shader_nodes', IDS['Material'][0].node_tree), ('geometry_nodes', IDS['NodeTree'][0])):
+TREE = {'shader_nodes': IDS['Material'][0].node_tree, 'geometry_nodes': IDS['NodeTree'][0], 'compositor_nodes': IDS['NodeTree'][2]}; trees = {}
+for table, tree in TREE.items():
     trees[table] = {}
     for k in load(table):
         try: n = tree.nodes.new(k); n.name = 'NODE_' + k; trees[table][k] = n.name
@@ -69,7 +69,7 @@ for code, sdna, old, off, ln, nr in B.blocks:
         if s: con_struct[cstr(fget(st, off, 'name'))] = B.structs[s[1]][0]
     elif st == 'Object' and cstr(fget(st, off, 'id.name')).startswith('OBMOD_'):
         s = by_old.get(struct.unpack('<Q', fget(st, off, 'modifiers.first'))[0])
-        if s: mod_struct[cstr(fget(st, off, 'id.name'))[6:]] = B.structs[s[1]][0]
+        if s: mod_struct[cstr(fget(st, off, 'id.name'))[6:].split('.')[0]] = B.structs[s[1]][0]
 
 FMT = {'char': 'B', 'uchar': 'B', 'bool': 'B', 'int8_t': 'b', 'short': 'h', 'ushort': 'H', 'int': 'i', 'uint32_t': 'I', 'int64_t': 'q', 'uint64_t': 'Q', 'float': 'f', 'double': 'd'}
 leaves_of = {}
@@ -215,6 +215,8 @@ def probe_prop(o, p, regions):
                     try:
                         if s2[key] > 0x10000 and key in diff(s, s2) and ctypes.string_at(s2[key], 5) == b'xq8a\0': r = {'t': 's', 'f': key[0]}
                     except OSError: pass
+            for key in s2:  # A vertex group kept by number, from 1.
+                if isinstance(r, str) and isinstance(key[1], int) and s.get(key) == 1 and s2[key] == 2 and isinstance(s2[key], int): r = {'t': 'g', 'f': key[0], **({'i': key[1]} if key[1] else {})}
         setattr(o, k, old); return r
     if p.type == 'POINTER':
         t = p.fixed_type.identifier
@@ -244,7 +246,7 @@ def probe(key, o, regions, only, skip=()):
     r = {}
     for p in list(o.bl_rna.properties):
         k = p.identifier
-        if k not in only or k in SKIP and not (k == 'type' and key in ('types/Camera', 'types/View3DShading')) or k in skip or p.is_readonly or p.type == 'COLLECTION': continue
+        if k not in only or k in SKIP and not (k == 'type' and key in ('types/Camera', 'types/View3DShading', 'types/FieldSettings', 'types/RigidBodyObject', 'types/RigidBodyConstraint', 'types/ParticleSettings', 'types/MetaElement', 'types/ViewLayer')) or k in skip or p.is_readonly or p.type == 'COLLECTION': continue
         if '-v' in sys.argv: print('probe', key, k, flush=True)
         try: e = probe_prop(o, p, regions)
         except Exception as x: e = 'failed: %s %s' % (type(x).__name__, str(x)[:120])
@@ -264,11 +266,11 @@ for k, c in cons.items():
     if c.name in con_struct: reg.append(('data>', con_struct[c.name], lambda c=c: at(c.as_pointer(), 'bConstraint', 'data')))
     probe('constraints/' + k, c, reg, S[k])
 for table, names in trees.items():
-    S = load(table); tree = IDS['Material'][0].node_tree if table == 'shader_nodes' else IDS['NodeTree'][0]
+    S = load(table); tree = TREE[table]
     for k, n in names.items():
         nd = tree.nodes[n]; reg = [('', 'bNode', nd.as_pointer)]
         if n in storage: reg.append(('storage>', storage[n], lambda nd=nd: at(nd.as_pointer(), 'bNode', 'storage')))
-        probe(table + '/' + k, nd, reg, S[k]['props'])
+        probe(table + '/' + k, nd, reg, S[k]['props'], ('from_color_space', 'to_color_space'))  # Blender crashes when these are changed in a loop.
         for q in S[k]['props'].values():
             if q['type'] in ('POINTER', 'COLLECTION') and 'readonly' in q and q['target'] not in ('Node',): LOG.append('%s/%s: sub-struct %s' % (table, k, q['target']))
 for t in ('shader_nodes', 'geometry_nodes'):  # A lone output node cannot be switched off.
@@ -312,7 +314,7 @@ for k, x, st in (('ColorRamp', ramp.color_ramp, 'ColorBand'), ('CurveMapping', c
 # "type" is skipped elsewhere because it cannot be set; these can.
 for k, x, st in (('Driver', dr, 'ChannelDriver'), ('DriverVariable', dv, 'DriverVar')):
     MAP['parts/' + k]['props']['type'] = probe_prop(x, x.bl_rna.properties['type'], whole(st, x))
-lc = bpy.context.view_layer.layer_collection.children[0]; probe('parts/LayerCollection', lc, whole('LayerCollection', lc), Every())
+probe('parts/AnimData', o.animation_data, whole('AnimData', o.animation_data), Every()); lc = bpy.context.view_layer.layer_collection.children[0]; probe('parts/LayerCollection', lc, whole('LayerCollection', lc), Every())
 e = lambda t, p: {'t': 'e', 'f': 'type', 'e': {str(i.value): i.identifier for i in t.bl_rna.properties[p].enum_items}}
 MAP['parts/NodeSocket']['props']['type'] = e(bpy.types.NodeSocket, 'type'); MAP['parts/Spline']['props']['type'] = e(bpy.types.Spline, 'type')
 MAP['parts/Modifier'] = {'struct': [], 'props': {'type': e(bpy.types.Modifier, 'type')}}; MAP['parts/Constraint'] = {'struct': [], 'props': {'type': e(bpy.types.Constraint, 'type')}}; MAP['parts/FModifier'] = {'struct': [], 'props': {'type': e(bpy.types.FModifier, 'type')}}
@@ -328,7 +330,7 @@ for code, sdna, old, off, ln, nr in B.blocks:
 MAP['parts/Attribute'] = {'struct': ['Attribute'], 'props': {'data_type': {'t': 'e', 'f': 'data_type', 'e': ty}, 'domain': {'t': 'e', 'f': 'domain', 'e': dom}}}
 # Known by name, where Blender would not let them be varied here.
 for t, k, v in (('modifiers/MULTIRES', 'levels', {'t': 'i', 'f': 'lvl'}), ('modifiers/MULTIRES', 'render_levels', {'t': 'i', 'f': 'renderlvl'}), ('modifiers/MULTIRES', 'sculpt_levels', {'t': 'i', 'f': 'sculptlvl'}), ('types/RenderSettings', 'threads', {'t': 'i', 'f': 'r.threads'}),
-        ('types/Object', 'instance_collection', {'t': 'p', 'f': 'dup_group'}), ('types/Object', 'lightgroup', {'t': 's', 'f': 'lightgroup>name'}), ('types/World', 'lightgroup', {'t': 's', 'f': 'lightgroup>name'}), ('types/TextCurve', 'body', {'t': 's', 'f': 'str'}),
+        ('types/Object', 'instance_collection', {'t': 'p', 'f': 'dup_group'}), ('types/Object', 'lightgroup', {'t': 's', 'f': 'lightgroup>name'}), ('types/World', 'lightgroup', {'t': 's', 'f': 'lightgroup>name'}), ('types/TextCurve', 'body', {'t': 's', 'f': 'str'}), ('compositor_nodes/CompositorNodeConvertColorSpace', 'from_color_space', {'t': 'e', 's': 1, 'f': 'storage>from_color_space'}), ('compositor_nodes/CompositorNodeConvertColorSpace', 'to_color_space', {'t': 'e', 's': 1, 'f': 'storage>to_color_space'}),
         ('geometry_nodes/FunctionNodeInputString', 'string', {'t': 's', 'f': 'storage>string'}), ('geometry_nodes/FunctionNodeInputVector', 'vector', {'t': 'F', 'f': 'storage>vector', 'n': 3}), ('geometry_nodes/GeometryNodeInputFont', 'font', {'t': 'p', 'f': 'id'}), ('constraints/GEOMETRY_ATTRIBUTE', 'attribute_name', {'t': 's', 'f': 'data>attribute_name'})):
     path = v['f']; st = MAP[t]['struct'][-1] if '>' in path and not path.startswith('light') else MAP[t]['struct'][0]
     assert path.startswith('light') or any(l[0] == path.split('>')[-1] for l in B.leaves(st)), (t, path)
@@ -351,7 +353,7 @@ MAP['constraints/COPY_ROTATION']['props']['use_offset'] = {'t': 'b', 'f': 'data>
 # Menu sockets hold a number; the names come from the message Blender gives for a wrong one.
 import re
 for table, names in trees.items():
-    tree = IDS['Material'][0].node_tree if table == 'shader_nodes' else IDS['NodeTree'][0]
+    tree = TREE[table]
     for k, n in names.items():
         for q in tree.nodes[n].inputs:
             if q.type != 'MENU': continue
@@ -367,6 +369,43 @@ t = IDS['NodeTree'][0]; q = t.interface.new_socket('S', in_out='INPUT', socket_t
 tm = IDS['Material'][0].node_tree; l = tm.links.new(tm.nodes['NODE_ShaderNodeRGB'].outputs[0], tm.nodes['NODE_ShaderNodeEmission'].inputs[0]); probe('parts/Link', l, whole('bNodeLink', l), {'is_muted'}); print('LINK', MAP['parts/Link'])
 a, b = list(t.nodes)[:2]; probe('parts/ActiveNode', a, whole('bNode', a), set()); fl = lambda n: snapshot(whole('bNode', n))['flag', 0]
 t.nodes.active = b; f0 = fl(a); t.nodes.active = a; f1 = fl(a); MAP['parts/ActiveNode']['props']['active'] = {'t': 'b', 'f': 'flag', 'mask': (f0 ^ f1) & ~1}
+# Settings groups and the rarer datablocks. Each is a struct of its own, so its paths start there.
+def round2():
+    def nw(n): x = obj(n, mesh(n + 'M')); [x.vertex_groups.new(name=g) for g in ('xq7', 'xq8a')]; return x
+    def act(o): bpy.ops.object.select_all(action='DESELECT'); bpy.context.view_layer.objects.active = o; o.select_set(True); return o
+    r = act(nw('RB')); bpy.ops.rigidbody.world_add(); bpy.ops.rigidbody.object_add(); yield 'RigidBodyObject', r.rigid_body, 'RigidBodyOb'; yield 'RigidBodyWorld', sc.rigidbody_world, 'RigidBodyWorld'
+    c = act(nw('RC')); bpy.ops.rigidbody.constraint_add(); yield 'RigidBodyConstraint', c.rigid_body_constraint, 'RigidBodyCon'
+    f = act(nw('FF')); bpy.ops.object.forcefield_toggle(); f.modifiers.new('c', 'COLLISION'); yield 'FieldSettings', f.field, 'PartDeflect'; yield 'CollisionSettings', f.collision, 'PartDeflect'
+    s = nw('SB'); s.modifiers.new('s', 'SOFT_BODY'); yield 'SoftBodySettings', s.soft_body, 'SoftBody'; yield 'SoftBodySettings#Object', s.soft_body, ('Object', s.as_pointer()); yield 'EffectorWeights', s.soft_body.effector_weights, 'EffectorWeights'; yield 'PointCache', s.modifiers[0].point_cache, 'PointCache'
+    m = nw('CL').modifiers.new('c', 'CLOTH'); yield 'ClothSettings', m.settings, 'ClothSimSettings'; yield 'ClothCollisionSettings', m.collision_settings, 'ClothCollSettings'
+    m = act(nw('DP')).modifiers.new('d', 'DYNAMIC_PAINT'); bpy.ops.dpaint.type_toggle(type='CANVAS'); yield 'DynamicPaintSurface', m.canvas_settings.canvas_surfaces[0], 'DynamicPaintSurface'
+    m.ui_type = 'BRUSH'; bpy.ops.dpaint.type_toggle(type='BRUSH'); yield 'DynamicPaintBrushSettings', m.brush_settings, 'DynamicPaintBrushSettings'
+    for t, st in (('DOMAIN', 'FluidDomainSettings'), ('FLOW', 'FluidFlowSettings'), ('EFFECTOR', 'FluidEffectorSettings')): m = nw('FL' + t).modifiers.new('f', 'FLUID'); m.fluid_type = t; yield st, getattr(m, t.lower() + '_settings'), st
+    p = nw('PS'); p.modifiers.new('p', 'PARTICLE_SYSTEM'); yield 'ParticleSystem', p.particle_systems[0], 'ParticleSystem'; yield 'ParticleSettings', p.particle_systems[0].settings, 'ParticleSettings'
+    la = D.lattices.new('L2'); obj('L2O', la); yield 'Lattice', la, 'Lattice'
+    mb = D.metaballs.new('MB'); e = mb.elements.new(); yield 'MetaBall', mb, 'MetaBall'; yield 'MetaElement', e, 'MetaElem'
+    v = D.volumes.new('VO'); yield 'Volume', v, 'Volume'; yield 'VolumeDisplay', v.display, 'VolumeDisplay'; yield 'VolumeRender', v.render, 'VolumeRender'
+    yield 'PointCloud', D.pointclouds.new('PC'), 'PointCloud'
+    for t in ('NONE', 'BLEND', 'CLOUDS', 'DISTORTED_NOISE', 'IMAGE', 'MAGIC', 'MARBLE', 'MUSGRAVE', 'NOISE', 'STUCCI', 'VORONOI', 'WOOD'): yield 'Texture_' + t, D.textures.new('T' + t, t), 'Tex'
+    for t in ('GENERATOR', 'FNGENERATOR', 'ENVELOPE', 'CYCLES', 'NOISE', 'LIMITS', 'STEPPED', 'SMOOTH'):
+        try: yield 'FModifier_' + t, fc.modifiers.new(t), ('FModifier', {'GENERATOR': 'FMod_Generator', 'FNGENERATOR': 'FMod_FunctionGenerator', 'ENVELOPE': 'FMod_Envelope', 'CYCLES': 'FMod_Cycles', 'NOISE': 'FMod_Noise', 'LIMITS': 'FMod_Limits', 'STEPPED': 'FMod_Stepped', 'SMOOTH': 'FMod_Smooth'}[t])
+        except (TypeError, RuntimeError, KeyError) as x: LOG.append('FModifier %s: %s' % (t, x))
+    tr = o.animation_data.nla_tracks.new(); st = tr.strips.new('s', 1, o.animation_data.action); yield 'NlaTrack', tr, 'NlaTrack'; yield 'NlaStrip', st, 'NlaStrip'
+    yield 'ViewLayer', sc.view_layers[0], 'ViewLayer'; yield 'ToolSettings', sc.tool_settings, 'ToolSettings'
+S = load('types')
+for k, x, st in round2():
+    if x is None: LOG.append('no ' + k); continue
+    reg = [('', st, x.as_pointer)] if isinstance(st, str) else [('', st[0], lambda st=st: st[1])] if isinstance(st[1], int) else [('', st[0], x.as_pointer)] + ([('data>', st[1], lambda x=x: at(x.as_pointer(), 'FModifier', 'data'))] if st[1] in B.by_name else [])
+    probe('types/' + k, x, reg, S[k.split('#')[0]], {'use_nla'} | (STRUCTURAL if k in ('Lattice', 'MetaBall', 'Volume', 'PointCloud', 'ParticleSettings') or 'Texture' in k else set()))
+MAP['types/SoftBodySettings#Object']['props'] = {k: v for k, v in MAP['types/SoftBodySettings#Object']['props'].items() if k not in MAP['types/SoftBodySettings']['props']}
+MAP['types/ParticleSystem']['props'].setdefault('settings', {'t': 'p', 'f': 'part'})
+MAP['types/Texture']  = {'struct': ['Tex'], 'props': {'type': e(bpy.types.Texture, 'type')}}; MAP['parts/NlaStrip'] = {'struct': [], 'props': {'type': e(bpy.types.NlaStrip, 'type')}}; MAP['parts/Texture'] = MAP.pop('types/Texture')
+for k, f in (('tension_stiffness_max', 'max_tension'), ('compression_stiffness_max', 'max_compression'), ('shear_stiffness_max', 'max_shear'), ('internal_tension_stiffness_max', 'max_internal_tension'), ('internal_compression_stiffness_max', 'max_internal_compression')): MAP['types/ClothSettings']['props'][k] = {'t': 'f', 'f': f}  # Setting one may move the other.
+for k in ('RLayers', 'CryptomatteV2'): MAP['compositor_nodes/CompositorNode' + k]['props']['scene'] = {'t': 'p', 'f': 'id'}  # There was one scene to choose from.
+d = MAP['types/FluidDomainSettings']['props']; d['domain_type'] = {'t': 'e', 'f': 'type', 'e': {'0': 'GAS', '1': 'LIQUID'}}  # It moves the particle switches too, and a flow's source depends on the object.
+for k, b in (('spray', 2), ('bubble', 4), ('foam', 8)): d[f'use_{k}_particles'] = {'t': 'b', 'f': 'particle_type', 'mask': b}
+MAP['types/FluidFlowSettings']['props']['flow_source'] = {'t': 'e', 'f': 'source', 'e': {'0': 'PARTICLES', '1': 'MESH'}}
+for k in ('uv_layer_clone_index', 'uv_layer_stencil_index'): MAP['types/Mesh']['props'].pop(k, None)  # Pointers that happened to move.
 json.dump(MAP, open(OUT, 'w', newline='\n'), separators=(',', ':'), sort_keys=True)
 print('MAPPED', sum(len(v['props']) for v in MAP.values()), 'properties of', len(MAP), 'types; not mapped:', len(LOG))
 print('\n'.join('LOG ' + l for l in LOG))

@@ -36,7 +36,7 @@ fn constraint_targets(c: &Bound<'_, Struct>, add: usize, remove: Option<usize>) 
 
 // ---- nodes ----
 fn tree(d: &Document, id: Option<DataRef>) -> PyResult<&NodeTree> { tree_ref(d, id).ok_or_else(|| PyTypeError::new_err("this datablock has no node tree")) }
-fn tree_m(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut NodeTree> { tree_mut(d, id).ok_or_else(|| PyTypeError::new_err("this datablock has no node tree")) }
+pub fn tree_m(d: &mut Document, id: Option<DataRef>) -> PyResult<&mut NodeTree> { tree_mut(d, id).ok_or_else(|| PyTypeError::new_err("this datablock has no node tree")) }
 #[pyfunction] fn node_names(t: &Bound<'_, Struct>) -> PyResult<Vec<(String, String)>> { read(t, |d, id, _| Ok(tree(d, id)?.nodes.iter().map(|(n, x)| (n.clone(), x.idname.clone())).collect())) }
 #[pyfunction]
 #[pyo3(signature = (t, idname, name=None))]
@@ -46,7 +46,7 @@ fn node_new(t: &Bound<'_, Struct>, idname: &str, name: Option<&str>) -> PyResult
 #[pyfunction] fn node_rename(t: &Bound<'_, Struct>, name: &str, to: &str) -> PyResult<String> {
     write(t, |d, id, _| {
         let t = tree_m(d, id)?; let n = unique_name(to, |s| s != name && t.nodes.contains_key(s)); if n == name { return Ok(n); } let (i, _, x) = t.nodes.shift_remove_full(name).ok_or_else(gone)?; t.nodes.shift_insert(i, n.clone(), x);
-        for l in &mut t.links { if l.from_node == name { l.from_node.clone_from(&n); } if l.to_node == name { l.to_node.clone_from(&n); } } if t.active.as_deref() == Some(name) { t.active = Some(n.clone()); } Ok(n)
+        for l in &mut t.links { if l.from_node == name { l.from_node.clone_from(&n); } if l.to_node == name { l.to_node.clone_from(&n); } } for x in t.nodes.values_mut() { if matches!(x.props.values.get("paired_output"), Some(PropValue::Str(p)) if p == name) { x.props.set_raw("paired_output", PropValue::Str(n.clone())); } } if t.active.as_deref() == Some(name) { t.active = Some(n.clone()); } Ok(n)
     })
 }
 #[pyfunction]
@@ -80,7 +80,7 @@ fn interface(g: &Bound<'_, Struct>, edit: Option<&Bound<'_, PyTuple>>) -> PyResu
         let new = if op == "add" { Some((e.get_item(1)?.extract::<bool>()?, Socket { name: e.get_item(2)?.extract()?, identifier: String::new(), kind: e.get_item(3)?.extract()?, default: from_py(&e.get_item(4)?)?, hide_value: false })) } else { None }; let ident: String = if op == "remove" { e.get_item(1)?.extract()? } else { String::new() };
         write(g, |d, id, _| {
             let Some(DataRef::NodeGroup(i)) = id else { return Err(PyTypeError::new_err("expected a node group")) }; let g = d.node_groups.get_mut(i).ok_or_else(gone)?;
-            if let Some((input, mut s)) = new { let used = |x: &str| g.inputs.iter().chain(&g.outputs).any(|s| s.identifier == x); s.identifier = (1..).map(|n| format!("Socket_{n}")).find(|n| !used(n)).unwrap_or_default(); if input { g.inputs.push(s) } else { g.outputs.push(s) } }
+            if let Some((input, mut s)) = new { let most = g.inputs.iter().chain(&g.outputs).filter_map(|s| s.identifier.strip_prefix("Socket_")?.parse::<i64>().ok()).max().map_or(0, |n| n + 1); let n = g.interface.get("next").and_then(|v| v.as_i64()).unwrap_or(0).max(most); g.interface.insert("next".into(), PropValue::Int(n + 1)); s.identifier = format!("Socket_{n}"); if input { g.inputs.push(s) } else { g.outputs.push(s) } }
             else if op == "clear" { g.inputs.clear(); g.outputs.clear(); } else { g.inputs.retain(|s| s.identifier != ident); g.outputs.retain(|s| s.identifier != ident); } Ok(())
         })?;
     }

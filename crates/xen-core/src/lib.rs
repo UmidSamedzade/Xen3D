@@ -4,6 +4,7 @@ pub mod block;
 pub mod doc;
 pub mod error;
 pub mod eval;
+pub mod geonodes;
 pub mod mesh;
 pub mod nodes;
 pub mod pool;

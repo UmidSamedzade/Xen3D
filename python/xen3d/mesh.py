@@ -11,14 +11,18 @@ import _xen3d as X
 from . import Error
 
 Mesh = X.MeshData
-Points = Union[Sequence[Sequence[float]], np.ndarray]
-Edges = Union[Sequence[int], np.ndarray, str]
+Points = Union[Sequence[Sequence[float]], 'np.ndarray']
+Edges = Union[Sequence[int], 'np.ndarray', str]
 
 
 # ---- plain data ----
 def from_arrays(verts: Points, faces: Iterable[Sequence[int]] = (), edges: Iterable[Sequence[int]] = (), name: str = '') -> Mesh:
     """A mesh from vertex positions, faces as vertex index lists (any length of 3 or more) and loose edges."""
-    return X.MeshData(np.asarray(verts, 'f4').reshape(-1, 3), [list(map(int, f)) for f in faces], [list(map(int, e)) for e in edges], name)
+    return X.MeshData(_finite(verts, 'from_arrays'), [list(map(int, f)) for f in faces], [list(map(int, e)) for e in edges], name)
+def _finite(p, what):
+    p = np.asarray(p, 'f4').reshape(-1, 3); bad = np.flatnonzero(~np.isfinite(p).all(1))
+    if len(bad): raise Error(f"{what}: vertex {bad[0]} is not finite {tuple(map(float, p[bad[0]]))}" + (f' ({len(bad)} such vertices)' if len(bad) > 1 else '') + '; look for a division by zero or a root of a negative number')
+    return p
 def _off(mesh): return np.append(X.mesh_array(mesh, 'p.loop_start'), X.mesh_counts(mesh)[3]).astype(int)
 def copy(mesh: Mesh) -> Mesh: "An independent copy."; return X.MeshData._of(mesh)
 def verts(mesh: Mesh) -> np.ndarray: "Positions, (n, 3) float32."; return np.array(X.mesh_array(mesh, 'v.co')).reshape(-1, 3)
@@ -32,7 +36,7 @@ def uvs(mesh: Mesh, name: str | None = None) -> np.ndarray:
     name = name or n[min(X.mesh_uvs(mesh)[1], len(n) - 1)]
     if name not in n: raise Error(f"no UV map '{name}'; it has {', '.join(n)}")
     return np.array(X.mesh_array(mesh, 'a.' + name)).reshape(-1, 2)
-def move_verts(mesh: Mesh, positions: Points) -> Mesh: "The same mesh with new vertex positions."; m = copy(mesh); X.mesh_assign(m, 'v.co', np.asarray(positions, 'f4').ravel()); return m
+def move_verts(mesh: Mesh, positions: Points) -> Mesh: "The same mesh with new vertex positions."; m = copy(mesh); X.mesh_assign(m, 'v.co', _finite(positions, 'move_verts').ravel()); return m
 def deform(mesh: Mesh, fn: Callable[[np.ndarray], np.ndarray]) -> Mesh: "Positions passed through `fn((n, 3) array) -> (n, 3) array`."; return move_verts(mesh, fn(verts(mesh)))
 def facts(mesh: Mesh) -> dict[str, Any]:
     """Counts, size, area, volume, UV maps, materials used and vertex groups: what to look at first."""
@@ -197,3 +201,141 @@ def bridge(mesh: Mesh, which: Edges) -> Mesh: "Faces between open edge loops."; 
 def grid_fill(mesh: Mesh, which: Edges) -> Mesh: "A closed loop of edges, or two facing lines of them, filled with a grid of quads."; return _op(mesh, 'grid_fill_span', edges=_edges(mesh, which).tolist())
 def symmetrize(mesh: Mesh, direction: str = '-X', distance: float = 1e-5) -> Mesh: "The half on one side ('-X': the negative one) mirrored over the other."; return _op(mesh, 'symmetrize', direction=direction, dist=float(distance))
 def to_json(mesh: Mesh) -> str: "Vertices, faces and UVs as JSON."; return json.dumps({'verts': verts(mesh).tolist(), 'faces': faces(mesh), **({'uvs': uvs(mesh).tolist()} if X.mesh_uvs(mesh)[0] else {})})
+
+
+# ---- plates and bars ----
+def _corners4(p):
+    "Four outline points that the grid of a face gets its corners at, in order: those that stand out most at the corners of the tightest box."
+    best = None
+    for t in np.radians(np.arange(0, 90, 3)):
+        r = np.array([[math.cos(t), math.sin(t)], [-math.sin(t), math.cos(t)]]); q = p @ r.T; s = np.ptp(q, 0); a = s[0] * s[1]
+        if best is None or a < best[0] * .999: best = (a, q, s)
+    _, q, s = best; q = (q - (q.max(0) + q.min(0)) / 2) / s; k = [int(np.argmax(q @ d)) for d in np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])]
+    n = len(p); o = sorted(set(k)); return (o if len(o) == 4 else [i * n // 4 for i in range(4)]), np.sort(best[2])
+def _nodes(p, cell):
+    "The outline as a list of (points, where the inside sees them, radius): single points, and tight round corners as one with their centre."
+    n = len(p); e = np.roll(p, -1, 0) - p; l = np.linalg.norm(e, axis=1); e = e / l[:, None]; b = np.roll(e, 1, 0); turn = np.degrees(np.arctan2(b[:, 0] * e[:, 1] - b[:, 1] * e[:, 0], (b * e).sum(1))); arc = (l < cell * .6) & (turn > 2.5) & (np.roll(turn, -1) > 2.5); out = []
+    if arc.all() or not arc.any(): return [(p[i:i + 1], p[i], 0.0) for i in range(n)]
+    s = int(np.flatnonzero(~arc)[0]) + 1; i = 0
+    while i < n:
+        a = (s + i) % n; k = 0
+        while k < n - 1 and arc[(a + k) % n]: k += 1
+        if k >= 2 and i + k < n + 1:
+            z = (a + k) % n; d, f = b[a], e[z]; x = d[0] * f[1] - d[1] * f[0]
+            if x > .5 or (x > .2 and d @ f < 0):  # the normals of its two ends meet in the centre
+                A, B = p[a], p[z]; u = (A - B) @ f / x; v = (A - B) @ d / x; c = A + np.array([-d[1], d[0]]) * -u
+                if u < 0 and v < 0 and abs(u - v) < .25 * max(-u, -v) and -u < cell: out.append((p[[(a + t) % n for t in range(k + 1)]], c, -u)); i += k + 1; continue
+        out.append((p[a:a + 1], p[a], 0.0)); i += 1
+    return out
+def _grid(edge, rows, cols):
+    """Points of a grid of rows x cols cells inside a loop that starts at its first corner: each in the middle of its neighbours or
+    blended from the four sides (Coons), whichever has the better worst corner; where the outline is hollow and both fold, by Winslow's equations, which do not."""
+    g = np.zeros((rows + 1, cols + 1, 2)); g[0], g[1:, -1], g[-1, :-1], g[1:-1, 0] = edge[:cols + 1], edge[cols + 1:cols + rows + 1], edge[cols + rows + 1:2 * cols + rows + 1][::-1], edge[2 * cols + rows + 1:][::-1]
+    if rows < 2 or cols < 2: return g
+    b = np.zeros((rows - 1, cols - 1, 2)); b[0] += g[0, 1:-1]; b[-1] += g[-1, 1:-1]; b[:, 0] += g[1:-1, 0]; b[:, -1] += g[1:-1, -1]
+    s = lambda n: (np.sin(np.pi * np.outer(np.arange(1, n), np.arange(1, n)) / n) * math.sqrt(2 / n), 2 - 2 * np.cos(np.pi * np.arange(1, n) / n))
+    (u, x), (v, y) = s(rows), s(cols); g[1:-1, 1:-1] = np.einsum('ai,bj,ijk->abk', u, v, np.einsum('ai,bj,abk->ijk', u, v, b) / (x[:, None] + y[None])[..., None])
+    i, j = np.arange(1, rows)[:, None, None] / rows, np.arange(1, cols)[None, :, None] / cols; h = g.copy()
+    h[1:-1, 1:-1] = (1 - i) * g[:1, 1:-1] + i * g[-1:, 1:-1] + (1 - j) * g[1:-1, :1] + j * g[1:-1, -1:] - ((1 - i) * (1 - j) * g[0, 0] + (1 - i) * j * g[0, -1] + i * (1 - j) * g[-1, 0] + i * j * g[-1, -1])
+    if _worst(h) > _worst(g): g = h
+    if _folds(g):
+        for _ in range(1500):
+            e, w, n, z = g[1:-1, 2:], g[1:-1, :-2], g[2:, 1:-1], g[:-2, 1:-1]; du, dv = (e - w) / 2, (n - z) / 2; a, c, m = (dv * dv).sum(-1, keepdims=True), (du * du).sum(-1, keepdims=True), (du * dv).sum(-1, keepdims=True)
+            new = (a * (e + w) + c * (n + z) - m * (g[2:, 2:] - g[2:, :-2] - g[:-2, 2:] + g[:-2, :-2]) / 2) / np.maximum(2 * (a + c), 1e-30); d = np.abs(new - g[1:-1, 1:-1]).max(); g[1:-1, 1:-1] = new
+            if d < 1e-7 * np.ptp(edge): break
+    return g
+def _worst(g):
+    "The sine of the sharpest or bluntest corner of any cell but the four at the ends; below 0 where it folds."
+    q = np.stack([g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]]); a, b = np.roll(q, -1, 0) - q, np.roll(q, 1, 0) - q; t = (a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]) / np.maximum(np.linalg.norm(a, axis=-1) * np.linalg.norm(b, axis=-1), 1e-30); t[:, 0, 0] = t[:, 0, -1] = t[:, -1, 0] = t[:, -1, -1] = 1; return float(t.min())
+def _folds(g):
+    a, b, c, d = g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]; x = lambda p, q, r: (q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0]); t = np.stack([x(a, b, c), x(b, c, d), x(c, d, a), x(d, a, b)]); t[:, 0, 0] = t[:, 0, -1] = t[:, -1, 0] = t[:, -1, -1] = 1; return bool((t <= 0).any())
+def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_radius: float | None = None, *, segments: int = 4, grid: int = 12) -> Mesh:
+    """A plate with rounded edges: a seat, a table top, a rail, a phone. `outline` is a closed (n, 2) line of any shape, in either direction; round its
+    corners first with `round_corners`, which takes a radius a corner. It lies on z = 0 and is `thickness` high. `top_radius` and `bottom_radius` (the same
+    unless given) round the two edges in `segments` steps. Both faces are even quads, about `grid` along the longer side, so that `deform` can bend the
+    plate afterwards. Closed, facing out, shaded smooth over the round edge and flat on the faces."""
+    p = np.asarray(outline, 'f8').reshape(-1, 2); bottom_radius = top_radius if bottom_radius is None else bottom_radius
+    if not np.isfinite(p).all(): raise Error('plate: the outline has a point that is not finite')
+    p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > np.ptp(p, 0).max() * 1e-7]
+    if len(p) < 3: raise Error('plate: the outline needs 3 points or more')
+    area = (p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]).sum() / 2
+    if area == 0: raise Error('plate: the outline has no area')
+    if area < 0: p = p[::-1]
+    if thickness <= 0 or min(top_radius, bottom_radius) < 0 or top_radius + bottom_radius > thickness * (1 + 1e-6): raise Error(f'plate: the radii {top_radius} and {bottom_radius} do not fit a thickness of {thickness}')
+    # The outline as nodes, one a point or one a tight round corner, whose centre stands for it: a corner of many points would make as many hair-thin rows.
+    box = _corners4(p)[1]; cell = box[1] / max(int(grid), 1); cell = min(cell, max(box[0], box[1] / 60)); nodes = _nodes(p, cell); tight = any(len(x) > 1 for x, _, _ in nodes)
+    core = np.array([c for _, c, _ in nodes]); k = _corners4(core)[0]; nodes = nodes[k[0]:] + nodes[:k[0]]; k = [i - k[0] for i in k] + [len(nodes)]; nodes.append(nodes[0]); side = []
+    gap = np.array([np.linalg.norm(b[0][0] - a[0][-1]) for a, b in zip(nodes, nodes[1:])])
+    for a, b in zip(k, k[1:]): side.append(np.maximum(np.round(gap[a:b] / cell), 1).astype(int))
+    for a, b in ((0, 2), (1, 3)):
+        while side[a].sum() != side[b].sum(): t = a if side[a].sum() < side[b].sum() else b; g = gap[k[t]:k[t + 1]]; side[t][np.argmax(g / side[t])] += 1
+    cols, rows = int(side[0].sum()), int(side[1].sum()); parts = np.concatenate(side); loop, group = [], []
+    for (x, _, _), (y, _, _), n in zip(nodes, nodes[1:], parts):
+        loop += list(x); group += [(group[-1] + 1 if group else 0)] * len(x)
+        for t in range(1, n): loop.append(x[-1] + (y[0] - x[-1]) * t / n); group.append(group[-1] + 1)
+    loop, group = np.array(loop), np.array(group); size = len(loop)
+    # Inwards along the mitre of the two edges at each point.
+    e = np.roll(loop, -1, 0) - loop; l = np.linalg.norm(e, axis=1); e /= l[:, None]; nn = np.c_[-e[:, 1], e[:, 0]]; m = nn + np.roll(nn, 1, 0); m /= np.maximum((m * nn).sum(1), .05)[:, None]; most = -(((np.roll(m, -1, 0) - m) * e).sum(1)) / l; most = 1 / most.max() if most.max() > 0 else np.inf
+    ball = most * .97 <= max(top_radius, bottom_radius) <= most * 1.05
+    if max(top_radius, bottom_radius) <= most * 1.05: top_radius, bottom_radius = min(top_radius, most * .97), min(bottom_radius, most * .97)  # as round as the corner: a ball there, but for a hair
+    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner allows {most * .95:.4g}. Round the corners more (round_corners) or take a smaller radius')
+    turn = np.linspace(0, np.pi / 2, max(int(segments), 1) + 1); rise = lambda r: [(r * (1 - math.sin(t)), r * (1 - math.cos(t))) for t in turn] if r > 0 else [(0.0, 0.0)]
+    rim = [(i, h) for i, h in rise(bottom_radius)] + [(i, thickness - h) for i, h in rise(top_radius)[::-1]]
+    if bottom_radius + top_radius >= thickness * (1 - 1e-6) and top_radius > 0 and bottom_radius > 0: rim.pop(len(turn))
+    if tight:  # the border strip's inner side: the corners' centres, and between them points as far in
+        first = np.r_[0, np.flatnonzero(np.diff(group)) + 1]; many = np.bincount(group) > 1; mids = {}; at = 0
+        for (x, c, r), n in zip(nodes, parts): mids.update({int(group[at]): (c, r)} if len(x) > 1 else {}); at += len(x) + n - 1
+        g = np.array(sorted(mids)); along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(loop[first], axis=0), axis=1))]; total = along[-1] + np.linalg.norm(loop[first[-1]] - loop[0]); depth = np.interp(along, along[g], [mids[i][1] for i in g], period=total); inner = loop[first] + m[first] * depth[:, None]
+        for i, (c, _) in mids.items(): inner[i] = c
+    idx = np.arange((rows + 1) * (cols + 1)).reshape(rows + 1, cols + 1); ring = np.r_[idx[0], idx[1:, -1], idx[-1, -2::-1], idx[-2:0:-1, 0]]; V, F = [], []
+    for up, (inset, z) in enumerate((rim[0], rim[-1])):
+        g = _grid(inner if tight else loop + m * inset, rows, cols)
+        if _folds(g): raise Error('plate: this outline is too hollow for one grid of quads; split it into parts, or use mesh.extrude and mesh.bevel')
+        V.append(np.c_[g.reshape(-1, 2), np.full(idx.size, z)]); c = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1); sharp = {(0, 0): 0, (0, cols - 1): 1, (rows - 1, cols - 1): 2, (rows - 1, 0): 3}
+        for (i, j) in np.ndindex(rows, cols):
+            f = c[i, j].tolist(); t = sharp.get((i, j)); f = f if t is None else f[t:] + f[:t]; f = [x + up * idx.size for x in f]; tri = t is not None and _blunt(V[-1][[x - up * idx.size for x in f], :2])
+            for w in ([f[:3], [f[0], f[2], f[3]]] if tri else [f]): F.append(w if up else w[::-1])
+    rings = [ring]; at = 2 * idx.size; j = np.roll(np.arange(size), -1)
+    if tight:
+        for up, base in ((0, 0), (1, idx.size)):
+            r = at + up * size; V.append(np.c_[loop + m * rim[-up][0], np.full(size, rim[-up][1])])
+            for a, b in zip(range(size), j): c, d = int(ring[group[a]]) + base, int(ring[group[b]]) + base; f = [r + a, r + int(b), d] + ([c] if c != d else []); F.append(f if up else f[::-1])
+        rings = [np.arange(size) + at]; ring = np.arange(size) + at + size - idx.size; at += 2 * size
+    for inset, z in rim[1:-1]: V.append(np.c_[loop + m * inset, np.full(size, z)]); rings.append(np.arange(size) + at); at += size
+    rings.append(ring + idx.size)
+    for a, b in zip(rings, rings[1:]): F += np.c_[a, a[j], b[j], b].tolist()
+    out = from_arrays(np.concatenate(V), F)
+    if ball and tight and np.pi / 2 / max(int(segments), 1) > .12: out = weld(out, most * .08)  # the hair-thin rest between the rim and the corners' centres
+    return smooth(out, 35)
+def _blunt(q): a, b = q[3] - q[0], q[1] - q[0]; return float(a @ b) < -.7 * float(np.linalg.norm(a) * np.linalg.norm(b))
+def bar(start: Sequence[float], end: Sequence[float], radius: float | Sequence[float] | Callable[[float], float], *, segments: int = 24, rings: int | None = None, rounding: float = 0.0, start_plane: Sequence[float] | None = None, end_plane: Sequence[float] | None = None) -> Mesh:
+    """A round bar between two points: a leg, a rung, a spindle, a handle. `radius` is one number, several spread evenly from start to end (a taper is
+    `(.012, .018)`), or a function of 0..1; a smooth curve runs through three or more. `rounding` rounds the rims of both ends by that radius.
+    `start_plane` and `end_plane` cut an end along a plane with this normal instead of square: `start_plane=(0, 0, 1)` lets a splayed leg stand flat on the floor."""
+    a, b = np.asarray(start, 'f8'), np.asarray(end, 'f8'); d = b - a; length = float(np.linalg.norm(d))
+    if not length > 0 or not math.isfinite(length): raise Error(f'bar: it needs two different points; got {tuple(a.tolist())} and {tuple(b.tolist())}')
+    d /= length
+    if callable(radius): n = 12 if rings is None else rings; t = np.linspace(0, 1, max(n, 1) + 1); r = np.array([float(radius(float(x))) for x in t])
+    else:
+        k = np.atleast_1d(np.asarray(radius, 'f8')); k = np.repeat(k, 2) if len(k) == 1 else k; at = np.linspace(0, 1, len(k)); n = (1 if len(k) == 2 else 4 * (len(k) - 1)) if rings is None else rings; t = np.linspace(0, 1, max(n, 1) + 1); r = np.interp(t, at, k) if len(k) == 2 else _curve(at, k, t)
+    if not np.isfinite(r).all() or r.min() <= 0: raise Error('bar: every radius must be a number above 0')
+    if rounding < 0 or rounding > min(r[0], r[-1]) * .999 or 2 * rounding >= length: raise Error(f'bar: a rounding of {rounding} does not fit ends of radius {r[0]:g} and {r[-1]:g} and a length of {length:g}')
+    s, w = t * length, r
+    if rounding > 0:
+        q = np.linspace(0, np.pi / 2, 5); R = lambda x: float(np.interp(x, s, r)); keep = (s > rounding * 1.5) & (s < length - rounding * 1.5); r0, r1 = R(rounding), R(length - rounding)
+        s = np.r_[rounding * (1 - np.cos(q)), s[keep], length - rounding * (1 - np.cos(q[::-1]))]; w = np.r_[r0 - rounding + rounding * np.sin(q), r[keep], r1 - rounding + rounding * np.sin(q[::-1])]
+    u = np.cross(d, (0, 1, 0) if abs(d[1]) < .9 else (1, 0, 0)); u /= np.linalg.norm(u); v = np.cross(d, u); c = np.arange(segments) * 2 * np.pi / segments; c = np.outer(np.cos(c), u) + np.outer(np.sin(c), v); out = []
+    cut = [None if x is None else np.asarray(x, 'f8') / np.linalg.norm(x) for x in (start_plane, end_plane)]
+    for x in cut:
+        if x is not None and abs(x @ d) < .2: raise Error('bar: an end plane is nearly along the bar')
+    for x, y in zip(s, w):
+        o = c * y
+        for x0, k in ((x, cut[0]), (length - x, cut[1])):
+            if k is not None: o = o - np.outer(o @ k / (k @ d), d) * max(1 - max(x0 - rounding, 0) / min(4 * float(r.max()), length / 2), 0)
+        out.append(a + d * x + o)
+    n = len(out); i = np.arange(segments); j = (i + 1) % segments; F = [f for k in range(n - 1) for f in np.c_[k * segments + i, k * segments + j, (k + 1) * segments + j, (k + 1) * segments + i].tolist()]
+    return smooth(from_arrays(np.concatenate(out), F + [i[::-1].tolist(), (i + (n - 1) * segments).tolist()]), 35)
+def _curve(x, y, t):
+    "A smooth line through points that does not swing beyond them (Fritsch and Carlson 1980)."
+    h = np.diff(x); s = np.diff(y) / h; g = np.r_[s[0], np.where(s[:-1] * s[1:] > 0, 2 * s[:-1] * s[1:] / np.where(s[:-1] + s[1:] == 0, 1, s[:-1] + s[1:]), 0), s[-1]]; i = np.clip(np.searchsorted(x, t, 'right') - 1, 0, len(h) - 1); u = (t - x[i]) / h[i]
+    return (1 + 2 * u) * (1 - u) ** 2 * y[i] + u * (1 - u) ** 2 * h[i] * g[i] + u * u * (3 - 2 * u) * y[i + 1] + u * u * (u - 1) * h[i] * g[i + 1]

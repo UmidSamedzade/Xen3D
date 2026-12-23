@@ -8,17 +8,19 @@ from . import mesh as _m
 
 
 class Report(dict):
-    """The numbers as a dict; `problems` lists what is wrong, worst first."""
+    """The numbers as a dict; `problems` lists what is wrong, worst first; `warnings` what is worth a look but may be meant, such as sliver triangles."""
     @property
     def problems(self) -> list[str]: return self['problems']
+    @property
+    def warnings(self) -> list[str]: return self.get('warnings', [])
     def __bool__(self) -> bool: return not self['problems']
-    def __str__(self) -> str: return '\n'.join(self['problems']) or 'clean'
+    def __str__(self) -> str: return '\n'.join([*(self['problems'] or ['clean']), *('warning: ' + w for w in self.warnings)])
 
 
 def check(what: Any, *, closed: bool = False, uv: bool = True, clearance: float | None = None) -> Report:
     """Checks a mesh (open and non-manifold edges, inverted or crossing faces, duplicates, loose parts, UV map) or a whole scene
     (each mesh, plus materials, scales, names, parts below ground and, with `clearance` in metres, parts that touch or come nearer).
-    `closed` makes open edges a problem; `uv=False` looks at the shape only (a cut mesh wants new UVs first)."""
+    `closed` makes open edges a problem; `uv=False` looks at the shape only (a cut mesh wants new UVs first). Sliver triangles are counted (`thinnest_angle`, `thin_tris`, `sliver_tris`) and are warnings, not problems."""
     if isinstance(what, X.MeshData): return _mesh(what, closed, uv)
     return _scene(what, closed, clearance, uv)
 def _mesh(m, closed, uvs=True):
@@ -37,10 +39,10 @@ def gap(a: _m.Mesh, b: _m.Mesh) -> dict[str, Any] | None:
     """Smallest distance between two meshes, where it is, and how deep one enters the other (closed meshes). None if either is empty."""
     i = np.eye(4).tolist(); g = X.clearance(a, i, b, i); return None if g is None else dict(zip(('distance', 'point_a', 'point_b', 'face_a', 'face_b', 'penetration'), g))
 def _scene(s, closed, clearance, uvs=True):
-    pr, objs, world = [], {}, {}
+    pr, warn, objs, world = [], [], {}, {}
     for n, o in s.objects.items():
         if o.type != 'MESH': continue
-        r = _mesh(s.mesh(o), closed, uvs); objs[n] = r; pr += [f"{n}: {p}" for p in r['problems']]; k = [round(x, 5) for x in o.scale]
+        r = _mesh(s.mesh(o), closed, uvs); objs[n] = r; pr += [f"{n}: {p}" for p in r['problems']]; warn += [f"{n}: {w}" for w in r['warnings']]; k = [round(x, 5) for x in o.scale]
         if any(abs(x - 1) > 1e-4 for x in k): pr.append(f'{n}: its scale is {tuple(k)}; apply it')
         slots = [m.material for m in o.material_slots]
         if not slots or None in slots: pr.append(f'{n}: ' + ('has no material' if not slots else 'has an empty material slot'))
@@ -59,4 +61,4 @@ def _scene(s, closed, clearance, uvs=True):
             if g and g['distance'] < clearance: gaps.append({'a': a, 'b': b, **g}); pr.append(f"{a} and {b} " + (f"cross, {g['penetration'] * 1000:.2f} mm deep" if g['distance'] == 0 else f"are {g['distance'] * 1000:.2f} mm apart"))
     if not any(o.type == 'CAMERA' for o in s.objects.values()): camera = False
     else: camera = s.settings.camera is not None
-    return Report(problems=pr, objects=objs, gaps=gaps, has_camera=camera)
+    return Report(problems=pr, warnings=warn, objects=objs, gaps=gaps, has_camera=camera)

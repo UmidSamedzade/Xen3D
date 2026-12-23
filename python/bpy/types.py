@@ -56,6 +56,7 @@ def _get(name):
     return _rna.cls(name)
 def __getattr__(name):
     if name[:2] == '__': raise AttributeError(name)
+    if name == 'GeometrySet': from ._geo import GeometrySet; return GeometrySet
     from . import utils
     if name in utils._registered: return utils._registered[name]
     if name in _rna._INDEX:

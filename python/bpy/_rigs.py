@@ -1,5 +1,6 @@
 """Rigs: nested bone collections, poses taken from actions, constraints that read actions, motion paths of bones."""
-import json, math, re
+import math
+from _xen3d_lazy import json, re
 import _xen3d as X
 from mathutils import Vector, Matrix, Quaternion
 from . import _state as S

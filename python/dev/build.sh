@@ -11,5 +11,7 @@ for f in _xen3d.dll lib_xen3d.so lib_xen3d.dylib; do
   case $f in *.dll) out=python/_xen3d.pyd;; *) out=python/_xen3d.so;; esac
   cp "$CARGO_TARGET_DIR/$kind/$f" "$out"
 done
+# Which file holds which operator, so that only those in use are imported.
+python python/dev/index_ops.py || python3 python/dev/index_ops.py
 # Python reads compiled modules even where it may not write them; they halve the start-up time.
 (cd python && PYTHONDONTWRITEBYTECODE= python -m compileall -q bpy bmesh mathutils bpy_extras openvdb xen3d _xen3d_lazy.py)

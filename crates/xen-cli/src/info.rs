@@ -240,6 +240,8 @@ pub fn check_text(j: &Value) -> String {
                 u["islands"], pct("coverage"), pct("overlap"), u["flipped_faces"], u["out_of_bounds_corners"], u["angle_stretch"].as_f64().unwrap_or(0.0), u["texels_per_metre"].as_f64().unwrap_or(0.0));
         }
         if o["boolean_operand_of"].is_array() { s += &format!("  also a boolean operand of {}\n", list(&o["boolean_operand_of"])); }
+        if let Some(a) = o["thinnest_angle"].as_f64() { s += &format!("  thinnest triangle {a:.2} degrees; {} under 3, of them {} slivers\n", o["thin_tris"], o["sliver_tris"]); }
+        for w in o["warnings"].as_array().into_iter().flatten() { s += &format!("  warning: {}\n", w.as_str().unwrap_or("")); }
         for p in problems { s += &format!("  - {}\n", p.as_str().unwrap_or("")); }
         for n in o["next"].as_array().into_iter().flatten() { s += &format!("  next: {}\n", n.as_str().unwrap_or("")); }
     }

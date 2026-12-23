@@ -15,8 +15,14 @@ def open(path):
 
 
 def save(path=None):
-    """Writes the document and returns the path of the .xen written. x.blend writes x.xen beside it; a .blend itself is never touched."""
+    """Writes the document and returns the path of the .xen written. x.blend writes x.xen beside it; a .blend itself is never touched (see save_blend)."""
     b = _b(); from bpy import _files; return _files.save_file(os.fspath(path) if path is not None else b.data.filepath)
+
+
+def save_blend(path, overwrite=False, compress=False):
+    """Writes the document as a real .blend for Blender 5.2, without needing Blender, and returns its path. A .blend that is there stays unless
+    overwrite=True. What a .blend cannot hold is named on stderr. Relative "//" paths are turned to fit the new folder."""
+    _b(); from bpy import _files; return _files.save_blend(os.fspath(path), overwrite, compress)
 
 
 def reset(empty=True):

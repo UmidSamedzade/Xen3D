@@ -5,6 +5,7 @@ struct Lamp {
   u: vec3<f32>, lu: f32, v: vec3<f32>, lv: f32, w: vec3<f32>, radius: f32,       // spot: u, v, w are the columns of its world-to-lamp matrix
   a: f32, b: f32, c: f32, d: f32,                                              // spot: cos_half, smooth, spread; area: tan_half, norm, 1 / area; sun: angle, 1 - cos, pdf
   flags: u32, shader: u32, emitter: u32, pad: u32,
+  w0: vec4<f32>, w1: vec4<f32>, w2: vec4<f32>, l0: vec4<f32>, l1: vec4<f32>, l2: vec4<f32>,  // rows to the world and to the lamp, for its nodes
 }
 const LAMP_POINT: u32 = 0u; const LAMP_SPOT: u32 = 1u; const LAMP_AREA: u32 = 2u; const LAMP_SUN: u32 = 3u;
 const LAMP_SPHERE: u32 = 1u; const LAMP_ROUND: u32 = 2u; const LAMP_SHADOW: u32 = 4u; const LAMP_HIDDEN: u32 = 8u;  // hidden: not there when only shadow catchers are looked at

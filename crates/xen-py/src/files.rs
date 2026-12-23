@@ -8,9 +8,11 @@ use xen_core::*;
 fn is_blend(p: &str) -> bool { Path::new(p).extension().is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with("blend")) }
 /// Opens .xen or .blend; returns the document and what a .blend held that is not supported.
 #[pyfunction] fn doc_open(py: Python<'_>, path: &str) -> PyResult<(Doc, Vec<String>)> {
-    py.detach(|| if is_blend(path) { xen_blend::load(path) } else { xen_io::xen::load(path).map(|d| (d, vec![])) }).map(|(d, n)| (Doc::from_document(d), n)).map_err(err)
+    py.detach(|| if is_blend(path) { xen_blend::load(path).map(|(mut d, mut n)| { n.extend(xen_files::vdb::load_volumes(&mut d)); (d, n) }) } else { xen_io::xen::load(path).map(|d| (d, vec![])) }).map(|(d, n)| (Doc::from_document(d), n)).map_err(err)
 }
 #[pyfunction] fn doc_save(d: &Bound<'_, Doc>, path: &str) -> PyResult<()> { let doc = d.get().read().doc.clone(); d.py().detach(|| xen_io::xen::save(&doc, path)).map_err(err) }
+/// Writes a .blend of Blender 5.2; returns what the file cannot hold. An existing file is only replaced with `overwrite`.
+#[pyfunction] fn doc_save_blend(d: &Bound<'_, Doc>, path: &str, overwrite: bool, compress: bool) -> PyResult<Vec<String>> { let doc = d.get().read().doc.clone(); d.py().detach(|| xen_blend::save(&doc, path, &xen_blend::SaveOptions { overwrite, compress })).map_err(err) }
 #[pyfunction] fn doc_to_bytes<'p>(d: &Bound<'p, Doc>) -> PyResult<Bound<'p, PyBytes>> { let doc = d.get().read().doc.clone(); let b = d.py().detach(|| xen_io::xen::to_bytes(&doc)).map_err(err)?; Ok(PyBytes::new(d.py(), &b)) }
 #[pyfunction] fn doc_from_bytes(py: Python<'_>, b: Vec<u8>) -> PyResult<Doc> { py.detach(|| xen_io::xen::from_bytes(&b)).map(Doc::from_document).map_err(err) }
 
@@ -22,7 +24,7 @@ macro_rules! opts { ($kw:expr, $o:expr, axes: $($a:ident)*; $($f:ident)*) => { $
     let mut doc = d.get().read().doc.clone(); let py = d.py();
     let ids = match kind {
         "obj" => { let mut o = xen_io::obj::ObjImport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale clamp_size use_split_objects use_split_groups import_vertex_groups validate_meshes mtl_name_collision_mode); py.detach(|| xen_io::obj::import(&mut doc, path, &o)) }
-        "ply" => { let mut o = xen_io::ply::PlyImport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale use_scene_unit merge_verts import_attributes); py.detach(|| xen_io::ply::import(&mut doc, path, &o)) }
+        "ply" => { let mut o = xen_io::ply::PlyImport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale use_scene_unit merge_verts import_attributes import_colors); py.detach(|| xen_io::ply::import(&mut doc, path, &o)) }
         "stl" => { let mut o = xen_io::stl::StlImport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale use_scene_unit use_facet_normal use_mesh_validate); py.detach(|| xen_io::stl::import(&mut doc, path, &o)) }
         "gltf" => { let mut o = xen_io::gltf::GltfImport::default(); opts!(kw, o, axes: ; import_pack_images merge_vertices guess_original_bind_pose import_merge_material_slots import_scene_extras); py.detach(|| xen_io::gltf::import(&mut doc, path, &o)) }
         "fbx" => { let mut o = xen_fbx::FbxImport::default(); opts!(kw, o, axes: ; use_manual_orientation global_scale bake_space_transform use_custom_normals colors_type use_image_search use_alpha_decals decal_offset use_anim anim_offset use_subsurf use_custom_props use_custom_props_enum_as_string ignore_leaf_bones force_connect_children automatic_bone_orientation primary_bone_axis secondary_bone_axis use_prepost_rot axis_forward axis_up mtl_name_collision_mode); py.detach(|| xen_fbx::import(&mut doc, path, &o)) }
@@ -34,16 +36,16 @@ macro_rules! opts { ($kw:expr, $o:expr, axes: $($a:ident)*; $($f:ident)*) => { $
     let doc = d.get().read().doc.clone(); let ids = objects.into_iter().map(object_id).collect::<PyResult<Vec<_>>>()?; let render = kw.get_item("render")?.map(|v| v.extract()).transpose()?.unwrap_or(false); let eval = d.py().detach(|| xen_eval::evaluate(&doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render })).map_err(err)?; let py = d.py();
     match kind {
         "obj" => { let mut o = xen_io::obj::ObjExport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale apply_modifiers export_uv export_normals export_colors export_materials export_pbr_extensions export_triangulated_mesh export_smooth_groups smooth_group_bitflags export_vertex_groups export_material_groups export_object_groups path_mode decimals one_object); py.detach(|| xen_io::obj::export(&eval, &ids, path, &o)) }
-        "ply" => { let mut o = xen_io::ply::PlyExport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale ascii_format apply_modifiers export_uv export_normals); py.detach(|| xen_io::ply::export(&eval, &ids, path, &o)) }
+        "ply" => { let mut o = xen_io::ply::PlyExport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale ascii_format apply_modifiers export_uv export_normals export_triangulated_mesh export_colors export_attributes); py.detach(|| xen_io::ply::export(&eval, &ids, path, &o)) }
         "stl" => { let mut o = xen_io::stl::StlExport::default(); opts!(kw, o, axes: forward_axis up_axis; global_scale ascii_format use_scene_unit apply_modifiers); py.detach(|| xen_io::stl::export(&eval, &ids, path, &o)) }
         "fbx" => { let mut o = xen_fbx::FbxExport::default(); opts!(kw, o, axes: ; object_types global_scale apply_unit_scale apply_scale_options axis_forward axis_up use_space_transform bake_space_transform use_mesh_modifiers mesh_smooth_type colors_type use_triangles use_tspace use_subsurf use_mesh_edges use_custom_props add_leaf_bones primary_bone_axis secondary_bone_axis use_armature_deform_only armature_nodetype bake_anim bake_anim_use_all_actions bake_anim_step bake_anim_simplify_factor path_mode embed_textures); py.detach(|| xen_fbx::export(&doc, &eval, &ids, path, &o)) }
-        "gltf" => { let mut o = xen_io::gltf::GltfExport::default(); opts!(kw, o, axes: ; export_format export_yup export_apply export_texcoords export_normals export_tangents export_materials export_all_vertex_colors export_skins export_def_bones export_all_influences export_influence_nb export_morph export_morph_normal export_animations export_lights export_cameras export_extras export_image_format export_jpeg_quality); py.detach(|| xen_io::gltf::export(&eval, &ids, path, &o)) }
+        "gltf" => { let mut o = xen_io::gltf::GltfExport::default(); opts!(kw, o, axes: ; export_format export_yup export_apply export_texcoords export_normals export_tangents export_materials export_all_vertex_colors export_skins export_def_bones export_all_influences export_influence_nb export_morph export_morph_normal export_animations export_lights export_cameras export_extras export_image_format export_jpeg_quality export_gpu_instances); py.detach(|| xen_io::gltf::export(&eval, &ids, path, &o)) }
         k => return Err(err(XenError::unsupported(format!("exporting {k} files")))),
     }.map_err(err)
 }
 
 // ---- rendering and baking ----
-#[pyfunction] fn gpu_devices(py: Python<'_>) -> Vec<(String, String)> { py.detach(xen_gpu::available).map(|g| vec![(g.name, "OPTIX".into())]).unwrap_or_default() }
+#[pyfunction] fn gpu_devices(py: Python<'_>) -> Vec<(String, String)> { py.detach(xen_gpu::available).ok().filter(|g| g.ray_query).map(|g| vec![(g.name, "OPTIX".into())]).unwrap_or_default() }
 /// Path traces the scene with its own settings (`gpu` None: by the scene's device). Returns linear RGBA (rows bottom to top), the picture through the view transform, and seconds taken.
 #[pyfunction]
 #[pyo3(signature = (d, samples=None, width=None, height=None, gpu=None))]
@@ -56,7 +58,7 @@ fn render<'p>(d: &Bound<'p, Doc>, samples: Option<u32>, width: Option<u32>, heig
         let r = doc.scene.get("RenderSettings"); if o.crop.is_some() { let f = |k: &str, n: u32| (r.f32(k).clamp(0.0, 1.0) * n as f32) as u32; o.crop = Some([f("border_min_x", o.width), f("border_min_y", o.height), f("border_max_x", o.width), f("border_max_y", o.height)]); }
         // On the GPU when asked for and there is one; what it cannot do is said and done on the CPU, whose pictures agree.
         let mut gpu = gpu.unwrap_or_else(|| doc.scene.get("CyclesRenderSettings").str("device") == "GPU");
-        if gpu && let Err(e) = xen_gpu::available() { eprintln!("xen3d: rendering on the CPU: {e}"); gpu = false; }
+        if gpu && let Err(e) = xen_gpu::traces() { eprintln!("xen3d: rendering on the CPU: {e}"); gpu = false; }
         let f = if gpu { match xen_gpu::render(&e, &o, &|_| true) { Err(XenError::Unsupported(w)) => { eprintln!("xen3d: rendering on the CPU, because the GPU does not support {w}"); xen_render::render(&e, &o, &|_| true)? } f => f? } } else { xen_render::render(&e, &o, &|_| true)? };
         let px = xen_render::to_display(&f, &view, dither)?; crate::passes::keep(&f, &o, &e); Ok((f, px, notes))
     }).map_err(err)?; crate::bridge::warn(py, &notes.problems)?;
@@ -97,6 +99,27 @@ fn write_float_picture(d: &Bound<'_, Doc>, path: &str, px: &Bound<'_, PyAny>, fo
         xen_io::image::save(&i, path, &xen_io::image::SaveOptions { format: format.into(), color_mode: mode.into(), color_depth: depth, exr_codec: codec.into(), ..Default::default() })
     }).map_err(err)
 }
+/// On the GPU when the scene's device is one; what it cannot do is said and done on the CPU, whose maps agree. `clear` None: as the scene says.
+fn run_bake(doc: &xen_core::Document, kind: &str, active: Id<Object>, selected: &[Id<Object>], t: &mut xen_render::bake::BakeTarget, uv_map: &str, clear: Option<bool>) -> Result<xen_render::bake::BakeStats> {
+    let e = xen_eval::evaluate(doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let mut o = xen_render::bake::BakeOptions::from_scene(&e, kind)?; if !uv_map.is_empty() { o.uv_map = uv_map.into(); } if let Some(c) = clear { o.clear = c; }
+    let mut gpu = doc.scene.get("CyclesRenderSettings").str("device") == "GPU"; if gpu && let Err(e) = xen_gpu::traces() { eprintln!("xen3d: baking on the CPU: {e}"); gpu = false; }
+    if gpu { match xen_gpu::bake(&e, active, selected, t, &o) { Err(XenError::Unsupported(w)) => eprintln!("xen3d: baking on the CPU, because the GPU does not support {w}"), r => return r } } xen_render::bake::bake(&e, active, selected, t, &o)
+}
+/// Bakes the document `from` into a picture of the document `d`, which keeps its kind of pixels; what is not baked over stays unless `clear`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn bake_image(d: &Bound<'_, Doc>, from: &Bound<'_, Doc>, kind: &str, active: i64, selected: Vec<i64>, image: i64, clear: bool, uv_map: &str) -> PyResult<(u64, u64, u64, u64)> {
+    use rayon::prelude::*; use xen_core::Pixels; let _ = crate::bridge::image_load(d, image)?; crate::bridge::load_images(from); let doc = from.get().read().doc.clone(); let a = object_id(active)?; let sel = selected.into_iter().map(object_id).collect::<PyResult<Vec<_>>>()?;
+    let (size, old, coded, solid) = crate::bridge::image(d, image, |i| Ok(([i.width, i.height], i.pixels.clone(), matches!(i.colorspace.as_str(), "sRGB" | "sRGB OETF"), i.file_channels == 3)))?;
+    let (lin, code) = (xen_io::image::srgb_to_linear, xen_io::image::linear_to_srgb); const MIN: usize = 1 << 14;
+    let (new, s) = d.py().detach(|| -> Result<_> {
+        let mut t = xen_render::bake::BakeTarget::new(size[0], size[1]);
+        if !clear { match &old { Some(Pixels::F32(v)) => t.pixels.par_iter_mut().with_min_len(MIN).zip(v.as_chunks::<4>().0).for_each(|(p, q)| *p = if coded { [lin(q[0]), lin(q[1]), lin(q[2]), q[3]] } else { *q }), Some(Pixels::U8(v)) => { let table: Vec<f32> = (0..256).map(|x| { let x = x as f32 / 255.0; if coded { lin(x) } else { x } }).collect(); t.pixels.par_iter_mut().with_min_len(MIN).zip(v.as_chunks::<4>().0).for_each(|(p, q)| *p = [table[q[0] as usize], table[q[1] as usize], table[q[2] as usize], q[3] as f32 / 255.0]); } None => {} } }
+        let s = run_bake(&doc, kind, a, &sel, &mut t, uv_map, Some(clear))?; if solid { t.pixels.par_iter_mut().with_min_len(MIN).for_each(|p| p[3] = 1.0); }
+        let new = if matches!(old, Some(Pixels::U8(_))) { let mut v = vec![0u8; t.pixels.len() * 4]; v.as_chunks_mut::<4>().0.par_iter_mut().with_min_len(MIN).zip(&t.pixels).for_each(|(q, p)| for k in 0..4 { let x = if coded && k < 3 { code(p[k]) } else { p[k] }; q[k] = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8; }); Pixels::U8(v.into()) } else { if coded { t.pixels.par_iter_mut().with_min_len(MIN).for_each(|p| for x in &mut p[..3] { *x = code(*x); }); } Pixels::F32(t.pixels.into_flattened().into()) }; Ok((new, s))
+    }).map_err(err)?;
+    crate::bridge::image(d, image, |i| { i.pixels = Some(new); Ok(()) })?; Ok((s.texels, s.covered, s.missed, s.overlapped))
+}
 /// Bakes with the scene's bake settings into linear pixels (height x width x 4) handed in and returned; also (texels, covered, missed, overlapped).
 #[pyfunction]
 #[pyo3(signature = (d, kind, active, selected, width, height, pixels=None, uv_map=""))]
@@ -104,7 +127,7 @@ fn write_float_picture(d: &Bound<'_, Doc>, path: &str, px: &Bound<'_, PyAny>, fo
 fn bake<'p>(d: &Bound<'p, Doc>, kind: &str, active: i64, selected: Vec<i64>, width: u32, height: u32, pixels: Option<&Bound<'p, PyAny>>, uv_map: &str) -> PyResult<(Bound<'p, PyAny>, Bound<'p, PyAny>, (u64, u64, u64, u64))> {
     crate::bridge::load_images(d); let doc = d.get().read().doc.clone(); let py = d.py(); let a = object_id(active)?; let sel = selected.into_iter().map(object_id).collect::<PyResult<Vec<_>>>()?; let mut t = xen_render::bake::BakeTarget::new(width, height);
     if let Some(p) = pixels { let v = take_f32(p)?; if v.len() != t.pixels.len() * 4 { return Err(PyValueError::new_err("the target's pixels do not fit its size")); } t.pixels = v.as_chunks::<4>().0.to_vec(); }
-    let (t, s) = py.detach(|| -> Result<_> { let e = xen_eval::evaluate(&doc, &xen_eval::EvalOptions { frame: doc.scene.frame, render: true })?; let mut o = xen_render::bake::BakeOptions::from_scene(&e, kind)?; if !uv_map.is_empty() { o.uv_map = uv_map.into(); } let s = xen_render::bake::bake(&e, a, &sel, &mut t, &o)?; Ok((t, s)) }).map_err(err)?;
+    let (t, s) = py.detach(|| run_bake(&doc, kind, a, &sel, &mut t, uv_map, None).map(|s| (t, s))).map_err(err)?;
     let (h, w) = (height as usize, width as usize); Ok((t.pixels.into_flattened().into_pyarray(py).reshape([h, w, 4])?.into_any(), t.baked.into_pyarray(py).reshape([h, w])?.into_any(), (s.texels, s.covered, s.missed, s.overlapped)))
 }
 
@@ -172,6 +195,6 @@ impl KDTree {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<BVHTree>()?; m.add_class::<KDTree>()?;
     macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } }
-    f!(doc_open doc_save doc_to_bytes doc_from_bytes import_file export_file gpu_devices preview render write_picture write_float_picture bake uv_op uv_stats uv_islands);
+    f!(doc_open doc_save doc_save_blend doc_to_bytes doc_from_bytes import_file export_file gpu_devices preview render write_picture write_float_picture bake bake_image uv_op uv_stats uv_islands);
     Ok(())
 }

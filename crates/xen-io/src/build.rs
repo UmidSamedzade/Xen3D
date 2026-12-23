@@ -5,7 +5,7 @@ use xen_core::{glam::Mat3, AttrData, Document, Domain, EvalScene, Id, Mat4, Mesh
 
 /// Stores normals read from a file as custom normals (zero: automatic) and marks sharp the edges across which they differ,
 /// which is how Blender's importers keep split normals.
-pub(crate) fn set_file_normals(m: &mut Mesh, mut normals: Vec<Vec3>) -> Result<()> {
+pub fn set_file_normals(m: &mut Mesh, mut normals: Vec<Vec3>) -> Result<()> {
     for n in &mut normals { *n = n.try_normalize().unwrap_or(Vec3::ZERO); }
     let mut sharp = vec![false; m.edges_len()];
     let faces = m.corner_faces();
@@ -29,7 +29,7 @@ pub(crate) fn set_file_normals(m: &mut Mesh, mut normals: Vec<Vec3>) -> Result<(
 
 /// What `Mesh::rebuild_edges` computes for a new mesh (the given loose edges first, then edges in corner order), by sorting
 /// instead of hashing so that large imports use every core.
-pub(crate) fn build_edges(m: &mut Mesh) {
+pub fn build_edges(m: &mut Mesh) {
     let key = |a: u32, b: u32| if a < b { (a as u64) << 32 | b as u64 } else { (b as u64) << 32 | a as u64 };
     let loose = m.edges.len();
     let mut next = vec![0u32; m.corner_vert.len()];
@@ -62,7 +62,7 @@ pub(crate) fn build_edges(m: &mut Mesh) {
 }
 
 /// Marks the faces whose vertex set an earlier face already has. `corners(f)` are the vertices of face f.
-pub(crate) fn duplicate_faces(n: usize, corners: impl Fn(usize) -> Vec<u32> + Sync) -> Vec<bool> {
+pub fn duplicate_faces(n: usize, corners: impl Fn(usize) -> Vec<u32> + Sync) -> Vec<bool> {
     let hash = |v: &[u32]| v.iter().fold((0u64, 0u64), |a, &x| { let h = (x as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(31); (a.0.wrapping_add(h), a.1 ^ h.wrapping_mul(0xC2B2_AE3D_27D4_EB4F)) });
     let mut keys: Vec<((u64, u64), u32)> = (0..n).into_par_iter().with_min_len(2048).map(|f| (hash(&corners(f)), f as u32)).collect();
     keys.par_sort_unstable();
@@ -79,7 +79,7 @@ pub(crate) fn duplicate_faces(n: usize, corners: impl Fn(usize) -> Vec<u32> + Sy
 }
 
 /// Merges bit-identical points. Returns the unique points in order of first appearance and each input's new index.
-pub(crate) fn merge_points(points: &[Vec3]) -> (Vec<Vec3>, Vec<u32>) {
+pub fn merge_points(points: &[Vec3]) -> (Vec<Vec3>, Vec<u32>) {
     // Adding zero turns -0.0 into 0.0.
     let key = |p: &Vec3| [(p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits()];
     let mut sorted: Vec<([u32; 3], u32)> = points.par_iter().zip(0u32..points.len() as u32).map(|(p, i)| (key(p), i)).collect();

@@ -22,7 +22,7 @@ impl EdgeMap {
 }
 
 /// Below this many faces new edges keep the order they are met in.
-const SPLIT_FACES: usize = 1000;
+pub const SPLIT_FACES: usize = 1000;
 /// Edges of a face list in Blender's order: the listed ones first, as they are (repeats go, and with `drop_loops` those from a vertex to itself), then
 /// what the faces add, as [low, high], each face walked from its closing edge. From 1000 faces on the new ones come in 8 groups by low vertex % 8
 /// (Blender uses fewer groups on machines with few threads; here it is always 8). Returns the edges, the listed edge each came from (or NONE), and the

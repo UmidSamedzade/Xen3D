@@ -3350,10 +3350,15 @@ name = "xen-blend"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "flate2",
+ "glam 0.34.4",
+ "indexmap",
  "rayon",
  "serde_json",
  "smallvec",
+ "xen-anim",
  "xen-core",
+ "xen-io",
  "zstd",
 ]
 
@@ -3381,6 +3386,7 @@ dependencies = [
  "xen-core",
  "xen-eval",
  "xen-fbx",
+ "xen-files",
  "xen-gpu",
  "xen-io",
  "xen-mesh",
@@ -3432,6 +3438,7 @@ dependencies = [
  "xen-anim",
  "xen-bool",
  "xen-core",
+ "xen-geo",
  "xen-mesh",
  "xen-modify",
  "xen-sim",
@@ -3451,11 +3458,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "xen-files"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "quick-xml",
+ "rayon",
+ "serde_json",
+ "xen-anim",
+ "xen-blend",
+ "xen-core",
+ "xen-eval",
+ "xen-io",
+ "xen-mesh",
+ "zstd",
+]
+
+[[package]]
 name = "xen-geo"
 version = "0.1.0"
 dependencies = [
+ "indexmap",
  "rayon",
+ "smallvec",
+ "ttf-parser",
+ "xen-bool",
  "xen-core",
+ "xen-io",
+ "xen-mesh",
+ "xen-modify",
+ "xen-sdf",
+ "xen-shade",
+ "xen-uv",
 ]
 
 [[package]]
@@ -3538,6 +3575,8 @@ dependencies = [
  "xen-edit",
  "xen-eval",
  "xen-fbx",
+ "xen-files",
+ "xen-geo",
  "xen-gpu",
  "xen-io",
  "xen-mesh",

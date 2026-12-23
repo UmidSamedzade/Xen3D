@@ -57,6 +57,14 @@ def _guess_active():
     if h: S.active = h[0]
 
 
+def save_blend(path, overwrite=False, compress=False):
+    """Writes the document as a .blend that Blender 5.2 opens, and returns its path. A file that is there is only replaced with `overwrite`."""
+    from . import path as P
+    full = os.path.abspath(P.abspath(path)); full += '' if full.lower().endswith('.blend') else '.blend'; S.save_state(); d = S.doc.snapshot(); d.purge(list(S.fake_users), False)
+    for n in X.doc_save_blend(d, full, bool(overwrite), bool(compress)): print(f'xen3d: {os.path.basename(full)}: {n}', file=sys.stderr)
+    return full
+
+
 def save_file(path, copy=False, remap=True):
     """Returns the path of the .xen that was written."""
     from . import app, data, path as P
@@ -68,8 +76,8 @@ def save_file(path, copy=False, remap=True):
     if remap and old and os.path.normcase(old) != os.path.normcase(new):
         for i in data.images:
             if i.filepath.startswith('//'): moved.append((i, i.filepath)); i.filepath = P.relpath(P.abspath(i.filepath), start=new)
-    os.makedirs(new, exist_ok=True); S.save_state(); X.doc_save(S.doc, out)
+    os.makedirs(new, exist_ok=True); S.save_state(); d = S.doc.snapshot(); d.purge(list(S.fake_users), False); X.doc_save(d, out)  # as in Blender, what nothing uses is not saved
     if copy:
         for i, p in moved: i.filepath = p
-    else: S.doc.filepath = out; S.shown_path = full; X.sim_save(S.doc)
+    else: S.doc.filepath = out; S.shown_path = full; X.LITE or X.sim_save(S.doc)
     app.handlers._run('save_post', full); return out

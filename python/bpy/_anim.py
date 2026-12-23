@@ -1,5 +1,5 @@
 """Animation data: actions with slots and layers, F-Curves, keyframes, drivers. A document stores one layer of curves, each naming its slot."""
-import re
+from _xen3d_lazy import re
 import _xen3d as X
 from . import _state as S
 from ._nla import memo

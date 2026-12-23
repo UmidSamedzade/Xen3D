@@ -1,6 +1,6 @@
-//! Blender 5.2.1's public property tables (schema/*.json, dumped by tools/dump_schema.py), parsed once.
+//! Blender 5.2.1's public property tables (schema/*.json, dumped by tools/dump_schema.py), each type read when first used.
 use crate::value::PropValue;
-use std::{collections::{BTreeMap, HashMap}, hash::{BuildHasherDefault, Hasher}, sync::LazyLock};
+use std::{collections::{BTreeMap, HashMap}, hash::{BuildHasherDefault, Hasher}, sync::{LazyLock, OnceLock}};
 
 #[derive(Clone, Debug)]
 pub struct PropDef { pub kind: String, pub default: PropValue, pub items: Vec<String>, pub target: Option<String>, pub readonly: bool }
@@ -31,18 +31,31 @@ impl PropDef {
     }
 }
 
-type Table = BTreeMap<String, TypeDef>;
-static TABLES: LazyLock<BTreeMap<&'static str, Table>> = LazyLock::new(|| {
-    BTreeMap::from([
-        ("shader_nodes", nodes(include_str!("../../../schema/shader_nodes.json"))),
-        ("geometry_nodes", nodes(include_str!("../../../schema/geometry_nodes.json"))),
-        ("compositor_nodes", nodes(include_str!("../../../schema/compositor_nodes.json"))),
-        ("modifiers", types(include_str!("../../../schema/modifiers.json"))),
-        ("constraints", types(include_str!("../../../schema/constraints.json"))),
-        ("types", types(include_str!("../../../schema/types.json"))),
-        ("operators", types(include_str!("../../../schema/operators.json"))),
-    ])
-});
+/// A type as its text, read when it is first asked for: a start that needs a dozen types does not read a thousand.
+struct Slot { name: &'static str, raw: &'static str, node: bool, made: OnceLock<(&'static TypeDef, Props)> }
+type Props = HashMap<&'static str, &'static PropDef, BuildHasherDefault<Words>>;
+type Table = HashMap<&'static str, Slot, BuildHasherDefault<Words>>;
+impl Slot {
+    fn get(&self) -> &(&'static TypeDef, Props) {
+        self.made.get_or_init(|| {
+            let v: serde_json::Value = serde_json::from_str(self.raw).expect("schema files are checked by the tests");
+            let d: &'static TypeDef = Box::leak(Box::new(if self.node { node(&v) } else { TypeDef { label: self.name.into(), kind: self.name.into(), props: props(&v), ..Default::default() } }));
+            (d, d.props.iter().map(|(k, p)| (k.as_str(), p)).collect())
+        })
+    }
+}
+fn table(name: &str) -> Option<&'static Table> {
+    macro_rules! t { ($file:literal, $node:literal) => {{ static T: LazyLock<Table> = LazyLock::new(|| read(include_str!(concat!("../../../schema/", $file, ".json")), $node)); &*T }} }
+    Some(match name {
+        "types" => t!("types", false), "modifiers" => t!("modifiers", false), "constraints" => t!("constraints", false), "operators" => t!("operators", false),
+        "shader_nodes" => t!("shader_nodes", true), "geometry_nodes" => t!("geometry_nodes", true), "compositor_nodes" => t!("compositor_nodes", true), _ => return None,
+    })
+}
+fn read(s: &'static str, node: bool) -> Table {
+    let all: BTreeMap<String, &'static serde_json::value::RawValue> = serde_json::from_str(s).expect("schema files are checked by the tests");
+    all.into_iter().map(|(k, v)| { let name: &'static str = k.leak(); (name, Slot { name, raw: v.get(), node, made: OnceLock::new() }) }).collect()
+}
+fn slot(path: &str) -> Option<&'static Slot> { let (t, k) = path.split_once('/')?; table(t)?.get(k) }
 fn text(j: &serde_json::Value, k: &str) -> String { j[k].as_str().unwrap_or("").into() }
 fn props(j: &serde_json::Value) -> BTreeMap<String, PropDef> {
     j.as_object().into_iter().flatten().map(|(k, p)| (k.clone(), PropDef {
@@ -50,18 +63,14 @@ fn props(j: &serde_json::Value) -> BTreeMap<String, PropDef> {
         items: p["items"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(Into::into)).collect(), target: p["target"].as_str().map(Into::into),
     })).collect()
 }
-fn parse(s: &str) -> serde_json::Map<String, serde_json::Value> { serde_json::from_str(s).expect("schema files are checked by the tests") }
-fn types(s: &str) -> Table { parse(s).into_iter().map(|(k, v)| (k.clone(), TypeDef { label: k.clone(), kind: k, props: props(&v), ..Default::default() })).collect() }
-fn nodes(s: &str) -> Table {
+fn node(v: &serde_json::Value) -> TypeDef {
     let sockets = |v: &serde_json::Value| v.as_array().into_iter().flatten().map(|s| SocketDef { name: text(s, "name"), identifier: text(s, "id"), kind: text(s, "type"), enabled: s["enabled"].as_bool().unwrap_or(true), hide_value: s["hide_value"].as_bool().unwrap_or(false), default: PropValue::from_json(&s["default"]) }).collect();
-    parse(s).into_iter().map(|(k, v)| (k, TypeDef { label: text(&v, "label"), kind: text(&v, "type"), inputs: sockets(&v["inputs"]), outputs: sockets(&v["outputs"]), props: props(&v["props"]) })).collect()
+    TypeDef { label: text(v, "label"), kind: text(v, "type"), inputs: sockets(&v["inputs"]), outputs: sockets(&v["outputs"]), props: props(&v["props"]) }
 }
 
 /// `path` is "<table>/<type>".
-pub fn type_def(path: &str) -> Option<&'static TypeDef> { let (t, k) = path.split_once('/')?; TABLES.get(t)?.get(k) }
-pub fn type_names(table: &str) -> Vec<&'static str> { TABLES.get(table).into_iter().flat_map(|t| t.keys().map(|k| k.as_str())).collect() }
-/// Every property by type path and name in one table: this is asked for each time a stored setting is at its default.
-static PROPS: LazyLock<HashMap<(&'static str, &'static str), &'static PropDef, BuildHasherDefault<Words>>> = LazyLock::new(|| TABLES.iter().flat_map(|(t, types)| types.iter().flat_map(move |(k, d)| { let path: &'static str = format!("{t}/{k}").leak(); d.props.iter().map(move |(n, p)| ((path, n.as_str()), p)) })).collect());
+pub fn type_def(path: &str) -> Option<&'static TypeDef> { slot(path).map(|s| s.get().0) }
+pub fn type_names(name: &str) -> Vec<&'static str> { let mut v: Vec<&'static str> = table(name).into_iter().flat_map(|t| t.keys().copied()).collect(); v.sort_unstable(); v }
 /// A quick hash for tables that only we fill: text and numbers eight bytes at a time.
 #[derive(Default)]
 pub struct Words(u64);
@@ -71,7 +80,7 @@ impl Hasher for Words {
     fn write_u8(&mut self, _: u8) {}
     fn finish(&self) -> u64 { self.0 ^ self.0 >> 32 }
 }
-pub fn prop(path: &str, key: &str) -> Option<&'static PropDef> { PROPS.get(&(path, key)).copied() }
+pub fn prop(path: &str, key: &str) -> Option<&'static PropDef> { slot(path)?.get().1.get(key).copied() }
 pub fn default_of(path: &str, key: &str) -> Option<&'static PropValue> { prop(path, key).map(|p| &p.default) }
 
 /// " (did you mean 'x'?)", or an empty string.

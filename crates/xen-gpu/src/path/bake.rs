@@ -6,7 +6,7 @@ use xen_core::{Domain, EvalScene, Id, Object, Result};
 use xen_render::bake::{BakeJob, BakeKind, BakeOptions, BakeStats, BakeSums, BakeTarget, bake_with};
 
 /// Like `xen_render::bake::bake`, on the GPU.
-pub fn bake(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>], target: &mut BakeTarget, opt: &BakeOptions) -> Result<BakeStats> { let c = ctx()?; bake_with(scene, active, selected, target, opt, &|_| {}, &|j| trace(&c, j)) }
+pub fn bake(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>], target: &mut BakeTarget, opt: &BakeOptions) -> Result<BakeStats> { let c = ctx()?; let r = bake_with(scene, active, selected, target, opt, &|_| {}, &|j| { let t = std::time::Instant::now(); let r = trace(&c, j); film::note("rays", t); r }); if let Ok(s) = &r { film::say(|| format!("bake: preparing {:.1?}, rays and margins {:.1?}", s.prepare, s.trace)); } r }
 
 fn trace(c: &Ctx, j: &BakeJob) -> Result<BakeSums> {
     if j.texels.is_empty() { return Ok((vec![], vec![])); } let color = match j.bake.kind { BakeKind::Position => 0, BakeKind::Uv => 1, BakeKind::Normal => 2, BakeKind::Emit => 3, BakeKind::Roughness => 4, BakeKind::Ao => 5, BakeKind::Diffuse => 6, BakeKind::Glossy => 7, BakeKind::Transmission => 8, BakeKind::Environment => 10, BakeKind::Combined | BakeKind::Shadow => 9 };

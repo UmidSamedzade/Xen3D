@@ -2,6 +2,7 @@
 
 Pictures are numpy arrays, height x width x 4 bytes, first row at the top; pass `path` to write them too."""
 from __future__ import annotations
+import math
 import os
 from typing import Any, Iterable, Mapping, Sequence, Union
 from _xen3d_lazy import np
@@ -13,7 +14,7 @@ from .scene import Scene, look_at
 View = Union[str, tuple, Mapping[str, Any]]
 AXES = ('front', 'back', 'right', 'left', 'top', 'bottom')
 SHEET = ('hero', 'front', 'right', 'back', 'top', 'low')
-_ORBITS = {'hero': (-35, 25), 'hero2': (145, 25), 'low': (-35, -20), 'iso': (45, 35.264)}
+_ORBITS = {'hero': (-35, 25), 'hero2': (145, 25), 'low': (-35, -20), 'left34': (-35, 20), 'right34': (35, 20), 'rear34': (145, 20), 'iso': (45, 35.264)}
 
 
 def _view(s, v):
@@ -61,19 +62,27 @@ def compare(before: Scene | _m.Mesh, after: Scene | _m.Mesh, path: str | None = 
 def difference(a: np.ndarray, b: np.ndarray) -> dict[str, float]: "Mean and largest difference of two pictures (0 to 255) and the changed part."; d = np.abs(np.asarray(a, 'i2')[..., :3] - np.asarray(b, 'i2')[..., :3]); return {'mean': float(d.mean()), 'max': float(d.max()), 'changed': float((d.max(2) > 2).mean())}
 
 
-def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, background: float = 0.05) -> Scene:
-    """A copy of the scene with studio lighting fitted to its size: key, fill and rim area lamps, a soft world and a floor."""
+BACKDROPS = {'light': 1.0, 'grey': 0.2, 'dark': 0.03}
+def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, backdrop: str | float = 'grey') -> Scene:
+    """A copy of the scene with studio lighting: a key, a fill and a rim sun, a soft sky and a floor that takes the shadow and runs into the backdrop
+    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1; the light on the subject stays the same."""
+    b = BACKDROPS.get(backdrop, backdrop) if isinstance(backdrop, str) else backdrop
+    if isinstance(b, str) or not 0 <= b <= 1: raise Error(f"backdrop {backdrop!r} is not light, grey, dark or a number from 0 to 1")
     s = scene.copy(); lo, hi = s.bounds(); c = (lo + hi) / 2; r = max(float(np.linalg.norm(hi - lo)) / 2, 1e-6)
-    for n, d, w, z in (('Key', (-1.0, -1.2, 1.3), 90, 1.2), ('Fill', (1.6, -0.9, 0.5), 25, 2.0), ('Rim', (0.6, 1.6, 1.2), 70, 1.0)): v = np.array(d); p = c + v / np.linalg.norm(v) * r * 4; s.light('Studio ' + n, 'AREA', power=w * r * r * exposure, location=p, target=c, size=z * r)
-    w = s._w(s.doc.create('World', 'Studio', '')); w.use_nodes = True; b = next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND'); b.inputs['Color'].default_value = (background,) * 3 + (1.0,); s.settings.world = w
-    if floor: from .scene import Material; s.add('Studio Floor', _m.transform(_m.plane(r * 40), move=(c[0], c[1], lo[2])), materials=[Material('Studio Floor', 0.18, roughness=0.6)])
+    for n, az, el, w, z in (('Key', -50, 45, 3.2, 12), ('Fill', 60, 20, .3, 40), ('Rim', 160, 40, 1.0, 14)):
+        a, e = math.radians(az), math.radians(el); s.light('Studio ' + n, 'SUN', power=w * exposure, location=c + np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]) * r * 4, target=c, size=z)
+    # The sky lights with 0.18 and shows the backdrop to the camera; the floor's colour makes it as bright as that under 1.14 of light.
+    w = s._w(s.doc.create('World', 'Studio', '')); w.use_nodes = True; t = w.node_tree; g = next(n for n in t.nodes if n.type == 'BACKGROUND'); g.inputs['Color'].default_value = (1.0,) * 4; k = t.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY_ADD'
+    k.inputs[1].default_value = (b - .18) * exposure; k.inputs[2].default_value = .18 * exposure; t.links.new(t.nodes.new('ShaderNodeLightPath').outputs['Is Camera Ray'], k.inputs[0]); t.links.new(k.outputs[0], g.inputs['Strength']); s.settings.world = w
+    if floor: from .scene import Material; s.add('Studio Floor', _m.transform(_m.plane(r * 400), move=(c[0], c[1], lo[2] - r * 1e-4)), materials=[Material('Studio Floor', (b / 1.14,) * 3, roughness=1.0, inputs={'Specular IOR Level': 0.0})])
     return s
-def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), samples: int = 128, lighting: str = 'studio', path: str | None = None, lens: float = 50.0, device: str = 'auto') -> list[np.ndarray]:
-    """Path-traced pictures, one a view, on the 'gpu', the 'cpu', or whichever is there ('auto'). `lighting` 'studio' adds the ready-made lamps (`studio`), 'scene' uses only the scene's own.
+def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: tuple[int, int] = (1280, 960), samples: int = 128, lighting: str = 'studio', backdrop: str | float = 'grey', path: str | None = None, lens: float = 50.0, device: str = 'auto') -> list[np.ndarray]:
+    """Path-traced pictures, one a view, on the 'gpu', the 'cpu', or whichever is there ('auto'). `lighting` 'studio' adds ready-made lamps, a floor and a
+    `backdrop` of 'light', 'grey', 'dark' or a brightness from 0 to 1 (see `studio`); 'scene' uses only the scene's own.
     With `path`, 'x.png' becomes x.png for one view and x_<view>.png for several."""
     src = _as_scene(scene); lo, hi = src.bounds()
     if lighting not in ('studio', 'scene'): raise Error(f"lighting '{lighting}' is not one of studio, scene")
-    s = studio(src) if lighting == 'studio' else src.copy(); c = (lo + hi) / 2; r = float(np.linalg.norm(hi - lo)) / 2; out = []
+    s = studio(src, backdrop=backdrop) if lighting == 'studio' else src.copy(); ground = next((o for o in s.objects.values() if o.name.startswith('Studio Floor')), None) if lighting == 'studio' else None; c = (lo + hi) / 2; r = float(np.linalg.norm(hi - lo)) / 2; out = []
     axis = {'front': (0, -1, 0), 'back': (0, 1, 0), 'right': (1, 0, 0), 'left': (-1, 0, 0), 'top': (0, 0, 1), 'bottom': (0, 0, -1)}
     for i, v in enumerate(views):
         q = _view(s, v); asp = size[0] / size[1]
@@ -84,6 +93,8 @@ def render(scene: Scene | _m.Mesh, views: Sequence[View] = ('hero',), *, size: t
             a, el = np.radians([q['azimuth'], q['elevation']]); d = np.array([np.sin(a) * np.cos(el), -np.cos(a) * np.cos(el), np.sin(el)]); half = np.arctan(18 / lens / max(asp, 1 / asp)); k = r / np.sin(half) * 1.02; s.camera('View', location=c + d * k, target=c, lens=lens)
         elif 'matrix' in q: o = s.camera('View', lens=lens); from mathutils import Matrix; o.matrix_world = Matrix(np.asarray(q['matrix'], 'f8').tolist())
         elif s.settings.camera is None: raise Error('the scene has no active camera; add one with Scene.camera or choose another view')
-        cam = s.settings.camera.data; r > 0 and setattr(cam, 'clip_start', min(cam.clip_start, r * 0.01)); s.doc.update(); _, px = X.render(s.doc, samples, size[0], size[1], device != 'cpu'); a = np.asarray(px)[::-1]; out.append(a)
+        cam = s.settings.camera.data
+        if ground is not None: ground.hide_render = s.settings.camera.matrix_world.translation.z <= lo[2]  # from below it would hide everything
+        r > 0 and setattr(cam, 'clip_start', min(cam.clip_start, r * 0.01)); s.doc.update(); _, px = X.render(s.doc, samples, size[0], size[1], device != 'cpu'); a = np.asarray(px)[::-1]; out.append(a)
         if path: b, e = os.path.splitext(path); save(path if len(views) == 1 else f"{b}_{v if isinstance(v, str) else i}{e}", a)
     return out

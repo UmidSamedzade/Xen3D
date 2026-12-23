@@ -1,25 +1,38 @@
 //! Evaluates a document: animation, drivers, constraints, poses and modifiers, in dependency order.
 //! `evaluate` is strict: the first thing that cannot be done is an error. `evaluate_report` does what it can and lists the rest.
 // Lines hold several short statements here; loops over axes and corners index several arrays at once.
-#![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention)]
+#![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention, clippy::too_many_arguments)]
 mod blocks;
 mod cache;
 mod joints;
+pub mod geo;
+#[cfg(feature = "sim")]
 mod paint;
 mod kept;
 mod links;
 mod dice;
 mod motion;
 mod metaball;
-mod nodes;
+#[cfg(feature = "sim")]
 mod bodies;
+#[cfg(feature = "sim")]
 mod fields;
+#[cfg(feature = "sim")]
 mod fluid;
+#[cfg(feature = "sim")]
 pub use fluid::{cells, fluid};
+#[cfg(feature = "sim")]
 mod parts;
+#[cfg(feature = "sim")]
 mod psys;
+#[cfg(feature = "sim")]
 pub use psys::{hairs, particles, sown, Cloud, Sown};
+#[cfg(feature = "sim")]
 pub mod sim;
+#[cfg(not(feature = "sim"))]
+mod off;
+#[cfg(not(feature = "sim"))]
+pub(crate) use off::{fluid, psys, sim};
 mod volumes;
 mod world;
 
@@ -69,13 +82,13 @@ pub fn apply_modifier(doc: &mut Document, id: Id<Object>, name: &str) -> Result<
 pub fn apply_modifier_noted(doc: &mut Document, id: Id<Object>, name: &str) -> Result<Report> {
     let o = doc.objects.get(id).ok_or_else(|| XenError::not_found("the object (it was deleted)"))?; let at = format!("cannot apply modifier '{name}' of object '{}'", o.name);
     let Some(k) = o.modifiers.iter().position(|m| m.name == name) else { return Err(XenError::not_found(format!("modifier '{name}' of object '{}'; it has: {}", o.name, o.modifiers.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")))) };
-    let ObjectData::Mesh(mesh) = o.data else { return Err(XenError::invalid(format!("{at}: only mesh objects can take it; convert to a mesh first"))) };
+    if o.modifiers[k].kind == "NODES" && o.modifiers[k].node_group.is_none() { return Err(XenError::invalid(format!("{at}: it has no node group"))); } let ObjectData::Mesh(mesh) = o.data else { return Err(XenError::invalid(format!("{at}: only mesh objects can take it; convert to a mesh first"))) };
     if !o.modifiers[k].show_viewport { return Err(XenError::invalid(format!("{at}: it is switched off (show_viewport)"))); }
     let users = doc.objects.iter().filter(|x| x.1.data == ObjectData::Mesh(mesh)).count(); if users > 1 { return Err(XenError::invalid(format!("{at}: its mesh is shared by {users} objects; make it single-user first"))); }
     let stored = doc.meshes.get(mesh).ok_or_else(|| XenError::not_found("the object's mesh"))?; if stored.shape_keys.as_ref().is_some_and(|k| !k.keys.is_empty()) { return Err(XenError::invalid(format!("{at}: the mesh has shape keys; remove them first"))); }
     let (title, custom) = (stored.name.clone(), stored.custom.clone());
     let mut only = doc.clone(); if let Some(o) = only.objects.get_mut(id) { let m = o.modifiers.swap_remove(k); o.modifiers = vec![m]; }
-    let mut f = Frame::new(&only, &EvalOptions { frame: doc.scene.frame, render: false }, false)?; let made = f.meshes(&[id])?.remove(&id).ok_or_else(|| XenError::invalid(at))?; let report = std::mem::take(&mut f.report); drop((f, only));
+    let mut f = Frame::new(&only, &EvalOptions { frame: doc.scene.frame, render: false }, false)?; let made = f.meshes(&[id])?.remove(&id).ok_or_else(|| XenError::invalid(at))?; if f.rests.get(id).is_some_and(|g| g.mesh.is_none()) { return Err(XenError::invalid("cannot apply the modifier: its nodes give no mesh (Realize Instances may help)")); } let report = std::mem::take(&mut f.report); drop((f, only));
     let new = Mesh { name: title, custom, ..(*made.mesh).clone() }; if let Some(m) = doc.meshes.get_mut(mesh) { *m = Arc::new(new); } if let Some(o) = doc.objects.get_mut(id) { o.modifiers.remove(k); } Ok(report)
 }
 
@@ -89,14 +102,17 @@ fn all_shown(f: &mut Frame) -> Result<Vec<Shown>> {
     let mut shown = vec![]; for (o, hidden) in all { let m = f.matrix(o); unfold(f, o, Mat4::IDENTITY, m, hidden, &mut vec![], &mut vec![], &mut shown)?; } Ok(shown)
 }
 fn scene(mut f: Frame) -> Result<(EvalScene, Report)> {
-    let doc = f.doc.clone(); let shown = all_shown(&mut f)?;
-    let mut want: Vec<Id<Object>> = shown.iter().map(|s| s.object).collect(); for s in &shown { if f.is_hair(s.object) { want.extend(f.needs(s.object)); } } want.sort_unstable(); want.dedup(); let made = f.meshes(&want)?;
+    let doc = f.doc.clone(); let mut shown = all_shown(&mut f)?;
+    let mut want: Vec<Id<Object>> = shown.iter().map(|s| s.object).collect(); want.sort_unstable(); want.dedup(); let made = f.meshes(&want)?;
+    // An object whose nodes make copies shows those instead of the ones on its vertices or faces.
+    shown.retain(|s| !s.path.iter().any(|p| doc.objects.get(p.0).is_some_and(|o| matches!(o.props.str("instance_type"), "VERTS" | "FACES")) && f.rests.get(p.0).is_some_and(|g| g.inst.as_ref().is_some_and(|i| !i.is_empty()))));
     let (mut instances, mut lights) = (Vec::with_capacity(shown.len()), vec![]);
     for Shown { object: id, matrix, hidden, random, .. } in shown {
         let o = f.object(id)?;
         if let ObjectData::Light(l) = o.data { let light = doc.lights.get(l).ok_or_else(|| XenError::not_found(format!("the light of '{}'", o.name)))?.clone(); lights.push(EvalLight { object: id, light, matrix, visibility: visibility(o), hide_render: hidden || o.props.bool("hide_render"), more: Default::default() }); continue; }
         let sown = !o.particles.is_empty(); if let Some(i) = instance(&f, id, &made, matrix, hidden, random)? && !(sown && !o.props.bool(if f.render { "show_instancer_for_render" } else { "show_instancer_for_viewport" })) { instances.push(i); }
         if sown { psys::show(&mut f, id, matrix, hidden, &made, &mut instances)?; }
+        geo::expand(&f, id, &made, matrix, hidden, random, &mut instances, &mut lights)?;
     }
     let camera = match doc.scene.camera.and_then(|c| Some((c, doc.objects.get(c)?))) { Some((c, o)) => match o.data { ObjectData::Camera(k) => doc.cameras.get(k).map(|k| camera(&f, c, k)), _ => None }, None => None };
     Ok((EvalScene { frame: doc.scene.frame, instances, lights, camera, doc }, f.report))
@@ -141,12 +157,12 @@ fn track_to(dir: Vec3, track: usize, up: usize) -> Mat3 {
     let u = u.normalize_or(Vec3::Z); let t = d * sign; let mut c = [Vec3::ZERO; 3]; c[axis] = t; c[up] = u; c[3 - axis - up] = if (axis + 1) % 3 == up { t.cross(u) } else { u.cross(t) }; Mat3::from_cols_array_2d(&c.map(|c| c.to_array()))
 }
 fn instance(f: &Frame, id: Id<Object>, made_all: &std::collections::HashMap<Id<Object>, Made>, matrix: Mat4, hidden: bool, random: f32) -> Result<Option<EvalInstance>> {
-    let o = f.object(id)?; let made = made_all.get(&id).cloned(); let mut strands = None; let mut more = More::default();
+    let o = f.object(id)?; let made = made_all.get(&id).cloned(); let mut strands = made.as_ref().filter(|_| f.is_hair(id)).map(|m| geo::hair_strands(f, id, m)); let mut more = More::default();
     let mesh = match (made, o.data) {
         (Some(_), ObjectData::Block(b)) if f.doc.blocks.get(b).is_some_and(|b| b.kind == "Lattice") => return Ok(None),
-        (Some(m), ObjectData::Block(b)) if f.doc.blocks.get(b).is_some_and(|b| b.kind == "PointCloud") && m.mesh.faces_len() == 0 => { more.points = Some(m.mesh.clone()); Arc::new(Mesh { name: m.mesh.name.clone(), materials: f.doc.blocks.get(b).map(|b| b.materials.clone()).unwrap_or_default(), face_offsets: vec![0], ..Default::default() }) }
-        (Some(m), _) => { more.volumes = m.volumes.clone(); m.mesh }
-        (None, ObjectData::Curve(c)) => { let Some(c) = f.doc.curves.get(c) else { return Ok(None) }; if c.kind != "HAIR" { return Ok(None); } strands = Some(f.strands(id, c, made_all)?); Arc::new(Mesh { name: c.name.clone(), materials: c.materials.clone(), ..Default::default() }) }
+        (Some(m), ObjectData::Block(b)) if f.doc.blocks.get(b).is_some_and(|b| b.kind == "PointCloud") && m.mesh.faces_len() == 0 && f.rests.get(id).is_none() => { more.points = Some(m.mesh.clone()); Arc::new(Mesh { name: m.mesh.name.clone(), materials: f.doc.blocks.get(b).map(|b| b.materials.clone()).unwrap_or_default(), face_offsets: vec![0], ..Default::default() }) }
+        // What nodes made besides a mesh is shown by itself.
+        (Some(m), _) => { if f.rests.get(id).is_none() { more.volumes = m.volumes.clone(); } m.mesh }
         (None, ObjectData::Block(b)) => { let Some(b) = f.doc.blocks.get(b) else { return Ok(None) }; match &b.data { block::BlockData::Volume(g) if !g.is_empty() => more.volumes = Some(Arc::new(g.clone())), block::BlockData::Points(p) => more.points = Some(p.clone().into()), _ => return Ok(None) } Arc::new(Mesh { name: b.name.clone(), materials: b.materials.clone(), ..Default::default() }) }
         _ => return Ok(None),
     };

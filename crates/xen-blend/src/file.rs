@@ -29,8 +29,8 @@ pub struct BlendFile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Num { I8, U8, I16, U16, I32, U32, I64, U64, F32, F64, Other }
-fn num(t: &str) -> Num {
+pub(crate) enum Num { I8, U8, I16, U16, I32, U32, I64, U64, F32, F64, Other }
+pub(crate) fn num(t: &str) -> Num {
     match t { "char" | "uchar" | "bool" => Num::U8, "int8_t" => Num::I8, "short" => Num::I16, "ushort" => Num::U16, "int" => Num::I32, "uint32_t" => Num::U32, "int64_t" => Num::I64, "uint64_t" => Num::U64, "float" => Num::F32, "double" => Num::F64, _ => Num::Other }
 }
 
@@ -86,8 +86,11 @@ impl BlendFile {
         Self::parse(raw).map_err(|e| XenError::file(p, e))
     }
     pub fn parse(raw: Vec<u8>) -> Result<Self> {
-        let data = if raw.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) { unzstd(&raw)? } else { raw };
-        if data.starts_with(&[0x1F, 0x8B]) { return Err(XenError::unsupported("gzip-compressed .blend files (Blender before 3.0); open and save it once in a newer Blender")); }
+        let data = if raw.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) { unzstd(&raw)? } else if raw.starts_with(&[0x1F, 0x8B]) {
+            // Blender before 3.0.
+            use std::io::Read; let cap = MAX_BYTES.min((256 << 20) + raw.len() as u64 * 1100); let mut o = vec![]; flate2::read::MultiGzDecoder::new(&raw[..]).take(cap + 1).read_to_end(&mut o).map_err(|e| bad(format!("compressed data: {e}")))?; if o.len() as u64 > cap { return Err(bad("it unpacks to more than it can hold")); } o
+        } else { raw };
+        
         if data.len() < 12 || !data.starts_with(b"BLENDER") { return Err(XenError::invalid("not a .blend file (its first bytes are not BLENDER)")); }
         let digits = |r: std::ops::Range<usize>| data.get(r).and_then(|b| std::str::from_utf8(b).ok()).and_then(|s| s.parse::<u32>().ok()).ok_or_else(|| bad("unreadable version in the header"));
         // Old: "BLENDER" pointer-size endian 3 digits. New: "BLENDER" header-length "-" format "v" 4 digits.
@@ -138,8 +141,8 @@ impl BlendFile {
     pub fn id_blocks(&self, code: &[u8; 2]) -> Vec<u32> { (0..self.blocks.len() as u32).filter(|&i| { let c = self.blocks[i as usize].code; c[..2] == code[..] && c[2..] == [0, 0] }).collect() }
 }
 
-type Dna = (Vec<String>, Vec<Option<u32>>, Vec<Struct>);
-fn parse_dna(d: &[u8]) -> Result<Dna> {
+pub(crate) type Dna = (Vec<String>, Vec<Option<u32>>, Vec<Struct>);
+pub(crate) fn parse_dna(d: &[u8]) -> Result<Dna> {
     let mut c = Cur { d, p: 0 };
     c.tag(b"SDNA")?; c.tag(b"NAME")?; let names = c.strings()?; c.tag(b"TYPE")?; let types = c.strings()?;
     c.tag(b"TLEN")?; let sizes: Vec<usize> = types.iter().map(|_| c.u16()).collect::<Result<_>>()?; c.align();

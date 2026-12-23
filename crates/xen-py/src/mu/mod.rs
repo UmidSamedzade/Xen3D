@@ -22,6 +22,8 @@ pub enum Owner {
     Translation(Py<Matrix>),
     /// Any object with `_mu_get(key)` and `_mu_set(key, values)`.
     Object(Py<PyAny>, Py<PyAny>),
+    /// The place of a BMesh vertex, or an element's value in the named layer.
+    Elem(Py<crate::elem::BMElem>, Option<std::sync::Arc<str>>),
 }
 
 /// What one buffer view points into.
@@ -41,6 +43,7 @@ impl Core {
             Owner::Col(m, i) => { let m = m.get(); let v = m.core.get(py)?; v.iter().skip(*i).step_by(m.cols()).copied().collect() }
             Owner::Translation(m) => { let v = m.get().core.get(py)?; SmallVec::from_slice(&[v[3], v[7], v[11]]) }
             Owner::Object(o, k) => floats(&o.bind(py).call_method1("_mu_get", (k,))?)?,
+            Owner::Elem(e, n) => e.get().read(py, n.as_deref())?,
         };
         lock(&self.data).clone_from(&fresh);
         Ok(fresh)
@@ -54,6 +57,7 @@ impl Core {
             Owner::Col(m, i) => { let m = m.get(); let mut d = m.core.get(py)?; let n = m.cols(); for (r, x) in v.iter().enumerate() { d[r * n + i] = *x; } m.core.put(py, &d) }
             Owner::Translation(m) => { let m = m.get(); let mut d = m.core.get(py)?; for (r, x) in v.iter().enumerate() { d[r * 4 + 3] = *x; } m.core.put(py, &d) }
             Owner::Object(o, k) => o.bind(py).call_method1("_mu_set", (k, PyTuple::new(py, v)?)).map(|_| ()),
+            Owner::Elem(e, n) => e.get().write(py, n.as_deref(), v),
         }
     }
     pub fn check_mutable(&self) -> PyResult<()> { if self.frozen() { Err(PyTypeError::new_err("value is frozen (immutable); use .copy() to get one that can change")) } else { Ok(()) } }
@@ -63,7 +67,7 @@ impl Core {
         self.frozen.store(true, Ordering::Relaxed); Ok(())
     }
     pub fn owner_object(&self, py: Python<'_>) -> Option<Py<PyAny>> {
-        match &self.owner { Owner::None => None, Owner::Row(m, _) | Owner::Col(m, _) | Owner::Translation(m) => Some(m.clone_ref(py).into_any()), Owner::Object(o, _) => Some(o.clone_ref(py)) }
+        match &self.owner { Owner::None => None, Owner::Row(m, _) | Owner::Col(m, _) | Owner::Translation(m) => Some(m.clone_ref(py).into_any()), Owner::Object(o, _) => Some(o.clone_ref(py)), Owner::Elem(e, _) => Some(e.clone_ref(py).into_any()) }
     }
     /// Gives a snapshot of the numbers through the buffer protocol, so numpy reads it at once as float32.
     ///
