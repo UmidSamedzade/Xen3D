@@ -15,9 +15,9 @@ impl<'a> Writer<'a> {
         };
         for (i, x) in d.objects.iter() { see(&x.anim, code(d, DataRef::Object(i)), &x.name, false); } for (_, x) in d.materials.iter() { see(&x.anim, "MA", &x.name, true); } for (_, x) in d.worlds.iter() { see(&x.anim, "WO", &x.name, true); } for (_, x) in d.lights.iter() { see(&x.anim, "LA", &x.name, true); } for (_, x) in d.cameras.iter() { see(&x.anim, "CA", &x.name, false); }
         for (_, x) in d.armatures.iter() { see(&x.anim, "AR", &x.name, false); } for (i, x) in d.curves.iter() { see(&x.anim, code(d, DataRef::Curve(i)), &x.name, false); } for (i, x) in d.blocks.iter() { see(&x.anim, code(d, DataRef::Block(i)), &x.name, false); if let BlockData::Lattice(l) = &x.data && let Some(k) = &l.shape_keys { see(&k.anim, "KE", "Key", false); } }
-        for (_, x) in d.node_groups.iter() { see(&x.anim, "NT", &x.name, false); } for (_, x) in d.meshes.iter() { if let Some(k) = &x.shape_keys { see(&k.anim, "KE", "Key", false); } } see(&d.scene.anim, "SC", &d.scene.name, false);
+        for (_, x) in d.node_groups.iter() { see(&x.anim, "NT", &x.name, false); } for (_, x) in d.meshes.iter() { if let Some(k) = &x.shape_keys { see(&k.anim, "KE", "Key", false); } } for s in std::iter::once(&d.scene).chain(&d.other_scenes) { see(&s.anim, "SC", &s.name, false); }
         for (i, a) in d.actions.iter() {
-            let l = o.entry(i).or_default(); let mut from: Vec<&str> = vec![]; for c in &a.curves { if !from.contains(&c.slot.as_str()) { from.push(&c.slot); } } let mine: Vec<_> = users.iter().filter(|u| u.0 == i).collect(); for u in &mine { if !u.1.is_empty() && !from.contains(&u.1) { from.push(u.1); } }
+            let l = o.entry(i).or_default(); let mut from: Vec<&str> = vec![]; for c in &a.curves { if !from.contains(&c.slot.as_str()) { from.push(&c.slot); } } let mine: Vec<_> = users.iter().filter(|u| u.0 == i).collect(); for u in &mine { if !u.1.is_empty() && !from.contains(&u.1) { from.push(u.1); } } for s in a.custom.get("_xen:slots").and_then(|v| v.as_str()).unwrap_or("").split('\n') { if !s.is_empty() && !from.contains(&s) { from.push(s); } }
             let mut names: HashSet<String> = HashSet::new(); let mut add = |from: &str, name: String, tree: bool| { let name = unique_name(&name, |n| names.contains(n)); names.insert(name.clone()); l.push(SlotOut { from: from.into(), name, tree }); };
             for f in from {
                 let user = mine.iter().find(|u| u.1 == f || u.1.is_empty() && f.is_empty()); let tree = a.curves.iter().filter(|c| c.slot == f).any(|c| c.data_path.starts_with(TREE)) && user.is_none_or(|u| u.4);
@@ -44,25 +44,27 @@ impl<'a> Writer<'a> {
             }
             let (c, h) = (w.pointers(&curves), w.pointers(&heads)); w.ptr(bag, "fcurve_array", c); w.int(bag, "fcurve_array_num", curves.len() as i64); w.ptr(bag, "group_array", h); w.int(bag, "group_array_num", heads.len() as i64); bags.push(w.to(bag));
         }
-        if !bags.is_empty() {
+        if !bags.is_empty() || x.custom.contains_key("_xen:layer") {
             let data = w.zero("ActionStripKeyframeData"); let b = w.pointers(&bags); w.ptr(data, "channelbag_array", b); w.int(data, "channelbag_array_num", bags.len() as i64);
             let strip = w.template("ActionStrip"); w.int(strip, "data_index", 0i64); let layer = w.template("ActionLayer"); let (s, d) = (w.to(strip), w.to(data)); let s = w.pointers(&[s]); w.ptr(layer, "strip_array", s); w.int(layer, "strip_array_num", 1);
             let l = w.to(layer); let (l, d) = (w.pointers(&[l]), w.pointers(&[d])); w.ptr(a, "layer_array", l); w.int(a, "layer_array_num", 1); w.ptr(a, "strip_keyframe_data_array", d); w.int(a, "strip_keyframe_data_array_num", 1);
         }
+        if x.custom.get("_xen:cyclic").is_some_and(|v| v.as_bool() == Some(true)) { w.bits(a, "flag", 0, 1 << 13, 1 << 13); } let marks: Vec<serde_json::Value> = x.custom.get("_xen:markers").and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default(); let l: Vec<At> = marks.iter().map(|m| { let k = w.zero("TimeMarker"); w.str(k, "name", m[0].as_str().unwrap_or("")); w.int(k, "frame", m[1].as_i64().unwrap_or(0)); w.int(k, "flag", (m[2] == true) as i64); k }).collect(); w.list(a, "markers", &l);
         if let Some(r) = x.frame_range { w.bits(a, "flag", 0, 1 << 12, 1 << 12); w.f32s(a, "frame_start", &r[..1]); w.f32s(a, "frame_end", &r[1..]); } self.custom(w, a, "id.properties", &x.custom, &what);
     }
     fn keys(&self, w: &mut Arena<'a>, f: At, keys: &[Keyframe]) {
         if keys.is_empty() { w.ptr(f, "bezt", 0); w.int(f, "totvert", 0i64); return; }
-        let t = w.template("BezTriple"); let one = w.blocks.pop().expect("just made").data; let size = LAYOUT.size("BezTriple"); let st = { let z = w.zero("BezTriple"); let s = w.blocks[z.block].st; w.blocks.pop(); s }; let _ = t; let at = |k: &str| LAYOUT.offset("BezTriple", k); let (ipo, h1, h2, easing) = (at("ipo"), at("h1"), at("h2"), at("easing"));
+        let t = w.template("BezTriple"); let one = w.blocks.pop().expect("just made").data; let size = LAYOUT.size("BezTriple"); let st = { let z = w.zero("BezTriple"); let s = w.blocks[z.block].st; w.blocks.pop(); s }; let _ = t; let at = |k: &str| LAYOUT.offset("BezTriple", k); let (ipo, h1, h2, easing, f1, hide) = (at("ipo"), at("h1"), at("h2"), at("easing"), at("f1"), at("hide")); let shape = [at("back"), at("amplitude"), at("period")];
         let n = |p, v: &str| map::value_of("parts/Keyframe", p, v).unwrap_or(0) as u8; let mut d = Vec::with_capacity(size * keys.len());
         for k in keys {
             let s = d.len(); d.extend_from_slice(&one[..size]); for (i, x) in [k.handle_left[0], k.handle_left[1], 0.0, k.frame, k.value, 0.0, k.handle_right[0], k.handle_right[1], 0.0].iter().enumerate() { d[s + i * 4..s + i * 4 + 4].copy_from_slice(&x.to_le_bytes()); }
             d[s + ipo] = n("interpolation", &k.interpolation); d[s + easing] = n("easing", &k.easing); d[s + h1] = n("handle_left_type", &k.handle_left_type); d[s + h2] = n("handle_right_type", &k.handle_right_type);
+            for i in 0..3 { d[s + f1 + i] = k.more.select >> i & 1; } d[s + hide] = crate::anim::KEY_KINDS.iter().position(|x| *x == k.more.kind).unwrap_or(0) as u8; for (o, x) in shape.iter().zip([k.more.back, k.more.amplitude, k.more.period]) { d[s + o..s + o + 4].copy_from_slice(&x.to_le_bytes()); }
         }
         w.blocks.push(Out { st, count: keys.len(), data: d.into() }); let p = w.address(w.blocks.len() - 1); w.ptr(f, "bezt", p); w.int(f, "totvert", keys.len() as i64);
     }
     fn fcurve(&self, w: &mut Arena<'a>, c: &FCurve, path: &str, what: &str) -> At {
-        let f = w.template("FCurve"); w.str(f, "rna_path", path); w.int(f, "array_index", c.array_index as i64); self.keys(w, f, &c.keys); for (k, v) in [("extrapolation", &c.extrapolation), ("auto_smoothing", &c.auto_smoothing)] { if map::value_of("parts/FCurve", k, v).is_some() { map::write_one(w, f, "parts/FCurve", k, v.as_str()); } } map::write_one(w, f, "parts/FCurve", "mute", c.mute);
+        let f = w.template("FCurve"); w.str(f, "rna_path", path); w.int(f, "array_index", c.array_index as i64); self.keys(w, f, &c.keys); for (k, v) in [("extrapolation", &c.extrapolation), ("auto_smoothing", &c.auto_smoothing)] { if map::value_of("parts/FCurve", k, v).is_some() { map::write_one(w, f, "parts/FCurve", k, v.as_str()); } } map::write_one(w, f, "parts/FCurve", "mute", c.mute); for k in ["select", "lock", "hide"] { map::write_one(w, f, "parts/FCurve", k, c.ui.get(k).and_then(|v| v.as_bool()).unwrap_or(false)); } for k in ["color_mode", "color"] { if let Some(v) = c.ui.get(k) { map::write_one(w, f, "parts/FCurve", k, v.clone()); } }
         let plain = FModifier { kind: "CYCLES".into(), props: { let mut p = PropBag::new("types/FModifier_CYCLES"); p.set_raw("mode_before", "REPEAT"); p.set_raw("mode_after", "REPEAT"); p }, ..Default::default() }; let l: Vec<At> = c.cycles.then_some(&plain).into_iter().chain(&c.modifiers).filter_map(|m| self.fmodifier(w, f, m, what)).collect(); w.list(f, "modifiers", &l); f
     }
     fn fmodifier(&self, w: &mut Arena<'a>, f: At, m: &FModifier, what: &str) -> Option<At> {
@@ -78,7 +80,7 @@ impl<'a> Writer<'a> {
         let ad = w.template("AnimData"); w.link(a, "adt", ad); w.ptr(ad, "action", 0); w.int(ad, "slot_handle", 0i64); w.str(ad, "slot_name", "");
         if let Some((i, s)) = action { w.ptr(ad, "action", self.address(DataRef::Action(i))); if let Some(h) = s { w.int(ad, "slot_handle", h); let n = self.slots[&i][h as usize - 1].name.clone(); w.str(ad, "slot_name", &n); } }
         map::write_one(w, ad, "parts/AnimData", "use_nla", x.use_nla); w.f32s(ad, "act_influence", &[x.influence]); for (k, v) in [("action_blend_type", &x.blend), ("action_extrapolation", &x.hold)] { if map::value_of("parts/AnimData", k, v).is_some() { map::write_one(w, ad, "parts/AnimData", k, v.as_str()); } }
-        let t: Vec<At> = nla.iter().enumerate().map(|(i, t)| { let k = w.template("NlaTrack"); w.str(k, "name", &t.name); w.int(k, "index", i as i64); w.bits(k, "flag", 0, 4 | 8 | 2, t.mute as i64 * 4 + t.solo as i64 * 8); let s = self.strips(w, &t.strips, what); w.list(k, "strips", &s); k }).collect(); w.list(ad, "nla_tracks", &t);
+        let t: Vec<At> = nla.iter().enumerate().map(|(i, t)| { let k = w.template("NlaTrack"); w.str(k, "name", &t.name); w.int(k, "index", i as i64); let on = |n: &str| t.ui.get(n).is_some_and(|v| v.as_bool() == Some(true)) as i64; w.bits(k, "flag", 0, 31, on("active") + on("select") * 2 + t.mute as i64 * 4 + t.solo as i64 * 8 + on("lock") * 16); let s = self.strips(w, &t.strips, what); w.list(k, "strips", &s); k }).collect(); w.list(ad, "nla_tracks", &t);
         let l: Vec<At> = drivers.iter().map(|d| self.driver(w, d, cut(&d.data_path), what)).collect(); w.list(ad, "drivers", &l);
     }
     fn strips(&self, w: &mut Arena<'a>, list: &'a [NlaStrip], what: &str) -> Vec<At> {
@@ -90,8 +92,8 @@ impl<'a> Writer<'a> {
     }
     fn driver(&self, w: &mut Arena<'a>, d: &Driver, path: &str, what: &str) -> At {
         let f = w.template("DriverCurve"); let what = format!("{what}, driver of '{path}'"); w.str(f, "rna_path", path); w.int(f, "array_index", d.array_index as i64); self.keys(w, f, &d.keys); map::write_one(w, f, "parts/FCurve", "mute", d.mute); if map::value_of("parts/FCurve", "extrapolation", &d.extrapolation).is_some() { map::write_one(w, f, "parts/FCurve", "extrapolation", d.extrapolation.as_str()); }
-        let mut m = vec![]; if !d.polynomial.is_empty() { let mut p = PropBag::new("types/FModifier_GENERATOR"); p.set_raw("coefficients", PropValue::Floats(d.polynomial.iter().map(|x| *x as f64).collect())); m.extend(self.fmodifier(w, f, &FModifier { kind: "GENERATOR".into(), props: p, ..Default::default() }, &what)); } w.list(f, "modifiers", &m);
-        let x = w.template("Driver"); w.link(f, "driver", x); if !w.str(x, "expression", &d.expression) { self.note(format!("{what}: its expression is longer than 255 letters and was cut")); } if map::value_of("parts/Driver", "type", &d.kind).is_some() { map::write_one(w, x, "parts/Driver", "type", d.kind.as_str()); }
+        let mut m = vec![]; if !d.polynomial.is_empty() { let mut p = PropBag::new("types/FModifier_GENERATOR"); p.set_raw("coefficients", PropValue::Floats(d.polynomial.iter().map(|x| *x as f64).collect())); m.extend(self.fmodifier(w, f, &FModifier { kind: "GENERATOR".into(), props: p, ..Default::default() }, &what)); } m.extend(d.modifiers.iter().filter_map(|x| self.fmodifier(w, f, x, &what))); w.list(f, "modifiers", &m);
+        let x = w.template("Driver"); w.link(f, "driver", x); w.bits(x, "flag", 0, 64, d.use_self as i64 * 64); if !w.str(x, "expression", &d.expression) { self.note(format!("{what}: its expression is longer than 255 letters and was cut")); } if map::value_of("parts/Driver", "type", &d.kind).is_some() { map::write_one(w, x, "parts/Driver", "type", d.kind.as_str()); }
         let v: Vec<At> = d.vars.iter().map(|v| {
             let x = w.zero("DriverVar"); w.str(x, "name", &v.name); w.int(x, "type", map::value_of("parts/DriverVariable", "type", &v.kind).unwrap_or(0)); w.int(x, "num_targets", v.targets.len().min(8) as i64);
             for (i, t) in v.targets.iter().take(8).enumerate() {

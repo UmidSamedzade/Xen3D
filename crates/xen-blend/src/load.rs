@@ -231,6 +231,10 @@ impl<'a> Loader<'a> {
         let mut names = HashSet::new(); if let Some(b) = bones.iter().find(|b| !names.insert(b.name.clone())) { return Err(invalid(format!("armature '{name}' has two bones named '{}'", b.name))); }
         let mut props = PropBag::new("types/Armature"); self.fill(&mut props, v, &format!("armature '{name}'"));
         let mut a = Armature { rest_position: props.str("pose_position") == "REST", bones, props, anim: self.anim(v, "", &format!("armature '{name}'"))?, custom: self.custom(v, "id.properties"), name };
+        // The tree of collections is kept where a plain list of names does not say it all.
+        let sets = if v.has("collections") { v.list("collections")? } else { vec![] }; let n = sets.len(); let roots = usize::try_from(v.int("collection_root_count")).unwrap_or(n).min(n);
+        fn branch(l: &[View], i: usize, left: &mut usize) -> Option<serde_json::Value> { *left = left.checked_sub(1)?; let c = l.get(i)?; let f = c.int("flags"); let (a, k) = (usize::try_from(c.int("child_index")).ok()?, usize::try_from(c.int("child_count")).ok()?); if k > 0 && a <= i { return None; } let kids: Vec<_> = (a..a.checked_add(k)?).map(|j| branch(l, j, left)).collect::<Option<_>>()?; Some(serde_json::json!({ "n": c.str("name"), "v": f & 1 != 0, "s": f & 16 != 0, "e": f & 32 != 0, "k": kids })) }
+        if sets.iter().any(|c| c.int("child_count") > 0 || c.ptr("bones.first") == 0 || c.int("flags") & 49 != 33) { let mut left = n; match (0..roots).map(|i| branch(&sets, i, &mut left)).collect::<Option<Vec<_>>>() { Some(t) => { a.custom.insert("_xen:collections".into(), serde_json::Value::from(t).to_string().into()); } None => self.note(format!("the bone collections of '{}' do not form a tree: imported as a list", a.name)) } }
         a.sort_bones(); Ok(a)
     }
 

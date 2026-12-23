@@ -148,7 +148,7 @@ impl<'a> Writer<'a> {
         let o = &self.d.objects.get(i).expect("listed"); let what = format!("object '{}'", o.name); let (mut w, a) = self.start(id, "OB"); let w = &mut w;
         let (kind, data) = match o.data {
             ObjectData::Empty => ("EMPTY", 0), ObjectData::Mesh(i) => ("MESH", self.address(DataRef::Mesh(i))), ObjectData::Light(i) => ("LIGHT", self.address(DataRef::Light(i))), ObjectData::Camera(i) => ("CAMERA", self.address(DataRef::Camera(i))), ObjectData::Armature(i) => ("ARMATURE", self.address(DataRef::Armature(i))),
-            ObjectData::Curve(i) => (match self.d.curves.get(i).map(|c| c.kind.as_str()) { Some("FONT") => "FONT", Some("HAIR") => "CURVES", _ => "CURVE" }, self.address(DataRef::Curve(i))),
+            ObjectData::Curve(i) => (match self.d.curves.get(i).map(|c| c.kind.as_str()) { Some("FONT") => "FONT", Some("HAIR") => "CURVES", Some("SURFACE") => "SURFACE", _ => "CURVE" }, self.address(DataRef::Curve(i))),
             ObjectData::Block(i) => (match self.d.blocks.get(i).map(|c| c.kind.as_str()) { Some("Lattice") => "LATTICE", Some("MetaBall") => "META", Some("Volume") => "VOLUME", Some("PointCloud") => "POINTCLOUD", _ => "EMPTY" }, self.address(DataRef::Block(i))),
         };
         w.int(a, "type", if data == 0 { 0 } else { LAYOUT.object_type(kind) }); w.ptr(a, "data", data);
@@ -284,12 +284,12 @@ impl<'a> Writer<'a> {
         }
         let mut list = vec![];
         for s in &c.splines {
-            let n = w.template("Nurb"); map::write_one(&mut w, n, "parts/Spline", "type", s.kind.as_str()); w.int(n, "pntsu", s.points.len() as i64); w.int(n, "pntsv", 1); w.int(n, "orderu", s.order as i64); w.int(n, "resolu", s.resolution as i64); w.int(n, "mat_nr", s.material_index as i64); w.int(n, "flagu", 0i64);
+            let n = w.template("Nurb"); map::write_one(&mut w, n, "parts/Spline", "type", s.kind.as_str()); let v = s.across.clone().unwrap_or_default(); let rows = v.count.max(1) as i64; w.int(n, "pntsu", s.points.len() as i64 / rows); w.int(n, "pntsv", rows); w.int(n, "flagv", 0i64); if s.across.is_some() { w.int(n, "orderv", v.order as i64); w.int(n, "resolv", v.resolution as i64); for (k, x) in [("use_cyclic_v", v.cyclic), ("use_endpoint_v", v.use_endpoint), ("use_bezier_v", v.use_bezier)] { map::write_one(&mut w, n, "parts/Spline", k, x); } } w.int(n, "orderu", s.order as i64); w.int(n, "resolu", s.resolution as i64); w.int(n, "mat_nr", s.material_index as i64); w.int(n, "flagu", 0i64);
             for (k, v) in [("use_cyclic_u", s.cyclic), ("use_endpoint_u", s.use_endpoint), ("use_bezier_u", s.use_bezier), ("use_smooth", s.smooth)] { map::write_one(&mut w, n, "parts/Spline", k, v); } if flat { map::write_one(&mut w, n, "parts/Spline", "use_smooth", s.smooth); }
             if s.kind == "BEZIER" {
                 let b = w.many("BezTriple", s.points.len()); w.link(n, "bezt", b); let h = |t: &str| map::value_of("parts/BezierSplinePoint", "handle_left_type", t).unwrap_or(0);
-                for (i, p) in s.points.iter().enumerate() { let x = w.nth(b, i); let v = [p.handle_left, p.co, p.handle_right]; w.f32s(x, "vec", &v.iter().flat_map(|v| v.to_array()).collect::<Vec<f32>>()); w.f32s(x, "radius", &[p.radius]); w.f32s(x, "alfa", &[p.tilt]); w.int(x, "h1", h(&p.handle_left_type)); w.int(x, "h2", h(&p.handle_right_type)); }
-            } else { let b = w.many("BPoint", s.points.len()); w.link(n, "bp", b); for (i, p) in s.points.iter().enumerate() { let x = w.nth(b, i); w.f32s(x, "vec", &[p.co.x, p.co.y, p.co.z, p.w]); w.f32s(x, "radius", &[p.radius]); w.f32s(x, "alfa", &[p.tilt]); } }
+                for (i, p) in s.points.iter().enumerate() { let x = w.nth(b, i); let v = [p.handle_left, p.co, p.handle_right]; w.f32s(x, "vec", &v.iter().flat_map(|v| v.to_array()).collect::<Vec<f32>>()); w.f32s(x, "radius", &[p.radius]); w.f32s(x, "alfa", &[p.tilt]); w.int(x, "h1", h(&p.handle_left_type)); w.int(x, "h2", h(&p.handle_right_type)); for (i, f) in ["f1", "f2", "f3"].iter().enumerate() { w.int(x, f, (p.flags >> i & 1) as i64); } w.int(x, "hide", (p.flags >> 3 & 1) as i64); }
+            } else { let b = w.many("BPoint", s.points.len()); w.link(n, "bp", b); for (i, p) in s.points.iter().enumerate() { let x = w.nth(b, i); w.f32s(x, "vec", &[p.co.x, p.co.y, p.co.z, p.w]); w.f32s(x, "radius", &[p.radius]); w.f32s(x, "alfa", &[p.tilt]); w.int(x, "f1", (p.flags >> 1 & 1) as i64); w.int(x, "hide", (p.flags >> 3 & 1) as i64); } }
             list.push(n);
         }
         w.list(a, "nurb", &list); self.custom(&mut w, a, "id.properties", &c.custom, &what); self.anim(&mut w, a, &c.anim, Some(DataRef::Curve(i)), false, &what); w
@@ -320,8 +320,11 @@ impl<'a> Writer<'a> {
         }
         for b in &m.bones { for (k, f) in [("bbone_custom_handle_start", "bbone_prev"), ("bbone_custom_handle_end", "bbone_next")] { let n = b.props.values.get(k).and_then(|v| v.as_str()).unwrap_or(""); if n.is_empty() { continue; } match at.get(n) { Some(t) => w.link(at[b.name.as_str()], f, *t), None => self.note(format!("bone '{}' of {what}: its handle bone '{n}' is missing", b.name)) } } }
         for (k, v) in &kids { match at.get(k) { Some(p) if !k.is_empty() => w.list(*p, "childbase", v), _ => w.list(a, "bonebase", v) } }
-        let c: Vec<At> = cols.iter().map(|(n, b)| { let c = w.template("BoneCollection"); w.str(c, "name", n); let l: Vec<At> = b.iter().map(|b| { let m = w.zero("BoneCollectionMember"); w.link(m, "bone", *b); m }).collect(); w.list(c, "bones", &l); c }).collect();
-        w.list(a, "collections", &c); w.int(a, "collection_array_num", c.len() as i64); w.int(a, "collection_root_count", c.len() as i64); let p: Vec<u64> = c.iter().map(|c| w.to(*c)).collect(); let p = w.pointers(&p); w.ptr(a, "collection_array", p);
+        // The tree lies level by level: roots first, then the children of each in turn.
+        let mut flat: Vec<serde_json::Value> = m.custom.get("_xen:collections").and_then(|v| serde_json::from_str(v.as_str()?).ok()).unwrap_or_default(); for n in cols.keys() { fn has(l: &[serde_json::Value], n: &str) -> bool { l.iter().any(|c| c["n"] == n || c == n || c["k"].as_array().is_some_and(|k| has(k, n))) } if !has(&flat, n) { flat.push((*n).into()); } }
+        let roots = flat.len(); let mut under = vec![]; let mut at_ = 0; while at_ < flat.len() { let k: Vec<serde_json::Value> = flat[at_].as_object_mut().and_then(|o| o.remove("k")).and_then(|k| k.as_array().cloned()).unwrap_or_default(); under.push((flat.len(), k.len())); flat.extend(k); at_ += 1; }
+        let c: Vec<At> = flat.iter().zip(&under).map(|(j, u)| { let n = j.as_str().or(j["n"].as_str()).unwrap_or("Collection"); let none = vec![]; let b = cols.get(n).unwrap_or(&none); let c = w.template("BoneCollection"); w.str(c, "name", n); w.int(c, "child_index", if u.1 > 0 { u.0 as i64 } else { 0 }); w.int(c, "child_count", u.1 as i64); w.bits(c, "flags", 0, 1 | 16 | 32, (j["v"] != false) as i64 | (j["s"] == true) as i64 * 16 | (j["e"] != false) as i64 * 32); let l: Vec<At> = b.iter().map(|b| { let m = w.zero("BoneCollectionMember"); w.link(m, "bone", *b); m }).collect(); w.list(c, "bones", &l); c }).collect();
+        w.list(a, "collections", &c); w.int(a, "collection_array_num", c.len() as i64); w.int(a, "collection_root_count", roots as i64); let p: Vec<u64> = c.iter().map(|c| w.to(*c)).collect(); let p = w.pointers(&p); w.ptr(a, "collection_array", p);
         if let Some(n) = cols.keys().next() { w.str(a, "active_collection_name", n); }
         self.custom(&mut w, a, "id.properties", &m.custom, &what); self.anim(&mut w, a, &m.anim, Some(DataRef::Armature(i)), false, &what); w
     }

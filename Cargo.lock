@@ -3351,7 +3351,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "flate2",
- "glam",
+ "glam 0.34.4",
  "indexmap",
  "rayon",
  "serde_json",

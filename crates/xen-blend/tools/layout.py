@@ -160,7 +160,7 @@ g = next(i for i, b in enumerate(B.blocks) if b[0] == b'GLOB'); cur = g; owner[g
 t = TEMPLATES['GLOB'][0]; f = B.leaves('FileGlobal'); a, n = next((x[4], x[5]) for x in f if x[0] == 'filename'); BLOB[t[2] + a:t[2] + a + n] = bytes(n)
 # Structs the writer fills from nothing.
 USED |= {'raw_data', 'IDProperty', 'Attribute', 'AttributeArray', 'AttributeSingle', 'CustomDataLayer', 'MDeformVert', 'MDeformWeight', 'bDeformGroup', 'BPoint', 'BezTriple', 'bNodeLink', 'bNodeSocket', 'MetaElem', 'KeyBlock', 'PackedFile', 'ImagePackedFile', 'CollectionObject', 'CollectionChild', 'Base',
-    'BoneCollectionMember', 'TextLine', 'TextBox', 'CharInfo', 'FCM_EnvelopeData', 'CurveMapPoint', 'CBData', 'Library', 'VFont', 'Material', 'bConstraintTarget', 'DynamicPaintSurface', 'LightgroupMembership', 'CurveProfilePoint', 'CurveMapping', 'ColorBand', 'ViewLayer', 'NodeEnumItem', 'bPoseChannel', 'FPoint'}
+    'BoneCollectionMember', 'TextLine', 'TextBox', 'CharInfo', 'FCM_EnvelopeData', 'CurveMapPoint', 'CBData', 'Library', 'VFont', 'Material', 'bConstraintTarget', 'DynamicPaintSurface', 'LightgroupMembership', 'CurveProfilePoint', 'CurveMapping', 'ColorBand', 'ViewLayer', 'NodeEnumItem', 'bPoseChannel', 'FPoint', 'TimeMarker', 'ViewLayerAOV', 'ViewLayerLightgroup'}
 USED |= {name for name, _ in B.structs if name.startswith(('bNodeSocketValue', 'NodeGeometry'))}
 USED |= {'IDPropertyUIDataInt', 'IDPropertyUIDataFloat'}
 missing = [u for u in USED if u not in B.by_name]; print('MISSING', missing); USED -= set(missing)
