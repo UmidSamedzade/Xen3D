@@ -1,6 +1,6 @@
 """`xen build make.py`: runs a script that makes a model, and does all that comes after it: triangle limit, files, check, pictures, verdict."""
 from __future__ import annotations
-import contextlib, io as _text, os, sys, time
+import contextlib, io as _text, math, os, sys, time
 from typing import Any
 import _xen3d as _X
 from _xen3d_lazy import np
@@ -36,6 +36,31 @@ def _run(path, argv, tolerance, coarse):
     finally: main.clear(); main.update(old); sys.argv, sys.path[:] = kept; _m._DETAIL[:] = [2e-4, 1.0]
 def _count(s): return sum(_m.facts(s.mesh(o))['tris'] for o in s.objects.values() if o.type == 'MESH' and not o.hide_render)
 
+def _level(tol, x):
+    "Tolerance and roughness of step x: what shows least goes first, small rounds and inner grid lines up to x = 2, then the outlines of the large ones, too."
+    return tol * 2 ** max(x - 2, 0), 2 ** (min(x, 2) + max(x - 7, 0))
+def _fit(run, lim, s, said, n):
+    "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, halved until the count is just below the limit."
+    good = None; lo, hi = (0.0, n), None; x = 1.0; failed = None; start = time.perf_counter()
+    for i in range(10):
+        try: t, words = run(x); c = _count(t); m = (t, words, c)
+        except Error as e: failed = failed or e; c = m = None
+        if m is None: x += .17; continue  # another facet size, not the end
+        if c <= lim:
+            if good is None or c > good[2]: good = m
+            hi = (x, c)
+            if c >= .9 * lim: break
+        elif c < n or good is None:
+            lo = max(lo, (x, c))
+            if c < n: s, said, n = m
+        if hi is None:
+            if x >= 11: break
+            x = min(x + max(math.log2(c / lim) * 1.3, .5), 11)
+        else:
+            if hi[0] - lo[0] < .06 or time.perf_counter() - start > 6: break
+            f = math.log(lo[1] / (.96 * lim)) / max(math.log(lo[1] / max(hi[1], 1)), 1e-9); x = lo[0] + (hi[0] - lo[0]) * min(max(f, .15), .85)
+    why = [f'note: some coarser versions failed and were left out ({str(failed)[:90]})'] if failed else []
+    return (*(good or (s, said, n)), why)
 
 def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris: int | None = None, ref: str | None = None, angle: Any = None, view: Any = None, closed: bool = True, final: bool = True, size: tuple[int, int] = (1200, 900), samples: int = 24) -> Any:
     """Runs the script, coarser and coarser until it keeps to the limit, writes `<out>/<name>.xen`, `.glb`, `<name>_review.png` and `<name>_final.png`, and returns the report
@@ -46,15 +71,12 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     # Facets as fine as the object's size asks for, then as coarse as the limit does.
     n = _count(s)
     if not .6 < best / tol < 1.7:
-        t, words = _run(script, argv, best, k); c = _count(t)
-        if c != n: s, said, n = t, words, c
-        tol = best
+        try:
+            t, words = _run(script, argv, best, k); c = _count(t); tol = best
+            if c != n: s, said, n = t, words, c
+        except Error: pass  # what worked at first counts, not a facet size nobody asked for
     first = n
-    for _ in range(6):
-        if not lim or n <= lim: break
-        k *= max((n / lim) ** 1.5, 1.15); t, words = _run(script, argv, tol, k); c = _count(t)
-        if c >= n * .995 and k > 30: break
-        if c < n: s, said, n = t, words, c
+    if lim and n > lim: s, said, n, said_why = _fit(lambda x: _run(script, argv, *_level(tol, x)), lim, s, said, n); notes += said_why
     if n != first: notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (round shapes with `segments` or `grid` of their own stay as they are)')
     _m._DETAIL[:] = [2e-4, 1.0]; files = [os.path.join(out, name + e) for e in ('.xen', '.glb')]; s.save(files[0]); io.export(s, files[1]); t = Scene.open(files[1]); pic, fin = os.path.join(out, name + '_review.png'), os.path.join(out, name + '_final.png')
     if ref is not None and angle is None and (f := V.match(t, V.read_picture(ref))) and f[2] >= .65: angle = f
