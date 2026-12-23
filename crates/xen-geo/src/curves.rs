@@ -39,6 +39,8 @@ impl Fine {
     pub fn len(&self) -> usize { self.offsets.len() - 1 }
     pub fn is_empty(&self) -> bool { self.len() == 0 }
     pub fn span(&self, i: usize) -> std::ops::Range<usize> { self.offsets[i] as usize..self.offsets[i + 1] as usize }
+    /// The control point nearest to each drawn point, by weight.
+    pub fn nearest(&self) -> Vec<u32> { if self.plain { return (0..self.positions.len() as u32).collect(); } (0..self.positions.len()).map(|i| self.items[self.start[i] as usize..self.start[i + 1] as usize].iter().fold((0, f32::MIN), |a, x| if x.1 > a.1 { *x } else { a }).0).collect() }
     /// Values of control points at the drawn points.
     pub fn attr(&self, c: &Col) -> Col {
         if self.plain { return c.clone(); } let n = self.positions.len(); let row = |i: usize| &self.items[self.start[i] as usize..self.start[i + 1] as usize]; fn go<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> { (0..n).into_par_iter().with_min_len(2048).map(f).collect() }

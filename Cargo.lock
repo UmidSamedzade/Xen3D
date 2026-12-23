@@ -3170,6 +3170,8 @@ version = "0.1.0"
 dependencies = [
  "indexmap",
  "rayon",
+ "smallvec",
+ "ttf-parser",
  "xen-bool",
  "xen-core",
  "xen-io",

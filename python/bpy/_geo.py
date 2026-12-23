@@ -5,7 +5,7 @@ from mathutils import Vector, Matrix, Quaternion
 from . import _state as S, _data as D
 from ._rna import impl, cls, wrap, sub, free, fill, kind_of, bpy_prop_collection
 
-_K = D._SOCKET_KIND; _K.update({'NodeSocketIntVector': 'INT_VECTOR', 'NodeSocketFont': 'FONT', 'NodeSocketSound': 'SOUND', 'NodeSocketTexture': 'TEXTURE', 'NodeSocketObject': 'OBJECT'}); D._KIND_SOCKET.update({v: k for k, v in _K.items()}); D._SOCKET_DEFAULT.setdefault('INT_VECTOR', (0, 0, 0))
+_K = D._SOCKET_KIND; _K.update({'NodeSocketIntVector3D': 'INT_VECTOR', 'NodeSocketFont': 'FONT', 'NodeSocketSound': 'SOUND', 'NodeSocketTexture': 'TEXTURE', 'NodeSocketObject': 'OBJECT'}); D._KIND_SOCKET.update({v: k for k, v in _K.items()}); D._SOCKET_DEFAULT.setdefault('INT_VECTOR', (0, 0, 0))
 _TYPE = {'VALUE': 'FLOAT', 'FLOAT_VECTOR': 'VECTOR', 'FLOAT_COLOR': 'RGBA', 'QUATERNION': 'ROTATION', 'FLOAT4X4': 'MATRIX'}  # a socket's kind as an item's socket_type
 _DATA = {'VECTOR': 'FLOAT_VECTOR', 'RGBA': 'FLOAT_COLOR', 'ROTATION': 'QUATERNION', 'MATRIX': 'FLOAT4X4'}
 _COLOR = {'FLOAT': (0.63, 0.63, 0.63, 1.0), 'INT': (0.35, 0.55, 0.36, 1.0), 'BOOLEAN': (0.8, 0.65, 0.84, 1.0), 'VECTOR': (0.39, 0.39, 0.78, 1.0), 'ROTATION': (0.65, 0.39, 0.78, 1.0), 'MATRIX': (0.72, 0.2, 0.52, 1.0), 'STRING': (0.44, 0.7, 1.0, 1.0), 'RGBA': (0.78, 0.78, 0.16, 1.0), 'GEOMETRY': (0.0, 0.84, 0.64, 1.0)}

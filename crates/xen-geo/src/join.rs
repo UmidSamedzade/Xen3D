@@ -78,7 +78,7 @@ pub fn same(a: &Ref, b: &Ref) -> bool { match (a, b) { (Ref::Object(a), Ref::Obj
 pub fn join(p: Vec<Piece>, carry: &Carry) -> Result<Geo> {
     if p.len() == 1 && p[0].m == Mat4::IDENTITY && (carry.is_empty() || p[0].from.is_none()) { return Ok(p.into_iter().next().map(|p| Arc::unwrap_or_clone(p.g)).unwrap_or_default()); }
     let mut g = Geo { name: p.iter().map(|p| p.g.name.as_str()).find(|n| !n.is_empty()).unwrap_or("").into(), ..Default::default() }; macro_rules! part { ($f:ident, $make:ident) => { let l: Vec<_> = p.iter().filter_map(|p| Some((&**p.g.$f.as_ref()?, p.m, p.from))).collect(); if !l.is_empty() { g.$f = Some(Arc::new(if l.len() == 1 && l[0].1 == Mat4::IDENTITY && (carry.is_empty() || l[0].2.is_none()) { l[0].0.clone() } else { $make(&l, carry)? })); } } }
-    part!(mesh, meshes); part!(curves, curves); part!(points, points); part!(inst, instances); let v: Vec<VolumeGrid> = p.iter().flat_map(|p| p.g.volumes.iter().flat_map(|v| v.iter()).map(|v| VolumeGrid { matrix: p.m * v.matrix, ..v.clone() })).collect(); if !v.is_empty() || p.iter().any(|p| p.g.volumes.is_some()) { g.volumes = Some(Arc::new(v)); }
+    part!(mesh, meshes); part!(curves, curves); part!(points, points); part!(inst, instances); let v: Vec<(String, Arc<crate::grid::Grid>)> = p.iter().flat_map(|p| p.g.volumes.iter().flat_map(|v| v.iter()).map(|(n, v)| (n.clone(), if p.m == Mat4::IDENTITY { v.clone() } else { Arc::new(crate::grid::Grid { matrix: p.m * v.matrix, ..(**v).clone() }) }))).collect(); if !v.is_empty() || p.iter().any(|p| p.g.volumes.is_some()) { g.volumes = Some(Arc::new(v)); }
     for x in &p { if let Some(b) = &x.g.bundle { let mut all = g.bundle.take().map(Arc::unwrap_or_clone).unwrap_or_default(); for (k, v) in b.iter() { all.entry(k.clone()).or_insert_with(|| v.clone()); } g.bundle = Some(Arc::new(all)); } } Ok(g)
 }
 /// Moves a geometry and everything in it.
@@ -86,7 +86,7 @@ pub fn transform(g: &mut Geo, m: &Mat4) {
     if *m == Mat4::IDENTITY { return; } let normal = Mat3::from_mat4(*m).inverse().transpose(); let turn = |a: &mut Attrs| if let Some(Attribute { data: AttrData::Float3(v), .. }) = a.get_mut("custom_normal") { for v in v { *v = (normal * *v).normalize_or_zero(); } };
     if let Some(x) = &mut g.mesh { let x = Arc::make_mut(x); x.positions.par_iter_mut().with_min_len(4096).for_each(|p| *p = m.transform_point3(*p)); turn(&mut x.attributes); } if let Some(x) = &mut g.points { Arc::make_mut(x).positions.par_iter_mut().with_min_len(4096).for_each(|p| *p = m.transform_point3(*p)); }
     if let Some(x) = &mut g.curves { let x = Arc::make_mut(x); x.positions.par_iter_mut().with_min_len(4096).for_each(|p| *p = m.transform_point3(*p)); for k in ["handle_left", "handle_right"] { if let Some(Attribute { data: AttrData::Float3(v), .. }) = x.attributes.get_mut(k) { for v in v { *v = m.transform_point3(*v); } } } turn(&mut x.attributes); }
-    if let Some(x) = &mut g.inst { Arc::make_mut(x).mats.par_iter_mut().with_min_len(4096).for_each(|p| *p = *m * *p); } if let Some(v) = &mut g.volumes { for v in Arc::make_mut(v) { v.matrix = *m * v.matrix; } }
+    if let Some(x) = &mut g.inst { Arc::make_mut(x).mats.par_iter_mut().with_min_len(4096).for_each(|p| *p = *m * *p); } if let Some(v) = &mut g.volumes { for (_, v) in Arc::make_mut(v) { let g = Arc::make_mut(v); g.matrix = *m * g.matrix; } }
 }
 
 /// What copies are of, as geometry; the objects themselves come from the scene.
@@ -112,4 +112,5 @@ pub fn realize(g: Geo, look: Look, keep: Option<&[bool]>, depth: Option<&[i32]>)
     if out.is_empty() { return Ok(Geo::default()); } join(out, &carry)
 }
 /// Bob Jenkins' lookup3 (public domain) of two words.
+pub fn hash3(a: [u32; 3]) -> u32 { xen_shade::generated::hash3(a[0], a[1], a[2]) }
 pub fn hash2(a: i32, b: i32) -> i32 { xen_shade::generated::hash2(a as u32, b as u32) as i32 }

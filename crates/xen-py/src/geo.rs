@@ -61,7 +61,7 @@ impl GeoSet {
     fn curve_offsets(&self) -> Vec<u32> { self.g.curves.as_ref().map(|c| c.offsets.clone()).unwrap_or_default() }
     fn names(&self, part: &str) -> Vec<(String, String, String)> {
         let mut o = vec![if part == "instances" { ("instance_transform".to_string(), "FLOAT4X4".to_string(), "INSTANCE".to_string()) } else { ("position".into(), "FLOAT_VECTOR".into(), "POINT".into()) }];
-        for (k, v) in self.attrs(part).into_iter().flatten() { let d = self.dom(part, v.domain).to_string(); match k.split_once('\0') { None => o.push((k.clone(), kind_of(&v.data).into(), d)), Some((n, "m0")) if !n.is_empty() => o.push((n.into(), "FLOAT4X4".into(), d)), _ => {} } } o
+        for (k, v) in self.attrs(part).into_iter().flatten() { let d = self.dom(part, v.domain).to_string(); match k.split_once('\0') { None => o.push((k.clone(), if part == "curves" && matches!(k.as_str(), "curve_type" | "handle_type_left" | "handle_type_right" | "nurbs_order" | "knots_mode" | "normal_mode") { "INT8" } else { kind_of(&v.data) }.into(), d)), Some((n, "m0")) if !n.is_empty() => o.push((n.into(), "FLOAT4X4".into(), d)), _ => {} } } o
     }
     /// Values of an attribute: numbers of one kind in one buffer (4 bytes each, but one for truth values), or a list of texts.
     fn data<'p>(&self, py: Python<'p>, part: &str, name: &str) -> PyResult<Bound<'p, PyAny>> {

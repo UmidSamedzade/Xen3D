@@ -16,6 +16,8 @@ pub trait Host {
     fn geometry(&self, o: Id<Object>) -> Result<Geo>;
     /// Pose and rest matrix of a bone in armature space, and its length.
     fn bone(&self, _: Id<Object>, _: &str) -> Option<(Mat4, Mat4, f32)> { None }
+    /// The bytes of a font datablock.
+    fn font(&self, name: &str) -> Result<Arc<Vec<u8>>> { Err(XenError::not_found(format!("font '{name}'"))) }
     /// The state a simulation zone had one frame ago; None at its first frame.
     fn sim_state(&self, _: &str) -> Option<Vec<Val>> { None }
     fn keep_sim(&self, _: &str, _: Vec<Val>) {}
@@ -115,8 +117,8 @@ impl<'a> N<'_, 'a> {
     pub fn linked(&self, key: &str) -> bool { self.at(key).is_ok_and(|k| !self.r.frames[self.f].plan.from[self.i][k].is_empty()) }
     pub fn val_at(&mut self, k: usize) -> Result<Val> { let s = &self.node.inputs[k]; if self.r.frames[self.f].plan.from[self.i][k].is_empty() { if let Some(f) = nodes::implicit(self.node, s) { return Ok(Val::Fld(f)); } } self.r.input(self.f, self.i, k) }
     pub fn val(&mut self, key: &str) -> Result<Val> { let k = self.at(key)?; self.val_at(k) }
-    /// All links of an input that takes several, first link first.
-    pub fn vals(&mut self, key: &str) -> Result<Vec<Val>> { let k = self.at(key)?; let l = self.plan().from[self.i][k].clone(); let kind = &self.node.inputs[k].kind; if l.is_empty() { return Ok(vec![self.val_at(k)?]); } l.iter().map(|&(a, o)| Ok(convert(self.r.output(self.f, a, o)?, kind))).collect() }
+    /// All links of an input that takes several: the newest link stands first, as in Blender.
+    pub fn vals(&mut self, key: &str) -> Result<Vec<Val>> { let k = self.at(key)?; let l = self.plan().from[self.i][k].clone(); let kind = &self.node.inputs[k].kind; if l.is_empty() { return Ok(vec![self.val_at(k)?]); } l.iter().rev().map(|&(a, o)| Ok(convert(self.r.output(self.f, a, o)?, kind))).collect() }
     pub fn geo(&mut self, key: &str) -> Result<Geo> { Ok(match self.val(key)? { Val::Geo(g) => Arc::unwrap_or_clone(g), _ => Geo::default() }) }
     pub fn fld_at(&mut self, k: usize) -> Result<Fld> { let ty = ty_of(&self.node.inputs[k].kind).unwrap_or(Ty::F); let v = self.val_at(k)?; Ok(self.field_of(v, ty)) }
     pub fn field_of(&mut self, v: Val, ty: Ty) -> Fld {

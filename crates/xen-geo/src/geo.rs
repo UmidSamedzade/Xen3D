@@ -19,7 +19,8 @@ pub type Attrs = IndexMap<String, Attribute>;
 
 #[derive(Clone, Debug, Default)]
 pub struct Geo { pub name: String, pub mesh: Option<Arc<Mesh>>, pub curves: Option<Arc<Curves>>, /// Vertices only, sizes in "radius".
-    pub points: Option<Arc<Mesh>>, pub volumes: Option<Arc<Vec<VolumeGrid>>>, pub inst: Option<Arc<Inst>>, pub bundle: Option<Arc<Bundle>> }
+    pub points: Option<Arc<Mesh>>, /// Named grids.
+    pub volumes: Option<Arc<Vec<(String, Arc<crate::grid::Grid>)>>>, pub inst: Option<Arc<Inst>>, pub bundle: Option<Arc<Bundle>> }
 /// Curve i owns points offsets[i]..offsets[i + 1]. Everything beside positions is an attribute under Blender's name.
 #[derive(Clone, Debug)]
 pub struct Curves { pub offsets: Vec<u32>, pub positions: Vec<Vec3>, pub attributes: Attrs, pub materials: Vec<Option<Id<Material>>> }
@@ -117,16 +118,17 @@ impl Geo {
     pub fn of_points(m: Mesh) -> Geo { Geo { points: Some(Arc::new(m)), ..Default::default() } }
     pub fn of_inst(i: Inst) -> Geo { Geo { inst: Some(Arc::new(i)), ..Default::default() } }
     pub fn from_core(g: &Geometry) -> Geo {
-        Geo { mesh: g.mesh.clone(), curves: g.curves.as_ref().map(|c| Arc::new(Curves::from_core(c))), points: g.points.clone(), volumes: g.volumes.clone(), inst: g.instances.as_ref().map(|i| Arc::new(Inst { of: i.items.iter().map(|x| x.0).collect(), mats: i.items.iter().map(|x| x.1).collect(), attributes: i.attributes.clone(), refs: i.references.iter().map(|r| match r { InstanceRef::Object(o) => Ref::Object(*o), InstanceRef::Collection(c) => Ref::Collection(*c), InstanceRef::Geometry(g) => Ref::Geo(Arc::new(Geo::from_core(g))) }).collect() })), ..Default::default() }
+        Geo { mesh: g.mesh.clone(), curves: g.curves.as_ref().map(|c| Arc::new(Curves::from_core(c))), points: g.points.clone(), volumes: g.volumes.as_ref().map(|v| Arc::new(v.iter().map(|v| (v.name.clone(), Arc::new(crate::grid::Grid::from_core(v)))).collect())), inst: g.instances.as_ref().map(|i| Arc::new(Inst { of: i.items.iter().map(|x| x.0).collect(), mats: i.items.iter().map(|x| x.1).collect(), attributes: i.attributes.clone(), refs: i.references.iter().map(|r| match r { InstanceRef::Object(o) => Ref::Object(*o), InstanceRef::Collection(c) => Ref::Collection(*c), InstanceRef::Geometry(g) => Ref::Geo(Arc::new(Geo::from_core(g))) }).collect() })), ..Default::default() }
     }
     pub fn to_core(&self) -> Geometry {
-        Geometry { mesh: self.mesh.clone(), curves: self.curves.as_ref().map(|c| Arc::new(c.to_core(&self.name))), points: self.points.clone(), volumes: self.volumes.clone(), instances: self.inst.as_ref().map(|i| Arc::new(Instances { items: i.of.iter().copied().zip(i.mats.iter().copied()).collect(), attributes: i.attributes.clone(), references: i.refs.iter().map(|r| match r { Ref::Object(o) => InstanceRef::Object(*o), Ref::Collection(c) => InstanceRef::Collection(*c), Ref::Geo(g) => InstanceRef::Geometry(Box::new(g.to_core())) }).collect() })) }
+        Geometry { mesh: self.mesh.clone(), curves: self.curves.as_ref().map(|c| Arc::new(c.to_core(&self.name))), points: self.points.clone(), volumes: self.volumes.as_ref().map(|v| Arc::new(v.iter().map(|(n, g)| g.to_core(n)).collect())), instances: self.inst.as_ref().map(|i| Arc::new(Instances { items: i.of.iter().copied().zip(i.mats.iter().copied()).collect(), attributes: i.attributes.clone(), references: i.refs.iter().map(|r| match r { Ref::Object(o) => InstanceRef::Object(*o), Ref::Collection(c) => InstanceRef::Collection(*c), Ref::Geo(g) => InstanceRef::Geometry(Box::new(g.to_core())) }).collect() })) }
     }
     pub fn is_empty(&self) -> bool { self.mesh.is_none() && self.curves.is_none() && self.points.is_none() && self.volumes.is_none() && self.inst.is_none() }
     /// Runs `f` on this geometry and on every geometry inside its instances.
     pub fn each_real(self: Arc<Self>, f: &mut dyn FnMut(&mut Geo) -> Result<()>) -> Result<Arc<Geo>> {
-        let mut g = Arc::unwrap_or_clone(self); f(&mut g)?;
-        if let Some(i) = &g.inst && i.refs.iter().any(|r| matches!(r, Ref::Geo(_))) { let mut i = Arc::unwrap_or_clone(g.inst.take().unwrap_or_default()); for r in &mut i.refs { if let Ref::Geo(x) = r { *x = std::mem::take(x).each_real(f)?; } } g.inst = Some(Arc::new(i)); } Ok(Arc::new(g))
+        // What is inside first: what `f` puts into instances is done already.
+        let mut g = Arc::unwrap_or_clone(self); if let Some(i) = &g.inst && i.refs.iter().any(|r| matches!(r, Ref::Geo(_))) { let mut i = Arc::unwrap_or_clone(g.inst.take().unwrap_or_default()); for r in &mut i.refs { if let Ref::Geo(x) = r { *x = std::mem::take(x).each_real(f)?; } } g.inst = Some(Arc::new(i)); }
+        f(&mut g)?; Ok(Arc::new(g))
     }
     /// Takes the attributes off that only nodes know.
     pub fn strip(self: Arc<Self>) -> Arc<Geo> {

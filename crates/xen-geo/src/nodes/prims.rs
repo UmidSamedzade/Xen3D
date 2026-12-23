@@ -6,7 +6,8 @@ use xen_core::*;
 fn give(n: &mut N, mut m: Mesh, uv: Vec<Vec2>, flags: &[(&str, std::ops::Range<usize>)]) -> Result<()> {
     if n.used("UV Map") { let name = anonymous(); m.attributes.insert(name.clone(), Attribute { domain: Domain::Corner, data: AttrData::Float2(uv) }); n.out("UV Map", attr(&name, Ty::V))?; }
     for (key, r) in flags { if n.used(key) { let name = anonymous(); m.attributes.insert(name.clone(), Attribute { domain: Domain::Face, data: AttrData::Bool((0..m.faces_len()).map(|f| r.contains(&f)).collect()) }); n.out(key, attr(&name, Ty::B))?; } }
-    n.out("Mesh", Geo::of_mesh(m))
+    // Blender gives them one empty slot.
+    if m.materials.is_empty() { m.materials.push(None); } n.out("Mesh", Geo::of_mesh(m))
 }
 pub fn line(count: usize, start: Vec3, step: Vec3) -> Mesh { Mesh { positions: (0..count).map(|i| start + step * i as f32).collect(), edges: (1..count as u32).map(|i| [i - 1, i]).collect(), ..Default::default() } }
 pub fn grid(nx: usize, ny: usize, sx: f32, sy: f32) -> (Mesh, Vec<Vec2>) {
@@ -18,7 +19,7 @@ pub fn grid(nx: usize, ny: usize, sx: f32, sy: f32) -> (Mesh, Vec<Vec2>) {
     let mut m = Mesh { positions, edges, corner_vert, corner_edge, face_offsets: if nf > 0 { (0..=nf as u32).map(|f| f * 4).collect() } else { vec![] }, ..Default::default() }; if nf > 0 { flat(&mut m); }
     let (kx, ky) = (if ex > 0 { 1.0 / ex as f32 } else { 0.0 }, if ey > 0 { 1.0 / ey as f32 } else { 0.0 }); let uv = (0..nf * 4).into_par_iter().with_min_len(4096).map(|c| { let (x, y) = corner(c); Vec2::new(x as f32 * kx, y as f32 * ky) }).collect(); (m, uv)
 }
-fn cube(size: Vec3, d: [usize; 3]) -> (Mesh, Vec<Vec2>) {
+pub fn cube(size: Vec3, d: [usize; 3]) -> (Mesh, Vec<Vec2>) {
     let [nx, ny, nz] = d; let e = [nx - 1, ny - 1, nz - 1]; let mut id = std::collections::HashMap::new(); let mut positions = vec![]; let at = |i: usize, a: usize| size[a] * -0.5 + i as f32 * (size[a] / e[a] as f32);
     for z in 0..nz { for y in 0..ny { for x in 0..nx { if z == 0 || z == nz - 1 || y == 0 || y == ny - 1 || x == 0 || x == nx - 1 { id.insert((x, y, z), positions.len() as u32); positions.push(Vec3::new(at(x, 0), at(y, 1), at(z, 2))); } } } }
     let mut cv = vec![]; let mut uv = vec![]; let v = |x, y, z| id.get(&(x, y, z)).copied().unwrap_or(0); let (u, w, h) = (0.25 / e[0] as f32, 0.25 / e[1] as f32, 0.25 / e[2] as f32); let mut quad = |p: [(usize, usize, usize); 4], t: &dyn Fn(usize, usize, usize) -> Vec2| for (x, y, z) in p { cv.push(v(x, y, z)); uv.push(t(x, y, z)); };

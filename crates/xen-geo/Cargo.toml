@@ -17,3 +17,5 @@ xen-uv.workspace = true
 xen-sdf = { path = "../xen-sdf" }
 xen-io.workspace = true
 indexmap.workspace = true
+smallvec.workspace = true
+ttf-parser = "0.25"

@@ -2,22 +2,22 @@
 use crate::{field::*, run::*, value::*};
 use xen_core::*;
 pub mod attrs;
-//M mod curve;
-//M mod curve_ops;
+mod curve;
+mod curve_ops;
 //M mod files;
 mod func;
 pub mod inputs;
 mod inst;
 //M mod lists;
-//M mod mesh;
-//M mod mesh_ops;
-//M mod points;
+mod mesh;
+mod mesh_ops;
+mod points;
 mod prims;
-//M mod sample;
+mod sample;
 mod tex;
 mod text;
-//M mod topo;
-//M mod volume;
+mod topo;
+mod volume;
 //M mod zones;
 
 pub fn exec(n: &mut N) -> Result<()> {
@@ -25,7 +25,7 @@ pub fn exec(n: &mut N) -> Result<()> {
     if flow(n, id)? || func::run(n, id)? || inputs::run(n, id)? || text::run(n, id)? || tex::run(n, id)? { return Ok(()); }
     // From here on lists and grids are values of their own.
     //M if attrs::run(n, id)? || prims::run(n, id)? || topo::run(n, id)? || sample::run(n, id)? || mesh::run(n, id)? || mesh_ops::run(n, id)? || inst::run(n, id)? || curve::run(n, id)? || curve_ops::run(n, id)? || points::run(n, id)? || volume::run(n, id)? || lists::run(n, id)? || zones::run(n, id)? || files::run(n, id)? { return Ok(()); }
-    if attrs::run(n, id)? || prims::run(n, id)? { return Ok(()); }
+    if attrs::run(n, id)? || prims::run(n, id)? || topo::run(n, id)? || sample::run(n, id)? || mesh::run(n, id)? || mesh_ops::run(n, id)? || inst::run(n, id)? || curve::run(n, id)? || curve_ops::run(n, id)? || points::run(n, id)? || volume::run(n, id)? { return Ok(()); }
     Err(XenError::unsupported(format!("the node type {id}")))
 }
 
