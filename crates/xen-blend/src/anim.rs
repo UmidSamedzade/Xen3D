@@ -40,12 +40,12 @@ impl<'a> Loader<'a> {
         let n = usize::try_from(c.int("totvert")).map_err(|_| invalid("negative key count"))?;
         if c.ptr("bezt") == 0 && c.ptr("fpt") != 0 {
             self.note(format!("{what} is baked samples: imported as linear keys"));
-            return Ok(c.array("fpt", n)?.iter().map(|p| { let [x, y] = p.floats("vec"); Keyframe { frame: x, value: y, handle_left: [x, y], handle_right: [x, y], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "VECTOR".into(), handle_right_type: "VECTOR".into() } }).collect());
+            return Ok(c.array("fpt", n)?.iter().map(|p| { let [x, y] = p.floats("vec"); Keyframe { frame: x, value: y, handle_left: [x, y], handle_right: [x, y], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "VECTOR".into(), handle_right_type: "VECTOR".into(), ..Default::default() } }).collect());
         }
         let name = |p, r| -> String { map::name_of("parts/Keyframe", p, r).into() }; let mut shaped = false;
         let o = c.array("bezt", n)?.iter().map(|k| {
             let v: [f32; 9] = k.floats("vec"); let i = name("interpolation", k.int("ipo")); shaped |= matches!(i.as_str(), "BACK" | "ELASTIC") && (k.f32("back") != 1.70158 || k.f32("amplitude") != 0.0 || k.f32("period") != 0.0);
-            Keyframe { frame: v[3], value: v[4], handle_left: [v[0], v[1]], handle_right: [v[6], v[7]], interpolation: i, easing: name("easing", k.int("easing")), handle_left_type: name("handle_left_type", k.int("h1")), handle_right_type: name("handle_right_type", k.int("h2")) }
+            Keyframe { frame: v[3], value: v[4], handle_left: [v[0], v[1]], handle_right: [v[6], v[7]], interpolation: i, easing: name("easing", k.int("easing")), handle_left_type: name("handle_left_type", k.int("h1")), handle_right_type: name("handle_right_type", k.int("h2")), ..Default::default() }
         }).collect();
         if shaped { self.note(format!("{what}: changed back/amplitude/period values of its keys are not imported")); }
         Ok(o)

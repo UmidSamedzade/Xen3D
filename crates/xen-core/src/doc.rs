@@ -197,14 +197,20 @@ impl Armature {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2], pub handle_right: [f32; 2], pub interpolation: String, pub easing: String, pub handle_left_type: String, pub handle_right_type: String }
-impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into() } } }
+pub struct Keyframe { pub frame: f32, pub value: f32, pub handle_left: [f32; 2], pub handle_right: [f32; 2], pub interpolation: String, pub easing: String, pub handle_left_type: String, pub handle_right_type: String, pub more: KeyMore }
+/// Shape of the easing curves, and what editing needs: which parts are selected (1 left handle, 2 key, 4 right handle) and the kind of key (0 KEYFRAME 1 BREAKDOWN 2 MOVING_HOLD 3 EXTREME 4 JITTER 5 GENERATED).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyMore { pub back: f32, pub amplitude: f32, pub period: f32, pub select: u8, pub kind: u8 }
+impl Default for KeyMore { fn default() -> Self { Self { back: 1.70158, amplitude: 0.8, period: 4.1, select: 0, kind: 0 } } }
+impl Default for Keyframe { fn default() -> Self { Self { frame: 0.0, value: 0.0, handle_left: [0.0; 2], handle_right: [0.0; 2], interpolation: "BEZIER".into(), easing: "AUTO".into(), handle_left_type: "AUTO_CLAMPED".into(), handle_right_type: "AUTO_CLAMPED".into(), more: Default::default() } } }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FCurve { pub data_path: String, pub array_index: u32, pub group: String, pub slot: String, pub extrapolation: String, pub mute: bool, pub keys: Vec<Keyframe>, pub cycles: bool, /// How automatic handles are laid: CONT_ACCEL or NONE.
     pub auto_smoothing: String, /// Beside plain `cycles`, which stands for a CYCLES modifier with its default settings.
-    pub modifiers: Vec<FModifier> }
-impl Default for FCurve { fn default() -> Self { Self { modifiers: vec![], auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
+    pub modifiers: Vec<FModifier>, /// What only editing uses: select, lock, hide, color, color_mode.
+    pub ui: CustomProps }
+impl Default for FCurve { fn default() -> Self { Self { modifiers: vec![], ui: CustomProps::new(), auto_smoothing: "CONT_ACCEL".into(), extrapolation: "CONSTANT".into(), data_path: Default::default(), array_index: Default::default(), group: Default::default(), slot: Default::default(), mute: Default::default(), keys: Default::default(), cycles: Default::default() } } }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Action { pub name: String, pub curves: Vec<FCurve>, pub frame_range: Option<[f32; 2]>, pub custom: CustomProps }
@@ -222,8 +228,9 @@ impl Default for DriverVar { fn default() -> Self { Self { kind: "SINGLE_PROP".i
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Driver { pub data_path: String, pub array_index: u32, pub kind: String, pub expression: String, pub vars: Vec<DriverVar>, pub keys: Vec<Keyframe>, pub polynomial: Vec<f32>, pub mute: bool, /// Beyond `keys`: CONSTANT or LINEAR.
-    pub extrapolation: String }
-impl Default for Driver { fn default() -> Self { Self { extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
+    pub extrapolation: String, /// Beside `polynomial`, which stands for a first GENERATOR modifier.
+    pub modifiers: Vec<FModifier> }
+impl Default for Driver { fn default() -> Self { Self { modifiers: vec![], extrapolation: "LINEAR".into(), kind: "SCRIPTED".into(), data_path: Default::default(), array_index: Default::default(), expression: Default::default(), vars: Default::default(), keys: Default::default(), polynomial: Default::default(), mute: Default::default() } } }
 /// `blend`: how the action lies over the NLA tracks (REPLACE COMBINE ADD SUBTRACT MULTIPLY); `hold`: HOLD HOLD_FORWARD NOTHING.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -294,10 +301,17 @@ pub struct Scene {
     pub compositor: Option<Id<NodeGroup>>,
     /// Animates `settings`, by paths such as "cycles.samples" and "view_settings.exposure".
     pub anim: AnimData,
+    /// Named frames; one with a camera makes it the scene's from there on.
+    pub markers: Vec<Marker>,
     pub custom: CustomProps,
 }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Marker { pub name: String, pub frame: i32, pub select: bool, pub camera: Option<Id<Object>> }
 pub const SCENE_SETTINGS: [&str; 11] = ["Scene", "RenderSettings", "BakeSettings", "ImageFormatSettings", "CyclesRenderSettings", "EEVEE", "ColorManagedViewSettings", "ColorManagedDisplaySettings", "UnitSettings", "SceneDisplay", "View3DShading"];
 impl Scene {
+    /// The camera that markers choose at a frame: of the last one passed, before all of them the first.
+    pub fn marker_camera(&self, frame: f32) -> Option<Id<Object>> { let c = || self.markers.iter().filter_map(|m| Some((m.frame, m.camera?))); c().filter(|m| m.0 as f32 <= frame).max_by_key(|m| m.0).or_else(|| c().min_by_key(|m| m.0)).map(|m| m.1) }
     /// `kind` is one of SCENE_SETTINGS.
     pub fn get(&self, kind: &str) -> &PropBag {
         // Files from before a kind existed lack it: Blender's defaults then.
@@ -307,7 +321,7 @@ impl Scene {
 }
 fn plain_settings() -> BTreeMap<String, PropBag> { SCENE_SETTINGS.iter().map(|k| (k.to_string(), PropBag::new(format!("types/{k}")))).collect() }
 /// The scene of a new document, whose root collection is the first one made.
-impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), custom: Default::default() } } }
+impl Default for Scene { fn default() -> Self { Self { name: "Scene".into(), root: Id::from_raw(0, 1), camera: None, world: None, frame: 1.0, settings: plain_settings(), nested: BTreeMap::new(), compositor: None, anim: Default::default(), markers: vec![], custom: Default::default() } } }
 
 /// Everything. Always holds a scene.
 #[derive(Clone, Debug, Serialize, Deserialize)]

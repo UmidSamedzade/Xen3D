@@ -3068,6 +3068,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "xen-core",
+ "xen-shade",
 ]
 
 [[package]]

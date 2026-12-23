@@ -3,6 +3,8 @@ import json, math, os
 import _xen3d as X
 from mathutils import Vector, Matrix, Euler, Quaternion, Color
 from . import _state as S
+from . import _rigs
+from ._rigs import BoneCollections
 from ._rna import (impl, cls, wrap, sub, free, bpy_struct, bpy_prop_collection, EmptyCollection, relocate, forget, reindex, fill, notice, nearest, kind_of, info, all_props, MISSING)
 
 IDENT = Matrix()
@@ -61,10 +63,10 @@ class ID:
     @property
     def animation_data(self):
         a, _ = X.anim_action(self)
-        return sub(cls('AnimData'), self, ()) if a is not None or X.driver_list(self) or self.__dict__.get('_anim') else None
+        return sub(cls('AnimData'), self, ()) if a is not None or X.driver_list(self) or self.__dict__.get('_anim') or X.nla_names(self, []) else None
     def animation_data_create(self): self.__dict__['_anim'] = True; return self.animation_data
     def animation_data_clear(self):
-        self.__dict__['_anim'] = False; X.anim_action(self, -1, '')
+        self.__dict__['_anim'] = False; X.anim_action(self, -1, ''); X.nla_json(self, '[]')
         for i in range(len(X.driver_list(self)) - 1, -1, -1): X.driver_remove(self, i)
 
 
@@ -281,7 +283,7 @@ class Constraints(bpy_prop_collection):
     def _loc(self, n): return ('pbcon', self._b, n) if self._b is not None else ('con', n)
     def _names(self): return [n for n, _ in X.constraint_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Constraint', _CONS), self._o, self._loc(n), _holder=self._o, _bone=self._b) for n, k in X.constraint_names(self._o)]
-    def new(self, type): n = X.constraint_new(self._o, type); return self[n]
+    def new(self, type): n = X.constraint_new(self._o, type); self._o._set('_active_constraint', n); return self[n]
     def remove(self, c): X.constraint_remove(self._o, c.name); forget(self._o, self._loc(c.name))
     def clear(self):
         for n in self._names(): X.constraint_remove(self._o, n); forget(self._o, self._loc(n))
@@ -293,7 +295,10 @@ class Constraints(bpy_prop_collection):
                 try: setattr(n, p, getattr(c, p))
                 except (AttributeError, TypeError): pass
         return n
-    active = None
+    @property
+    def active(self): n = self._o._get('_active_constraint'); return self.get(n) if n else None
+    @active.setter
+    def active(self, c): self._o._set('_active_constraint', c.name if c is not None else '')
 
 
 @impl('Constraint')
@@ -905,8 +910,11 @@ class NodeTree:
     def interface_update(self, context=None): pass
     def _path(self): return 'node_tree' if kind_of(self._h) != 'NodeGroup' else ''
     def _repr_path(self): return self._path()
+    # A tree inside a material, world or light is animated with it.
     @property
-    def animation_data(self): return wrap(self._doc, self._h).animation_data if kind_of(self._h) != 'NodeGroup' else None
+    def animation_data(self): return ID.animation_data.fget(self) if kind_of(self._h) == 'NodeGroup' else wrap(self._doc, self._h).animation_data
+    def animation_data_create(self): return ID.animation_data_create(self if kind_of(self._h) == 'NodeGroup' else wrap(self._doc, self._h))
+    def animation_data_clear(self): ID.animation_data_clear(self if kind_of(self._h) == 'NodeGroup' else wrap(self._doc, self._h))
     @property
     def id_data(self): return self
 
@@ -1502,13 +1510,18 @@ class CollChildren(bpy_prop_collection):
     def unlink(self, child): self._c._doc.unlink(self._c._h, child._h)
 
 
+@impl('CameraDOFSettings')
+class CameraDOFSettings:
+    def _repr_path(self): return 'dof'
+
+
 # ---- armatures ----
 @impl('Armature')
 class Armature:
     bones = property(lambda self: Bones(self))
     @property
     def edit_bones(self): return EditBones(self)
-    collections = property(lambda self: BoneCollections(self)); collections_all = property(lambda self: BoneCollections(self))
+    collections = property(lambda self: BoneCollections(self)); collections_all = property(lambda self: BoneCollections(self, True))
     is_editmode = property(lambda self: S.mode == 'EDIT' and S.active is not None and X.Struct(S.doc, S.active)._get('data') == X.Handle(self._h))
     def transform(self, matrix):
         for n, _ in X.bone_names(self): b = sub(cls('EditBone'), self, ('bone', n), _arm=self); m = matrix @ b.matrix; l = b.length * matrix.median_scale; b.matrix = m; b.length = l
@@ -1545,9 +1558,9 @@ class _BoneBase:
     children_recursive = property(lambda self: [x for c in self.children for x in (c, *c.children_recursive)]); parent_recursive = property(lambda self: [self.parent, *self.parent.parent_recursive] if self.parent else [])
     children_recursive_basename = property(lambda self: []); basename = property(lambda self: self.name.rsplit('.', 1)[0])
     @property
-    def collections(self): return [c for c in self._arm.collections if c.name in (self._get('collections') or ())]
+    def collections(self): return [c for c in self._arm.collections_all if c.name in (self._get('collections') or ())]
     @property
-    def color(self): return self.__dict__.setdefault('_color', free('BoneColor', self._doc))
+    def color(self): from ._nla import bone_color; return bone_color(self)
     def __repr__(self): return f"bpy.data.armatures['{self._arm.name}'].{self._coll}[\"{self.name}\"]"
 
 
@@ -1585,6 +1598,7 @@ class Bone(_BoneBase):
     def MatrixFromAxisRoll(axis, roll): v = X.bone_matrix((0, 0, 0), tuple(axis), roll); return Matrix((v[0:3], v[4:7], v[8:11]))
     @staticmethod
     def AxisRollFromMatrix(matrix, axis=(0, 0, 0)): m = Matrix(matrix).to_3x3(); a = Vector(axis); a = a if a.length else m.col[1].copy(); return a, X.roll_from_matrix(m.to_4x4())
+    def evaluate_envelope(self, point): return X.bone_envelope(self._arm, self.name, tuple(point))
     def convert_local_to_pose(self, matrix, matrix_local, parent_matrix=IDENT, parent_matrix_local=IDENT, invert=False):
         base = parent_matrix @ parent_matrix_local.inverted() @ matrix_local; return (base.inverted() if invert else base) @ matrix
 
@@ -1598,7 +1612,7 @@ class EditBones(bpy_prop_collection):
     def _named(self, k): return _edit(self._a, k) if k in self._names() else None
     def new(self, name):
         if not self._a.is_editmode: raise RuntimeError(f"Error: Armature '{self._a.name}' not in edit mode, cannot add an editbone")
-        n = X.bone_new(self._a, name); e = _edit(self._a, n); e.select = True; return e
+        n = X.bone_new(self._a, name); return _edit(self._a, n)
     def remove(self, b): n = b.name; X.bone_remove(self._a, n); self._a.__dict__.get('_edit', {}).pop(n, None); forget(self._a, ('bone', n))
     @property
     def active(self): n = S.active_bone.get(self._a._h); return self.get(n) if n else None
@@ -1678,52 +1692,13 @@ def _v3(v):
     return [float(x) for x in v]
 
 
-class BoneCollections(bpy_prop_collection):
-    """Names live in the armature; membership in the bones."""
-    _what = 'BoneCollections'
-    def __init__(self, a): self._a = a
-    def _names(self): return json.loads(self._a._custom_get('_xen:collections') or 'null') or self._found()
-    def _found(self):
-        out = []
-        for n, _ in X.bone_names(self._a):
-            for c in sorted(X.Struct(self._a._doc, self._a._h, ('bone', n))._get('collections') or ()): out.append(c) if c not in out else None
-        return out
-    def _write(self, n): self._a._custom_set('_xen:collections', json.dumps(n))
-    def _items(self):
-        c = self._a.__dict__.setdefault('_bcs', {}); out = []
-        for n in self._names():
-            if n not in c: c[n] = free('BoneCollection', self._a._doc, _arm=self._a, _n=n)
-            out.append(c[n])
-        return out
-    def new(self, name, parent=None): 
-        n = self._names(); base, i = name, 1
-        while name in n: name = f'{base}.{i:03d}'; i += 1
-        self._write(n + [name]); return self[name]
-    def remove(self, c): n = self._names(); n.remove(c._n); [c.unassign(b) for b in c.bones]; self._write(n)
-    @property
-    def active(self): return self.get(self._a.__dict__.get('_bca'))
-    @active.setter
-    def active(self, c): self._a.__dict__['_bca'] = c._n if c is not None else None
-    active_name = property(lambda self: self._a.__dict__.get('_bca') or ''); active_index = property(lambda self: self.find(self.active_name)); is_solo_active = False
-
-
-@impl('BoneCollection')
-class BoneCollection:
-    @property
-    def name(self): return self._n
-    @name.setter
-    def name(self, v):
-        bones = self.bones; [self.unassign(b) for b in bones]; c = BoneCollections(self._arm); n = c._names(); n[n.index(self._n)] = v; c._write(n); k = self._arm.__dict__['_bcs']; k.pop(self._n, None); k[v] = self; self._n = v; [self.assign(b) for b in bones]
-    bones = property(lambda self: [b for b in Bones(self._arm) if self._n in (b._get('collections') or ())]); index = property(lambda self: BoneCollections(self._arm).find(self._n)); children = parent = None
-    def assign(self, bone): b = getattr(bone, 'bone', bone); s = set(b._get('collections') or ()); had = self._n in s; b._set('collections', s | {self._n}); return not had
-    def unassign(self, bone): b = getattr(bone, 'bone', bone); s = set(b._get('collections') or ()); had = self._n in s; b._set('collections', s - {self._n}); return had
-
-
 # ---- poses ----
 @impl('Pose')
 class Pose:
     bones = property(lambda self: PoseBones(wrap(self._doc, self._h)))
     def _repr_path(self): return 'pose'
+    def apply_pose_from_action(self, action, evaluation_time=0.0): _rigs.apply_action(wrap(self._doc, self._h), action, 1.0, evaluation_time)
+    def blend_pose_from_action(self, action, blend_factor=1.0, evaluation_time=0.0): _rigs.apply_action(wrap(self._doc, self._h), action, blend_factor, evaluation_time)
     def backup_create(self, action): self.__dict__['_backup'] = {b.name: (b.location.copy(), b.matrix_basis.copy()) for b in self.bones}
     def backup_restore(self):
         for n, (_, m) in self.__dict__.pop('_backup', {}).items(): self.bones[n].matrix_basis = m
@@ -1750,7 +1725,7 @@ class PoseBone:
     def _armature(self): return wrap(self._doc, self._object._get('data').h)
     @property
     def parent(self): p = X.Struct(self._doc, self._armature()._h, ('bone', self.name))._get('parent'); return PoseBones(self._object)[p] if p else None
-    children = property(lambda self: tuple(PoseBones(self._object)[n] for n, p in X.bone_names(self._armature()) if p == self.name)); child = property(lambda self: (self.children or (None,))[0])
+    children = property(lambda self: tuple(PoseBones(self._object)[n] for n, p in X.bone_names(self._armature()) if p == self.name)); child = property(lambda self: c[0] if len(c := self.children) == 1 else None); basename = property(lambda self: self.name.rsplit('.', 1)[0])
     children_recursive = property(lambda self: [x for c in self.children for x in (c, *c.children_recursive)]); parent_recursive = property(lambda self: [self.parent, *self.parent.parent_recursive] if self.parent else [])
     length = property(lambda self: (self.tail - self.head).length)
     head = property(lambda self: self.matrix.to_translation()); tail = property(lambda self: self.matrix @ Vector((0, self.bone.length, 0)))
@@ -1763,7 +1738,7 @@ class PoseBone:
     @select.setter
     def select(self, v): self.bone.select = v
     @property
-    def color(self): return self.__dict__.setdefault('_color', free('BoneColor', self._doc))
+    def color(self): from ._nla import bone_color; return bone_color(self)
     @property
     def custom_shape(self): v = self._get('custom_shape'); return wrap(self._doc, v.h) if isinstance(v, X.Handle) else None
     @custom_shape.setter
@@ -1773,8 +1748,8 @@ class PoseBone:
     @custom_shape_transform.setter
     def custom_shape_transform(self, b): self._set('custom_shape_transform', b.name if b is not None else None)
     def _repr_path(self): return f'pose.bones["{self.name}"]'
-    def evaluate_envelope(self, point): raise X.Error('not supported by Xen3D: PoseBone.evaluate_envelope()')
-    def bbone_segment_matrix(self, index, rest=False): return Matrix()
+    def evaluate_envelope(self, point): return X.bone_envelope(self._armature(), self.name, tuple(self.matrix_channel.inverted() @ Vector(point)))
+    def bbone_segment_matrix(self, index, rest=False): v = X.bone_segment(self._object, self.name, index, rest); return Matrix() if v is None else Matrix((v[0:4], v[4:8], v[8:12], v[12:16]))
 
 
 # ---- curves ----

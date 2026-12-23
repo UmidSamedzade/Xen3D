@@ -98,7 +98,8 @@ pub struct FModifier { pub kind: String, pub mute: bool, pub props: PropBag, ///
 pub struct NlaStrip { pub name: String, pub kind: String, pub action: Option<Id<Action>>, pub slot: String, pub frame_start: f32, pub frame_end: f32, pub action_start: f32, pub action_end: f32, pub mute: bool, pub props: PropBag, pub curves: Vec<FCurve>, pub strips: Vec<NlaStrip> }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct NlaTrack { pub name: String, pub mute: bool, pub solo: bool, pub strips: Vec<NlaStrip> }
+pub struct NlaTrack { pub name: String, pub mute: bool, pub solo: bool, pub strips: Vec<NlaStrip>, /// What only editing uses: select, active, lock.
+    pub ui: CustomProps }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

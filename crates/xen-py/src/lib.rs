@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 /// Up to a quarter faster than the Windows heap in tests/speed/jobs.py, and never slower.
 #[global_allocator] static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+mod anim;
 mod bm;
 mod bridge;
 mod doc;
@@ -27,6 +28,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     files::register(m)?;
     refs::register(m)?;
     make::register(m)?;
+    anim::register(m)?;
     m.add_class::<bm::BMeshCore>()?;
     m.add("Error", m.py().get_type::<doc::Error>())?;
     m.add_class::<doc::Doc>()?; m.add_class::<doc::Struct>()?; m.add_class::<doc::Handle>()?;

@@ -2,7 +2,7 @@
 use crate::{nodes, cache::{self, Hash, Key, Notes}, kept, EvalOptions};
 use rayon::prelude::*;
 use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc};
-use xen_anim::{Evaluator, Geometry, Pose, Report, SurfaceHit};
+use xen_anim::{Evaluator, Geometry, PointValue, Pose, Report, SurfaceHit};
 use xen_bool::{boolean_report, BoolOp, BoolOptions, BoolReport};
 use xen_core::{glam::DVec3, *};
 use xen_mesh::curve::{curve_to_mesh_with, text_to_mesh_with, Refs};
@@ -243,6 +243,11 @@ impl Surfaces {
     }
 }
 impl Geometry for Surfaces {
+    fn attribute(&self, ev: &mut Evaluator, o: Id<Object>, name: &str, domain: &str, index: usize) -> Result<Option<PointValue>> {
+        let s = self.of(ev, o)?; let last = |n: usize| (n > 0).then(|| index.min(n - 1)); let v = |v: Vec3| PointValue::Vector(v.as_dvec3()); if name == "position" { return Ok(if domain == "POINT" { last(s.mesh.positions.len()).map(|i| v(s.mesh.positions[i])) } else { None }); }
+        let d = match domain { "POINT" => Domain::Point, "EDGE" => Domain::Edge, "FACE" => Domain::Face, "CORNER" => Domain::Corner, _ => return Ok(None) };
+        Ok(s.mesh.attributes.get(name).filter(|a| a.domain == d).and_then(|a| match &a.data { AttrData::Float3(x) => last(x.len()).map(|i| v(x[i])), AttrData::Quat(x) => last(x.len()).map(|i| PointValue::Quat(x[i].map(|x| x as f64))), _ => None }))
+    }
     fn nearest(&self, ev: &mut Evaluator, o: Id<Object>, p: DVec3, vertices_only: bool) -> Result<Option<SurfaceHit>> {
         let s = self.of(ev, o)?; let p = p.as_vec3();
         if vertices_only { return Ok(s.verts.nearest(p).map(|(i, _)| SurfaceHit { position: s.mesh.positions[i as usize].as_dvec3(), normal: DVec3::Z, flat: DVec3::Z })); }

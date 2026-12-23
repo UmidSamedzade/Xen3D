@@ -1,5 +1,5 @@
 //! The constraint stack of an object or pose bone.
-use crate::{graph::*, math::*, spline};
+use crate::{bbone, constraint_more, graph::*, math::*, spline};
 use xen_core::{glam::{DMat3, DQuat}, *};
 
 pub(crate) struct Owner { pub object: Id<Object>, pub bone: Option<usize>, pub mode: RotationMode, pub name: String, pub spaces: Spaces, /// World position of the bone's rest head, for envelopes.
@@ -8,7 +8,7 @@ pub(crate) struct Owner { pub object: Id<Object>, pub bone: Option<usize>, pub m
 /// Applies the stack to `m` (world space). IK is solved on whole chains elsewhere.
 pub(crate) fn apply(ev: &mut Evaluator, own: &Owner, mut m: DMat4, cons: &[Constraint]) -> Result<DMat4> {
     for c in cons {
-        if c.mute || c.influence <= 0.0 || c.kind == "IK" { continue; }
+        if c.mute || c.influence <= 0.0 || matches!(c.kind.as_str(), "IK" | "SPLINE_IK") { continue; }
         match one(ev, own, &m, c) {
             Ok(Some(n)) => m = if c.influence < 1.0 { interp(&m, &n, c.influence as f64) } else { n },
             Ok(None) => {}
@@ -25,20 +25,20 @@ struct Target { object: Id<Object>, bone: Option<usize>, matrix: DMat4, mode: Ro
 /// The target's world matrix; `head_tail` slides along a bone. None: no target set, the constraint does nothing.
 fn target(ev: &mut Evaluator, c: &Constraint) -> Result<Option<Target>> {
     let Some(o) = c.props.object("target") else { return Ok(None) }; let b = c.props.str("subtarget").to_string();
-    at(ev, o, &b, c.props.f32("head_tail") as f64).map(Some)
+    at(ev, o, &b, c.props.f32("head_tail") as f64, c.props.bool("use_bbone_shape")).map(Some)
 }
-pub(crate) fn at_matrix(ev: &mut Evaluator, o: Id<Object>, bone: &str) -> Result<DMat4> { Ok(at(ev, o, bone, 0.0)?.matrix) }
-fn at(ev: &mut Evaluator, o: Id<Object>, bone: &str, head_tail: f64) -> Result<Target> {
+pub(crate) fn at_matrix(ev: &mut Evaluator, o: Id<Object>, bone: &str) -> Result<DMat4> { Ok(at(ev, o, bone, 0.0, false)?.matrix) }
+fn at(ev: &mut Evaluator, o: Id<Object>, bone: &str, head_tail: f64, bent: bool) -> Result<Target> {
     ev.ready(DataRef::Object(o))?;
     if bone.is_empty() { return Ok(Target { object: o, bone: None, matrix: ev.world(o)?, mode: ev.rotation_mode(o, None) }); }
     if !matches!(ev.object(o)?.data, ObjectData::Armature(_)) { return Err(XenError::unsupported(format!("vertex group '{bone}' as a constraint target; use a bone or an object"))); }
     let i = ev.bone_index(o, bone)?; let mut m = ev.bone(o, i)?; let l = ev.arm_info(o)?.bones[i].length;
-    if head_tail != 0.0 { m = compose(m3(&m), loc(&m) + m.y_axis.truncate() * l * head_tail); }
+    if bent && let Some(x) = ev.bend(o, bone)? { m *= bbone::along(&x.pose, head_tail); } else if head_tail != 0.0 { m = compose(m3(&m), loc(&m) + m.y_axis.truncate() * l * head_tail); }
     Ok(Target { object: o, bone: Some(i), matrix: ev.world(o)? * m, mode: ev.rotation_mode(o, Some(bone)) })
 }
 /// The matrix "Custom Space" is relative to.
 fn custom(ev: &mut Evaluator, c: &Constraint) -> Result<DMat4> {
-    let o = c.props.object("space_object").ok_or_else(|| XenError::not_found("the object of its Custom Space (set space_object)"))?; let b = c.props.str("space_subtarget").to_string(); Ok(at(ev, o, &b, 0.0)?.matrix)
+    let o = c.props.object("space_object").ok_or_else(|| XenError::not_found("the object of its Custom Space (set space_object)"))?; let b = c.props.str("space_subtarget").to_string(); Ok(at(ev, o, &b, 0.0, false)?.matrix)
 }
 fn target_in_space(ev: &mut Evaluator, own: &Owner, c: &Constraint, t: &Target) -> Result<DMat4> {
     let s = c.props.str("target_space");
@@ -78,9 +78,9 @@ pub(crate) fn track_axes(dir: DVec3, up: DVec3, axis: usize, up_axis: usize, neg
 fn one(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> Result<Option<DMat4>> {
     let p = &c.props; let f = |k: &str| p.f32(k) as f64;
     if c.kind == "ARMATURE" { return armature(ev, own, world, c).map(Some); }
-    let needs = !matches!(c.kind.as_str(), "LIMIT_LOCATION" | "LIMIT_ROTATION" | "LIMIT_SCALE" | "MAINTAIN_VOLUME" | "PIVOT");
+    let needs = !matches!(c.kind.as_str(), "LIMIT_LOCATION" | "LIMIT_ROTATION" | "LIMIT_SCALE" | "MAINTAIN_VOLUME" | "PIVOT" | "ACTION");
     let t = target(ev, c)?; if needs && t.is_none() { return Ok(None); }
-    let os = if p.str("owner_space").is_empty() { "WORLD" } else { p.str("owner_space") }; let cs = if os == "CUSTOM" { Some(custom(ev, c)?) } else { None };
+    let os = if c.kind == "ACTION" { if own.bone.is_some() { "LOCAL" } else { "WORLD" } } else if p.str("owner_space").is_empty() { "WORLD" } else { p.str("owner_space") }; let cs = if os == "CUSTOM" { Some(custom(ev, c)?) } else { None };
     let m = match cs { Some(s) => s.inverse() * *world, None => own.spaces.enter(world, os) };
     let tm = match &t { Some(t) => target_in_space(ev, own, c, t)?, None => DMat4::IDENTITY }; let (o3, ol) = (m3(&m), loc(&m)); let tl = loc(&tm);
     let own_order = order_of(own.mode);
@@ -110,8 +110,7 @@ fn one(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> Result
         }
         "COPY_TRANSFORMS" => {
             let tm = if p.bool("remove_target_shear") { compose(orthogonalize(&m3(&tm), 1, false), tl) } else { tm };
-            let parts = |a: &DMat4, b: &DMat4, l: DVec3| { let ((ra, sa), (rb, sb)) = (rot_size(&m3(a)), rot_size(&m3(b))); compose(scale_cols(&(ra * rb), sa * sb), l) };
-            match p.str("mix_mode") { "BEFORE_FULL" => tm * m, "AFTER_FULL" => m * tm, "BEFORE" => parts(&tm, &m, tm.transform_point3(ol)), "AFTER" => parts(&m, &tm, m.transform_point3(tl)), "BEFORE_SPLIT" => parts(&tm, &m, tl + ol), "AFTER_SPLIT" => parts(&m, &tm, ol + tl), _ => tm }
+            constraint_more::mix(match p.str("mix_mode") { "" => "REPLACE", s => s }, &m, &tm)
         }
         "CHILD_OF" => {
             let (l, r, s) = (xyz(c, "use_location"), xyz(c, "use_rotation"), xyz(c, "use_scale")); let mut par = tm; let mut inv = match p.get("inverse_matrix") { Some(PropValue::Floats(v)) => mat_from_rows(v), _ => None }.unwrap_or(DMat4::IDENTITY);
@@ -165,6 +164,9 @@ fn one(ev: &mut Evaluator, own: &Owner, world: &DMat4, c: &Constraint) -> Result
         "TRANSFORM" => transform(c, &m, &tm, own_order)?,
         "FOLLOW_PATH" => match follow(ev, c, &m, &t)? { Some(m) => m, None => return Ok(None) },
         "SHRINKWRAP" => match shrinkwrap(ev, own, c, &m, &t, cs)? { Some(m) => m, None => return Ok(None) },
+        "ACTION" => match constraint_more::action(ev, own, c, &m, t.is_some().then_some(tm))? { Some(m) => m, None => return Ok(None) },
+        "CLAMP_TO" => match constraint_more::clamp_to(ev, c, &m)? { Some(m) => m, None => return Ok(None) }, "GEOMETRY_ATTRIBUTE" => match constraint_more::attribute(ev, c, &m)? { Some(m) => m, None => return Ok(None) },
+        "TRANSFORM_CACHE" => return Err(XenError::unsupported("constraint TRANSFORM_CACHE: Alembic and USD caches are not read while evaluating; import the file's animation instead")),
         k => return Err(XenError::unsupported(format!("constraint type {k}"))),
     };
     Ok(Some(leave(own, cs, os, &out)))
@@ -179,10 +181,7 @@ fn damped(from: DVec3, to: DVec3, m: &DMat3, axis: usize) -> DMat3 {
 fn stretch(c: &Constraint, m: &DMat4, tl: DVec3) -> Result<DMat4> {
     let p = &c.props; let f = |k: &str| p.f32(k) as f64; let o = if p.str("keep_axis") == "SWING_Y" { orthogonalize(&m3(m), 1, false) } else { m3(m) }; let (o3, ol, s) = (normalized(&o), loc(m), sizes(&o)); let v = tl - ol; let d = v.length(); if d == 0.0 || s.y == 0.0 { return Ok(*m); }
     let v = v / d; let d = d / s.y; let rest = if p.f32("rest_length") == 0.0 { d } else { f("rest_length") };
-    let mut b = (rest / d).powf(f("bulge")); let smooth = f("bulge_smooth"); let half = std::f64::consts::FRAC_PI_2;
-    // Beyond 1 the bulge meets its limit hard, softly, or a mix.
-    if b > 1.0 && p.bool("use_bulge_max") { let top = f("bulge_max").max(1.0); let r = top - 1.0; let soft = 1.0 + r * (if r > 0.0 { (b - 1.0) / r } else { 0.0 }).atan() / half; let hard = b.min(top); b = soft * smooth + hard * (1.0 - smooth); }
-    if b < 1.0 && p.bool("use_bulge_min") { let low = f("bulge_min").clamp(0.0, 1.0); let r = 1.0 - low; let soft = 1.0 - r * (if r > 0.0 { (1.0 - b) / r } else { 0.0 }).atan() / half; let hard = b.max(low); b = soft * smooth + hard * (1.0 - smooth); }
+    let b = crate::splineik::bulge(p, rest / d);
     let k = match p.str("volume") { "VOLUME_X" => DVec3::new(b, d / rest, 1.0), "VOLUME_Z" => DVec3::new(1.0, d / rest, b), "NO_VOLUME" => DVec3::new(1.0, d / rest, 1.0), _ => DVec3::new(b.sqrt(), d / rest, b.sqrt()) };
     let r = match p.str("keep_axis") {
         "PLANE_X" => { let z = o3.x_axis.cross(v).normalize_or_zero(); DMat3::from_cols(v.cross(z), v, z) }

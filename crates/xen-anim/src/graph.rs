@@ -3,7 +3,7 @@
 //! Nothing is computed before it is asked for, each thing at most once, and only datablocks that change are copied. A dependency
 //! is followed at the level of single bones and properties, so a rig whose bones and controls feed each other is fine; a real
 //! cycle is reported by name.
-use crate::{bone::bone_matrix, constraint, fcurve, ik, math::*, path::{self, Block, BlockMut, Tok}};
+use crate::{bbone, bone::bone_matrix, constraint_more::PointValue, constraint, fcurve, ik, splineik, math::*, path::{self, Block, BlockMut, Tok}};
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 use xen_core::{glam::DMat3, *};
 
@@ -12,6 +12,8 @@ pub trait Geometry {
     fn nearest(&self, ev: &mut Evaluator, object: Id<Object>, p: DVec3, vertices_only: bool) -> Result<Option<SurfaceHit>>;
     /// Hits along the ray, nearest first.
     fn ray(&self, ev: &mut Evaluator, object: Id<Object>, origin: DVec3, dir: DVec3) -> Result<Vec<SurfaceHit>>;
+    /// One element of an attribute of the evaluated mesh, the last one when `index` is past the end; None if it has no such attribute.
+    fn attribute(&self, _ev: &mut Evaluator, _object: Id<Object>, name: &str, _domain: &str, _index: usize) -> Result<Option<PointValue>> { Err(XenError::unsupported(format!("reading attribute '{name}' here"))) }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceHit { pub position: DVec3, /// Shading normal: the face's own, or the smooth one of a smooth face.
@@ -20,7 +22,8 @@ pub struct SurfaceHit { pub position: DVec3, /// Shading normal: the face's own,
 
 /// Bone name to armature-space matrix, in the armature's bone order.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Pose { pub bones: IndexMap<String, Mat4> }
+pub struct Pose { pub bones: IndexMap<String, Mat4>, /// How the bones of several segments bend.
+    pub bends: HashMap<String, bbone::Bend> }
 impl Pose { pub fn get(&self, bone: &str) -> Option<&Mat4> { self.bones.get(bone) } }
 
 /// What was odd but did not stop the evaluation.
@@ -42,9 +45,9 @@ impl BoneInfo {
         Self { name: b.name.clone(), parent: parent.map(|p| p.0), rest, rest_inv: rest.inverse(), offset, length: (b.tail - b.head).as_dvec3().length(), inherit_rotation: b.use_inherit_rotation, inherit_scale: if b.inherit_scale.is_empty() { "FULL".into() } else { b.inherit_scale.clone() }, local_location: b.use_local_location, connected: b.use_connect && parent.is_some(), relative_parent: b.props.bool("use_relative_parent") }
     }
 }
-pub(crate) struct ArmInfo { pub bones: Vec<BoneInfo>, pub index: HashMap<String, usize>, pub rest_position: bool }
+pub(crate) struct ArmInfo { pub bones: Vec<BoneInfo>, pub index: HashMap<String, usize>, pub rest_position: bool, pub bendy: bool }
 struct PoseState { arm: Arc<ArmInfo>, done: Vec<Option<DMat4>>, /// Before IK, for bones of an IK chain.
-    work: Vec<Option<DMat4>>, group_of: Vec<Option<usize>>, groups: Vec<ik::Group> }
+    work: Vec<Option<DMat4>>, group_of: Vec<Option<usize>>, groups: Vec<ik::Group>, chain_of: Vec<Option<usize>>, chains: Vec<splineik::Chain> }
 
 /// Where a bone's channels act, given its parent's pose.
 #[derive(Clone, Copy, Debug)]
@@ -210,13 +213,13 @@ impl<'a> Evaluator<'a> {
             DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.anim), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.anim), DataRef::Scene => Some(&d.scene.anim), _ => None,
         };
         let Some(anim) = anim else { return Ok(()) };
-        if let Some(a) = anim.action.and_then(|a| d.actions.get(a)) {
+        if crate::nla::used(anim) {
+            for (p, i, v) in crate::nla::evaluate(d, Some(r), anim, self.frame as f64) { self.animate_one(r, "the NLA tracks", p, i, v); }
+        } else if let Some(a) = anim.action.and_then(|a| d.actions.get(a)) {
             for c in &a.curves {
-                if c.mute || c.keys.is_empty() || !(anim.action_slot.is_empty() || c.slot.is_empty() || c.slot == anim.action_slot) { continue; }
-                let v = fcurve::eval_fcurve(c, self.frame) as f64;
-                // Channels of things this datablock does not have are common in shared actions: note them, go on.
-                let done = path::parse(&c.data_path).map_err(|e| e.to_string()).and_then(|mut t| { t.push(Tok::Index(c.array_index as usize)); self.write(Some(r), &t, v) });
-                if let Err(m) = done { let s = format!("action '{}', channel '{}'[{}]: {m}", a.name, c.data_path, c.array_index); self.report.problems.push(s); }
+                if c.mute || (c.keys.is_empty() && c.modifiers.is_empty()) || !(anim.action_slot.is_empty() || c.slot.is_empty() || c.slot == anim.action_slot) { continue; }
+                if let Some(m) = crate::fmod::unsupported(&c.modifiers) { self.problem(XenError::unsupported(format!("{m}, on '{}' of action '{}'", c.data_path, a.name)))?; }
+                self.animate_one(r, &a.name, &c.data_path, c.array_index, fcurve::eval_fcurve_at(c, self.frame as f64));
             }
         }
         for dr in &anim.drivers {
@@ -232,6 +235,11 @@ impl<'a> Evaluator<'a> {
             self.by_prop.entry((Some(r), t.clone())).or_default().push(i); self.drivers.push(DriverEntry { owner: Some(r), path: t, driver: dr, done: false });
         }
         Ok(())
+    }
+    /// Channels of things this datablock does not have are common in shared actions: note them, go on.
+    fn animate_one(&mut self, r: DataRef, of: &str, path: &str, index: u32, v: f64) {
+        let done = path::parse(path).map_err(|e| e.to_string()).and_then(|mut t| { t.push(Tok::Index(index as usize)); self.write(Some(r), &t, v) });
+        if let Err(m) = done { let s = format!("action '{of}', channel '{path}'[{index}]: {m}"); self.report.problems.push(s); }
     }
     fn run_place(&mut self, o: Id<Object>, p: Place) -> Result<()> { if self.by_place.is_empty() { return Ok(()); } if let Some(v) = self.by_place.remove(&(o, p.clone())) { for &i in &v { self.run_driver(i)?; } self.by_place.insert((o, p), v); } Ok(()) }
     /// Runs every driver of a datablock.
@@ -333,9 +341,9 @@ impl<'a> Evaluator<'a> {
             let parent = match &b.parent { Some(p) => Some(*index.get(p).ok_or_else(|| XenError::invalid(format!("bone '{}' of armature '{}' comes before its parent '{p}', or the parent is missing; call sort_bones", b.name, arm.name)))?), None => None };
             bones.push(BoneInfo::new(b, parent.map(|p| (p, &bones[p])))); index.insert(b.name.clone(), i);
         }
-        let arm = Arc::new(ArmInfo { bones, index, rest_position: arm.rest_position }); let ob = self.object(o)?;
-        let (groups, group_of) = ik::groups(&arm, ob); let n = arm.bones.len();
-        self.poses.insert(o, PoseState { arm: arm.clone(), done: vec![None; n], work: vec![None; n], group_of, groups }); Ok(arm)
+        let arm = Arc::new(ArmInfo { bones, index, rest_position: arm.rest_position, bendy: arm.bones.iter().any(|b| b.props.i32("bbone_segments") > 1) }); let ob = self.object(o)?;
+        let (groups, group_of) = ik::groups(&arm, ob); let (chains, chain_of) = splineik::chains(&arm, ob, &group_of); let n = arm.bones.len();
+        self.poses.insert(o, PoseState { arm: arm.clone(), done: vec![None; n], work: vec![None; n], group_of, groups, chain_of, chains }); Ok(arm)
     }
     pub(crate) fn arm_info(&mut self, o: Id<Object>) -> Result<Arc<ArmInfo>> { self.pose_state(o) }
     pub fn bone_index(&mut self, o: Id<Object>, bone: &str) -> Result<usize> {
@@ -345,9 +353,9 @@ impl<'a> Evaluator<'a> {
     pub fn bone(&mut self, o: Id<Object>, i: usize) -> Result<DMat4> {
         let arm = self.pose_state(o)?; let p = &self.poses[&o]; if let Some(m) = p.done[i] { return Ok(m); }
         if arm.rest_position { return Ok(arm.bones[i].rest); }
-        let group = p.group_of[i]; let key = group.map(|g| p.groups[g].bones[0]).unwrap_or(i);
+        let group = p.group_of[i]; let chain = p.chain_of[i].map(|c| p.chains[c].clone()); let key = chain.as_ref().map(|c| c.bones[0]).or(group.map(|g| p.groups[g].bones[0])).unwrap_or(i);
         if !self.enter(Node::Bone(o, key))? { return Ok(self.poses[&o].work[i].unwrap_or(arm.bones[i].rest)); }
-        let r = match group { None => self.bone_before_ik(o, &arm, i).map(|m| if let Some(p) = self.poses.get_mut(&o) { p.done[i] = Some(m); }), Some(g) => self.solve_group(o, &arm, g) };
+        let r = match group { _ if chain.is_some() => match chain { Some(c) => self.solve_chain(o, &arm, &c).map(|v| if let Some(p) = self.poses.get_mut(&o) { for (b, m) in c.bones.iter().zip(v) { p.done[*b] = Some(m); } }), None => Ok(()) }, None => self.bone_before_ik(o, &arm, i).map(|m| if let Some(p) = self.poses.get_mut(&o) { p.done[i] = Some(m); }), Some(g) => self.solve_group(o, &arm, g) };
         self.stack.pop(); r?; Ok(self.poses[&o].done[i].unwrap_or(arm.bones[i].rest))
     }
     fn solve_group(&mut self, o: Id<Object>, arm: &Arc<ArmInfo>, g: usize) -> Result<()> {
@@ -374,11 +382,13 @@ impl<'a> Evaluator<'a> {
         if p.done[i].is_none() && p.group_of[q].is_some() && p.group_of[q] == p.group_of[i] && let Some(m) = p.work[q] { return Ok(Some((q, m))); }
         Ok(Some((q, self.bone(o, q)?)))
     }
-    fn bone_before_ik(&mut self, o: Id<Object>, arm: &Arc<ArmInfo>, i: usize) -> Result<DMat4> {
-        let info = &arm.bones[i]; let parent = self.parent_pose(o, arm, i)?; let frame = ParentFrame::new(info, parent.as_ref().map(|(q, m)| (&arm.bones[*q], m)));
+    fn bone_before_ik(&mut self, o: Id<Object>, arm: &Arc<ArmInfo>, i: usize) -> Result<DMat4> { let parent = self.parent_pose(o, arm, i)?; self.bone_before_ik_on(o, arm, i, parent) }
+    /// The same on a given parent and its pose.
+    pub(crate) fn bone_before_ik_on(&mut self, o: Id<Object>, arm: &Arc<ArmInfo>, i: usize, parent: Option<(usize, DMat4)>) -> Result<DMat4> {
+        let info = &arm.bones[i]; let frame = ParentFrame::new(info, parent.as_ref().map(|(q, m)| (&arm.bones[*q], m)));
         self.run_place(o, Place::BoneBasis(info.name.clone()))?;
         let pb = path::pose_bone(self.object(o)?, &info.name); let mut local = trs_matrix(&pb.trs); if info.connected { local.w_axis = DVec3::ZERO.extend(1.0); }
-        let m = frame.to_pose(&local); if !pb.constraints.iter().any(|c| c.kind != "IK") { return Ok(m); }
+        let m = frame.to_pose(&local); if !pb.constraints.iter().any(|c| c.kind != "IK" && c.kind != "SPLINE_IK") { return Ok(m); }
         self.run_place(o, Place::BoneConstraints(info.name.clone()))?;
         let pb = path::pose_bone(self.object(o)?, &info.name); let (cons, mode) = (pb.constraints.clone(), pb.trs.mode); let world = self.world(o)?;
         let own = constraint::Owner { object: o, bone: Some(i), mode, name: format!("bone '{}'", info.name), spaces: Spaces::Bone { world, rest: info.rest, frame }, rest_head: Some(world.transform_point3(loc(&info.rest))) };
@@ -399,7 +409,13 @@ impl<'a> Evaluator<'a> {
     pub(crate) fn rotation_mode(&self, o: Id<Object>, bone: Option<&str>) -> RotationMode { self.object(o).map(|x| bone.map(|b| path::pose_bone(x, b).trs.mode).unwrap_or(x.trs.mode)).unwrap_or(RotationMode::Xyz) }
 
     /// The whole pose of an armature object.
-    pub fn pose(&mut self, o: Id<Object>) -> Result<Pose> { let arm = self.pose_state(o)?; let mut p = Pose { bones: IndexMap::with_capacity(arm.bones.len()) }; for (i, b) in arm.bones.iter().enumerate() { let m = self.bone(o, i)?; p.bones.insert(b.name.clone(), m.as_mat4()); } Ok(p) }
+    pub fn pose(&mut self, o: Id<Object>) -> Result<Pose> { let arm = self.pose_state(o)?; let mut p = Pose { bones: IndexMap::with_capacity(arm.bones.len()), bends: HashMap::new() }; for (i, b) in arm.bones.iter().enumerate() { let m = self.bone(o, i)?; p.bones.insert(b.name.clone(), m.as_mat4()); }
+        if !arm.rest_position && arm.bendy { for b in &arm.bones { if let Some(x) = self.bend(o, &b.name)? { p.bends.insert(b.name.clone(), x); } } } Ok(p) }
+    /// How a bone of several segments bends now; None for others.
+    pub fn bend(&mut self, o: Id<Object>, name: &str) -> Result<Option<bbone::Bend>> {
+        let info = self.pose_state(o)?; let ObjectData::Armature(a) = self.object(o)?.data else { return Ok(None) }; let Some(arm) = self.armature(a) else { return Ok(None) }; let need = bbone::neighbours(arm, name); if need.is_empty() { return Ok(None); }
+        let mut m = HashMap::new(); for n in need { if let Some(&i) = info.index.get(&n) { m.insert(n, self.bone(o, i)?); } } let Some(arm) = self.armature(a) else { return Ok(None) }; Ok(bbone::bend(arm, self.object(o).ok(), name, &|n| m.get(n).copied()))
+    }
 
     /// Runs all animation and drivers. After it, `into_document` holds every final property value.
     pub fn settle_all(&mut self) -> Result<()> {
@@ -438,6 +454,12 @@ pub fn eval_driver(ev: &mut Evaluator, d: &Driver) -> Result<f64> {
         "SCRIPTED" => { let f = ev.frame() as f64; crate::expr::eval(&d.expression, &|n| vals.iter().find(|x| x.0 == n).map(|x| x.1).or((n == "frame").then_some(f)))? }
         k => return Err(XenError::invalid(format!("unknown driver type '{k}'"))),
     };
+    // Two keys on the line y = x are what a new driver has.
+    if d.polynomial.is_empty() && d.modifiers.is_empty() && d.extrapolation == "LINEAR" && let [a, b] = &d.keys[..] && [a.frame, a.value] == [0.0; 2] && [b.frame, b.value] == [1.0; 2] && a.handle_right[0] == a.handle_right[1] && b.handle_left[0] == b.handle_left[1] && matches!(a.interpolation.as_str(), "BEZIER" | "LINEAR") { return Ok(x); }
+    if !d.modifiers.is_empty() {
+        let mut modifiers = d.modifiers.clone(); if !d.polynomial.is_empty() { let mut m = FModifier { kind: "GENERATOR".into(), mute: false, props: PropBag::new("types/FModifier_GENERATOR"), points: vec![] }; m.props.set_raw("coefficients", PropValue::Floats(d.polynomial.iter().map(|x| *x as f64).collect())); m.props.set_raw("poly_order", (d.polynomial.len() - 1) as i64); modifiers.insert(0, m); }
+        return Ok(fcurve::eval_fcurve_at(&FCurve { keys: d.keys.clone(), extrapolation: d.extrapolation.clone(), modifiers, ..Default::default() }, x));
+    }
     let x = if !d.polynomial.is_empty() { d.polynomial.iter().rev().fold(0.0, |a, c| a * x + *c as f64) } else { x };
     Ok(if d.keys.is_empty() { x } else { fcurve::eval_keys(&d.keys, x, d.extrapolation == "LINEAR") })
 }

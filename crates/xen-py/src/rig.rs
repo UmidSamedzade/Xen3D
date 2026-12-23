@@ -9,15 +9,14 @@ impl State {
         let waits = |c: &Constraint| match c.kind.as_str() { "STRETCH_TO" => c.props.f32("rest_length") == 0.0, "LIMIT_DISTANCE" => c.props.f32("distance") == 0.0, "CHILD_OF" => c.props.bool("set_inverse_pending"), _ => false };
         if self.doc.objects.iter().any(|(_, o)| o.constraints.iter().any(waits) || o.pose.values().any(|p| p.constraints.iter().any(waits))) { xen_anim::resolve_pending(&mut self.doc)?; }
         let frame = self.doc.scene.frame;
-        let animated = |a: &AnimData| a.action.is_some() || !a.drivers.is_empty(); let d = &self.doc;
-        let write_back = d.objects.iter().any(|x| animated(&x.1.anim)) || d.materials.iter().any(|x| animated(&x.1.anim)) || d.lights.iter().any(|x| animated(&x.1.anim)) || d.cameras.iter().any(|x| animated(&x.1.anim)) || d.worlds.iter().any(|x| animated(&x.1.anim)) || d.armatures.iter().any(|x| animated(&x.1.anim)) || d.curves.iter().any(|x| animated(&x.1.anim))
+        let animated = |a: &AnimData| a.action.is_some() || !a.drivers.is_empty() || !a.nla.is_empty(); let d = &self.doc;
+        let write_back = animated(&d.scene.anim) || d.node_groups.iter().any(|x| animated(&x.1.anim)) || d.blocks.iter().any(|x| animated(&x.1.anim)) || d.objects.iter().any(|x| animated(&x.1.anim)) || d.materials.iter().any(|x| animated(&x.1.anim)) || d.lights.iter().any(|x| animated(&x.1.anim)) || d.cameras.iter().any(|x| animated(&x.1.anim)) || d.worlds.iter().any(|x| animated(&x.1.anim)) || d.armatures.iter().any(|x| animated(&x.1.anim)) || d.curves.iter().any(|x| animated(&x.1.anim))
             || d.meshes.iter().any(|x| x.1.shape_keys.as_ref().is_some_and(|k| animated(&k.anim)));
-        let mut ev = xen_anim::Evaluator::new(&self.doc, frame).lenient(true);
-        // Constraints onto surfaces need the evaluated meshes; everything else does without them.
-        let surfaces = self.doc.objects.iter().any(|(_, o)| o.constraints.iter().any(|c| c.kind == "SHRINKWRAP"));
+        // Constraints onto surfaces evaluate the meshes they need when they need them.
+        let surfaces = xen_eval::Surfaces::default(); let mut ev = xen_anim::Evaluator::new(&self.doc, frame).lenient(true).with_geometry(&surfaces);
         let mut world = std::collections::HashMap::new(); let mut pose = std::collections::HashMap::new();
         for (id, o) in self.doc.objects.iter() {
-            world.insert(id, if surfaces { xen_eval::world_matrix(&self.doc, id, frame)? } else { ev.world(id)?.as_mat4() });
+            world.insert(id, ev.world(id)?.as_mat4());
             if matches!(o.data, ObjectData::Armature(_)) { pose.insert(id, ev.pose(id)?.bones.into_iter().collect()); }
         }
         if write_back { ev.settle_all()?; }

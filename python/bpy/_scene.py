@@ -3,6 +3,7 @@ import _xen3d as X
 from mathutils import Vector, Matrix
 from . import _state as S
 from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, EmptyCollection, info
+from ._nla import TimelineMarkers, KeyingSets
 
 def settings(name, doc=None): return sub(cls(name), X.Struct(doc or S.doc), ('settings', name))
 def _need(v, name, what):
@@ -11,7 +12,7 @@ def _need(v, name, what):
 
 @impl('Scene')
 class Scene:
-    id_data = property(lambda self: self); users = 1; id_type = 'SCENE'; library = None; animation_data = None; use_nodes = True
+    id_data = property(lambda self: self); users = 1; id_type = 'SCENE'; library = None; use_nodes = True
     @property
     def name(self): return self._get('name')
     @name.setter
@@ -19,7 +20,10 @@ class Scene:
     name_full = name
     def _repr_path(self): return ''
     def __repr__(self): return f"bpy.data.scenes['{self.name}']"
-    def animation_data_create(self): raise X.Error('not supported by Xen3D: animation of scene properties')
+    @property
+    def animation_data(self): from . import _anim; from ._data import ID; return ID.animation_data.fget(self)
+    def animation_data_create(self): from ._data import ID; return ID.animation_data_create(self)
+    def animation_data_clear(self): from ._data import ID; ID.animation_data_clear(self)
     @property
     def camera(self): v = self._get('camera'); return wrap(self._doc, v.h) if v else None
     @camera.setter
@@ -45,7 +49,7 @@ class Scene:
     def frame_subframe(self, f): self.frame_set(self.frame_current, subframe=f)
     def frame_set(self, frame, subframe=0.0):
         from . import app
-        S.doc.frame = frame + subframe; app.handlers._run('frame_change_pre', self); S.touch(); app.handlers._run('frame_change_post', self)
+        S.doc.frame = frame + subframe; X.marker_camera(self); app.handlers._run('frame_change_pre', self); S.touch(); app.handlers._run('frame_change_post', self)
     def ray_cast(self, depsgraph, origin, direction, distance=1.70141e+38):
         """Nearest hit over all visible objects, in world space."""
         best = (False, Vector((0, 0, 0)), Vector((0, 0, 0)), -1, None, Matrix()); far = distance; origin = Vector(origin); d = Vector(direction).normalized()
@@ -60,7 +64,7 @@ class Scene:
     def uvedit_aspect(self, object): return Vector((1, 1))
     def update_render_engine(self): pass
     def sequence_editor_create(self): raise X.Error('not supported by Xen3D: the video sequencer')
-    timeline_markers = property(lambda self: EmptyCollection('Scene.timeline_markers')); keying_sets = property(lambda self: EmptyCollection('Scene.keying_sets')); sequence_editor = rigidbody_world = compositing_node_group = None
+    timeline_markers = property(lambda self: TimelineMarkers(self)); keying_sets = property(lambda self: KeyingSets(self)); keying_sets_all = property(lambda self: KeyingSets(self, True)); sequence_editor = rigidbody_world = compositing_node_group = None
     render = property(lambda self: settings('RenderSettings', self._doc)); cycles = property(lambda self: settings('CyclesRenderSettings', self._doc)); eevee = property(lambda self: settings('SceneEEVEE', self._doc)); view_settings = property(lambda self: settings('ColorManagedViewSettings', self._doc)); display_settings = property(lambda self: settings('ColorManagedDisplaySettings', self._doc))
     unit_settings = property(lambda self: settings('UnitSettings', self._doc)); tool_settings = property(lambda self: settings('ToolSettings', self._doc)); display = property(lambda self: settings('SceneDisplay', self._doc)); cursor = property(lambda self: settings('View3DCursor', self._doc)); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self._doc)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self._doc))
 

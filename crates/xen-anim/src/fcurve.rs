@@ -1,17 +1,13 @@
 //! F-curve evaluation and automatic handles.
 //! The easing equations are Robert Penner's (BSD-3-Clause, (c) 2001 Robert Penner).
 use std::f64::consts::PI;
-use xen_core::{FCurve, Keyframe};
+use xen_core::{FCurve, KeyMore, Keyframe};
 
 /// The curve's value at `frame`. A curve without keys gives 0; ask `keys.is_empty()` first when that matters.
-pub fn eval_fcurve(c: &FCurve, frame: f32) -> f32 {
-    let mut t = frame as f64;
-    if c.cycles && c.keys.len() > 1 {
-        let (a, b) = (c.keys[0].frame as f64, c.keys[c.keys.len() - 1].frame as f64);
-        // The last key is the first of the next round, except at the very end of the original range.
-        if b > a && !(a..=b).contains(&t) { let r = (t - a).rem_euclid(b - a); t = if r == 0.0 && t > b { b } else { a + r }; }
-    }
-    eval_keys(&c.keys, t, c.extrapolation == "LINEAR") as f32
+pub fn eval_fcurve(c: &FCurve, frame: f32) -> f32 { eval_fcurve_at(c, frame as f64) as f32 }
+pub fn eval_fcurve_at(c: &FCurve, t: f64) -> f64 {
+    let linear = c.extrapolation == "LINEAR"; if !c.cycles && c.modifiers.is_empty() { return eval_keys(&c.keys, t, linear); }
+    crate::fmod::curve(c, t, &|t| eval_keys(&c.keys, t, linear))
 }
 
 /// `linear`: extrapolate along the end slopes instead of holding the end values.
@@ -53,30 +49,29 @@ fn span(a: &Keyframe, b: &Keyframe, t: f64) -> f64 {
             }
             bez(y0, y0 + h1[1], y1 + h2[1], y1, s)
         }
-        kind => y0 + ease(kind, &a.easing, u, c, d),
+        kind => y0 + ease(kind, &a.easing, u, c, d, &a.more),
     }
 }
 
 /// The change from the start value. u in 0..1, `c` the total change, `d` the duration in frames.
-fn ease(kind: &str, easing: &str, u: f64, c: f64, d: f64) -> f64 {
-    // Overshoot 1.70158, amplitude 0.8 and period 4.1 are the defaults of a new key.
+fn ease(kind: &str, easing: &str, u: f64, c: f64, d: f64, more: &KeyMore) -> f64 {
     let out_by_default = matches!(kind, "BACK" | "BOUNCE" | "ELASTIC");
     let e = match easing { "EASE_IN" => 0, "EASE_OUT" => 1, "EASE_IN_OUT" => 2, _ => out_by_default as i32 };
-    if kind == "ELASTIC" { return elastic(e, u, c, d); }
+    if kind == "ELASTIC" { return elastic(e, u, c, d, more); } let over = more.back as f64;
     let f = |x: f64| -> f64 { match kind {
         "SINE" => 1.0 - (x * PI / 2.0).cos(), "QUAD" => x * x, "CUBIC" => x.powi(3), "QUART" => x.powi(4), "QUINT" => x.powi(5),
         "EXPO" => { let m = 2f64.powi(-10); (2f64.powf(10.0 * (x - 1.0)) - m) / (1.0 - m) }
         "CIRC" => 1.0 - (1.0 - x * x).max(0.0).sqrt(),
-        "BACK" => { let s = 1.70158; x * x * ((s + 1.0) * x - s) }
+        "BACK" => { let s = over; x * x * ((s + 1.0) * x - s) }
         "BOUNCE" => { let t = 1.0 - x; 1.0 - if t < 1.0 / 2.75 { 7.5625 * t * t } else if t < 2.0 / 2.75 { let t = t - 1.5 / 2.75; 7.5625 * t * t + 0.75 } else if t < 2.5 / 2.75 { let t = t - 2.25 / 2.75; 7.5625 * t * t + 0.9375 } else { let t = t - 2.625 / 2.75; 7.5625 * t * t + 0.984375 } }
         _ => x,
     } };
-    let g = |x: f64| if kind == "BACK" && e == 2 { let s = 1.70158 * 1.525; x * x * ((s + 1.0) * x - s) } else { f(x) };
+    let g = |x: f64| if kind == "BACK" && e == 2 { let s = over * 1.525; x * x * ((s + 1.0) * x - s) } else { f(x) };
     c * match e { 0 => f(u), 1 => 1.0 - f(1.0 - u), _ => if u < 0.5 { g(2.0 * u) * 0.5 } else { 1.0 - g(2.0 - 2.0 * u) * 0.5 } }
 }
-fn elastic(e: i32, u: f64, c: f64, d: f64) -> f64 {
+fn elastic(e: i32, u: f64, c: f64, d: f64, more: &KeyMore) -> f64 {
     if u <= 0.0 { return 0.0; } if u >= 1.0 { return c; }
-    let (amp, period) = (0.8f64, 4.1f64);
+    let (amp, period) = (more.amplitude as f64, if more.period == 0.0 { d * 0.3 } else { more.period as f64 });
     // Changes larger than the amplitude: scale the wave up and fade it in over the first quarter period, so the ends still meet.
     let small = amp < c.abs(); let s = if small { period / 4.0 } else if c == 0.0 { 0.0 } else { period / (2.0 * PI) * (c / amp).asin() }; let a = if small { c } else { amp };
     let fade = |time: f64, f: f64| { if !small { return f; } let f = f * amp / c.abs(); let x = (time * d).abs(); if x < s.abs() { let l = x / s.abs(); f * l + 1.0 - l } else { f } };
@@ -95,7 +90,7 @@ pub fn recalc_handles(c: &mut FCurve) {
     // A single key keeps the handles it has; only new ones, still on the key, get the usual length.
     if n == 1 { let k = &mut c.keys[0]; let p = [k.frame, k.value]; if computed(&k.handle_left_type) && k.handle_left == p { k.handle_left = [p[0] - 1.0, p[1]]; } if computed(&k.handle_right_type) && k.handle_right == p { k.handle_right = [p[0] + 1.0, p[1]]; } return; }
     let alone = c.auto_smoothing == "NONE"; let lay = |k: &mut [Keyframe], linear: bool| if alone { local(k, linear, ALONE); align(k); } else { smooth(k, linear); };
-    let both = |k: &Keyframe| auto(&k.handle_left_type) && auto(&k.handle_right_type); if !c.cycles || !both(&c.keys[0]) || !both(&c.keys[n - 1]) { lay(&mut c.keys, c.extrapolation == "LINEAR"); return; }
+    let both = |k: &Keyframe| auto(&k.handle_left_type) && auto(&k.handle_right_type); if !crate::fmod::repeats(c) || !both(&c.keys[0]) || !both(&c.keys[n - 1]) { lay(&mut c.keys, c.extrapolation == "LINEAR"); return; }
     // A repeating curve whose end keys are automatic has no ends: solve several rounds of it and keep one from the middle.
     let m = n - 1; let (dx, dy) = (c.keys[m].frame - c.keys[0].frame, c.keys[m].value - c.keys[0].value); let side = 12usize.div_ceil(m); let mut long = Vec::with_capacity((2 * side + 1) * m + 1);
     for r in 0..2 * side + 1 { let f = r as f32 - side as f32; for k in &c.keys[..m] { let mut k = k.clone(); for h in [&mut k.handle_left, &mut k.handle_right] { h[0] += dx * f; h[1] += dy * f; } k.frame += dx * f; k.value += dy * f; long.push(k); } }

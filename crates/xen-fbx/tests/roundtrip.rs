@@ -5,7 +5,7 @@ use xen_core::*;
 use xen_fbx::{FbxExport, FbxImport, export, import};
 
 fn key(frame: f32, value: f32) -> Keyframe {
-    Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "AUTO".into(), handle_right_type: "AUTO".into() }
+    Keyframe { frame, value, handle_left: [frame - 1.0, value], handle_right: [frame + 1.0, value], interpolation: "LINEAR".into(), easing: "AUTO".into(), handle_left_type: "AUTO".into(), handle_right_type: "AUTO".into(), ..Default::default() }
 }
 fn curve(path: &str, index: u32, keys: &[(f32, f32)]) -> FCurve {
     FCurve { data_path: path.into(), array_index: index, group: String::new(), slot: "OBSlot".into(), extrapolation: "CONSTANT".into(), mute: false, keys: keys.iter().map(|&(f, v)| key(f, v)).collect(), cycles: false, ..Default::default() }

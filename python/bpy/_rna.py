@@ -154,7 +154,7 @@ class bpy_struct(X.Struct, metaclass=Meta):
     # Animation goes through the owning datablock with a full path.
     def keyframe_insert(self, data_path, index=-1, frame=None, group='', options=frozenset(), keytype='KEYFRAME'):
         from . import _anim
-        return _anim.keyframe_insert(self, data_path, index, frame, group)
+        return _anim.keyframe_insert(self, data_path, index, frame, group, options, keytype)
     def keyframe_delete(self, data_path, index=-1, frame=None, group=''):
         from . import _anim
         return _anim.keyframe_delete(self, data_path, index, frame)

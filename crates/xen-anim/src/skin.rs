@@ -13,28 +13,37 @@ impl Default for SkinOptions { fn default() -> Self { Self { preserve_volume: fa
 /// How strongly a bone's envelope holds a point (armature space).
 pub(crate) fn envelope(b: &Bone, p: DVec3) -> f64 { b.props.get("envelope_weight").and_then(|v| v.as_f64()).unwrap_or(1.0) * falloff(b, p) }
 /// The same without the bone's own envelope weight: what `use_envelope_multiply` multiplies group weights by (measured).
-fn falloff(b: &Bone, p: DVec3) -> f64 {
+pub fn falloff(b: &Bone, p: DVec3) -> f64 {
     let (h, t) = (b.head.as_dvec3(), b.tail.as_dvec3()); let l = h.distance(t); let y = (t - h).normalize_or_zero(); let a = (p - h).dot(y); let side2 = ((p - h).length_squared() - a * a).max(0.0);
     let (rh, rt, reach) = (b.head_radius as f64, b.tail_radius as f64, b.envelope_distance as f64);
     let (d, r) = if a < 0.0 { ((p - h).length(), rh) } else if a > l { ((p - t).length(), rt) } else { (side2.sqrt(), if l > 0.0 { rh + (rt - rh) * a / l } else { rh }) };
     if d <= r { 1.0 } else if reach == 0.0 || d >= r + reach { 0.0 } else { let k = (d - r) / reach; 1.0 - k * k }
 }
 
+/// How far along a line of joints the point of it nearest to `p` is, in joints.
+fn nearest(j: &[DVec3], p: DVec3) -> f64 { let mut best = (f64::INFINITY, 0.0); for i in 0..j.len() - 1 { let d = j[i + 1] - j[i]; let l = d.length_squared(); let t = if l > 0.0 { ((p - j[i]).dot(d) / l).clamp(0.0, 1.0) } else { 0.0 }; let e = (j[i] + d * t).distance_squared(p); if e < best.0 { best = (e, i as f64 + t); } } best.1 }
+
 /// Deforms a mesh by its vertex groups. `arm_to_mesh` takes the armature object's space to the mesh object's.
 pub fn skin(m: &Mesh, arm: &Armature, pose: &Pose, arm_to_mesh: Mat4, preserve_volume: bool) -> Result<Mesh> { skin_with(m, arm, pose, arm_to_mesh, &SkinOptions { preserve_volume, ..Default::default() }) }
 pub fn skin_with(m: &Mesh, arm: &Armature, pose: &Pose, arm_to_mesh: Mat4, opt: &SkinOptions) -> Result<Mesh> {
     let a = arm_to_mesh.as_dmat4(); if a.determinant() == 0.0 { return Err(XenError::invalid("the armature or the mesh object has zero scale, so the mesh cannot be posed")); } let ai = a.inverse();
-    if let Some(b) = arm.bones.iter().find(|b| b.use_deform && b.props.i32("bbone_segments") > 1) { return Err(XenError::unsupported(format!("bendy bone '{}' ({} segments); set bbone_segments to 1 or split the bone", b.name, b.props.i32("bbone_segments")))); }
-    struct B<'a> { bone: &'a Bone, m: DMat4, rest: DMat4, dq: DualQuat }
-    let bones: Vec<B> = arm.bones.iter().filter(|b| b.use_deform).filter_map(|b| { let rest = bone_matrix(b); let q = *pose.get(&b.name)?; let d = q.as_dmat4() * rest.inverse(); Some(B { bone: b, m: d, rest, dq: DualQuat::new(&rest, &d) }) }).collect();
+    struct B<'a> { bone: &'a Bone, m: DMat4, rest: DMat4, dq: DualQuat, bend: Option<Bent> }
+    /// A bone cut into segments: what each end of a segment does to a point, and where the ends lie at rest.
+    struct Bent { parts: Vec<(DMat4, DualQuat)>, joints: Vec<DVec3>, into: DMat4, length: f64, curved: bool }
+    let bones: Vec<B> = arm.bones.iter().filter(|b| b.use_deform).filter_map(|b| { let rest = bone_matrix(b); let q = *pose.get(&b.name)?; let d = q.as_dmat4() * rest.inverse(); 
+        let bend = pose.bends.get(&b.name).map(|x| { let (q, inv) = (q.as_dmat4(), rest.inverse()); Bent { parts: x.rest.iter().zip(&x.pose).map(|(r, p)| { let d = q * *p * r.inverse() * inv; (d, DualQuat::new(&rest, &d)) }).collect(), joints: x.rest.iter().map(loc).collect(), into: inv, length: b.head.distance(b.tail) as f64, curved: b.props.str("bbone_mapping_mode") == "CURVED" } });
+        Some(B { bone: b, m: d, rest, dq: DualQuat::new(&rest, &d), bend }) }).collect();
     let names: HashMap<&str, usize> = bones.iter().enumerate().map(|(i, b)| (b.bone.name.as_str(), i)).collect(); let of: Vec<Option<usize>> = m.vertex_groups.iter().map(|g| names.get(g.as_str()).copied()).collect();
     let mask = if opt.mask.is_empty() { None } else { m.vertex_groups.iter().position(|g| *g == opt.mask).map(|i| i as u16) };
-    let groups = opt.vertex_groups && of.iter().any(|x| x.is_some());
+    let bent = bones.iter().any(|b| b.bend.is_some()); let groups = opt.vertex_groups && of.iter().any(|x| x.is_some());
     let deform: Vec<Option<DMat4>> = (0..m.verts_len()).into_par_iter().with_min_len(512).map(|v| {
         let w = m.weights.get(v).map(|w| w.as_slice()).unwrap_or(&[]); let mut f = 1.0;
         if let Some(g) = mask { f = w.iter().find(|x| x.0 == g).map(|x| x.1 as f64).unwrap_or(0.0); if opt.invert_mask { f = 1.0 - f; } if f == 0.0 { return None; } }
-        let mut sum = Blend::new(opt.preserve_volume); let p = || ai.transform_point3(m.positions[v].as_dvec3()); let at = if opt.preserve_volume { p() } else { DVec3::ZERO };
-        let mut add = |b: &B, k: f64| if k > 0.0 { if opt.preserve_volume { sum.add_dq(&b.dq, at, k) } else { sum.add(&b.rest, &b.m, at, k) } }; let mut held = false;
+        let mut sum = Blend::new(opt.preserve_volume); let p = || ai.transform_point3(m.positions[v].as_dvec3()); let at = if opt.preserve_volume || bent { p() } else { DVec3::ZERO };
+        let mut add = |b: &B, k: f64| if k > 0.0 && let Some(c) = &b.bend {
+            let q = c.into.transform_point3(at); let n = c.parts.len() - 1; let f = if c.curved { nearest(&c.joints, q) } else { (q.y / c.length * n as f64).clamp(0.0, n as f64) }; let i = (f as usize).min(n - 1); let f = f - i as f64;
+            for (j, w) in [(i, 1.0 - f), (i + 1, f)] { if w > 0.0 { let (m, dq) = &c.parts[j]; if opt.preserve_volume { sum.add_dq(dq, at, k * w) } else { sum.add(&b.rest, m, at, k * w) } } }
+        } else if k > 0.0 { if opt.preserve_volume { sum.add_dq(&b.dq, at, k) } else { sum.add(&b.rest, &b.m, at, k) } }; let mut held = false;
         if groups { for &(g, k) in w { if let Some(i) = of[g as usize] { held = true; let b = &bones[i]; let k = k as f64 * if b.bone.props.bool("use_envelope_multiply") { falloff(b.bone, p()) } else { 1.0 }; add(b, k); } } }
         // Envelopes hold what no group does.
         if opt.envelopes && !held { let p = p(); for b in &bones { add(b, envelope(b.bone, p)); } }
