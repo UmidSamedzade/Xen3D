@@ -429,7 +429,8 @@ def intersect(a: Mesh, *others: Mesh) -> Mesh: "What they have in common."; retu
 def fuse(a: Mesh, *others: Mesh, radius: float, segments: int | None = None) -> Mesh:
     """All of them as one closed skin with a soft fillet of `radius` in every corner where they meet: a spout or a handle on a body, a boss on a plate.
     The fillet is as wide as asked however small the faces beside it are (where `bevel` would clamp). For a hollow thing fuse the solid outsides first,
-    then `cut` the insides away, so that the wall keeps its thickness. Shaded smooth."""
+    then `cut` the insides away, so that the wall keeps its thickness. Shaded smooth. Where the radius does not fit it comes out smaller, with a warning;
+    where the fillet would run over a rounded or sharp rim of a part, or the parts meet at a very flat angle, there is an error: blend `xen3d.sdf` shapes there."""
     if not radius > 0: raise Error('fuse: the radius must be above 0; without a fillet use union')
     if not others: raise Error('fuse needs two meshes or more')
     for b in others: a = _fuse(a, b, float(radius), segments)
@@ -448,47 +449,177 @@ def _loops(mesh, which):
         [to.pop(k) for k in l if not to.get(k) and k in to]
         if at == s and len(l) > 2: out.append(l)
     return out
-def _even(p, step):
-    "A closed line as points at an even distance."
-    q = np.concatenate([p, p[:1]]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; n = max(int(math.ceil(s[-1] / step)), 8); t = np.arange(n) / n * s[-1]; return np.stack([np.interp(t, s, q[:, i]) for i in range(3)], 1)
+def _even(p, step, shift=0.0):
+    "A closed line as points at an even distance, the first one `shift` steps on."
+    q = np.concatenate([p, p[:1]]); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; n = max(int(math.ceil(s[-1] / step)), 8); t = (np.arange(n) + shift) / n * s[-1]; return np.stack([np.interp(t, s, q[:, i]) for i in range(3)], 1)
 def _fuse(a, b, r, segments):
     u, rep = boolean_report(a, b, 'UNION'); seam = edges_named(u, 'xen_cut_edge') if any(n == 'xen_cut_edge' for n, _, _ in X.mesh_attributes(u)) else []
     if not len(seam): raise Error('fuse: the parts do not meet; let one reach into the other')
-    P = verts(u).astype('f8'); trees = X.BVHTree._of(a), X.BVHTree._of(b); eps = float(np.ptp(P, axis=0).max()) * 2e-4; E = edges(u)[np.asarray(seam)]
-    on = {int(v): all(t.find_nearest(P[v])[3] <= eps for t in trees) for v in np.unique(E)}; seam = [e for e, (v, w) in zip(seam, E.tolist()) if on[v] and on[w]]  # an earlier cut left its mark too
+    P = verts(u).astype('f8'); size = float(np.ptp(P, axis=0).max()); trees = _Skin(a), _Skin(b); eps = size * 2e-4; E = edges(u)[np.asarray(seam)]
+    on = {int(v): all(t(P[v])[2] <= eps for t in trees) for v in np.unique(E)}; seam = [e for e, (v, w) in zip(seam, E.tolist()) if on[v] and on[w]]  # an earlier cut left its mark too
     if not len(seam): raise Error('fuse: the parts do not meet; let one reach into the other')
-    loops = _loops(u, seam); why = None; plain = facts(u)['volume']
+    loops = _loops(u, seam); why = None
     if sum(map(len, loops)) != len(seam): raise Error('fuse: the line where the parts meet is not closed: they touch along a face or an edge. Let one reach clearly into the other')
-    loops = [P[l] for l in loops]
-    for q, step in ((r * k, d) for k in (1, .9, .75, .55, .35) for d in (.45, .36, .55, .29)):
-        rings = []
-        for l in loops:
-            try: g = _ring(l, trees, q, step, segments)
-            except Error as e: why = why or e; break
-            if json.loads(X.lint(g))['problems']: break
-            rings.append(g)
-        else:
-            m = _sound(boolean_report(a, [b, *rings], 'UNION', self_intersect=True)[0], q * .004, q * .02); t = json.loads(X.lint(m))
-            if t['closed'] and not t['problems'] and not X.shared_diagonals(m) and abs(t['volume'] - plain) > q ** 3 * .01:
-                if q < r: import warnings; warnings.warn(f'fuse: a fillet of {r:g} does not fit everywhere between these parts; it came out with {q:g}', stacklevel=3)
-                return smooth(m, 40)
-    raise why or Error(f'fuse: no fillet up to {r:g} fits between these parts: they meet at a very flat angle or beside a sharp edge. Move or enlarge a part, or use union')
-def _ring(l, trees, r, step, segments):
-    "The solid that fills the corner along a closed seam as far as a ball of radius r that touches both sides."
-    def near(t, c): h = t.find_nearest(c); q = np.asarray(h[0], 'f8'); n = np.asarray(h[1], 'f8'); d = c - q; k = float(np.linalg.norm(d)); s = 1.0 if d @ n >= 0 else -1.0; return q, k * s, d * s / k if k > r * 1e-4 else n
-    ta, tb = trees; seg = segments or max(_steps(r, math.pi / 2, .04), 3); p = _even(l, r * step); n = len(p); k = np.linspace(0, 1, seg + 1); sec = []; big = r * 1.012
-    for i in range(n):
-        x = p[i]; na, nb = near(ta, x)[2], near(tb, x)[2]; c = x + (na + nb) * r / max(1 + na @ nb, .2); t = p[(i + 1) % n] - p[i - 1]; t /= np.linalg.norm(t)
-        best = None  # on facets the ball can swing between two places: smaller and smaller steps, and the best place counts
-        for g in range(60):
+    loops = [P[l] for l in loops]; plain = facts(u)['volume']
+    ways = (.45, 0.0, 1, True), (.36, .5, 1, True), (.55, .25, 1, True), (.45, .3, .3, False), (.27, .3, 0, False)  # how far apart and from where on, how far onto the round surface, with skirts or without
+    for q, tries in ((r, 5), (r * .75, 1), (r * .5, 1)):
+        for step, shift, lift, skirts in ways[:tries]:
+            try: m = _band(u, [_roll(l, trees, q, step, shift) for l in loops], q, segments, plain, lift, skirts)
+            except Error as e: why = why or e; continue
+            if q < r: import warnings; warnings.warn(f'fuse: a fillet of {r:g} does not fit everywhere between these parts; it came out with {q:g}', stacklevel=3)
+            return m
+    raise Error(str(why) + '; for such a place use a blend of distance fields instead: xen3d.sdf shapes, a.blend(b, radius), then .mesh()')
+class _Skin:
+    "The nearest place of a solid's surface to a point, the shading normal there and the distance; `flat` is then the face's own normal."
+    def __init__(self, mesh):
+        t = triangulate(smooth(mesh, 50)); k = np.linalg.norm(normals(t), axis=1) > .5; t = t if k.all() else delete_faces(t, ~k); self.t = X.BVHTree._of(t); self.p = verts(t).astype('f8')[np.asarray(X.mesh_array(t, 'l.vertex_index')).reshape(-1, 3)]; self.n = np.array(X.mesh_array(t, 'l.normal'), 'f8').reshape(-1, 3, 3)
+        p, n = self.p, self.n; u, v = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]; x, y, z = (u * u).sum(1), (u * v).sum(1), (v * v).sum(1); k = np.maximum(x * z - y * y, 1e-40)[:, None]; F = normals(t).astype('f8')[:, None]
+        self.g = np.stack([p[:, 0], (u * z[:, None] - v * y[:, None]) / k, (v * x[:, None] - u * y[:, None]) / k, n[:, 0], n[:, 1] - n[:, 0], n[:, 2] - n[:, 0]], 1).reshape(-1, 18).tolist(); self.level = ((n * F).sum(2).min(1) > .99998).tolist()
+    def __call__(self, c):
+        q, n, i, d = self.t.find_nearest(c); x, y, z = q; self.flat = np.array((n[0], n[1], n[2])); self.i = i; self.even = self.level[i]; a, b, e, ux, uy, uz, vx, vy, vz, nx, ny, nz, px, py, pz, qx, qy, qz = self.g[i]; a, b, e = x - a, y - b, z - e
+        s = a * ux + b * uy + e * uz; t = a * vx + b * vy + e * vz; nx += px * s + qx * t; ny += py * s + qy * t; nz += pz * s + qz * t; k = 1 / max(math.sqrt(nx * nx + ny * ny + nz * nz), 1e-30); return np.array((x, y, z)), np.array((nx * k, ny * k, nz * k)), d
+    def rise(self, c):
+        "From a place on the surface to the round one that its shading stands for, and whether the face there is a flat one."
+        q, _, _ = self(c); p, n = self.p[self.i], self.n[self.i]; k = np.linalg.solve(np.array([p[1] - p[0], p[2] - p[0], self.flat]).T, q - p[0]); w = 1 - k[0] - k[1], k[0], k[1]; return .5 * sum(f * ((x - q) @ m) * m for f, x, m in zip(w, p, n)), self.even
+def _roll(l, trees, r, step, shift=0.0):
+    "The path of a ball of radius r along a closed seam, touching both sides: per place the seam point, the ball's middle, where it touches and the directions from there to the middle."
+    def near(t, c):  # as if the surface were as round as it is shaded: the place whose shading normal points at c
+        q, n, d = t(c); v = c - q; k = math.sqrt(v @ v); s = 1.0 if v @ t.flat >= 0 else -1.0
+        if k < r * 1e-4: return q, 0.0, n
+        g = v * s / k; q0 = q; off = v - n * (v @ n); w = math.sqrt(off @ off) / k
+        if w < 1e-3 or w > .8: return q, k * s, g
+        f = .3
+        for _ in range(12):
+            y, ny, _ = t(q + off * f); vy = c - y; ky = math.sqrt(vy @ vy); oy = vy - ny * (vy @ ny); wy = math.sqrt(oy @ oy) / ky
+            if wy < w: a, e = float(off @ off), float(oy @ off); q, off, k, w = y, oy, ky, wy; f = min(max(f * a / max(a - e, a * .1), .02), 2.0)
+            else: f *= .4
+            if w < 1e-3: break
+        return (q, k * s, (c - q) * s / k) if w < .02 else (q0, math.sqrt(v @ v) * s, g)
+    ta, tb = trees; unit = lambda v: v / max(float(np.linalg.norm(v)), 1e-30)
+    def rest(x, t, c=None):
+        na, nb = near(ta, x)[2], near(tb, x)[2]; best = None
+        if c is None: c = x + (na + nb) * r / max(1 + na @ nb, .2)
+        for g in range(60):  # on facets the ball can swing between two places: smaller and smaller steps, and the best place counts
             (qa, da, ga), (qb, db, gb) = near(ta, c), near(tb, c); e = max(abs(da - r), abs(db - r))
-            if best is None or e < best[0]: best = e, c, qa, qb
-            s = np.linalg.pinv(np.stack([ga, gb, t])) @ np.array([r - da, r - db, (x - c) @ t]); w = float(np.linalg.norm(s)); c = c + s * min(1, r / max(w, 1e-30)) * (1 if g < 12 else .5 if g < 30 else .25)
-            if w < r * 1e-5: break
-        e, c, qa, qb = best
-        if e > r * .03: raise Error(f'fuse: a fillet of {r:g} does not fit near {tuple(x.round(4).tolist())}: the corner there is too narrow or the parts too small; take a smaller radius')
-        ea, eb = (qa - c) / np.linalg.norm(qa - c), (qb - c) / np.linalg.norm(qb - c); w = math.acos(max(min(ea @ eb, 1), -1)); v = eb - ea * (ea @ eb); v /= max(np.linalg.norm(v), 1e-30); f = -.2 + k * (w + .4); to = x - c; sec.append(np.r_[c + (np.outer(np.cos(f), ea) + np.outer(np.sin(f), v)) * big, [x + to * (.5 * r / max(np.linalg.norm(to), 1e-30))]])
-    return outward(loft(sec, cyclic=True, caps=False))
+            if best is None or e < best[0]: best = e, c, qa, qb, ga, gb
+            s = np.linalg.pinv(np.stack([ga, gb, t]), rcond=1e-3) @ np.array([r - da, r - db, (x - c) @ t]); w = float(np.linalg.norm(s)); c = c + s * min(1, r / max(w, 1e-30)) * (1 if g < 12 else .5 if g < 30 else .25)
+            if w < r * 1e-5 or (g > 14 and best[0] > r * .3): break
+        if best[0] > r * .03: raise Error(f'fuse: a fillet of {r:g} does not fit near {tuple(x.round(4).tolist())}: the corner there is too narrow or the parts too small; take a smaller radius')
+        return (x, *best[1:], t)
+    p = _even(l, r * step, shift); n = len(p); o = [rest(p[i], unit(p[(i + 1) % n] - p[i - 1])) for i in range(n)]
+    for _ in range(3):  # a place that leaps out of the line, though those beside it agree
+        d = [min(o[i - 1][k] @ o[(i + 1) % len(o)][k] - max(o[i][k] @ o[i - 1][k], o[i][k] @ o[(i + 1) % len(o)][k]) for k in (j,)) for j in (4, 5) for i in range(len(o))]; n = len(o); d = [max(d[i], d[i + n]) for i in range(n)]
+        o = [z for i, z in enumerate(o) if not (d[i] > 2e-3 and d[i] >= max(d[i - 1], d[(i + 1) % n]))]
+        if len(o) == n: break
+    for _ in range(5):  # closer together where the seam or a side turns
+        out = []; more = False
+        for s, z in zip(o, o[1:] + o[:1]):
+            out.append(s)
+            turn = min(s[4] @ z[4], s[5] @ z[5]); far = max(np.linalg.norm(z[2] - s[2]), np.linalg.norm(z[3] - s[3]))
+            if turn < .965 or (turn < .998 and far * math.acos(max(turn, -1)) / 8 > _DETAIL[0] * _DETAIL[1]) or np.linalg.norm(z[1] - s[1]) > r * step * 2: out.append(rest((s[0] + z[0]) / 2, unit(s[6] + z[6]))); more = True
+        o = out
+        if not more: break
+        if len(o) > n * 4 + 64: raise Error(f'fuse: a fillet of {r:g} does not fit: beside a sharp edge of the parts the ball leaps; take a smaller radius or move the parts')
+    x, c, qa, qb, na, nb, t = (np.array(k) for k in zip(*o)); f = np.roll(t, -1, 0) + t; lim = r * -.02
+    for k in (c, qa, qb):
+        if (((np.roll(k, -1, 0) - k) * f).sum(1) < lim).any(): raise Error(f'fuse: a fillet of {r:g} does not fit: along the seam the ball would turn back on itself; take a smaller radius')
+    return x, c, qa, qb, na, nb, ta, tb
+_BAND = '_xen_band'
+def _band(u, rolls, r, segments, plain, lift, skirts):
+    """The union with the corner along each seam cut out as far as the ball touches, and the gap closed by a band of quads that follows the ball. The lines where it
+    touches lie on the round surfaces that the parts' shading stands for; there the facets round about give way to a skirt of triangles from their outline to that line."""
+    no = lambda s: Error(f'fuse: a fillet of {r:g} does not fit: {s}; take a smaller radius or move the parts'); fine = _DETAIL[1] <= 2; tools = []
+    for x, c, qa, qb, na, nb, ta, tb in rolls:
+        d = na + nb; low = x - d * r * .12 / np.maximum((d * d).sum(1) / 2, .06)[:, None]
+        def under(q, n, t):  # straight below the surface, and along it only where it is hollow
+            o = []
+            for f in (.25, .5, .75):
+                row = []
+                for a, b in zip(q - n * r * .12, low):
+                    z = a + (b - a) * f; p, k, w = t(z); row.append(z if (z - p) @ t.flat < 0 and w > r * .05 else p - k * r * .12)
+                o.append(np.array(row))
+            return o
+        g = outward(loft(list(np.stack([qa + na * r * .3, qa - na * r * .12, *under(qa, na, ta), low, *under(qb, nb, tb)[::-1], qb - nb * r * .12, qb + nb * r * .3], 1)), cyclic=True, caps=False)); tools.append(g)
+    m = boolean_report(u, tools, 'DIFFERENCE', self_intersect=True)[0]; m = delete_faces(m, np.asarray(X.mesh_array(m, 'a.xen_cut_face')) >= 0); P = verts(m).astype('f8'); n0 = n = len(P); le, corner = (np.asarray(X.mesh_array(m, k)).astype(int) for k in ('l.edge_index', 'l.vertex_index')); use = np.bincount(le, minlength=X.mesh_counts(m)[1]); rim = np.flatnonzero(use == 1); loops = _loops(m, rim); touch = 'beside the seam it would touch another edge of the parts'
+    if (use > 2).any() or sum(map(len, loops)) != len(rim) or len(loops) != 2 * len(rolls): raise no(touch)
+    face = np.repeat(np.arange(len(_off(m)) - 1), np.diff(_off(m))); even = np.zeros(n0, bool); names = X.mesh_uvs(m)[0]; uv = [uvs(m, k).astype('f8') for k in names]; slot = np.asarray(X.mesh_array(m, 'p.material_index')); gone = np.zeros(len(slot), bool); pull = {}; V, F, kind, mat, UV = [], [], [], [], [[] for _ in names]
+    rise = [[np.array(k) for k in zip(*[t.rise(q) for q in p])] for x, c, qa, qb, na, nb, ta, tb in rolls for p, t in ((qa, ta), (qb, tb))]; lift *= min(1, r * .15 / max(max(float(np.linalg.norm(k, axis=1).max()) for k, _ in rise), 1e-30)); look = X.BVHTree._of(m), le, corner, face
+    for g, (x, c, qa, qb, na, nb, ta, tb) in enumerate(rolls):
+        N = len(x); chain = []
+        for z, q in enumerate((qa, qb)):
+            up, flat = rise[2 * g + z]; l = np.array(loops[min(range(len(loops)), key=lambda k: np.linalg.norm(P[loops[k]] - q[0], axis=1).min())]); D = np.linalg.norm(P[l][None] - q[:, None], axis=2); at = D.argmin(1); L = len(l)
+            if D.min(1).max() > r * .02: raise no(touch)
+            if ((np.roll(at, -1) - at) % L).sum() != L: l = l[::-1]; at = L - 1 - at
+            gap = (np.roll(at, -1) - at) % L; ids = l[at]
+            if gap.sum() != L: raise no('the line where the ball touches crosses itself')
+            even[ids[flat]] = True; skirt = _skirt(m, look, l, ids, q, q + up * lift, r, z and tb or ta, uv, slot) if skirts and not flat.any() and gap.min() else None; P[ids] = q + up * lift; e = []
+            if skirt: gone[skirt[0]] = True; F += skirt[1]; kind += [0] * len(skirt[1]); mat += [skirt[2]] * len(skirt[1]); [k.append(w) for k, w in zip(UV, skirt[3])]
+            for i in range(N):  # the line from each place to the next; what lies too close to a place is pulled into it, the rest put straight
+                line = [int(l[(at[i] + j) % L]) for j in range(gap[i] + 1)]; a, b = P[line[0]], P[line[-1]]; d = b - a; k = max(float(d @ d), 1e-30); keep, last = [(line[0], 0.0)], 0.0
+                for v in [] if skirt else line[1:-1]:
+                    f = float((P[v] - a) @ d) / k
+                    if f - last > .12 and f < .88: keep.append((v, f)); last = f; P[v] = a + d * f
+                    else: pull[v] = keep[-1][0] if f < .88 else line[-1]
+                e.append(keep + [(line[-1], 1.0)] if gap[i] else keep)
+            chain.append((ids, e))
+        (ia, ea), (ib, eb) = chain; ca, cb = P[ia] + na * r, P[ib] + nb * r; w = np.arccos(np.clip((na * nb).sum(1), -1, 1)); s = np.maximum(np.sin(w), 1e-6)[:, None]; W = float(w.max()); edge = min(.07 / max(W, 1e-3), .15)  # a narrow row at each side carries the direction of the sides
+        seg = max(segments or max(_steps(r, W, .012), int(math.ceil(W / (.36 if fine else .5)))), 2); k = np.r_[edge, np.linspace(edge, 1 - edge, seg + 1)[1:-1], 1 - edge] if fine else np.linspace(0, 1, seg + 1)[1:-1]
+        V += [ca * (1 - f) + cb * f - (na * np.sin((1 - f) * w)[:, None] + nb * np.sin(f * w)[:, None]) / s * r for f in k]; base = n; R = len(k); n += N * R; along = np.r_[0, np.cumsum(np.linalg.norm(np.roll(x, -1, 0) - x, axis=1))]; t = np.r_[k, 0, 1] * float(np.median(w)) * r
+        A = lambda i, d, j: (base + j * N + (i + d) % N, along[i + d], t[j]); B = lambda i, e, j: [(v, along[i] + (along[i + 1] - along[i]) * f, t[j]) for v, f in e]
+        def side(i, e, j):  # between a loop and the band's first row
+            p, q, k = A(i, 0, j), A(i, 1, j), len(e) // 2; return [[p, *e, q]] if len(e) < 3 else [[p, e[z], e[z + 1]] for z in range(k)] + [[p, e[k], q]] + [[q, e[z], e[z + 1]] for z in range(k, len(e) - 1)]
+        fs = []; turn = 0.0
+        for i in range(N): a, b = side(i, B(i, ea[i], R), 0), side(i, B(i, eb[i], R + 1), R - 1); fs += [z[::-1] for z in a] + [[A(i, 0, j + 1), A(i, 1, j + 1), A(i, 1, j), A(i, 0, j)] for j in range(R - 1)] + b; kind += [2] * len(a) + [1] * (R - 1) + [2] * len(b)
+        Q = np.concatenate([P, *V])
+        for f in fs: z = Q[[k[0] for k in f]]; turn += np.cross(z[1] - z[0], z[2] - z[0]) @ (c[0] - z[0]) if f[0][1] <= along[1] and f[1][1] <= along[1] else 0
+        fs = [z[::-1] for z in fs] if turn < 0 else fs; F += [[k[0] for k in z] for z in fs]; mat += [int(np.bincount(slot[face[np.isin(corner, ia)]]).argmax())] * len(fs); [k.append(np.array([w[1:] for z in fs for w in z])) for k in UV]
+    X.mesh_assign(m, 'v.co', P.astype('f4').ravel()); W = np.concatenate([P, *V]); used = sorted({v for f in F for v in f}); pos = {v: i for i, v in enumerate(used)}; band = from_arrays(W[used], [[pos[v] for v in f] for f in F]); goal = list(range(n0)) + [v if v < n0 else n0 + i for i, v in enumerate(used)]; kind = np.array(kind, 'i4')
+    for v, w in pull.items(): goal[v] = w
+    def put(q, name, type_, dom, val):
+        if not any(k == name for k, _, _ in X.mesh_attributes(q)): X.mesh_add_attribute(q, name, type_, dom, True)
+        X.mesh_assign(q, 'a.' + name, val)
+    k = np.array(X.mesh_array(m, 'a.' + _STRENGTH)) if _marked(m) else np.zeros(len(slot), 'i4'); k[face[even[corner]]] = 16384; put(m, _STRENGTH, 'INT', 'FACE', k)  # flat faces and the narrow rows set the normals
+    put(band, _STRENGTH, 'INT', 'FACE', np.array([0, -16384, 16384 if fine else -16384], 'i4')[kind]); put(band, _BAND, 'INT', 'FACE', kind); X.mesh_assign(band, 'p.material_index', np.array(mat, 'i4')); [put(band, k, 'FLOAT2', 'CORNER', np.concatenate(w).astype('f4').ravel()) for k, w in zip(names, UV)]
+    put(m, _BAND, 'INT', 'FACE', -gone.astype('i4')); m = join([m, band]); m = _op(m, 'weld_verts', target=goal); k = np.asarray(X.mesh_array(m, 'a.' + _BAND)) < 0; m = _sound(delete_faces(m, k) if k.any() else m); t = json.loads(X.lint(m))
+    if not t['closed'] or t['problems'] or X.shared_diagonals(m) or not t['volume'] > plain: raise no('the band would run into the parts')
+    def steps(q): k = np.asarray(X.mesh_array(q, 'l.edge_index')).astype(int); e = np.zeros(X.mesh_counts(q)[1], bool); e[k[np.repeat(np.asarray(X.mesh_array(q, 'a.' + _BAND)) > 0, 3)]] = True; return e & (np.abs(edge_angles(q)) > 40), k
+    if steps(triangulate(m))[0].any(): raise no('beside the seam lies a sharp edge')
+    for _ in range(3):  # a file divides bent faces along another line; where that makes a step, the better line is put in here
+        q = copy(m); X.mesh_add_attribute(q, '_xen_from', 'INT', 'FACE', True); X.mesh_assign(q, 'a._xen_from', np.arange(X.mesh_counts(q)[2], dtype='i4')); q = _op(q, 'triangulate', quad_method='FIXED', ngon_method='EAR_CLIP'); e, k = steps(q); at = np.unique(np.asarray(X.mesh_array(q, 'a._xen_from'))[np.flatnonzero(e[k]) // 3]); at = at[np.diff(_off(m))[at] > 3]
+        if not len(at): break
+        m = _op(m, 'triangulate', faces=at.tolist())
+    t = json.loads(X.lint(m))
+    if e.any() or t['problems'] or not t['closed'] or X.shared_diagonals(m): raise no('beside the seam lies a sharp edge')
+    X.mesh_remove_attribute(m, _BAND); X.mesh_remove_attribute(m, 'xen_cut_edge'); return smooth(m, 40)
+def _skirt(m, look, l, ids, q, to, r, skin, uv, slot):
+    """The faces of a round side near the line l go, and triangles take their place from their outline to the line's points `ids`, now at `to`: (faces, triangles, slot, UVs); None where
+    hard edges, flat faces or another outline than a single loop stand against it."""
+    tree, le, corner, face = look; mid = np.concatenate([q, (q + np.roll(q, -1, 0)) / 2]); far = float(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1).mean()) * .5; far = max(far, 3 * float(np.linalg.norm(to - q, axis=1).max())); near = {h[2] for p in mid for h in tree.find_nearest_range(p, far)} | set(face[np.isin(corner, l)].tolist()); near = np.array(sorted(near)); inn = np.zeros(len(slot), bool); inn[near] = True; k = inn[face]
+    count = np.bincount(le[k], minlength=le.max() + 1); own = np.zeros(corner.max() + 1, bool); own[l] = True; E = edges(m); open_ = np.bincount(le, minlength=len(count)) == 1; out = np.flatnonzero((count == 1) & ~open_); g = np.abs(edge_angles(m)); O = _loops(m, out)
+    if len(np.unique(slot[near])) > 1 or len(O) != 1 or len(O[0]) != len(out) or (g[count == 2] > 50).any() or own[E[out]].any() or not own[E[(count == 1) & open_]].all(): return None
+    P = verts(m).astype('f8'); o = np.array(O[0]); A, B = to, P[o]; na, nb = (np.array([skin(p)[1] for p in k]) for k in (q, B)); D = np.linalg.norm(A[:, None] - B[None], axis=2); i, j = np.unravel_index(D.argmin(), D.shape); a = np.roll(np.arange(len(A)), -i); b = np.roll(np.arange(len(o)), -j); best = None
+    def cost(p, q, s, n, up):  # short edges, and facing the way the surface does
+        c = np.cross(q - p, s - p); k = np.linalg.norm(c, axis=-1); f = up * (c * n).sum(-1) / np.maximum(k * np.linalg.norm(n, axis=-1), 1e-30); return np.linalg.norm(q - s, axis=-1) + np.linalg.norm(p - s, axis=-1) + (np.linalg.norm(q - s, axis=-1) + r) * (1 - f) * 40
+    for w, up in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        bb = b if w > 0 else np.r_[b[:1], b[:0:-1]]; I, J = np.r_[a, a[:1]], np.r_[bb, bb[:1]]; na_, nb_ = na[I], nb[J]; a_, b_ = A[I], B[J]
+        ca = cost(a_[:-1, None], a_[1:, None], b_[None], na_[:-1, None] + na_[1:, None] + nb_[None], up).tolist(); cb = cost(b_[None, 1:], b_[None, :-1], a_[:, None], nb_[None, :-1] + nb_[None, 1:] + na_[:, None], up).tolist(); n, k = len(a), len(b); T = [[0.0] * (k + 1) for _ in range(n + 1)]; S = [[0] * (k + 1) for _ in range(n + 1)]
+        for i in range(n + 1):
+            for j in range(k + 1):
+                if i or j: x = T[i - 1][j] + ca[i - 1][j] if i else 1e30; y = T[i][j - 1] + cb[i][j - 1] if j else 1e30; T[i][j], S[i][j] = (x, 1) if x <= y else (y, 0)
+        if best is None or T[n][k] < best[0]: best = T[n][k], S, I, J
+    _, S, I, J = best; i, j = len(a), len(b); tri = []
+    while i or j:
+        if S[i][j]: tri.append((int(ids[I[i - 1]]), int(ids[I[i]]), int(o[J[j]]))); i -= 1
+        else: tri.append((int(o[J[j]]), int(o[J[j - 1]]), int(ids[I[i]]))); j -= 1
+    W = dict(zip(o.tolist(), B)); W.update(zip(ids.tolist(), A)); N = dict(zip(o.tolist(), nb)); N.update(zip(ids.tolist(), na)); s = sum(np.cross(W[y] - W[x], W[z] - W[x]) @ (N[x] + N[y] + N[z]) for x, y, z in tri); tri = tri if s > 0 else [t[::-1] for t in tri]; U = []
+    z_ = inn[face]
+    for w in uv:  # a corner beside a UV seam has two places: the one near the other corners counts
+        at = {}; [at.setdefault(v, []).append(p) for v, p in zip(corner[z_].tolist(), w[z_])]; jump = max((p - v[0] for v in at.values() for p in v), key=lambda d: d @ d); row = []
+        for t in tri:
+            z = at[t[0]][0]
+            for v in t: c = [p + jump * f for p in at[v] for f in (0, 1, -1)]; row.append(min(c, key=lambda p: (p - z) @ (p - z)))
+        U.append(np.array(row))
+    return near, [list(t) for t in tri], int(slot[near[0]]), U
 def _sound(m, d=0.0, short=0.0):
     """A boolean's result without what trips up a triangulation: edges shorter than `short`, vertices between two faces only that lie within `d` of a straight
     line, and with faces beside each other as triangles where both would else be cut along the same line, which leaves the exported file open. Whatever would harm the mesh is left out."""
@@ -498,6 +629,7 @@ def _sound(m, d=0.0, short=0.0):
         try: n = _op(q, name, **k)
         except (Error, RuntimeError, ValueError): return q
         return n if all(y <= x for x, y in zip(had, bad(n))) and same(n) else q
+    folds = lambda q: json.loads(X.lint(q))['folded_faces']
     def lone(q):
         "Vertices with two edges, their neighbours and how far they lie off the line between these."
         e = edges(q); n = X.mesh_counts(q)[0]; v = np.concatenate([e[:, 0], e[:, 1]]); w = np.concatenate([e[:, 1], e[:, 0]]); o = np.argsort(v, kind='stable'); c = np.bincount(v, minlength=n); at = np.r_[0, np.cumsum(c)[:-1]]; k = np.flatnonzero(c == 2); a, b = w[o[at[k]]], w[o[at[k] + 1]]
@@ -529,7 +661,38 @@ def _sound(m, d=0.0, short=0.0):
         for f in many.tolist():
             q = P[lv[o[f]:o[f + 1]]]; q = q - q.mean(0)
             if np.linalg.svd(q, compute_uv=False)[-1] > lim: bent.append(f)
-        if bent: n = step(m, 'triangulate', faces=bent); m = n if len(X.shared_diagonals(n)) <= len(X.shared_diagonals(m)) else m
+        if bent: n = step(m, 'triangulate', faces=bent); m = n if len(X.shared_diagonals(n)) <= len(X.shared_diagonals(m)) and folds(n) <= folds(m) else m
+    def unfold(q):
+        "Without one of the tiny faces that lie folded over a neighbour: its shortest edge goes."
+        r = json.loads(X.lint(q)); F = faces(q); P = verts(q)
+        for f in r['folded_faces_at'][:6]:
+            v = F[f]; l = np.linalg.norm(P[v] - P[np.roll(v, -1)], axis=1)
+            for g in ([f], [i for i, w in enumerate(F) if len(w) > 3 and not set(v).isdisjoint(w)]):
+                n = step(q, 'triangulate', faces=g) if g else q
+                if n is not q and folds(n) < r['folded_faces'] and len(X.shared_diagonals(n)) <= len(X.shared_diagonals(q)): return n
+            for i in np.argsort(l)[:2].tolist():
+                for x, y in ((v[i], v[(i + 1) % len(v)]), (v[(i + 1) % len(v)], v[i])):
+                    t = np.arange(len(P)); t[x] = y; n = step(q, 'weld_verts', target=t.tolist())
+                    if n is not q and folds(n) < r['folded_faces'] and len(X.shared_diagonals(n)) <= len(X.shared_diagonals(q)): return n
+        return q
+    for _ in range(12):
+        n = unfold(m) if folds(m) else m
+        if n is m: break
+        m = n
+    def filed(q):
+        "How many triangles come out folded or backward when a file divides the faces, which it does along other lines than `triangulate`, and the faces to blame."
+        c = copy(q); X.mesh_add_attribute(c, '_xen_from', 'INT', 'FACE', True); X.mesh_assign(c, 'a._xen_from', np.arange(X.mesh_counts(c)[2], dtype='i4')); at, n, N = set(), 0, normals(q)
+        for way in ('BEAUTY', 'EAR_CLIP'):
+            t = _op(c, 'triangulate', quad_method='FIXED', ngon_method=way); f = np.asarray(X.mesh_array(t, 'a._xen_from')); back = (normals(t) * N[f]).sum(1) < 0; k = json.loads(X.lint(t))['folded_faces_at']; n += len(k) + int(back.sum()); at |= set(f[back].tolist())
+            if k: o, lv = _off(t), np.asarray(X.mesh_array(t, 'l.vertex_index')).astype(int); v = np.isin(lv, np.concatenate([lv[o[g]:o[g + 1]] for g in k])); at |= set(f[np.unique(np.repeat(np.arange(len(o) - 1), np.diff(o))[v])].tolist())
+        c = np.diff(_off(q)); return n, [g for g in at if c[g] > 3]
+    n, at = filed(m)
+    for _ in range(3):  # there the better line is put in here
+        q = step(m, 'triangulate', faces=at) if at else m
+        if q is m or folds(q) > folds(m) or len(X.shared_diagonals(q)) > len(X.shared_diagonals(m)): break
+        k, at = filed(q)
+        if k >= n: break
+        m, n = q, k
     return m
 def drill(mesh: Mesh, points: Points, radius: float, *, direction: Sequence[float] = (0, 0, -1), depth: float | None = None, sink: float | None = None) -> Mesh:
     """Round holes at points on the surface, along `direction` (into the material): right through, or `depth` deep. `sink` is the radius of a countersink for a
