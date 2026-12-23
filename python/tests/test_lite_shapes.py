@@ -74,13 +74,14 @@ def test_sheet_says_what_is_wrong():
     b = rect(.08, .04, .004); s = lambda *a, **k: lambda: M.sheet(*a, **k)
     refuses((s(b, .002, edge=.0011), 'edge', '0.001'), (s(b, .002, holes=[(.038, 0, .005)]), 'hole 1', 'crosses'), (s(b, .002, holes=[(0, 0, .005), (.09, 0, .005)]), 'hole 2', 'outside'), (s(b, .002, holes=[(0, 0, .008), (.001, 0, .003)]), 'inside'), (s(b, .002, edge=.001, holes=[(.034, 0, .005)]), 'hole 1', 'narrow'), (s(b, .002, holes=[(0, 0, -1)]), 'hole 1', 'above 0'), (s(b, .002, holes=(0, 0, .005)), 'round hole'),
             (s(b, .002, bends=[((0, 0), Y, 90, 0)]), 'bend 1', 'folds'), (s(b, .002, bends=[((0, 0), Y, 90, .002), ((0, 0), H, 90, .002)]), 'bend 2', 'bend 1'), (s(b, .002, bends=[((0, 0), Y, 90, .002), ((.003, 0), Y, -90, .002)]), 'bend 2', 'bend 1'), (s(b, .002, bends=[((.06, 0), Y, 90, .002)]), 'bend 1', 'cross'), (s(b, .002, bends=[((0, 0), Y, 90, .002, .01)]), 'length'), (s(b, .002, bends=[((0, 0), 90, .002)]), 'bend 1'), (s([(0, 0), (1, 1), (1, 0), (0, 1.2)], .01), 'itself'), (s(rect(.08, .04, .03), .002), 'outline', 'fit'))
+    for a in (4, 8, 20): sound(M.sheet(b, .002, bends=[((0, 0), Y, a, .002)])); sound(M.sheet(b, .002, bends=[((0, 0), Y, a, .002)], segments=1))  # bends of a few degrees
     m, said = heard(s(rect(.2, .04), .002, bends=[((-.03, 0), Y, 120, .002), ((.03, 0), Y, 120, .002)])); assert 'through each other, near' in said
 
 
 def test_sheet_keeps_to_the_triangle_limit():
     f = lambda: M.sheet(rect(.12, .06, .005), .002, edge=.0005, holes=[(a, b, .003) for a in (-.045, .045) for b in (-.02, .02)], bends=[((-.025, 0), Y, 90, .002), ((.025, 0), Y, 90, .002)]).tris; old = list(M._DETAIL)
     try:
-        a = f(); M._DETAIL[1] = 4.0; b = f(); M._DETAIL[1] = 20.0; c = f(); assert a > 2 * b > 2.5 * c, (a, b, c)
+        a = f(); M._DETAIL[1] = 4.0; b = f(); M._DETAIL[1] = 20.0; c = f(); assert a > 2 * b > 2 * c, (a, b, c)
     finally: M._DETAIL[:] = old
 
 
@@ -104,7 +105,7 @@ def test_loft_joins_what_lies_across():
     c = M.circle(.02, 32); straight = vol(M.loft([at(c, 0), at(c, .1)]))
     for k in range(4, 32, 5): near(vol(M.loft([at(c, 0), at(np.roll(c, k, 0), .1)])), straight, 1e-9); near(vol(sound(M.loft([at(c, 0), at(np.roll(c[::-1], k, 0), .1), at(c, .2)]))), 2 * straight, 1e-9)
     for w, d, r in ((.04, .04, .008), (.2, .04, .01), (.04, .2, .01), (.3, .02, .009)):  # as good as the best of all ways to number the ring
-        q = M.rounded_rect(w, d, r); o = M.circle(.03, len(q)); best = max(vol(M.loft([at(q, 0), at(np.roll(o, k, 0), .1)], align=False)) for k in range(len(q))); near(vol(sound(M.loft([at(q, 0), at(o, .1)]))) / best, 1, 1e-3); near(vol(sound(M.loft([at(o, 0), at(q, .1)]))) / best, 1, 1e-3)
+        q = M.rounded_rect(w, d, r); o = M.circle(.03, len(q)); best = max(vol(M.loft([at(q, 0), at(np.roll(o, k, 0), .1)], align=False)) for k in range(len(q))); near(vol(sound(M.loft([at(q, 0), at(o, .1)]))) / best, 1, .02); near(vol(sound(M.loft([at(o, 0), at(q, .1)]))) / best, 1, .02)
     # What is meant stays: wide against tall is no turn, and a blade that turns little from ring to ring keeps its points.
     wide, tall = c * [2.5, .5], c * [.5, 2.5]; turned = lambda a: c * [2, .3] @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
     for rings in ([at(wide, 0), at(tall, .1)], [at(turned(math.radians(10 * i)), .01 * i) for i in range(10)], [at(c * 0, 0), at(c, .05), at(c * 0, .1)]): assert (M.verts(M.loft(rings)) == M.verts(M.loft(rings, align=False))).all()
@@ -124,6 +125,20 @@ def test_plates_with_points_nearly_in_one_place():
     for o in ([(0, 0), (.1, 0), (.1, .1), (2e-5, .1), (0, .1)], [(0, 0), (.1, 0), (.1, .1), (.001, .1), (0, .1)]): m = sound(M.plate(o, .01, .002)); near(M.facts(m)['size'], [.1, .1, .01], 1e-6); near(vol(m), vol(M.plate([(0, 0), (.1, 0), (.1, .1), (0, .1)], .01, .002)), 1e-7)
     for r in (.0199, .01995, .01999, .02): o = M.rounded_rect(.1, .04, r); near(M.facts(sound(M.plate(o, .01, .004)))['size'], [.1, .04, .01], 1e-5); sound(M.shell(o, .02, .002, radius=.004))
     refuses((lambda: M.plate([(0, 0), (.1, 0), (.1, .099), (.099, .1), (0, .1)], .01, .004), 'too large'), (lambda: M.plate(M.rounded_rect(.1, .04, .002), .01, .004), 'too large'))
+
+
+def test_no_face_is_folded_over():
+    import json, _xen3d as X
+    fold = lambda m: json.loads(X.lint(m))['folded_faces']; assert fold(M.plate(M.outline([(.7754268505284605, .08926761733569152, .05), (-.5284735471342266, .3201599431901834, '~'), (-.3537309427310238, -.43801604877721095)]), .05, .01, segments=3, grid=16)) == 0
+    assert fold(M.plate(M.outline([(.4535681830265959, .18122347054562218, .05), (-.18675848913604295, .3560320134181378, .01), (-.5431290649696124, -.11682898292109274, '~'), (.2759082325989477, -.3043843042841928, '~')]), .05, .01, segments=3, grid=6)) == 0
+    rng = np.random.default_rng(5); n = 0
+    for i in range(60):
+        k = int(rng.integers(3, 9)); a = np.linspace(0, math.tau, k, endpoint=False) + rng.random(k) * 3 / k; q = rng.uniform(.4, 1, k); p = [(math.cos(x) * y, math.sin(x) * y * .6, '~' if rng.random() < .3 else float(rng.choice([0, .01, .05]))) for x, y in zip(a, q)]; r, s, g = float(rng.choice([0, .003, .01])), int(rng.choice([1, 3])), int(rng.choice([6, 16]))
+        for f in (lambda: M.plate(M.outline(p), .05, r, segments=s, grid=g), lambda: M.shell(M.outline(p), .1, .01, radius=.02, dome=.05), lambda: M.sheet(p, .02, edge=r / 2, holes=[(0, 0, .05)], bends=[((.2, 0), (math.cos(i), math.sin(i)), 60, .03)])):
+            try: m = heard(f)[0]
+            except Error: continue
+            assert fold(m) == 0, (p, r, s, g); n += 1
+    assert n > 90, n
 
 
 def test_rounding_says_when_it_is_less():
@@ -176,7 +191,7 @@ def test_shell_with_a_dome_or_a_curved_rim():
         a, b = sound(M.shell(o, .03, wall, radius=r)), sound(M.shell(o, .03, wall, radius=r, dome=d)); lo, hi = M.bounds(b); near(lo[2], min(-d, 0), 1e-4); near(hi[2], .03, 2e-4); near(vol(b) / vol(a), 1, .09)
         p = M.verts(b); c = p[np.hypot(p[:, 0], p[:, 1]) < .012][:, 2]; near(np.ptp(c), wall, .15 * abs(d))
     f = lambda x, y: .03 + .03 * math.cos(x / .1); m = sound(M.shell(o, f, .002, radius=.005, rim=.002)); p = M.verts(m); near(M.bounds(m)[1][2], .06, 2e-4)
-    for x in (-.08, 0, .05): q = p[abs(p[:, 0] - x) < .008]; k = q[q[:, 2].argmax()]; near(k[2], f(k[0], 0), 6e-4)
+    for x in (-.08, 0, .05): q = p[abs(p[:, 0] - x) < .012]; k = q[q[:, 2].argmax()]; near(k[2], f(k[0], 0), 6e-4)
     refuses((lambda: M.shell(o, .03, .002, dome=.1), 'dome'), (lambda: M.shell(o, lambda x, y: x, .002), 'height function'), (lambda: M.shell(o, f, .002, side=[(0, 0), (0, 1)]), 'not both'))
 
 

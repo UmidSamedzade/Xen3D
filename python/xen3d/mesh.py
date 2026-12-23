@@ -605,13 +605,20 @@ def _simple(p):
     q = np.roll(p, -1, 0); x = lambda a, b, c: (b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - (b[..., 1] - a[..., 1]) * (c[..., 0] - a[..., 0]); a, b, c, d = p[:, None], q[:, None], p[None], q[None]; n = len(p); i = np.arange(n); off = (i[:, None] - i[None]) % n
     return bool((p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]).sum() > 0 and not ((x(a, b, c) * x(a, b, d) < 0) & (x(c, d, a) * x(c, d, b) < 0) & (off > 1) & (off < n - 1)).any())
 def _worst(g):
-    "The sine of the sharpest or bluntest corner of any cell but the four at the ends; below 0 where it folds."
-    q = np.stack([g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]]); a, b = np.roll(q, -1, 0) - q, np.roll(q, 1, 0) - q; t = (a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]) / np.maximum(np.linalg.norm(a, axis=-1) * np.linalg.norm(b, axis=-1), 1e-30); t[:, 0, 0] = t[:, 0, -1] = t[:, -1, 0] = t[:, -1, -1] = 1; return float(t.min())
+    "The sine of the sharpest or bluntest corner of any cell, of the four at the ends only where it folds or nearly does; below 0 where it folds."
+    q = np.stack([g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]]); a, b = np.roll(q, -1, 0) - q, np.roll(q, 1, 0) - q; t = (a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]) / np.maximum(np.linalg.norm(a, axis=-1) * np.linalg.norm(b, axis=-1), 1e-30); return float(_ends(t, .02).min())
+def _over_turned(a, b, c, d, cell):
+    "Whether one of the quads a b c d is folded, whichever way it is split."
+    x = lambda p, q, r: (q[:, 0] - p[:, 0]) * (r[:, 1] - p[:, 1]) - (q[:, 1] - p[:, 1]) * (r[:, 0] - p[:, 0]); return bool((np.maximum(np.minimum(x(a, b, c), x(a, c, d)), np.minimum(x(a, b, d), x(b, c, d))) < -1e-9 * cell * cell).any())
+def _ends(t, least):
+    "Corner values of all cells (which corner first) without the outline's own four corners, which may be as flat as they are, and what is good enough beside them."
+    for k, i, j in ((0, 0, 0), (1, 0, -1), (2, -1, -1), (3, -1, 0)): t[k, i, j] = 1; c = t[:, i, j]; c[c > least] = 1
+    return t
 def _needles(g):
     "Whether a cell has a side that is hair-thin against its longest."
     q = np.stack([g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]]); l = np.linalg.norm(np.roll(q, -1, 0) - q, axis=-1); return bool((l.min(0) < l.max(0) * .03).any())
 def _folds(g):
-    a, b, c, d = g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]; x = lambda p, q, r: (q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0]); t = np.stack([x(a, b, c), x(b, c, d), x(c, d, a), x(d, a, b)]); t[:, 0, 0] = t[:, 0, -1] = t[:, -1, 0] = t[:, -1, -1] = 1; return bool((t <= 0).any())
+    a, b, c, d = g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]; x = lambda p, q, r: (q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0]); t = np.stack([x(a, b, c), x(b, c, d), x(c, d, a), x(d, a, b)]); return bool((_ends(t[[3, 0, 1, 2]], 0) <= 0).any())
 def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_radius: float | None = None, *, segments: int | None = None, grid: int | None = None) -> Mesh:
     """A plate with rounded edges: a seat, a table top, a rail, a phone. `outline` is a closed (n, 2) line of any shape, in either direction; round its
     corners first with `round_corners`, which takes a radius a corner. It lies on z = 0 and is `thickness` high. `top_radius` and `bottom_radius` (the same
@@ -670,6 +677,7 @@ def plate(outline: Points, thickness: float, top_radius: float = 0.0, bottom_rad
         return q[keep], (np.cumsum(keep) - 1)[at]
     edges_ = [border(0), border(1)]
     if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place')
+    if strip and any(_over_turned(q[to], np.roll(q[to], -1, 0), np.roll(inner[group], -1, 0), inner[group], cell) for q, to in edges_): strip, full = False, True
     idx = np.arange((rows + 1) * (cols + 1)).reshape(rows + 1, cols + 1); around = np.r_[idx[0], idx[1:, -1], idx[-1, -2::-1], idx[-2:0:-1, 0]]; V, F, ends, at = [], [], [], 0
     for up, (inset, z) in enumerate((rim[0], rim[-1])):
         edge = inner if strip else edges_[up][0]; g = None if full else _grid(edge, rows, cols)
