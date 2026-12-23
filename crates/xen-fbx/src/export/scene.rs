@@ -97,7 +97,7 @@ impl Space {
     /// parent need, which is what one take keys; `meshes` are the datablocks whose shape values are wanted.
     pub fn sample(&self, doc: &Document, frame: f32, animate: bool, only: Option<Id<Object>>, meshes: &[Id<std::sync::Arc<Mesh>>]) -> Result<Sample> {
         let mut ev = xen_anim::Evaluator::new(doc, frame);
-        if !animate { ev = ev.without_animation(); }
+        ev = if animate { ev.fresh(true) } else { ev.without_animation() };
         let back = math::inverse(&self.bone);
         let mut out = Sample { objects: HashMap::new(), bones: HashMap::new(), shapes: HashMap::new() };
         // Which objects, and for each: every bone, or only the named one.
@@ -366,7 +366,7 @@ fn shape_keys(out: &mut Out, m: &Mesh, geometry: i64) -> HashMap<String, i64> {
     channels
 }
 
-struct Images<'a> { opt: &'a FbxExport, dir: std::path::PathBuf, made: HashMap<Id<Image>, i64> }
+struct Images<'a> { opt: &'a FbxExport, dir: std::path::PathBuf, made: HashMap<Id<Image>, i64>, notes: Vec<String>, error: Option<XenError>, taken: HashSet<String> }
 
 impl Images<'_> {
     fn texture(&mut self, out: &mut Out, doc: &Document, id: Id<Image>) -> Option<i64> {
@@ -374,15 +374,26 @@ impl Images<'_> {
         let img = doc.images.get(id)?;
         let abs = doc.abspath(&img.filepath);
         let file = abs.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| format!("{}.png", img.name));
+        // Without a file ending readers do not know the bytes: pictures that exist only as pixels are PNG.
+        let source = abs.clone(); let bytes = || img.packed.as_ref().map(|b| b.as_ref().clone()).or_else(|| if img.filepath.is_empty() { None } else { std::fs::read(&source).ok() }).or_else(|| xen_io::image::encode(img, "PNG", &Default::default()).ok());
+        let copy = self.opt.path_mode == "COPY"; let there = !img.filepath.is_empty() && abs.is_file();
+        let (abs, file) = if copy && !self.opt.embed_textures {
+            // Beside the .fbx, each under a name of its own.
+            let (stem, ext) = file.rsplit_once('.').map_or((file.clone(), "png".to_string()), |(a, b)| (a.to_string(), b.to_string())); let mut name = file.clone(); let mut n = 1; while !self.taken.insert(name.to_lowercase()) { name = format!("{stem}_{n}.{ext}"); n += 1; }
+            let to = self.dir.join(&name); let same = there && abs.canonicalize().ok().zip(to.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+            if !same { match bytes() { Some(b) => if let Err(e) = std::fs::write(&to, b) { self.error = Some(XenError::file(&to, e)); }, None => self.notes.push(format!("picture '{}' is missing and was not copied: {}", img.name, abs.display())) } }
+            (to, name)
+        } else { (abs, file) };
         let absolute = abs.display().to_string().replace('\\', "/");
         let relative = abs.strip_prefix(&self.dir).map(|r| r.display().to_string().replace('\\', "/")).unwrap_or_else(|_| absolute.clone());
-        let (absolute, relative) = match self.opt.path_mode.as_str() { "STRIP" => (file.clone(), file.clone()), "ABSOLUTE" => (absolute.clone(), absolute), _ => (absolute, relative) };
+        let (absolute, relative) = match self.opt.path_mode.as_str() { "STRIP" | "COPY" => (file.clone(), file.clone()), "ABSOLUTE" => (absolute.clone(), absolute), _ => (absolute, relative) };
         let mut video = Node::new("").leaf("Type", "Clip").child(Node::new("Properties70").child(p("Path", "KString", "XRefUrl", "", [absolute.as_str().into()])))
             .leaf("UseMipMap", 0).leaf("Filename", absolute.as_str()).leaf("RelativeFilename", relative.as_str());
         if self.opt.embed_textures {
-            let bytes = img.packed.as_ref().map(|b| b.as_ref().clone()).or_else(|| std::fs::read(&abs).ok());
-            if let Some(b) = bytes { video.push(Node::new("Content").with(Value::Bytes(b))); }
+            let b = if copy || there || img.packed.is_some() { bytes() } else { None }; if b.is_none() { self.notes.push(format!("picture '{}' was not embedded: there is no file {}", img.name, abs.display())); }
+            if let Some(b) = b { video.push(Node::new("Content").with(Value::Bytes(b))); }
         }
+        else if !copy && !there { self.notes.push(format!("picture '{}' is not in a file that the .fbx could name ({}); path_mode='COPY' writes it beside the .fbx, with embed_textures=True into it", img.name, if img.filepath.is_empty() { "it exists only in memory".into() } else { format!("no {}", abs.display()) })); }
         let v = out.add("Video", &img.name, "Video", "Clip", video);
         let body = Node::new("").leaf("Type", "TextureVideoClip").leaf("Version", 202).leaf("TextureName", name(&img.name, "Texture")).leaf("Media", name(&img.name, "Video"))
             .leaf("FileName", absolute.as_str()).leaf("RelativeFilename", relative.as_str());
@@ -416,6 +427,7 @@ fn material(out: &mut Out, doc: &Document, id: Id<Material>, images: &mut Images
     props.push(pn("BumpFactor", strength));
     custom(&mut props, if images.opt.use_custom_props { &m.custom } else { const EMPTY: &CustomProps = &CustomProps::new(); EMPTY });
     let mid = out.add("Material", &m.name, "Material", "", Node::new("").leaf("Version", 102).leaf("ShadingModel", "Phong").leaf("MultiLayer", 0).child(props));
+    let mut lost = vec![];
     if let Some((bsdf_name, node)) = bsdf {
         for (input, prop) in [("Base Color", "DiffuseColor"), ("Normal", "NormalMap"), ("Roughness", "ShininessExponent"), ("Metallic", "ReflectionFactor"), ("Alpha", "TransparencyFactor"), ("Emission Color", "EmissiveColor")] {
             let Some(mut link) = node.input_index(input).and_then(|i| m.tree.source(bsdf_name, i)) else { continue };
@@ -425,14 +437,17 @@ fn material(out: &mut Out, doc: &Document, id: Id<Material>, images: &mut Images
                 link = l;
                 from = m.tree.nodes.get(&link.from_node);
             }
+            if from.is_some_and(|n| !matches!(n.idname.as_str(), "ShaderNodeTexImage" | "ShaderNodeVertexColor" | "ShaderNodeAttribute")) { lost.push(format!("{input} (from {})", from.map_or("", |n| n.idname.strip_prefix("ShaderNode").unwrap_or(&n.idname)))); }
             let Some(PropValue::Ref(DataRef::Image(img))) = from.filter(|n| n.idname == "ShaderNodeTexImage").and_then(|n| n.props.get("image")) else { continue };
             if let Some(t) = images.texture(out, doc, *img) { out.link_prop(t, mid, prop); }
         }
     }
+    for key in ["Transmission Weight", "Coat Weight", "Sheen Weight"] { if number(key, 0.0) > 0.0 { lost.push(key.into()); } }
+    if !lost.is_empty() { images.notes.push(format!("material '{}': FBX cannot hold {}; pictures linked straight to the shader arrive, .glb holds more", m.name, lost.join(", "))); }
     Some(mid)
 }
 
-pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], path: &Path, opt: &FbxExport) -> Result<Vec<Node>> {
+pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], path: &Path, opt: &FbxExport) -> Result<(Vec<Node>, Vec<String>)> {
     let chosen: Vec<Id<Object>> = if objects.is_empty() { doc.scene_objects().into_iter().map(|x| x.0).collect() } else { objects.to_vec() };
     let wanted = |o: &Object| opt.object_types.iter().any(|t| t == match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Armature(_) => "ARMATURE", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Curve(_) | ObjectData::Block(_) => "OTHER" });
     let mut ids = vec![];
@@ -460,7 +475,7 @@ pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], pa
 
     let mut out = Out { objects: vec![], connections: vec![], next: 1_000_000, kinds: Default::default() };
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut images = Images { opt, dir, made: HashMap::new() };
+    let mut images = Images { opt, dir, made: HashMap::new(), notes: vec![], error: None, taken: HashSet::new() };
     let mut materials: HashMap<Id<Material>, i64> = HashMap::new();
     #[allow(clippy::type_complexity)]
     let mut geometries: HashMap<(Id<std::sync::Arc<Mesh>>, Option<Id<Object>>), (i64, HashMap<String, i64>)> = HashMap::new();
@@ -643,8 +658,9 @@ pub(super) fn build(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], pa
     records.children = out.objects;
     let mut connections = Node::new("Connections");
     connections.children = out.connections;
-    Ok(vec![
+    if let Some(e) = images.error { return Err(e); }
+    Ok((vec![
         header, Node::new("FileId").with(Value::Bytes(FILE_ID.to_vec())), Node::new("CreationTime").with(CREATION_TIME), Node::new("Creator").with("Xen3D"),
         settings, document, Node::new("References"), definitions, records, connections, takes,
-    ])
+    ], images.notes))
 }

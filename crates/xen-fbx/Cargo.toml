@@ -9,6 +9,7 @@ xen-core.workspace = true
 xen-anim.workspace = true
 xen-mesh.workspace = true
 xen-modify.workspace = true
+xen-io.workspace = true
 rayon.workspace = true
 ufbx.workspace = true
 

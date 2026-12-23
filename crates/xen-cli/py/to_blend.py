@@ -602,6 +602,14 @@ def main():
                 o.material_slots[slot].link = "OBJECT"
                 o.material_slots[slot].material = refs.get(("materials", name)) if name else None
         for m in d["modifiers"]:
+            if m["type"] == "NODES" and (m["node_group"] or "").startswith("Smooth by Angle"):
+                # Blender brings its own node group for this one.
+                try:
+                    with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o], selected_editable_objects=[o]):
+                        bpy.ops.object.shade_auto_smooth(angle=m["props"].get("Input_1", 0.5235988))
+                except Exception as error:
+                    note(f"Smooth by Angle on {o.name} could not be added: {error}")
+                continue
             try:
                 mod = o.modifiers.new(m["name"], m["type"])
             except Exception as error:

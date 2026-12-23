@@ -250,12 +250,12 @@ pub fn write_blend(doc: &Document, out: &Path, force: bool) -> Res {
     result
 }
 
-/// Writes `doc` to `out`, whatever its format.
-pub fn write(doc: &Document, out: &Path, force: bool, frame: Option<f32>, objects: Option<&str>) -> Res {
+/// Writes `doc` to `out`, whatever its format, and returns what the file lacks.
+pub fn write(doc: &Document, out: &Path, force: bool, frame: Option<f32>, objects: Option<&str>) -> Res<Vec<String>> {
     let ids = objects.map(|n| load::named(doc, n)).transpose()?.unwrap_or_default();
     if load::extension(out) == "blend" {
         if !ids.is_empty() { return Err(Fail::usage("--objects does not apply to .blend output")); }
-        return write_blend(doc, out, force);
+        return write_blend(doc, out, force).map(|()| vec![]);
     }
     load::save(doc, out, frame, &ids)
 }
@@ -270,7 +270,7 @@ pub fn command(mut a: Args) -> Res {
     let same = from.canonicalize().ok().zip(to.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     if same { return Err(Fail::usage("input and output are the same file; choose another output name")); }
     let doc = load::open(from)?;
-    write(&doc, to, force, frame, objects.as_deref())?;
+    for n in write(&doc, to, force, frame, objects.as_deref())? { eprintln!("xen: warning: {n}"); }
     println!("{}", to.display());
     Ok(())
 }

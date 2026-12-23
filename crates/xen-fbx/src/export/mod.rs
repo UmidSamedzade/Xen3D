@@ -37,6 +37,8 @@ pub struct FbxExport {
     pub bake_anim_simplify_factor: f32,
     pub path_mode: String,
     pub embed_textures: bool,
+    /// With several clips on one armature, bones that a clip does not key are at rest in it instead of where they stand now.
+    pub reset_pose: bool,
 }
 
 impl Default for FbxExport {
@@ -46,7 +48,7 @@ impl Default for FbxExport {
             apply_scale_options: "FBX_SCALE_NONE".into(), axis_forward: "-Z".into(), axis_up: "Y".into(), use_space_transform: true, bake_space_transform: false,
             use_mesh_modifiers: true, mesh_smooth_type: "OFF".into(), colors_type: "SRGB".into(), use_triangles: false, use_tspace: false, use_subsurf: false, use_mesh_edges: false,
             use_custom_props: false, add_leaf_bones: true, primary_bone_axis: "Y".into(), secondary_bone_axis: "X".into(), use_armature_deform_only: false,
-            armature_nodetype: "NULL".into(), bake_anim: true, bake_anim_use_all_actions: true, bake_anim_step: 1.0, bake_anim_simplify_factor: 1.0, path_mode: "AUTO".into(), embed_textures: false,
+            armature_nodetype: "NULL".into(), bake_anim: true, bake_anim_use_all_actions: true, bake_anim_step: 1.0, bake_anim_simplify_factor: 1.0, path_mode: "AUTO".into(), embed_textures: false, reset_pose: false,
         }
     }
 }
@@ -59,7 +61,7 @@ impl FbxExport {
         choice(&self.mesh_smooth_type, "mesh_smooth_type", &["OFF", "FACE", "EDGE"])?;
         choice(&self.apply_scale_options, "apply_scale_options", &["FBX_SCALE_NONE", "FBX_SCALE_UNITS", "FBX_SCALE_CUSTOM", "FBX_SCALE_ALL"])?;
         choice(&self.colors_type, "colors_type", &["NONE", "SRGB", "LINEAR"])?;
-        choice(&self.path_mode, "path_mode", &["AUTO", "ABSOLUTE", "RELATIVE", "STRIP"])?;
+        choice(&self.path_mode, "path_mode", &["AUTO", "ABSOLUTE", "RELATIVE", "STRIP", "COPY"])?;
         for (v, name) in [(&self.primary_bone_axis, "primary_bone_axis"), (&self.secondary_bone_axis, "secondary_bone_axis"), (&self.axis_forward, "axis_forward"), (&self.axis_up, "axis_up")] {
             if math::axis(v).is_none() { return Err(XenError::invalid(format!("{name} '{v}' is not one of X, Y, Z, -X, -Y, -Z"))); }
         }
@@ -72,14 +74,14 @@ impl FbxExport {
     }
 }
 
-/// Writes `objects` (all of the scene's when empty). The file appears whole or not at all.
-pub fn export(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &FbxExport) -> Result<()> {
+/// Writes `objects` (all of the scene's when empty) and returns what is missing in the file, which appears whole or not at all.
+pub fn export(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &FbxExport) -> Result<Vec<String>> {
     let path = path.as_ref();
     opt.check()?; eval.sound(objects).map_err(|e| XenError::file(path, e))?;
-    let top = scene::build(doc, eval, objects, path, opt)?;
+    let (top, notes) = scene::build(doc, eval, objects, path, opt)?;
     let bytes = writer::encode(&top);
     if bytes.len() > u32::MAX as usize { return Err(XenError::unsupported("an FBX 7.4 file over 4 GB; export fewer objects at a time")); }
     let tmp = path.with_extension("fbx.tmp");
     std::fs::write(&tmp, bytes).map_err(|e| XenError::file(path, e))?;
-    std::fs::rename(&tmp, path).map_err(|e| XenError::file(path, e))
+    std::fs::rename(&tmp, path).map_err(|e| XenError::file(path, e))?; Ok(notes)
 }

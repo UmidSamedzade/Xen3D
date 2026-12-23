@@ -17,7 +17,7 @@ s.save("arm.xen")
 With `bpy` it goes as in Blender: `armature_add`, `edit_bones`, `parent_set(type='ARMATURE_AUTO')`, `pose.bones[...]`, `constraints.new('IK')`,
 `keyframe_insert`, `scene.frame_set`, `nla.bake`. For games: bake IK and constraints with
 `bpy.ops.nla.bake(frame_start=1, frame_end=40, only_selected=False, visual_keying=True, clear_constraints=True, bake_types={'POSE'})` in pose mode,
-then export `.fbx` or `.glb`; skeleton, weights and actions go along.
+then export `.fbx` or `.glb`; skeleton, weights and every action go along: the active one, those on NLA tracks, and with one armature all that move its bones.
 - Look at poses, not only at the rest pose: `XEN sheet arm.xen --frame 20 --views front,right --out pose.png`.
 - After `frame_set` or a change of pose read deformed points from `obj.evaluated_get(depsgraph).data`, not from `obj.data`.
 - An edge loop at every joint is needed for a bend; check the elbow at its extreme angle.

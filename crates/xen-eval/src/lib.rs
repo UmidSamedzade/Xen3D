@@ -17,6 +17,7 @@ mod nodes;
 mod bodies;
 #[cfg(feature = "sim")]
 mod fields;
+mod files;
 #[cfg(feature = "sim")]
 mod fluid;
 #[cfg(feature = "sim")]
@@ -38,6 +39,7 @@ mod world;
 
 pub use cache::clear as clear_cache;
 use std::sync::Arc;
+pub use files::{Outgoing, Wanted, outgoing, unshown};
 pub use world::Surfaces;
 use world::{Frame, Made};
 pub use joints::{check_joints, rest_drift, world_bounds, Drift, Joint};

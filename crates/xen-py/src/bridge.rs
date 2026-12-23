@@ -110,6 +110,8 @@ fn attr_strings(m: &Bound<'_, PyAny>, name: &str, set: Option<Vec<String>>) -> P
             m.corner_vert = corners.iter().map(|&c| m.corner_vert[c as usize]).collect(); m.corner_edge = vec![0; corners.len()]; m.face_offsets = off;
             for a in m.attributes.values_mut() { match a.domain { Domain::Face => a.data = a.data.gather(&keep), Domain::Corner => a.data = a.data.gather(&corners), _ => {} } }
         }
+        let edges: Vec<u32> = (0..m.edges.len()).filter(|&i| { let [a, b] = m.edges[i]; a != b && a < n && b < n }).map(|i| i as u32).collect();
+        if edges.len() < m.edges.len() { m.edges = edges.iter().map(|&i| m.edges[i as usize]).collect(); m.corner_edge = vec![0; m.corner_vert.len()]; for a in m.attributes.values_mut() { if a.domain == Domain::Edge { a.data = a.data.gather(&edges); } } }
         m.rebuild_edges(); m.validate()
     })
 }
