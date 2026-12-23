@@ -46,3 +46,14 @@ def test_new_primitives_are_chosen():
     import bpy
     bpy.ops.mesh.primitive_cube_add(); m = bpy.context.object.data; assert all(f.select for f in m.polygons)
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.subdivide(); bpy.ops.object.mode_set(mode='OBJECT'); assert len(bpy.context.object.data.polygons) == 24
+
+
+if __name__ == '__main__':
+    bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
+    for n, f in list(globals().items()):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):  # names, or parts of names, choose tests
+            ran += 1
+            try: f(); print('ok  ', n)
+            except Exception as e: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-700:])
+    if not ran: print('FAIL no test has such a name:', *names)
+    sys.exit(bool(bad or not ran))

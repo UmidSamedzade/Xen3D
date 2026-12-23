@@ -311,6 +311,19 @@ s = x.Scene(); s.add('Ball', m.sphere(.05)); s.add('Block', m.transform(m.cut(m.
     c, t, o = made(ang.replace('Ball', 'Big').replace('Fixed', 'Small')); assert c == 0 and 'corners show' not in o, o
 
 
+def test_booleans_keep_their_volume():
+    "The cleaning after a boolean must not change the shape: flush boxes once lost a third of their volume."
+    a = M.box((.1, .1, .02))
+    for axis in range(3):
+        for d in (.01, .05, .09):
+            mv = [0, 0, 0]; mv[axis] = d if axis < 2 else d / 5; b = M.transform(a, move=mv); over = (.1 - d) * .1 * .02 if axis < 2 else .01 * (.02 - d / 5)
+            near([vol(M.union(a, b)), vol(M.cut(a, b)), vol(M.intersect(a, b))], [2 * vol(a) - over, vol(a) - over, over], 1e-9); assert check(M.union(a, b), closed=True, uv=False)
+    rng = np.random.default_rng(4); S = [lambda: M.box((.1, .1, .02)), lambda: M.cylinder(.03, .05, 24), lambda: M.plate(M.rounded_rect(.1, .08, .01), .02, .003), lambda: M.extrude([(0, 0), (.08, 0), (.08, .03), (.03, .03), (.03, .08), (0, .08)], .02)]
+    for i in range(150):
+        p, q = S[rng.integers(4)](), M.transform(S[rng.integers(4)](), move=rng.integers(-4, 5, 3) * .01, rotate=(0, 0, float(rng.choice([0, 90, 180, 37])))); op = ('UNION', 'DIFFERENCE', 'INTERSECT')[i % 3]
+        near(vol(M.boolean(p, q, op)), vol(M.boolean_report(p, q, op)[0]), 2e-9)
+
+
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
     for n, f in list(globals().items()):
