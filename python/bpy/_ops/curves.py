@@ -33,7 +33,7 @@ def join(o, rest):
         x = np.array(inv @ b.matrix_world)
         for s in _splines(b.data):
             for k in WIDE: s[k][:, :3] = s[k][:, :3] @ x[:3, :3].T + x[:3, 3]
-            out.append(s)  # Blender keeps the numbers and takes no materials over
+            s['material'] = 0; out.append(s)  # Blender takes no materials over
     _save(c, out)
 def _cat(a, b): return Sp({k: np.concatenate([v, b[k]]) if isinstance(v, np.ndarray) else v for k, v in a.items()})
 def _unit(v): n = np.linalg.norm(v, axis=1, keepdims=True); return v / np.maximum(n, 1e-30) * (n > 1e-30)

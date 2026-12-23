@@ -126,7 +126,7 @@ def _(type='CENTER', uvs=False):
     if type == 'COLLAPSE':
         e = _picked(m, SELS[1])
         if not len(e): return NO
-        _do('collapse', m, edges=e); _raise(m); return
+        _do('collapse', m, edges=e); return
     p = _co(m)
     if type in ('FIRST', 'LAST') and not h: raise TypeError(f'Converting py args to operator properties: enum "{type}" not found in (\'CENTER\', \'CURSOR\', \'COLLAPSE\')')
     if type == 'CENTER': c = p[v].mean(0); keep = v[0]

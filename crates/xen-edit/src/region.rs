@@ -70,8 +70,12 @@ pub fn dissolve_edges(m: &mut Mesh, edges: &[u32], use_verts: bool, face_split: 
         let mut ends: Vec<u32> = edges.iter().flat_map(|&e| l.ends[e as usize]).collect(); ends.sort_unstable(); ends.dedup(); let mut many: Vec<bool> = ends.iter().map(|&v| l.ve[v as usize].len() != 2).collect(); let on: std::collections::HashSet<u32> = edges.iter().copied().collect();
         if face_split { for &v in &ends { // a vertex that will go: cut off its corner in the faces beside the edges
             let left = l.ve[v as usize].iter().filter(|e| !on.contains(e)).count(); if left != 2 { continue; } for f in l.vf(v) { let n = l.faces[f as usize].len(); if n < 4 { continue; } let Some(i) = l.at(f, v) else { continue }; let (a, b) = ((i + n - 1) % n, (i + 1) % n); let r = &l.faces[f as usize]; if on.contains(&r[i].e) == on.contains(&r[a].e) { continue; } let (x, y) = (r[a].v, r[b].v); if l.find(x, y).is_none() { l.split_face(f, a, b); } } } }
+        // Preserving quads: right-angled corners in a flat place stay; on a fold every vertex left with two edges goes. Found by comparing: 45 degrees part both.
+        let flat: Vec<bool> = ends.iter().map(|&v| { let n: Vec<DVec3> = l.vf(v).iter().map(|&f| l.normal(f)).collect(); quads && n.iter().enumerate().all(|(i, a)| n[..i].iter().all(|b| a.dot(*b) > std::f64::consts::FRAC_1_SQRT_2)) }).collect();
         let mut whole = vec![]; for &e in edges { if l.e_on[e as usize] && l.ef[e as usize].len() == 2 { whole.extend(l.join(e)); } }
-        for (i, &v) in ends.iter().enumerate() { if !l.v_on[v as usize] || l.ve[v as usize].len() != 2 || !std::mem::take(&mut many[i]) { continue; } let [a, b] = [l.ve[v as usize][0], l.ve[v as usize][1]].map(|e| l.other(e, v)); let t = (l.p(v) - l.p(a)).normalize_or_zero().dot((l.p(b) - l.p(v)).normalize_or_zero()).clamp(-1.0, 1.0).acos(); if t < angle as f64 && !(quads && l.vf(v).iter().any(|&f| l.faces[f as usize].len() == 4)) { l.melt(v); } }
+        let turn = |l: &Live, v: u32| { let [a, b] = [l.ve[v as usize][0], l.ve[v as usize][1]].map(|e| l.other(e, v)); (l.p(v) - l.p(a)).normalize_or_zero().dot((l.p(b) - l.p(v)).normalize_or_zero()).clamp(-1.0, 1.0).acos() };
+        let go: Vec<bool> = ends.iter().enumerate().map(|(i, &v)| l.v_on[v as usize] && l.ve[v as usize].len() == 2 && std::mem::take(&mut many[i]) && !(flat[i] && turn(l, v) > std::f64::consts::FRAC_PI_4)).collect();
+        for (&v, go) in ends.iter().zip(go) { if go && l.v_on[v as usize] && l.ve[v as usize].len() == 2 && turn(l, v) < angle as f64 { l.melt(v); } }
         whole.sort_unstable(); whole.dedup(); whole.retain(|&f| l.f_on[f as usize]); Ok(Geom::faces(whole))
     })
 }
