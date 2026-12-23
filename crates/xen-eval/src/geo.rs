@@ -65,6 +65,8 @@ fn grids(d: &Made) -> Option<Arc<Vec<(String, Arc<xen_geo::grid::Grid>)>>> { d.v
 fn plain(f: &Frame, o: Id<Object>, d: &Made) -> Geo {
     match f.doc.objects.get(o).map(|o| o.data) {
         Some(ObjectData::Curve(c)) if f.is_hair(o) => f.doc.curves.get(c).map(|c| Geo::of_curves(Curves::from_core(c))).unwrap_or_default(),
+        // A curve without thickness, filling or modifiers stays a curve.
+        Some(ObjectData::Curve(c)) if d.mesh.faces_len() == 0 && f.doc.curves.get(c).is_some_and(|c| c.splines.iter().all(|s| s.across.is_none())) && f.doc.objects.get(o).is_some_and(|o| f.active(o).all(|m| m.kind == "NODES")) => f.doc.curves.get(c).map(|c| Geo::of_curves(Curves::from_core(c))).unwrap_or_default(),
         Some(ObjectData::Block(b)) => match f.doc.blocks.get(b).map(|b| b.kind.as_str()) { Some("PointCloud") if d.mesh.faces_len() == 0 => Geo { points: Some(d.mesh.clone()), ..Default::default() }, Some("Volume") => Geo { volumes: grids(d), ..Default::default() }, _ => Geo { mesh: Some(d.mesh.clone()), ..Default::default() } },
         _ => Geo { mesh: Some(d.mesh.clone()), ..Default::default() }
     }

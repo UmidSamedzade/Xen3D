@@ -1,5 +1,5 @@
 """What editing needs besides the data: the 3D cursor and the orientation that transforms work in."""
-import json
+from _xen3d_lazy import json
 import _xen3d as X
 from mathutils import Matrix, Vector, Euler, Quaternion
 _NAMES = ('GLOBAL', 'LOCAL', 'NORMAL', 'GIMBAL', 'VIEW', 'CURSOR', 'PARENT')

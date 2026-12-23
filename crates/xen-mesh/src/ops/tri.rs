@@ -75,6 +75,31 @@ fn separate(src: &Mesh, parts: &mut Parts) -> bool {
     }
     changed
 }
+/// Whether no two vertex pairs are the same.
+fn all_differ(a: &[[u32; 2]], b: &[[u32; 2]]) -> bool {
+    // Pairs that share a bit of a table are looked at more closely.
+    let key = |e: &[u32; 2]| (e[0].min(e[1]) as u64) << 32 | e[0].max(e[1]) as u64; let bits = ((a.len() + b.len()).max(8) * 16).next_power_of_two().trailing_zeros(); let place = |k: u64| { let h = ((k ^ k >> 31).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - bits)) as usize; (h >> 6, 1u64 << (h & 63)) };
+    let keys: Vec<u64> = a.par_iter().with_min_len(PAR).map(key).chain(b.par_iter().with_min_len(PAR).map(key)).collect(); let mut one = vec![0u64; 1 << (bits - 6)]; let mut two = one.clone(); for &k in &keys { let (w, b) = place(k); two[w] |= one[w] & b; one[w] |= b; }
+    let mut close: Vec<u64> = keys.par_iter().with_min_len(PAR).copied().filter(|&k| { let (w, b) = place(k); two[w] & b != 0 }).collect(); close.par_sort_unstable(); close.windows(2).all(|w| w[0] != w[1])
+}
+/// The usual case, made directly: nothing but triangles comes out, of triangles and quads, and each diagonal is an edge of its own. None otherwise.
+/// Edges are numbered as `xen_core::link` numbers them.
+fn quads(src: &Mesh, parts: &Parts) -> Option<Mesh> {
+    let nf = src.faces_len(); if (0..nf).into_par_iter().with_min_len(PAR).any(|f| !matches!((src.face(f).len(), parts[f].len()), (3, 0) | (4, 2))) { return None; }
+    let cut: Vec<(u32, [u32; 2])> = parts.par_iter().enumerate().with_min_len(PAR).filter(|(_, p)| !p.is_empty()).map(|(f, p)| { let v = src.face_verts(f); let t = p[1]; let i = (0..3).find(|&i| (t[i] + 1) % 4 != t[(i + 1) % 3]).unwrap_or(0); let (x, y) = (v[t[i] as usize], v[t[(i + 1) % 3] as usize]); (f as u32, [x.min(y), x.max(y)]) }).collect();
+    let new: Vec<[u32; 2]> = cut.iter().map(|c| c.1).collect(); if src.edges.iter().chain(&new).any(|e| e[0] == e[1]) || !all_differ(&src.edges, &new) { return None; }
+    let ne = src.edges_len(); let mut number = vec![NONE; nf]; let mut edges = src.edges.clone(); edges.extend(&new);
+    if nf + cut.len() >= xen_core::topology::SPLIT_FACES { let mut at = [0usize; 9]; for e in &new { at[(e[0] % 8) as usize + 1] += 1; } at[0] = ne; for i in 1..9 { at[i] += at[i - 1]; } for (f, e) in &cut { let g = &mut at[(e[0] % 8) as usize]; edges[*g] = *e; number[*f as usize] = *g as u32; *g += 1; } } else { for (i, (f, _)) in cut.iter().enumerate() { number[*f as usize] = (ne + i) as u32; } }
+    let mut face_from = Vec::with_capacity(nf + cut.len()); for (f, p) in parts.iter().enumerate() { face_from.push(f as u32); if !p.is_empty() { face_from.push(copy(f as u32)); } }
+    // Vertex, source corner and edge of each corner.
+    let corners: Vec<[[u32; 3]; 3]> = face_from.par_iter().with_min_len(PAR).map(|&f| {
+        let second = f & COPY != 0; let f = (f & !COPY) as usize; let s = src.face(f).start as u32; if parts[f].is_empty() { return [0, 1, 2].map(|i| [src.corner_vert[(s + i) as usize], s + i, src.corner_edge[(s + i) as usize]]); }
+        let t = parts[f][second as usize]; [0, 1, 2].map(|i| { let (x, y) = (t[i], t[(i + 1) % 3]); [src.corner_vert[(s + x) as usize], s + x, if (x + 1) % 4 == y { src.corner_edge[(s + x) as usize] } else { number[f] }] })
+    }).collect();
+    let row = |k: usize| -> Vec<u32> { corners.par_iter().with_min_len(PAR).map(|c| c.map(|c| c[k])).collect::<Vec<[u32; 3]>>().into_flattened() }; let ((corner_vert, corner_from), corner_edge) = rayon::join(|| rayon::join(|| row(0), || row(1)), || row(2));
+    let mut b = Builder::with_verts(src); b.edge_from = (0..ne as u32).collect(); b.offsets = (0..=face_from.len() as u32).map(|i| i * 3).collect(); b.corner_vert = corner_vert; b.corner_from = corner_from; b.face_from = face_from;
+    let from = (0..edges.len() as u32).map(|i| if (i as usize) < ne { i } else { NONE }).collect(); Some(b.finish_linked(Some((edges, from, corner_edge))))
+}
 /// Splits faces of over three corners. A diagonal avoids vertices that already share an edge wherever the face can be split otherwise, so that
 /// closed meshes keep two faces to an edge. Corner data moves with the corners; the first triangle keeps the face's identity.
 pub fn triangulate(m: &mut Mesh, faces: Option<&[u32]>, quad: QuadMethod, ngon: NgonMethod) -> Result<()> {
@@ -85,6 +110,7 @@ pub fn triangulate(m: &mut Mesh, faces: Option<&[u32]>, quad: QuadMethod, ngon: 
         if r.len() == 4 { return if cut13(std::array::from_fn(p), quad) { SmallVec::from_buf([[1, 3, 0], [1, 2, 3]]) } else { SmallVec::from_buf([[0, 2, 3], [0, 1, 2]]) }; }
         poly::triangulate_face(&(0..r.len()).map(p).collect::<Vec<_>>(), ngon == NgonMethod::Beauty).into()
     }).collect();
+    if let Some(o) = quads(&src, &parts) { *m = o; return Ok(()); }
     let build = |parts: &Parts| {
         let mut b = Builder::with_edges(&src); let extra: usize = parts.iter().map(|p| p.len()).sum(); b.reserve_faces(extra, extra * 3);
         for f in 0..nf { if parts[f].is_empty() { b.keep_face(f); continue; } let s = src.face(f).start as u32; for (k, t) in parts[f].iter().enumerate() { b.face(if k == 0 { f as u32 } else { copy(f as u32) }, t.map(|i| (src.corner_vert[(s + i) as usize], s + i))); } }
@@ -115,4 +141,23 @@ pub fn join_triangles(m: &mut Mesh, faces: Option<&[u32]>, opt: &JoinOptions) ->
     cand.par_sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))); let mut used = vec![false; m.faces_len()]; let mut kill = vec![];
     for (_, e) in cand { let r = ec.row(e); let (f, g) = (face[r[0] as usize] as usize, face[r[1] as usize] as usize); if !used[f] && !used[g] { used[f] = true; used[g] = true; kill.push(e); } }
     if kill.is_empty() { return Ok(()); } dissolve_edges(m, &kill, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The direct path gives the very mesh the general one does, on both sides of the size where edge numbers change.
+    #[test] fn direct_and_general_agree() {
+        for n in [4usize, 40] { for quad in [QuadMethod::Fixed, QuadMethod::Alternate, QuadMethod::ShortEdge] {
+            let at = |x: usize, y: usize| (y * (n + 1) + x) as u32; let p = (0..(n + 1) * (n + 1)).map(|i| { let (x, y) = ((i % (n + 1)) as f32, (i / (n + 1)) as f32); Vec3::new(x + (y * 1.7).sin() * 0.3, y + (x * 2.3).cos() * 0.3, (x * y).sin()) }).collect();
+            let f: Vec<Vec<u32>> = (0..n * n).flat_map(|i| { let (x, y) = (i % n, i / n); let q = vec![at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)]; if i % 5 == 0 { vec![vec![q[0], q[1], q[2]], vec![q[0], q[2], q[3]]] } else { vec![q] } }).collect();
+            let mut src = Mesh::from_polygons("m", p, &[], &f).unwrap(); src.set_uv("UVMap", (0..src.corners_len()).map(|c| Vec2::splat(c as f32)).collect()).unwrap(); let ne = src.edges_len(); src.set_attr("sharp_edge", Domain::Edge, AttrData::Bool((0..ne).map(|e| e % 3 == 0).collect())).unwrap();
+            let mut fast = src.clone(); triangulate(&mut fast, None, quad, NgonMethod::Beauty).unwrap(); fast.validate().unwrap();
+            // A pentagon in a corner of its own keeps the direct path away.
+            let mut slow = src.clone(); let keep = slow.faces_len(); let start = slow.verts_len() as u32; let mut f2 = f.clone(); f2.push((start..start + 5).collect()); let mut p2 = src.positions.clone(); p2.extend((0..5).map(|i| { let a = i as f32 * 1.2566; Vec3::new(a.cos() - 9.0, a.sin(), 0.0) }));
+            slow = Mesh::from_polygons("m", p2, &[], &f2).unwrap(); let on: Vec<u32> = (0..keep as u32).collect(); triangulate(&mut slow, Some(&on), quad, NgonMethod::Beauty).unwrap();
+            assert_eq!(fast.corner_vert, slow.corner_vert[..fast.corners_len()]); let pairs = |m: &Mesh, n: usize| m.corner_edge[..n].iter().map(|&e| m.edges[e as usize]).collect::<Vec<_>>(); assert_eq!(pairs(&fast, fast.corners_len()), pairs(&slow, fast.corners_len()));
+            let new = |m: &Mesh| m.edges.iter().filter(|e| e[1] < start && !src.edges.contains(e)).copied().collect::<Vec<_>>(); if n == 40 { assert_eq!(new(&fast), new(&slow)); }
+        } }
+    }
 }

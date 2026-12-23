@@ -2,7 +2,7 @@
 
 The layers of a scene are kept in its hidden custom property `_xen:layers`: per layer the collections it excludes, holds out
 or shows to bounced light only, and a material that replaces all others."""
-import json
+from _xen3d_lazy import json
 import _xen3d as X
 from . import _state as S
 from ._rna import cls, wrap, sub, bpy_prop_collection

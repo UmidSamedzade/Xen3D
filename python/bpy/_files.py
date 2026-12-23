@@ -68,8 +68,8 @@ def save_file(path, copy=False, remap=True):
     if remap and old and os.path.normcase(old) != os.path.normcase(new):
         for i in data.images:
             if i.filepath.startswith('//'): moved.append((i, i.filepath)); i.filepath = P.relpath(P.abspath(i.filepath), start=new)
-    os.makedirs(new, exist_ok=True); S.save_state(); X.doc_save(S.doc, out)
+    os.makedirs(new, exist_ok=True); S.save_state(); d = S.doc.snapshot(); d.purge(list(S.fake_users), False); X.doc_save(d, out)  # as in Blender, what nothing uses is not saved
     if copy:
         for i, p in moved: i.filepath = p
-    else: S.doc.filepath = out; S.shown_path = full; X.sim_save(S.doc)
+    else: S.doc.filepath = out; S.shown_path = full; X.LITE or X.sim_save(S.doc)
     app.handlers._run('save_post', full); return out

@@ -1,5 +1,5 @@
 """Geometry nodes: items of zones, switches and bundles, group interfaces, the modifier's inputs, and evaluated geometry."""
-import re
+from _xen3d_lazy import re
 import _xen3d as X
 from mathutils import Vector, Matrix, Quaternion
 from . import _state as S, _data as D
@@ -463,7 +463,7 @@ class Instances:
         def geometry(o, g, m, top, ids, own):
             if not own and g.mesh is not None and (len(g.mesh.vertices) or not (g.curves or g.pointcloud)): yield DepsgraphInstance(_Shown(o, 'MESH', g.mesh, m), m, top, (0, *ids))
             for kind, p in (('CURVE' if own else 'CURVES', g.curves), ('POINTCLOUD', g.pointcloud), ('VOLUME', g.volume)):
-                if p is not None and not (own and o.type in ('CURVES', 'POINTCLOUD', 'VOLUME') and o.type == kind.replace('CURVE', 'CURVES')): yield DepsgraphInstance(_Shown(o, kind, p, m), m, top, (0, *ids))
+                if p is not None and not (own and o.type.replace('CURVES', 'CURVE') == kind): yield DepsgraphInstance(_Shown(o, kind, p, m), m, top, (0, *ids))
             a, b = g._g.copies(); a = np.frombuffer(a, 'f4').reshape(-1, 4, 4); b = np.frombuffer(b, 'u4')
             if not len(b): return
             refs = g.instance_references(); w = np.array(m) @ a.astype('f8')
@@ -485,7 +485,10 @@ class Instances:
             if unfold and o.instance_type == 'COLLECTION' and o.instance_collection: yield from shown(o, o.instance_collection, m, top, ids)
         if any(o.instance_type != 'NONE' for o in S.scene().objects):
             # Copies on vertices, faces and by collections are listed already; what nodes make comes on top.
+            # An object whose nodes make copies shows those instead of the ones on its vertices or faces.
+            own = {o._h for o in self._dg.objects if o.instance_type in ('VERTS', 'FACES') and any(k.type == 'NODES' for k in o.modifiers) and len(X.evaluate_geometry(S.doc, o._h, r).copies()[1])}
             for h, m, path, rnd in X.shown(S.doc, r):
+                if any(p[0] in own for p in path): continue
                 o = wrap(d, h); m = Matrix((m[:4], m[4:8], m[8:12], m[12:])) if m else o.matrix_world.copy(); top = wrap(d, path[-1][0]) if path else None; ids = tuple(p[1] for p in reversed(path)); yield DepsgraphInstance(o, m, top, ids, rnd if path else None); yield from copies(o, m, top or o, ids, False)
             return
         for o in self._dg.objects: m = o.matrix_world.copy(); yield DepsgraphInstance(o, m); yield from copies(o, m, o, ())

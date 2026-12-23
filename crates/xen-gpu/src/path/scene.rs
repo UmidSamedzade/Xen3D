@@ -35,7 +35,7 @@ struct Inst { world: [[f32; 4]; 3], local: [[f32; 4]; 3], color: [f32; 4], index
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: [u32; 4], glow: [f32; 3], may: u32 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct Lamp { co: [f32; 3], kind: u32, strength: [f32; 3], eval: f32, dir: [f32; 3], visible: u32, u: [f32; 3], lu: f32, v: [f32; 3], lv: f32, w: [f32; 3], radius: f32, a: f32, b: f32, c: f32, d: f32, flags: u32, shader: u32, emitter: u32, pad: u32 }
+struct Lamp { co: [f32; 3], kind: u32, strength: [f32; 3], eval: f32, dir: [f32; 3], visible: u32, u: [f32; 3], lu: f32, v: [f32; 3], lv: f32, w: [f32; 3], radius: f32, a: f32, b: f32, c: f32, d: f32, flags: u32, shader: u32, emitter: u32, pad: u32, world: [[f32; 4]; 3], local: [[f32; 4]; 3] }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 struct Node { lo: [f32; 3], power: f32, hi: [f32; 3], spread: f32, axis: [f32; 3], falloff: f32, cos: f32, sin: f32, kid: u32, parent: u32 }
@@ -125,7 +125,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     p.local_lamps = w.u(s.local_lamps.iter().copied()); p.solid_lamps = w.u(s.solid_lamps.iter().copied()); p.suns = w.u(s.suns.iter().copied()); p.glow_of = w.u(s.glow_of.iter().copied()); p.leaf_of = w.u(s.lights.leaf_of.iter().copied());
     (p.local_count, p.lamp_count, p.solid_count, p.sun_count) = (s.local_lamps.len() as u32, s.lamps.len() as u32, s.solid_lamps.len() as u32, s.suns.len() as u32);
     let lamps: Vec<Lamp> = s.lamps.iter().zip(&s.lamp_emitter).map(|(l, e)| {
-        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2 | (l.origin.hidden as u32) << 3, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, ..Default::default() };
+        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2 | (l.origin.hidden as u32) << 3, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, world: rows(&glam::Affine3A::from_mat4(l.info.to_world)), local: rows(&glam::Affine3A::from_mat4(l.info.to_object)), ..Default::default() };
         match &l.shape {
             Shape::Point { radius, sphere } => { g.radius = *radius; g.flags |= *sphere as u32; }
             Shape::Spot { radius, sphere, dir, cos_half, smooth, spread, to_local } => { g.kind = 1; g.radius = *radius; g.flags |= *sphere as u32; g.dir = dir.to_array(); (g.a, g.b, g.c) = (*cos_half, inf(*smooth), *spread); (g.u, g.v, g.w) = (to_local.x_axis.to_array(), to_local.y_axis.to_array(), to_local.z_axis.to_array()); }

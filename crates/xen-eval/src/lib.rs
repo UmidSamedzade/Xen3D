@@ -6,20 +6,33 @@ mod blocks;
 mod cache;
 mod joints;
 pub mod geo;
+#[cfg(feature = "sim")]
 mod paint;
 mod kept;
 mod links;
 mod dice;
 mod motion;
 mod metaball;
+#[cfg(feature = "sim")]
 mod bodies;
+#[cfg(feature = "sim")]
 mod fields;
+#[cfg(feature = "sim")]
 mod fluid;
+#[cfg(feature = "sim")]
 pub use fluid::{cells, fluid};
+#[cfg(feature = "sim")]
 mod parts;
+#[cfg(feature = "sim")]
 mod psys;
+#[cfg(feature = "sim")]
 pub use psys::{hairs, particles, sown, Cloud, Sown};
+#[cfg(feature = "sim")]
 pub mod sim;
+#[cfg(not(feature = "sim"))]
+mod off;
+#[cfg(not(feature = "sim"))]
+pub(crate) use off::{fluid, psys, sim};
 mod volumes;
 mod world;
 
@@ -89,8 +102,10 @@ fn all_shown(f: &mut Frame) -> Result<Vec<Shown>> {
     let mut shown = vec![]; for (o, hidden) in all { let m = f.matrix(o); unfold(f, o, Mat4::IDENTITY, m, hidden, &mut vec![], &mut vec![], &mut shown)?; } Ok(shown)
 }
 fn scene(mut f: Frame) -> Result<(EvalScene, Report)> {
-    let doc = f.doc.clone(); let shown = all_shown(&mut f)?;
+    let doc = f.doc.clone(); let mut shown = all_shown(&mut f)?;
     let mut want: Vec<Id<Object>> = shown.iter().map(|s| s.object).collect(); want.sort_unstable(); want.dedup(); let made = f.meshes(&want)?;
+    // An object whose nodes make copies shows those instead of the ones on its vertices or faces.
+    shown.retain(|s| !s.path.iter().any(|p| doc.objects.get(p.0).is_some_and(|o| matches!(o.props.str("instance_type"), "VERTS" | "FACES")) && f.rests.get(p.0).is_some_and(|g| g.inst.as_ref().is_some_and(|i| !i.is_empty()))));
     let (mut instances, mut lights) = (Vec::with_capacity(shown.len()), vec![]);
     for Shown { object: id, matrix, hidden, random, .. } in shown {
         let o = f.object(id)?;

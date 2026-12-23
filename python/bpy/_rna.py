@@ -1,10 +1,11 @@
 """Builds the classes of `bpy.types` on demand from Blender's public type table (_rna.jsonl), with hand-written behaviour from _data.py mixed in."""
-import json, os, sys, weakref
+import os, sys, weakref
+from _xen3d_lazy import json
 import _xen3d as X
 from mathutils import Matrix
 
 _FILE = open(os.path.join(os.path.dirname(__file__), '_rna.jsonl'), 'rb')
-_INDEX = json.loads(_FILE.readline())
+_INDEX = X.json(_FILE.readline())
 _BASE = _FILE.tell()
 _INFO, CLASSES, IMPL = {}, {}, {}
 MISSING = object()
@@ -14,7 +15,7 @@ def info(name):
     """The raw table entry of an RNA type, or None."""
     d = _INFO.get(name)
     if d is None and name in _INDEX:
-        pos, n = _INDEX[name]; _FILE.seek(_BASE + pos); d = _INFO[name] = json.loads(_FILE.read(n))
+        pos, n = _INDEX[name]; _FILE.seek(_BASE + pos); d = _INFO[name] = X.json(_FILE.read(n))
     return d
 
 
@@ -257,7 +258,7 @@ def _func(cls_name, fname, f):
     call.__name__ = fname; call._missing = True; return call
 
 
-UNREAD = set(json.load(open(os.path.join(os.path.dirname(__file__), '_unread.json'))))  # made by dev/unread.py
+with open(os.path.join(os.path.dirname(__file__), '_unread.json'), 'rb') as _f: UNREAD = set(X.json(_f.read()))  # made by dev/unread.py
 def make_prop(cls_name, name, d):
     t = d['t']
     if t == 'POINTER' and (str(d.get('of')).startswith('Cycles') or d.get('of') in ('ObjectLightLinking', 'WorldMistSettings', 'WorldLighting')):

@@ -8,6 +8,11 @@ license.workspace = true
 name = "xen"
 path = "src/main.rs"
 
+[features]
+default = ["sim"]
+# Without it the program is Xen3D Lite: modelling, materials and textures.
+sim = ["xen-eval/sim"]
+
 [dependencies]
 xen-core.workspace = true
 xen-mesh.workspace = true
