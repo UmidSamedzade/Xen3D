@@ -9,7 +9,7 @@
 
 Arguments are handled from left to right, as Blender does.
 """
-import os, sys, traceback
+import os, sys
 
 
 def run_script(path, argv=(), blend=None):
@@ -78,11 +78,11 @@ def main(argv=None):
             if e.code is None: return 0
             if isinstance(e.code, int): return e.code
             print(e.code, file=sys.stderr); return 1
-        except BaseException: traceback.print_exc(); return code or 1
+        except BaseException: import traceback; traceback.print_exc(); return code or 1
         i += 1
     for t in list(bpy.app.timers._l):
         try: t()
-        except Exception: traceback.print_exc(); return code or 1
+        except Exception: import traceback; traceback.print_exc(); return code or 1
     return 0
 
 

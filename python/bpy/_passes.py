@@ -1,5 +1,5 @@
 """What a view layer asks a render for beyond the picture: AOVs and light groups; and which objects a lamp lights."""
-import json
+from _xen3d_lazy import json
 from ._rna import *
 from ._rna import X, bpy_prop_collection
 

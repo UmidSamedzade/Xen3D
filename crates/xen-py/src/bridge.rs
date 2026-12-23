@@ -135,15 +135,24 @@ fn with_node<T>(t: &Bound<'_, Struct>, node: &str, f: impl FnOnce(&mut Node, &mu
     })
 }
 
+/// Gives a node exactly these (name, kind) outputs; links stay with those of the same name.
+#[pyfunction] fn node_set_outputs(t: &Bound<'_, Struct>, node: &str, rows: Vec<(String, String)>) -> PyResult<()> {
+    with_node(t, node, |n, links| {
+        let old = std::mem::take(&mut n.outputs); links.retain_mut(|l| l.from_node != node || match old.get(l.from_socket).and_then(|o| rows.iter().position(|r| r.0 == o.name)) { Some(i) => { l.from_socket = i; true } None => false });
+        n.outputs = rows.into_iter().map(|(name, kind)| Socket { identifier: name.clone(), default: match kind.as_str() { "RGBA" => PropValue::Floats(vec![0.0, 0.0, 0.0, 1.0]), "VECTOR" => PropValue::Floats(vec![0.0; 3]), _ => PropValue::Float(0.0) }, name, kind, hide_value: false }).collect();
+    })
+}
+#[pyfunction] fn node_remove_input(t: &Bound<'_, Struct>, node: &str, i: usize) -> PyResult<()> { with_node(t, node, |n, links| if i < n.inputs.len() { n.inputs.remove(i); links.retain_mut(|l| { if l.to_node != node || l.to_socket < i { return true; } let stays = l.to_socket != i; l.to_socket = l.to_socket.saturating_sub(1); stays }); }) }
+
 // ---- images ----
 fn image_id(h: i64) -> PyResult<Id<Image>> { match data_ref(h)? { DataRef::Image(i) => Ok(i), _ => Err(PyTypeError::new_err("expected an image")) } }
 fn gone() -> PyErr { PyReferenceError::new_err("the image has been removed") }
-fn image<T>(d: &Bound<'_, Doc>, h: i64, f: impl FnOnce(&mut Image) -> PyResult<T>) -> PyResult<T> { f(d.get().write().doc.images.get_mut(image_id(h)?).ok_or_else(gone)?) }
+pub fn image<T>(d: &Bound<'_, Doc>, h: i64, f: impl FnOnce(&mut Image) -> PyResult<T>) -> PyResult<T> { f(d.get().write().doc.images.get_mut(image_id(h)?).ok_or_else(gone)?) }
 /// A loaded copy to work on without the lock (pixels are shared).
 fn image_copy(d: &Bound<'_, Doc>, h: i64) -> PyResult<Image> { image_load(d, h)?; d.get().read().doc.images.get(image_id(h)?).cloned().ok_or_else(gone) }
 fn to_bytes(v: &[f32]) -> Pixels { Pixels::U8(Arc::new(v.par_iter().with_min_len(1 << 16).map(|x| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect())) }
 /// Reads the file; returns the colour space it names, None when the pixels were there already.
-#[pyfunction] fn image_load(d: &Bound<'_, Doc>, h: i64) -> PyResult<Option<String>> {
+#[pyfunction] pub fn image_load(d: &Bound<'_, Doc>, h: i64) -> PyResult<Option<String>> {
     let i = image_id(h)?;
     let (im, path) = { let st = d.get().read(); let im = st.doc.images.get(i).ok_or_else(gone)?; if im.pixels.is_some() { return Ok(None); } (im.clone(), st.doc.abspath(&im.filepath)) };
     let new = d.py().detach(|| match &im.packed {
@@ -271,7 +280,7 @@ impl xen_modify::ModCtx for BindCtx<'_> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } }
-    f!(mesh_stamp attr_strings mesh_shade set_sharp_from_angle shade_smooth_by_angle set_custom_normals calc_tangents smooth_groups split_faces default_uv mesh_repair node_add_socket node_clear_sockets
+    f!(mesh_stamp attr_strings mesh_shade set_sharp_from_angle shade_smooth_by_angle set_custom_normals calc_tangents smooth_groups split_faces default_uv mesh_repair node_add_socket node_clear_sockets node_set_outputs node_remove_input
         image_load image_unload image_fill image_pixels image_set_pixels image_save image_save_render image_pack image_packed image_unpack image_scale curves_read eval_mesh bind_modifier apply_modifier adopt_mesh);
     Ok(())
 }

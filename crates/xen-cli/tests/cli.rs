@@ -74,18 +74,10 @@ fn convert_info_check() {
 fn blend_output() {
     let d = dir("blend");
     cube_obj(&d.join("box.obj"), false);
-    // Without Blender the answer says so, and nothing is written.
-    let o = Command::new(XEN).args(["convert", "box.obj", "none.blend"]).env("XEN_BLENDER", d.join("no-such-blender")).current_dir(&d).output().unwrap();
-    assert_eq!(o.status.code(), Some(3));
-    assert!(text(&o.stderr).contains("not installed"), "{}", text(&o.stderr));
-    assert!(!d.join("none.blend").exists());
-    // With it, the file is a real .blend holding the same cube.
-    if !ok_or_report(&d).contains("to .blend): not installed") {
-        ok(&d, &["convert", "box.obj", "box.blend"]);
-        let info: Value = serde_json::from_str(&ok(&d, &["info", "box.blend", "--json"])).unwrap();
-        assert_eq!((&info["total_tris"], &info["objects"][0]["name"]), (&json!(12), &json!("Box")), "{info}");
-        assert_eq!(info["bounds"], json!([[-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]]));
-    }
+    ok(&d, &["convert", "box.obj", "box.blend"]);
+    let info: Value = serde_json::from_str(&ok(&d, &["info", "box.blend", "--json"])).unwrap();
+    assert_eq!((&info["total_tris"], &info["objects"][0]["name"]), (&json!(12), &json!("Box")), "{info}");
+    assert_eq!(info["bounds"], json!([[-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]]));
 }
 
 /// Width, height and how many pixels differ from the corner's.
@@ -284,4 +276,23 @@ shot after.png
     assert_eq!(s[9]["playing"], false);
     assert!(s[10]["error"].is_null() && s[10]["tris"].as_u64().unwrap() > 500, "reload: {}", s[10]);
     assert_eq!(picture(&d.join("after.png")).0, 1200);
+}
+
+#[test]
+fn game_formats_and_free_views() {
+    let d = dir("split");
+    cube_obj(&d.join("a.obj"), false);
+    ok(&d, &["convert", "a.obj", "a.glb"]);
+    // The file holds 24 vertices for the cube's 8, one for each hard corner: still a closed solid.
+    let t = ok(&d, &["check", "a.glb", "--no-uv"]);
+    assert!(t.contains("closed") && t.contains("16 vertices are doubled") && t.contains("90 degrees"), "{t}");
+    cube_obj(&d.join("b.obj"), true);
+    ok(&d, &["convert", "b.obj", "b.glb"]);
+    assert_eq!(xen(&d, &["check", "b.glb", "--no-uv"]).status.code(), Some(1));
+    ok(&d, &["sheet", "a.glb", "--views", "low,hero", "--look", "5,-5,3 0,0,0 30; 0,0,9 0,0,0", "--lens", "85", "--size", "64x64", "--out", "s.png"]);
+    assert!(d.join("s.png").is_file());
+    for bad in [&["--look", "1,2 3,4,5"][..], &["--look", "1,2,3 1,2,3"], &["--lens", "0"]] {
+        let o = xen(&d, &[&["sheet", "a.glb"], bad].concat());
+        assert_eq!(o.status.code(), Some(2), "{bad:?}: {}", text(&o.stderr));
+    }
 }

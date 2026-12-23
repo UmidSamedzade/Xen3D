@@ -2,7 +2,7 @@
 use crate::cli::{Fail, Res};
 use std::{ffi::OsString, path::{Path, PathBuf}, process::{Command, Stdio}};
 
-const NEEDS: &str = "Xen3D needs Python 3.11 or newer with numpy. Install it from python.org, run `py -m pip install numpy`, or set XEN_PYTHON to such an interpreter";
+const NEEDS: &str = "Xen3D needs Python 3.11 or newer with numpy. Install them (Windows: python.org, then `py -m pip install numpy`; Linux: `python3 -m pip install numpy` or the package python3-numpy), or set XEN_PYTHON to such an interpreter";
 const PROBE: &str = "import sys, numpy\nif sys.version_info < (3, 11): sys.exit(3)\nprint(sys.executable)\nprint(numpy.__file__)";
 
 /// The folder holding bpy/, xen3d/ and _xen3d.
@@ -33,9 +33,15 @@ fn cache_file() -> Option<PathBuf> {
     Some(base.join("python.txt"))
 }
 
-/// XEN_PYTHON, then the py launcher, then PATH. The choice is remembered so that later runs start at once.
+/// The Python that came in the package, in runtime/ beside the program.
+fn bundled() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?; let p = exe.parent()?.join("runtime").join(if cfg!(windows) { "python.exe" } else { "bin/python3" }); p.is_file().then_some(p)
+}
+
+/// XEN_PYTHON, then the packaged one, then the py launcher, then PATH. The choice is remembered so that later runs start at once.
 pub fn interpreter() -> Res<PathBuf> {
     if let Some(p) = std::env::var_os("XEN_PYTHON").filter(|p| !p.is_empty()) { return Ok(p.into()); }
+    if let Some(p) = bundled() { return Ok(p); }
     let key = format!("{:?}", std::env::var_os("PATH").map(|p| p.len()));
     let cache = cache_file();
     if let Some(text) = cache.as_ref().and_then(|c| std::fs::read_to_string(c).ok()) {
@@ -57,13 +63,15 @@ pub fn interpreter() -> Res<PathBuf> {
     Err(Fail::job(NEEDS))
 }
 
-/// A Python command that imports Xen3D's packages.
+/// A Python command that imports Xen3D's packages; next comes Blender's arguments, `-c CODE` or `-file SCRIPT` (python/xen_start.py).
 pub fn command() -> Res<Command> {
     let packages = package_dir()?;
     let mut path = OsString::from(&packages);
     if let Some(old) = std::env::var_os("PYTHONPATH").filter(|p| !p.is_empty()) { path.push(if cfg!(windows) { ";" } else { ":" }); path.push(old); }
     let mut c = Command::new(interpreter()?);
-    c.env("PYTHONPATH", path).env("PYTHONUTF8", "1").env("XEN_EXE", std::env::current_exe().unwrap_or_default());
+    // The packaged Python looks at nothing else that is installed; on Windows its ._pth file sees to that.
+    if !cfg!(windows) && std::env::var_os("XEN_PYTHON").is_none_or(|p| p.is_empty()) && bundled().is_some() { c.arg("-I"); }
+    c.args(["-X", "utf8"]).arg(packages.join("xen_start.py")).env("PYTHONPATH", path).env("PYTHONUTF8", "1").env("XEN_EXE", std::env::current_exe().unwrap_or_default());
     Ok(c)
 }
 
@@ -73,7 +81,13 @@ pub fn runner(args: &[String]) -> Res<i32> {
         return Err(Fail::job("python/xen3d/runner.py is missing, so scripts cannot run in this build"));
     }
     let mut c = command()?;
-    let status = c.args(["-m", "xen3d.runner"]).args(args).status().map_err(|e| Fail::job(format!("could not start Python: {e}. {NEEDS}")))?;
+    let status = c.args(args).status().map_err(|e| Fail::job(format!("could not start Python: {e}. {NEEDS}")))?;
+    Ok(status.code().unwrap_or(3))
+}
+
+/// `xen review`: python/xen3d/review.py does the work.
+pub fn review(args: &[String]) -> Res<i32> {
+    let status = command()?.args(["-c", "import sys; from xen3d import review; sys.exit(review.main(sys.argv[1:]))"]).args(args).status().map_err(|e| Fail::job(format!("could not start Python: {e}. {NEEDS}")))?;
     Ok(status.code().unwrap_or(3))
 }
 

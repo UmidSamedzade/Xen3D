@@ -8,8 +8,13 @@ license.workspace = true
 name = "_xen3d"
 crate-type = ["cdylib"]
 
+[features]
+default = ["sim"]
+sim = ["dep:xen-sim", "xen-eval/sim"]
+
 [dependencies]
 xen-core.workspace = true
+xen-comp = { path = "../xen-comp" }
 pyo3.workspace = true
 numpy.workspace = true
 glam.workspace = true
@@ -25,9 +30,11 @@ xen-edit.workspace = true
 xen-io.workspace = true
 xen-render.workspace = true
 xen-eval.workspace = true
-xen-sim.workspace = true
+xen-geo = { path = "../xen-geo" }
+xen-sim = { workspace = true, optional = true }
 xen-fbx.workspace = true
 xen-blend.workspace = true
+xen-files.workspace = true
 xen-gpu.workspace = true
 xen-uv.workspace = true
 xen-modify.workspace = true

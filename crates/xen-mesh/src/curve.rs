@@ -173,9 +173,19 @@ fn finish(mut o: Out) -> Result<Mesh> { crate::edit::rebuild_edges(&mut o.m); o.
 
 /// Fonts looked for when none is given, in order.
 const FONTS: [&str; 10] = ["C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf"];
+/// The sans serif that stands in for Blender's built-in font.
+pub fn default_font() -> Result<Vec<u8>> { let named = std::env::var("XEN_FONT").ok(); named.iter().map(|s| s.as_str()).chain(FONTS).find_map(|f| std::fs::read(f).ok()).ok_or_else(|| XenError::not_found("a font: this system has none of the usual sans serif fonts; load a .ttf or .otf, or name one in XEN_FONT")) }
 /// `font`: TTF or OTF bytes. None takes a plain sans serif from the system (or the file named by XEN_FONT), scaled so capitals are as tall as in
 /// Blender's built-in font; an error says so if there is none.
 pub fn text_to_mesh(c: &Curve, font: Option<&[u8]>) -> Result<Mesh> { text_to_mesh_with(c, &Refs { font, ..Default::default() }) }
+/// What setting a line in pixels needs, in units of the em: the text's advance, the height and top of the font's bounding box, line height and descent,
+/// and by what to multiply a size so that [`text_to_mesh`] draws that em.
+pub struct LineMetrics { pub advance: f32, pub bounds: f32, pub top: f32, pub height: f32, pub descent: f32, pub scale: f32 }
+pub fn line_metrics(text: &str, font: Option<&[u8]>) -> Result<LineMetrics> {
+    let own; let data = match font { Some(f) => f, None => { own = default_font()?; &own[..] } }; let face = ttf_parser::Face::parse(data, 0).map_err(|e| XenError::invalid(format!("this font cannot be read: {e}")))?; let em = face.units_per_em() as f32; let b = face.global_bounding_box(); let bounds = (b.y_max as f32 - b.y_min as f32) / em;
+    let advance = text.chars().filter_map(|c| face.glyph_index(c)).map(|g| face.glyph_hor_advance(g).unwrap_or(0) as f32).sum::<f32>() / em; let height = (face.ascender() as f32 - face.descender() as f32 + face.line_gap() as f32) / em;
+    Ok(LineMetrics { advance, bounds, top: b.y_max as f32 / em, height, descent: -face.descender() as f32 / em, scale: if font.is_some() { bounds } else { face.glyph_index('H').and_then(|g| face.glyph_bounding_box(g)).map_or(0.7, |r| r.y_max as f32 / em) / 0.682 } })
+}
 /// A glyph set down: where it starts on its row, its width, its row.
 struct Set { glyph: ttf_parser::GlyphId, x: f32, wide: f32, row: usize }
 /// A row of text: which box, how far down in it, the glyphs, how it ended.
@@ -186,7 +196,7 @@ enum End { Break, /// Wrapped by a glyph, or (true) by the very space it broke a
 /// [`text_to_mesh`] with everything a text can refer to, text boxes (the "text_boxes" property: x, y, width, height of each) and text on a curve.
 /// Styles of single characters ("body_format") and the overflow mode SCALE are not supported and say so.
 pub fn text_to_mesh_with(c: &Curve, refs: &Refs) -> Result<Mesh> {
-    let font = refs.font; let own; let data = match font { Some(f) => f, None => { let named = std::env::var("XEN_FONT").ok(); own = named.iter().map(|s| s.as_str()).chain(FONTS).find_map(|f| std::fs::read(f).ok()).ok_or_else(|| XenError::not_found("a font: this system has none of the usual sans serif fonts; load a .ttf or .otf, or name one in XEN_FONT"))?; &own[..] } };
+    let font = refs.font; let own; let data = match font { Some(f) => f, None => { own = default_font()?; &own[..] } };
     let face = ttf_parser::Face::parse(data, 0).map_err(|e| XenError::invalid(format!("this font cannot be read: {e}")))?; let p = &c.props; want(p, "overflow", &["NONE", "TRUNCATE"])?; want(p, "bevel_mode", &["ROUND", "OBJECT"])?; let em = face.units_per_em() as f32; let b = face.global_bounding_box(); let bb = (b.y_max as f32 - b.y_min as f32) / em;
     let plain = match p.get("body_format") { None | Some(PropValue::None) => true, Some(PropValue::Floats(v)) => v.iter().all(|x| *x == 0.0), _ => false }; if !plain { return Err(XenError::unsupported("text with styles of single characters (body_format)")); }
     // Blender scales a font by the height of its bounding box.

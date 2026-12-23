@@ -8,7 +8,11 @@ impl State {
     pub fn update(&mut self) -> Result<Vec<String>> {
         let waits = |c: &Constraint| match c.kind.as_str() { "STRETCH_TO" => c.props.f32("rest_length") == 0.0, "LIMIT_DISTANCE" => c.props.f32("distance") == 0.0, "CHILD_OF" => c.props.bool("set_inverse_pending"), _ => false };
         if self.doc.objects.iter().any(|(_, o)| o.constraints.iter().any(waits) || o.pose.values().any(|p| p.constraints.iter().any(waits))) { xen_anim::resolve_pending(&mut self.doc)?; }
-        self.hold(); let frame = self.doc.scene.frame; let said = xen_eval::sim::visit(&self.doc, frame)?;
+        self.hold(); let frame = self.doc.scene.frame; 
+        #[cfg(feature = "sim")]
+        let said = xen_eval::sim::visit(&self.doc, frame)?;
+        #[cfg(not(feature = "sim"))]
+        let said: Vec<String> = vec![];
         let animated = |a: &AnimData| a.action.is_some() || !a.drivers.is_empty() || !a.nla.is_empty(); let d = &self.doc;
         let write_back = animated(&d.scene.anim) || d.node_groups.iter().any(|x| animated(&x.1.anim)) || d.blocks.iter().any(|x| animated(&x.1.anim)) || d.objects.iter().any(|x| animated(&x.1.anim)) || d.materials.iter().any(|x| animated(&x.1.anim)) || d.lights.iter().any(|x| animated(&x.1.anim)) || d.cameras.iter().any(|x| animated(&x.1.anim)) || d.worlds.iter().any(|x| animated(&x.1.anim)) || d.armatures.iter().any(|x| animated(&x.1.anim)) || d.curves.iter().any(|x| animated(&x.1.anim))
             || d.meshes.iter().any(|x| x.1.shape_keys.as_ref().is_some_and(|k| animated(&k.anim)));

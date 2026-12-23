@@ -68,13 +68,13 @@ The other 914 operators of Blender raise an error with their name.
 | `mathutils.interpolate` | complete |
 | `bmesh`, `bmesh.types`, `bmesh.utils`, `bmesh.geometry` | complete but for what is listed above |
 | `bpy_extras` | `anim_utils`, `io_utils`, `object_utils`, `mesh_utils`, `node_shader_utils`, `view3d_utils`, `image_utils` |
-| `openvdb` | float and vector grids, mesh to volume, volume to mesh; no file access to grids of other types |
+| `openvdb` | float and vector grids, mesh to volume, volume to mesh, `.vdb` files read and written; whole numbers, doubles and booleans become floats |
 | `gpu`, `blf`, `aud`, `imbuf` | absent: there is no window |
 | `bpy.types` registration, `bpy.props`, handlers, timers | work without a window; panels and menus are registered and never drawn |
 
 ## Files
 
-`bpy.ops.wm.save_as_mainfile(filepath='x.blend')` writes `x.xen` beside it and never touches the `.blend`. Opening `x.blend` opens `x.xen` when that is newer, else it imports the `.blend`.
+`bpy.ops.wm.save_as_mainfile(filepath='x.blend')` writes `x.xen` beside it and never touches the `.blend`; with `overwrite=False` or `True` it writes the `.blend` as well, `True` even over one that is there. Opening `x.blend` opens `x.xen` when that is newer, else it imports the `.blend`.
 
 ## Known differences
 
@@ -89,7 +89,7 @@ The other 914 operators of Blender raise an error with their name.
 - Boolean and bevel results have the same shape, but may be split into other faces.
 - Cycles renders on the GPU when `scene.cycles.device` is `'GPU'`; what the GPU path lacks is said on stderr and rendered on the CPU.
 - Driver expressions know `math` and their variables, not functions put into `bpy.app.driver_namespace`.
-- There is no undo, no sequencer, no compositor and no video output.
+- There is no undo. The sequencer has no sound, masks or strip modifiers; video other than PNG in QuickTime needs `ffmpeg` on the PATH.
 
 ## Stored, but without effect (1023)
 

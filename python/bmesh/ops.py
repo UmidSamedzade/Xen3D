@@ -11,7 +11,7 @@ def _split(g):
     for x in g: (v if isinstance(x, BMVert) else e if isinstance(x, BMEdge) else f).append(x._live() and x._i)
     return v, e, f
 def _ids(l):
-    if isinstance(l, _ElemSeq): return l._core().ids(l._d)  # all of them: no wrappers needed
+    if isinstance(l, _ElemSeq): return l._core().all(l._d)  # all of them: no wrappers needed
     out = []
     for x in l: x._live(); out.append(x._i)
     return out

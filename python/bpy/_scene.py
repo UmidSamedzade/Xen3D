@@ -73,20 +73,32 @@ class Scene:
     def statistics(self, view_layer): m = [o.evaluated_get(depsgraph(None)).data for o in self.objects if o.type == 'MESH']; c = [X.mesh_counts(x) for x in m]; return f'Objects {len(self.objects)} | Verts {sum(x[0] for x in c):,} | Faces {sum(x[2] for x in c):,}'
     def uvedit_aspect(self, object): return Vector((1, 1))
     def update_render_engine(self): pass
-    def sequence_editor_create(self): raise X.Error('not supported by Xen3D: the video sequencer')
-    timeline_markers = property(lambda self: TimelineMarkers(self)); keying_sets = property(lambda self: KeyingSets(self)); keying_sets_all = property(lambda self: KeyingSets(self, True)); sequence_editor = compositing_node_group = None
+    @property
+    def compositing_node_group(self): v = self._get('compositing_node_group'); return wrap(self._doc, v.h) if v else None
+    @compositing_node_group.setter
+    def compositing_node_group(self, g):
+        if g is not None and type(g).__name__ != 'CompositorNodeTree': raise TypeError(f'bpy_struct: item.attr = val: Scene.compositing_node_group expected a CompositorNodeTree type, not {type(g).__name__}')
+        self._set('compositing_node_group', g)
+    def sequence_editor_create(self): from . import _strips; return _strips.editor(self._scene, True)
+    def sequence_editor_clear(self): from . import _strips; _strips._editors.pop(self._scene, None)
+    @property
+    def sequence_editor(self): import sys; m = sys.modules.get('bpy._strips'); return m.editor(self._scene) if m else None
+    timeline_markers = property(lambda self: TimelineMarkers(self)); keying_sets = property(lambda self: KeyingSets(self)); keying_sets_all = property(lambda self: KeyingSets(self, True))
     render = property(lambda self: settings('RenderSettings', self)); cycles = property(lambda self: settings('CyclesRenderSettings', self)); eevee = property(lambda self: settings('SceneEEVEE', self)); view_settings = property(lambda self: settings('ColorManagedViewSettings', self)); display_settings = property(lambda self: settings('ColorManagedDisplaySettings', self))
     unit_settings = property(lambda self: settings('UnitSettings', self)); tool_settings = property(lambda self: tool_settings(self)); display = property(lambda self: settings('SceneDisplay', self)); cursor = property(lambda self: __import__('bpy._edit', fromlist=['x']).Cursor(self)); transform_orientation_slots = property(lambda self: __import__('bpy._edit', fromlist=['x']).slots(self)); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self))
 
 
 @impl('RenderSettings')
 class RenderSettings:
-    image_settings = property(lambda self: settings('ImageFormatSettings', self)); bake = property(lambda self: settings('BakeSettings', self)); ffmpeg = property(lambda self: settings('FFmpegSettings', self)); views = stereo_views = property(lambda self: EmptyCollection('RenderSettings.views')); has_multiple_engines = True; is_movie_format = property(lambda self: self.image_settings.file_format == 'FFMPEG')
+    image_settings = property(lambda self: settings('ImageFormatSettings', self)); bake = property(lambda self: settings('BakeSettings', self)); ffmpeg = property(lambda self: sub(cls('FFmpegSettings'), X.Struct(self._doc), ('scene', S.doc.current_scene() if self._scene is None else self._scene, 'nested', 'FFmpegSettings@render'))); views = stereo_views = property(lambda self: EmptyCollection('RenderSettings.views')); has_multiple_engines = True; is_movie_format = property(lambda self: self.image_settings.file_format == 'FFMPEG')
     file_extension = property(lambda self: {'JPEG': '.jpg', 'OPEN_EXR': '.exr', 'OPEN_EXR_MULTILAYER': '.exr', 'TARGA': '.tga', 'TIFF': '.tif', 'BMP': '.bmp', 'WEBP': '.webp', 'HDR': '.hdr'}.get(self.image_settings.file_format, '.png'))
     def frame_path(self, frame=-2147483648, preview=False, view=''):
-        from . import path
+        if self.is_movie_format:
+            from . import _video
+            s = self.id_data or S.scene(); return _video.path_of(s, range(s.frame_start, s.frame_end + 1))
+        from . import path, _comp
         import re
-        f = S.scene().frame_current if frame == -2147483648 else frame; p = path.abspath(self.filepath); d, b = p.replace('\\', '/').rpartition('/')[::2]; sep = p[:len(d) + 1] if d or p[:1] in '/\\' else ''
+        f = S.scene().frame_current if frame == -2147483648 else frame; p = path.abspath(_comp.expand(self.id_data or S.scene(), self.filepath)); d, b = p.replace('\\', '/').rpartition('/')[::2]; sep = p[:len(d) + 1] if d or p[:1] in '/\\' else ''
         b = re.sub('#+', lambda m: str(f).zfill(len(m[0])), b, 1) if '#' in b else f'{b}{f:04d}'; e = self.file_extension
         return sep + (b if not self.use_file_extension or b.lower().endswith(e) else b + e)
 _DEPTHS = {'PNG': ('8', '16'), 'TIFF': ('8', '16'), 'DPX': ('8', '10', '12', '16'), 'JPEG2000': ('8', '12', '16'), 'OPEN_EXR': ('16', '32'), 'OPEN_EXR_MULTILAYER': ('16', '32'), 'HDR': ('32',), 'CINEON': ('10',), 'AVIF': ('8', '10', '12')}
@@ -99,6 +111,7 @@ class ImageFormatSettings:
     @media_type.setter
     def media_type(self, v):
         if v not in ('IMAGE', 'MULTI_LAYER_IMAGE', 'VIDEO'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in (\'IMAGE\', \'MULTI_LAYER_IMAGE\', \'VIDEO\')')
+        if v != self.media_type and v == 'VIDEO': self._set('color_mode', 'RGB')
         if v != self.media_type: self.file_format = {'IMAGE': 'PNG', 'MULTI_LAYER_IMAGE': 'OPEN_EXR_MULTILAYER', 'VIDEO': 'FFMPEG'}[v]
     @file_format.setter
     def file_format(self, v):
@@ -149,16 +162,10 @@ class Depsgraph:
     @property
     def objects(self): d = self._eval_doc(); return [o for h in d.scene_objects() if (o := wrap(d, h)) and h not in S.hidden and not (o.hide_render if self._r else o.hide_viewport)]
     ids = property(lambda self: self.objects); updates = property(lambda self: [])
-    object_instances = property(lambda self: [Instance(self, *x) for x in X.shown(S.doc, self._r)] if any(o.instance_type != 'NONE' for o in S.scene().objects) else [Instance(self, o._h, None, (), 0.0) for o in self.objects])
+    object_instances = property(lambda self: __import__('bpy')._geo.Instances(self))
     def id_eval_get(self, id): return id.evaluated_get(self)
     def id_type_updated(self, t): return True
     def debug_tag_update(self): pass
-class Instance:
-    show_self = True; show_particles = False; particle_system = None; uv = orco = Vector((0, 0, 0)).freeze()
-    def __init__(self, dg, h, m, path, rnd):
-        self.object = wrap(S.evaluated(dg._r), h); self.is_instance = bool(path); self.matrix_world = Matrix((m[:4], m[4:8], m[8:12], m[12:])) if m else self.object.matrix_world.copy()
-        self.instance_object = self.object if path else None; self.parent = wrap(self.object._doc, path[-1][0]) if path else None; self._path = path; self.random_id = int(rnd * 4294967295) & 0xffffffff if path else 0
-        self.persistent_id = tuple([p[1] for p in reversed(path)] + [2147483647] * (8 - len(path)))[:8] if path else (0,) * 8
 def depsgraph(render=False): return Depsgraph(bool(render))
 
 

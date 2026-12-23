@@ -75,7 +75,7 @@ impl FbxExport {
 /// Writes `objects` (all of the scene's when empty). The file appears whole or not at all.
 pub fn export(doc: &Document, eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &FbxExport) -> Result<()> {
     let path = path.as_ref();
-    opt.check()?;
+    opt.check()?; eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let top = scene::build(doc, eval, objects, path, opt)?;
     let bytes = writer::encode(&top);
     if bytes.len() > u32::MAX as usize { return Err(XenError::unsupported("an FBX 7.4 file over 4 GB; export fewer objects at a time")); }

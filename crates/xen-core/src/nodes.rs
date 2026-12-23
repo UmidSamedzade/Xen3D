@@ -65,11 +65,11 @@ impl NodeTree {
         self.nodes.insert(name.clone(), n);
         Ok(name)
     }
-    /// Links by socket index; an input keeps one link, except multi-inputs (Join Geometry).
+    /// Links by socket index; an input keeps one link, except multi-inputs (Join Geometry ...).
     pub fn link(&mut self, from: &str, from_socket: usize, to: &str, to_socket: usize) -> Result<()> {
         let (Some(a), Some(b)) = (self.nodes.get(from), self.nodes.get(to)) else { return Err(XenError::not_found(format!("node '{from}' or '{to}'"))) };
         if from_socket >= a.outputs.len() || to_socket >= b.inputs.len() { return Err(XenError::invalid(format!("no such socket: '{from}' output {from_socket} -> '{to}' input {to_socket}"))); }
-        if b.idname != "GeometryNodeJoinGeometry" { self.links.retain(|l| !(l.to_node == to && l.to_socket == to_socket)); }
+        if !crate::geonodes::is_multi(&b.idname, &b.inputs[to_socket].identifier) { self.links.retain(|l| !(l.to_node == to && l.to_socket == to_socket)); }
         self.links.push(Link { from_node: from.into(), from_socket, to_node: to.into(), to_socket });
         Ok(())
     }

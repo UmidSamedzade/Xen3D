@@ -7,13 +7,13 @@
       if (deep && (shaders[k].flags & SH_BUMP) == 0u) { hits[slot] = h; heads[slot].count = 0u; heads[slot].pending = 0u; return; }
     }
     case M_LIGHT: {
-      let q = directs[slot]; k = q.shader; if (q.lit.x != NONE) { let base = hits[slot]; h = hit_of(Found(q.dist, q.uv.x, q.uv.y, q.lit.x, q.lit.y), base.position, q.d, 0.0); p_mark(&p, &h); h.ray_depth += 1u; } else if (q.lit.y != NONE) { var l = lamps[q.lit.y]; h = lamp_point(&p, &l, q.at, lamp_normal_at(&l, q.at, q.d), q.d, q.dist); } else { h = sky_point(&p, q.d, 0.0); }
+      let q = directs[slot]; k = q.shader; if (q.lit.x != NONE) { let base = hits[slot]; h = hit_of(Found(q.dist, q.uv.x, q.uv.y, q.lit.x, q.lit.y), base.position, q.d, 0.0); p_mark(&p, &h); h.ray_depth += 1u; } else if (q.lit.y != NONE) { var l = lamps[q.lit.y]; h = lamp_point(&p, &l, q.lit.y, q.at, lamp_normal_at(&l, q.at, q.d), q.d, q.dist); } else { h = sky_point(&p, q.d, 0.0); }
     }
     case M_LAYER: {
       let q = directs[slot]; let base = hits[slot]; let f = founds[P.slots + slot]; h = hit_of(f, q.at, q.d, q.pdf); k = shader_at(f.inst, f.prim); h.flags |= 2u; h.ray_depth = base.ray_depth + 1u; h.diffuse_depth = base.diffuse_depth; h.glossy_depth = base.glossy_depth; h.transmission_depth = base.transmission_depth; h.transparent_depth = base.transparent_depth + q.layers - 1u;
     }
-    case M_LAMP: { let f = founds[slot]; var l = lamps[f.prim]; let at = p.o + p.d * f.t; k = l.shader; h = lamp_point(&p, &l, at, lamp_normal(&l, at, p.d), p.d, f.t); }
-    case M_SUN: { var l = lamps[go.arg]; k = l.shader; h = lamp_point(&p, &l, p.d, -p.d, p.d, 3.4028234e38); }
+    case M_LAMP: { let f = founds[slot]; var l = lamps[f.prim]; let at = p.o + p.d * f.t; k = l.shader; h = lamp_point(&p, &l, f.prim, at, lamp_normal(&l, at, p.d), p.d, f.t); }
+    case M_SUN: { var l = lamps[go.arg]; k = l.shader; h = lamp_point(&p, &l, go.arg, p.d, -p.d, p.d, 3.4028234e38); }
     default: { h = sky_point(&p, p.d, P.cam_dd); }
   }
   let s = shaders[k]; if (h.instance != NONE) { var i = insts[h.instance]; now.sources = words[slot_of(&i, h.prim) + 1u]; now.attribute_base = s.bases.z; if ((s.flags & SH_BUMP_CORRECTION) != 0u) { h.flags |= 1024u; } }

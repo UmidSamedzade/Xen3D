@@ -1,8 +1,6 @@
 """`bpy.ops`: operators act on the selection, active object and mode kept in _state. They live in _ops/."""
-from importlib import import_module as _load
-from ._ops.base import _Mod, _VIEW, _impl, _table, _user
-from ._ops import FILES as _FILES
-for _f in _FILES: _load('bpy._ops.' + _f)
+from ._ops.base import _INDEX, _Mod, _VIEW, _impl, _load_all, _table, _user
+if not _INDEX: _load_all()
 
 
 def __getattr__(n):

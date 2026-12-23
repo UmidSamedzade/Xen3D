@@ -236,6 +236,15 @@ pub fn bvh_distance(x: &Bvh, y: &Bvh) -> Option<Clearance> {
     Some(Clearance { distance: g.sqrt(), point_a: pa, point_b: pb, face_a: fa, face_b: fb, penetration: 0.0, deepest: None })
 }
 /// The same with each mesh under its own matrix (results in the shared space), plus penetration depth.
+/// In how many pieces `a` lies outside the closed mesh `b`: 1 for a part that ends in it, 2 for one that comes out again.
+pub fn outside_pieces(a: &Mesh, b: &Mesh) -> usize {
+    let t = Bvh::new(b); let Some((lo, hi)) = b.bounds() else { return 0 };
+    let out: Vec<bool> = a.positions.par_iter().with_min_len(64).map(|p| !(p.cmpge(lo).all() && p.cmple(hi).all() && point_inside(&t, *p))).collect();
+    let mut p: Vec<u32> = (0..a.verts_len() as u32).collect(); // An edge holds its ends together only where it does not pass through `b`.
+    let free: Vec<[u32; 2]> = a.edges.par_iter().with_min_len(64).copied().filter(|e| { let (x, y) = (a.positions[e[0] as usize], a.positions[e[1] as usize]); let d = y - x; let l = d.length(); out[e[0] as usize] && out[e[1] as usize] && (l == 0.0 || t.ray_cast(x, d / l, l).is_none()) }).collect();
+    for e in free { crate::ops::union(&mut p, e[0], e[1]); }
+    let mut roots: Vec<u32> = (0..p.len() as u32).filter(|v| out[*v as usize]).map(|v| crate::ops::root(&mut p, v)).collect(); roots.sort_unstable(); roots.dedup(); roots.len()
+}
 pub fn clearance(a: &Mesh, a_mat: &Mat4, b: &Mesh, b_mat: &Mat4) -> Option<Clearance> {
     let tree = |m: &Mesh, t: &Mat4| { let p: Vec<Vec3> = m.positions.iter().map(|p| t.transform_point3(*p)).collect(); let lt = poly::loop_tris(m); let ix: Vec<[u32; 3]> = lt.iter().map(|t| t.corners.map(|c| m.corner_vert[c as usize])).collect(); let mut b = Bvh::from_tris(&p, &ix); b.face = b.id.iter().map(|&i| lt[i as usize].face).collect(); (b, p) };
     let ((x, pa), (y, pb)) = (tree(a, a_mat), tree(b, b_mat)); let mut c = bvh_distance(&x, &y)?;

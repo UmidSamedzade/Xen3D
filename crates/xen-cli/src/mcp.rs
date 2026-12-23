@@ -31,6 +31,8 @@ struct Server {
     worker: Option<Worker>,
     /// The worker's copy differs from `doc`.
     stale: bool,
+    /// Something came from a format that doubles vertices at hard edges.
+    split: bool,
     dir: PathBuf,
 }
 
@@ -44,7 +46,7 @@ impl Server {
         if self.worker.is_none() {
             let script = self.dir.join("worker.py");
             std::fs::write(&script, WORKER)?;
-            let mut child = python::command()?.arg(&script).env("PYTHONUNBUFFERED", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()
+            let mut child = python::command()?.arg("-file").arg(&script).env("PYTHONUNBUFFERED", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()
                 .map_err(|e| Fail::job(format!("could not start the Python worker: {e}")))?;
             let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { return Err(Fail::job("the Python worker has no pipes")) };
             let (tx, rx) = mpsc::channel();
@@ -129,15 +131,17 @@ impl Server {
                 text(if a["json"] == json!(true) { j.to_string() } else { info::scene_text(&j) })
             }
             "check_mesh" => {
-                let opt = info::CheckOptions { allow_open: a["allow_open"] == json!(true), skip_uv: false, raw: false, object: a["object"].as_str().map(String::from), frame: None };
+                let opt = info::CheckOptions { allow_open: a["allow_open"] == json!(true), skip_uv: false, raw: false, object: a["object"].as_str().map(String::from), frame: None, split: self.split };
                 let (j, _) = info::check(&self.doc, &opt)?;
                 text(info::check_text(&j))
             }
             "render_views" => self.render_views(a),
             "contact_sheet" => self.contact_sheet(a),
             "open_file" => {
-                let (doc, notes) = load::open_noted(Path::new(&need("path")?))?;
+                let path = need("path")?;
+                let (doc, notes) = load::open_noted(Path::new(&path))?;
                 self.replace(doc);
+                self.split = load::doubles_vertices(Path::new(&path));
                 text(format!("{}{}", notes.iter().map(|n| format!("note: {n}\n")).collect::<String>(), self.summary()))
             }
             "import_file" => {
@@ -146,6 +150,7 @@ impl Server {
                 let mut doc = self.doc.clone();
                 let new = load::import_into(&mut doc, Path::new(&path))?;
                 load::load_images(&mut doc);
+                self.split = true;
                 let names: Vec<String> = new.iter().filter_map(|&i| doc.objects.get(i)).map(|o| o.name.clone()).collect();
                 self.replace(doc);
                 text(format!("imported: {}", names.join(", ")))
@@ -183,6 +188,7 @@ impl Server {
 
     fn look(&self, a: &Value, size: u32) -> Res<(Look, xen_gpu::preview::Matcap)> {
         let mut look = Look { width: size, height: size, ..Look::default() };
+        look.backdrop = match &a["backdrop"] { Value::Null => None, Value::String(s) => Some(vm::backdrop(s)?), v => Some(vm::backdrop(&v.to_string())?) };
         if let Some(e) = a["engine"].as_str() { look.engine = render::Engine::parse(e)?; }
         let mut matcap = Default::default();
         if let Some(s) = a["style"].as_str() { (look.style, matcap) = render::parse_style(s)?; }
@@ -277,7 +283,7 @@ fn tools() -> Value {
         tool("check_mesh", "Lint meshes after modifiers, in world space: open or non-manifold edges, inconsistent or inward normals, zero-area or duplicate faces, self intersections, loose geometry, collapsed UVs; volume, area and UV coverage. Run it before calling a model finished.",
             json!({"object": s("Only this object (default: all meshes)"), "allow_open": b("Do not report open edges, for surfaces that are meant to be open")}), &[]),
         tool("render_views", "Pictures of the document, one image per view (up to 6), default one 'left34' 768x768. engine 'preview' (default, instant, no lights needed) for shape; 'cpu' path traces with materials and lights (slower). For an overview of many angles use contact_sheet.",
-            json!({"views": list(&views), "engine": s("preview, cpu or gpu"), "width": n("Pixels, default 768"), "height": n("Pixels, default 768"), "samples": n("Path tracing samples per pixel"), "style": s(&style), "wire": b("Draw edges"), "ruler": b("Millimetre ruler; makes the views orthographic"), "dimensions": b("Bounding box with its size"), "names": b("Object names"), "objects": list("Show and frame only these objects"), "zoom": n("2 is twice as close"), "frame": n("Animation frame")}), &[]),
+            json!({"views": list(&views), "engine": s("preview, cpu or gpu"), "backdrop": s("light, grey (default), dark or 0..1: behind a file without lights, path traced"), "width": n("Pixels, default 768"), "height": n("Pixels, default 768"), "samples": n("Path tracing samples per pixel"), "style": s(&style), "wire": b("Draw edges"), "ruler": b("Millimetre ruler; makes the views orthographic"), "dimensions": b("Bounding box with its size"), "names": b("Object names"), "objects": list("Show and frame only these objects"), "zoom": n("2 is twice as close"), "frame": n("Animation frame")}), &[]),
         tool("contact_sheet", "The best first look: many views of the model in one image (default front,right,back,left,top,left34,right34,rear34). compare_with puts the state before the last change ('undo') or another file beside the current one in every view.",
             json!({"views": list(&views), "columns": n("Grid columns"), "compare_with": s("'undo' or a file path"), "engine": s("preview (default) or cpu"), "style": s(&style), "wire": b("Draw edges"), "ruler": b("Millimetre ruler; orthographic"), "dimensions": b("Bounding box with its size"), "names": b("Object names"), "objects": list("Only these objects"), "frame": n("Animation frame")}), &[]),
         tool("open_file", "Replace the document with a file: .blend .xen .fbx .glb .gltf .obj .ply .stl.", json!({"path": s("File path, absolute is safest")}), &["path"]),
@@ -353,7 +359,7 @@ pub fn command(mut a: Args) -> Res {
     let file = a.value("--file")?;
     if !a.finish()?.is_empty() { return Err(Fail::usage("usage: xen mcp [--file scene.xen]")); }
     let doc = match file { Some(f) => load::open(Path::new(&f))?, None => Document::new() };
-    let mut server = Server { doc, history: vec![], worker: None, stale: true, dir: convert::temp_dir("mcp")? };
+    let mut server = Server { doc, history: vec![], worker: None, stale: true, split: false, dir: convert::temp_dir("mcp")? };
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line?;

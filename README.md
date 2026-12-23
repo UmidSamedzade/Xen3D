@@ -12,7 +12,7 @@ This picture, its six-view sheet and a `.glb` come from [examples/bracket.py](ex
 - **A native Python API** of functions on explicit values: [the guide](docs/GUIDE.md).
 - **A command line and an MCP server** for agents, and a viewer for people.
 - **CPU and GPU path tracers** that share one material compiler, compared with Cycles.
-- **Reads** `.blend`, FBX, glTF, OBJ, PLY and STL. **Writes** all of these but `.blend`; `xen convert part.xen part.blend` uses an installed Blender for that.
+- **Reads and writes** `.blend`, FBX, glTF, USD, Alembic, OpenVDB, OBJ, PLY, STL and 3MF; reads SVG, writes DXF. None of it needs Blender.
 
 ## Compared with Blender 5.2.1
 Of 146 comparison cases (`tests/compare`), 143 pass. The three that do not: vertex order of `create_uvsphere`, corners of `ADJACENT_FACES` bake
@@ -30,7 +30,7 @@ margins, and denoising at 16 samples, where outlines stay slightly stepped.
 All jobs, with the machine and the targets that were missed: [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## What it does not do
-- Sculpting, physics simulation, video editing, compositing, geometry nodes on meshes, the SKIN and LATTICE modifiers.
+- Sculpting, physics simulation, sound, geometry nodes on meshes, the SKIN and LATTICE modifiers.
 - Rendering of volumes and motion blur.
 - EEVEE and Workbench are stood in for by the path tracer and the preview; both say so.
 - Built and tested on Windows with an NVIDIA RTX card only. Other systems are untested.

@@ -161,9 +161,10 @@ fn in_patches(w: &mut Work, goal: usize, stage: usize, gone: &mut [bool], into: 
     let size = nf.div_ceil((nf / 6_000).clamp(2, 256)); let mut owner = vec![NONE; w.p.len()]; for (i, l) in order.chunks(size).enumerate() { for f in l { for c in 0..3 { let v = w.cv[(*f as u32 * 3 + c) as usize] as usize; owner[v] = if owner[v] == NONE || owner[v] == i as u32 { i as u32 } else { NONE - 1 }; } } }
     struct Patch { w: Work, heap: Heap, gone: Vec<bool>, into: Vec<u32>, from: Vec<u32>, left: usize, side: Rows, point: Rows, weights: Vec<VertWeights>, corners: Vec<u32>, verts: Vec<u32>, edges: Vec<u32>, wedges: Vec<u32>, touched: Vec<u32> }
     let all = &*w; let (side0, point0, weights0) = (&*side, &*point, &*weights);
-    let mut patches: Vec<Patch> = order.par_chunks(size).map(|l| {
+    let widest = w.p.len().max(w.ev.len()).max(if w.wedge.is_empty() { 0 } else { w.cv.len() });
+    let mut patches: Vec<Patch> = order.par_chunks(size).map_init(|| vec![0u32; widest], |table, l| {
         // The patch in numbers of its own.
-        let local = |v: Vec<u32>| -> (Vec<u32>, Vec<u32>) { let mut u = v.clone(); u.sort_unstable(); u.dedup(); let i = v.iter().map(|x| u.binary_search(x).unwrap_or(0) as u32).collect(); (i, u) };
+        let mut local = |v: Vec<u32>| -> (Vec<u32>, Vec<u32>) { let mut u: Vec<u32> = vec![]; for &x in &v { let t = &mut table[x as usize]; if *t == 0 { *t = 1; u.push(x); } } u.sort_unstable(); for (i, &x) in u.iter().enumerate() { table[x as usize] = i as u32; } let i = v.iter().map(|&x| table[x as usize]).collect(); for &x in &u { table[x as usize] = 0; } (i, u) };
         let corners: Vec<u32> = l.iter().flat_map(|f| { let f = *f as u32 * 3; [f, f + 1, f + 2] }).collect(); let (cv, verts) = local(corners.iter().map(|&c| all.cv[c as usize]).collect()); let (ce, edges) = local(corners.iter().map(|&c| all.ce[c as usize]).collect());
         let (wedge, wedges) = if all.wedge.is_empty() { (vec![], vec![]) } else { local(corners.iter().map(|&c| all.wedge[c as usize]).collect()) }; let rows = |r: &Rows, i: &[u32]| Rows { names: vec![], wide: r.wide, v: if r.wide == 0 { vec![] } else { i.iter().flat_map(|&i| r.row(i as usize).iter().copied()).collect() } };
         let (mut link, mut head) = (vec![NONE; cv.len()], vec![NONE; verts.len()]); for c in (0..cv.len()).rev() { let v = cv[c] as usize; link[c] = head[v]; head[v] = c as u32; }
@@ -185,13 +186,22 @@ fn in_patches(w: &mut Work, goal: usize, stage: usize, gone: &mut [bool], into: 
         let now: usize = patches.iter().map(|p| p.left).sum(); if (total - now) as f64 <= total as f64 * step * 0.3 { limit *= 1.3; }
     }
     *left = patches.iter().map(|p| p.left).sum();
-    for p in patches {
-        for (i, &c) in p.corners.iter().enumerate() { let c = c as usize; let v = p.w.cv[i]; w.cv[c] = if v == NONE { NONE } else { p.verts[v as usize] }; w.ce[c] = p.edges[p.w.ce[i] as usize]; if !w.wedge.is_empty() { w.wedge[c] = p.wedges[p.w.wedge[i] as usize]; } }
-        for (i, &e) in p.edges.iter().enumerate() { gone[e as usize] |= p.gone[i]; w.ev[e as usize] = p.w.ev[i].map(|v| p.verts[v as usize]); }
-        for (i, &g) in p.wedges.iter().enumerate() { let (g, k) = (g as usize, side.wide); side.v[g * k..(g + 1) * k].copy_from_slice(p.side.row(i)); }
-        let mut lists = p.weights.into_iter();
-        for (i, &v) in p.verts.iter().enumerate() { let l = lists.next(); let v = v as usize; if owner[v] == NONE - 1 { continue; } w.p[v] = p.w.p[i]; w.q[v] = p.w.q[i]; w.border[v] = p.w.border[i]; into[v] = p.verts[p.into[i] as usize]; from[v] = p.verts[p.from[i] as usize]; if let (Some(s), Some(k)) = (&mut w.share, &p.w.share) { s[v] = k[i]; } let k = point.wide; if k > 0 { point.v[v * k..(v + 1) * k].copy_from_slice(p.point.row(i)); } if let Some(l) = l { weights[v] = l; } }
-    }
+    // Back into the whole, each list a task of its own.
+    let ps = &patches; let mine = |v: u32| owner[v as usize] != NONE - 1; let Work { cv, ce, ev, p, q, share, wedge, border, .. } = &mut *w;
+    fn rows(ps: &[Patch], ids: impl Fn(&Patch) -> &[u32], from: impl Fn(&Patch) -> &Rows, to: &mut Rows, mine: impl Fn(u32) -> bool) { let k = to.wide; if k == 0 { return; } for p in ps { for (i, &g) in ids(p).iter().enumerate() { if mine(g) { let g = g as usize; to.v[g * k..(g + 1) * k].copy_from_slice(from(p).row(i)); } } } }
+    rayon::scope(|s| {
+        s.spawn(|_| for p in ps { for (&c, &v) in p.corners.iter().zip(&p.w.cv) { cv[c as usize] = if v == NONE { NONE } else { p.verts[v as usize] }; } });
+        s.spawn(|_| for p in ps { for (&c, &e) in p.corners.iter().zip(&p.w.ce) { ce[c as usize] = p.edges[e as usize]; } });
+        s.spawn(|_| if !wedge.is_empty() { for p in ps { for (&c, &g) in p.corners.iter().zip(&p.w.wedge) { wedge[c as usize] = p.wedges[g as usize]; } } });
+        s.spawn(|_| for p in ps { for (&e, &g) in p.edges.iter().zip(&p.gone) { gone[e as usize] |= g; } });
+        s.spawn(|_| for x in ps { for (&e, v) in x.edges.iter().zip(&x.w.ev) { ev[e as usize] = v.map(|v| x.verts[v as usize]); } });
+        s.spawn(|_| for x in ps { for (&v, y) in x.verts.iter().zip(&x.w.p) { if mine(v) { p[v as usize] = *y; } } });
+        s.spawn(|_| for x in ps { for (&v, y) in x.verts.iter().zip(&x.w.q) { if mine(v) { q[v as usize] = *y; } } });
+        s.spawn(|_| for x in ps { for (i, &v) in x.verts.iter().enumerate() { if mine(v) { let v = v as usize; border[v] = x.w.border[i]; into[v] = x.verts[x.into[i] as usize]; from[v] = x.verts[x.from[i] as usize]; if let (Some(s), Some(k)) = (share.as_mut(), &x.w.share) { s[v] = k[i]; } } } });
+        s.spawn(|_| rows(ps, |p| &p.wedges, |p| &p.side, side, |_| true)); s.spawn(|_| rows(ps, |p| &p.verts, |p| &p.point, point, mine));
+    });
+    if !weights.is_empty() { for p in &mut patches { for (&v, l) in p.verts.iter().zip(std::mem::take(&mut p.weights)) { if owner[v as usize] != NONE - 1 { weights[v as usize] = l; } } } }
+    rayon::spawn(move || drop(patches));
     w.head.fill(NONE); for c in (0..w.cv.len()).rev() { let v = w.cv[c]; if v != NONE { w.link[c] = w.head[v as usize]; w.head[v as usize] = c as u32; } }
 }
 

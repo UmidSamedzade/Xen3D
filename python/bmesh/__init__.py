@@ -43,4 +43,4 @@ def _leave(mesh):
 
 def _bmesh_op(name, mesh, kw):
     """An operator on a mesh whose elements are given by index."""
-    c = X.BMeshCore(mesh); r = c.op(name, {k: (v.tolist() if hasattr(v, 'tolist') else sorted(v) if isinstance(v, (set, frozenset)) else v) for k, v in kw.items()}); m, _ = c.finish(); X.mesh_replace(mesh, m, keep_materials=True); return r
+    c = X.BMeshCore(mesh); r = c.op(name, {k: (v if k in ('verts', 'edges', 'faces', 'target') and hasattr(v, 'dtype') else v.tolist() if hasattr(v, 'tolist') else sorted(v) if isinstance(v, (set, frozenset)) else v) for k, v in kw.items()}); m, _ = c.finish(); X.mesh_replace(mesh, m, keep_materials=True); return r

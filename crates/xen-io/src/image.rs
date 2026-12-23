@@ -229,6 +229,12 @@ pub fn encode(img: &Image, format: &str, opt: &SaveOptions) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// A PNG file of RGBA bytes, the top row first; without `alpha` that channel is left out.
+pub fn png(px: &[u8], w: u32, h: u32, alpha: bool) -> Result<Vec<u8>> {
+    use codecs::png::{CompressionType, FilterType, PngEncoder}; let mut out = vec![]; let rgb: Vec<u8>; let (d, c) = if alpha { (px, ExtendedColorType::Rgba8) } else { rgb = px.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect(); (&rgb[..], ExtendedColorType::Rgb8) };
+    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive).write_image(d, w, h, c).map_err(|e| XenError::invalid(format!("PNG: {e}")))?; Ok(out)
+}
+
 /// One named layer (render pass) of an EXR. `channels` are the channel letters, taken from the pixel components in order
 /// ("RGBA", "RGB", "XYZ", "Z"); an empty name writes the bare letters.
 #[derive(Clone, Debug)]

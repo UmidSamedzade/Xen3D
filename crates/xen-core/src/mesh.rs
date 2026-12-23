@@ -244,6 +244,16 @@ impl Mesh {
         }
     }
 
+    /// Whether it can be written to a file that others can read: finite vertices and no index beyond what there is. Quick enough for every save.
+    pub fn sound(&self) -> std::result::Result<(), String> {
+        let (nv, ne, nc) = (self.verts_len() as u32, self.edges_len() as u32, self.corners_len());
+        if let Some(i) = self.positions.par_iter().with_min_len(4096).position_first(|p| !p.is_finite()) { return Err(format!("vertex {i} is not finite ({}, {}, {})", self.positions[i].x, self.positions[i].y, self.positions[i].z)); }
+        if let Some(i) = self.edges.par_iter().with_min_len(4096).position_first(|e| e.iter().any(|&v| v >= nv)) { return Err(format!("edge {i} names vertex {}, but there are {nv}", self.edges[i][0].max(self.edges[i][1]))); }
+        if self.corner_edge.len() != nc || self.faces_len() > 0 && (self.face_offsets[0] != 0 || self.face_offsets.windows(2).any(|w| w[1] < w[0]) || self.face_offsets.last().map(|x| *x as usize) != Some(nc)) { return Err("its faces and their corners do not fit together".into()); }
+        if let Some(c) = (0..nc).into_par_iter().with_min_len(4096).position_first(|c| self.corner_vert[c] >= nv || self.corner_edge[c] >= ne) { return Err(format!("face {} names vertex {} and edge {}, but there are {nv} and {ne}", self.face_offsets.partition_point(|o| *o as usize <= c).saturating_sub(1), self.corner_vert[c], self.corner_edge[c])); }
+        for k in self.shape_keys.iter().flat_map(|k| &k.keys) { if let Some(i) = k.positions.iter().position(|p| !p.is_finite()) { return Err(format!("vertex {i} of shape key '{}' is not finite", k.name)); } }
+        Ok(())
+    }
     /// Checks every index, length and finite value. Run it in tests after each operation.
     pub fn validate(&self) -> Result<()> {
         let bad = |m: String| Err(XenError::invalid(format!("mesh '{}': {m}", self.name)));

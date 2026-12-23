@@ -41,9 +41,13 @@ pub struct Look {
     pub names: bool,
     pub objects: Vec<Id<Object>>,
     pub zoom: f32,
+    /// Brightness behind an unlit file's objects; None: what suits them.
+    pub backdrop: Option<f32>,
+    /// Millimetres, on a sensor 36 mm wide.
+    pub lens: f32,
 }
 impl Default for Look {
-    fn default() -> Self { Self { engine: Engine::Preview, width: 1600, height: 1152, samples: None, style: Style::Solid, wire: false, ruler: false, dimensions: false, names: false, objects: vec![], zoom: 1.0 } }
+    fn default() -> Self { Self { engine: Engine::Preview, width: 1600, height: 1152, samples: None, style: Style::Solid, wire: false, ruler: false, dimensions: false, names: false, objects: vec![], zoom: 1.0, backdrop: None, lens: 50.0 } }
 }
 
 pub const STYLES: &str = "solid clay metal zebra wire material albedo normals faces uv id matid depth";
@@ -77,21 +81,26 @@ pub fn pictures(doc: &Document, frame: Option<f32>, views: &[(String, ViewSpec)]
         let scene = load::evaluate(doc, frame, false)?;
         let cameras: Vec<View> = views.iter().map(|(_, v)| Ok(match v {
             ViewSpec::Camera => View::SceneCamera,
-            v => View::Camera(Box::new(vm::camera_for(&scene, *v, &look.objects, aspect, framing_zoom(look))?)),
+            v => View::Camera(Box::new(vm::camera_for(&scene, *v, &look.objects, aspect, framing_zoom(look), look.lens)?)),
         })).collect::<Res<_>>()?;
         let mut preview = Preview::new(&scene)?;
         let out = preview.render(&cameras, &preview_options(look, matcap))?;
         return Ok((out.iter().map(|p| Canvas::from_bottom_up(look.width, look.height, p)).collect(), notes));
     }
     let mut lit = doc.clone();
-    if vm::light_if_dark(&mut lit)? { notes.push("the file has no light and no world: lit by the studio setup (3 suns, grey sky)".into()); }
+    let floor = vm::light_if_dark(&mut lit, look.backdrop)?;
+    if floor.is_some() { notes.push("the file has no light and no world: lit by the studio setup (3 suns, a floor; --backdrop light|grey|dark|0..1)".into()); }
+    else if look.backdrop.is_some() { notes.push("--backdrop has no effect: the file has its own light or world".into()); }
     let mut scene = load::evaluate(&lit, frame, true)?;
+    let studio = vm::Studio::new(&mut scene, floor, &look.objects);
     let mut out = vec![];
     for (name, view) in views {
-        let camera = vm::camera_for(&scene, *view, &look.objects, aspect, look.zoom)?;
+        let camera = vm::camera_for(&scene, *view, &look.objects, aspect, look.zoom, look.lens)?;
         let original = scene.camera.replace(camera);
+        studio.show(&mut scene);
         let image = path_trace(&scene, look, name, progress);
         scene.camera = original;
+        studio.hide(&mut scene);
         out.push(image?);
     }
     Ok((out, notes))
@@ -141,6 +150,8 @@ fn common(a: &mut Args, look: &mut Look) -> Res<Matcap> {
     look.ruler = a.flag("--ruler");
     look.dimensions = a.flag("--dimensions");
     look.names = a.flag("--names");
+    look.backdrop = a.value("--backdrop")?.map(|s| vm::backdrop(&s)).transpose()?;
+    if let Some(l) = a.parsed::<f32>("--lens")? { if !(1.0..=5000.0).contains(&l) { return Err(Fail::usage("--lens is in millimetres, 1 to 5000")); } look.lens = l; }
     look.zoom = a.parsed("--zoom")?.unwrap_or(1.0);
     Ok(matcap)
 }
@@ -155,6 +166,7 @@ pub fn render(mut a: Args) -> Res {
     let frame: Option<f32> = a.parsed("--frame")?;
     let ortho = a.flag("--ortho");
     let objects = a.value("--objects")?;
+    let looks = a.value("--look")?.map(|s| vm::parse_looks(&s)).transpose()?;
     let matcap = common(&mut a, &mut look)?;
     let files = a.finish()?;
     let [file] = files.as_slice() else { return Err(Fail::usage("usage: xen render FILE [--view front,left34] [--out picture.png]; see `xen render --help`")) };
@@ -163,7 +175,7 @@ pub fn render(mut a: Args) -> Res {
     let scaled = |k: &str| (r.i32(k) as i64 * r.i32("resolution_percentage") as i64 / 100).max(1) as u32;
     (look.width, look.height) = size.unwrap_or((scaled("resolution_x"), scaled("resolution_y")));
     if let Some(n) = &objects { look.objects = load::named(&doc, n)?; }
-    let views = vm::parse_views(&views.unwrap_or_else(|| if doc.scene.camera.is_some() { "camera".into() } else { "left34".into() }), ortho)?;
+    let views = if let (Some(l), None) = (&looks, &views) { l.clone() } else { vm::parse_views(&views.unwrap_or_else(|| if doc.scene.camera.is_some() { "camera".into() } else { "left34".into() }), ortho)?.into_iter().chain(looks.into_iter().flatten()).collect() };
     let out = PathBuf::from(out.unwrap_or_else(|| "render.png".into()));
     let start = std::time::Instant::now();
     let (images, notes) = pictures(&doc, frame, &views, &look, matcap, true)?;
@@ -225,7 +237,11 @@ pub fn contact_sheet(docs: &[(&str, &Document)], frame: Option<f32>, views: &[(S
             Some((lo, hi)) if look.engine == Engine::Preview => {
                 let scene = load::evaluate(doc, frame, false)?;
                 let aspect = look.width as f32 / look.height as f32;
-                let cameras: Vec<View> = views.iter().map(|(_, v)| match v { ViewSpec::Camera => View::SceneCamera, ViewSpec::Orbit { azimuth, elevation, ortho } => View::Camera(Box::new(vm::framed(lo, hi, *azimuth, *elevation, *ortho, aspect, framing_zoom(look)))) }).collect();
+                let cameras: Vec<View> = views.iter().map(|(_, v)| Ok(match v {
+                    ViewSpec::Camera => View::SceneCamera,
+                    ViewSpec::Orbit { azimuth, elevation, ortho } => View::Camera(Box::new(vm::framed(lo, hi, *azimuth, *elevation, *ortho, aspect, framing_zoom(look), look.lens))),
+                    v => View::Camera(Box::new(vm::camera_for(&scene, *v, &look.objects, aspect, look.zoom, look.lens)?)),
+                })).collect::<Res<_>>()?;
                 let out = Preview::new(&scene)?.render(&cameras, &preview_options(look, matcap))?;
                 (out.iter().map(|p| Canvas::from_bottom_up(look.width, look.height, p)).collect(), vec![])
             }
@@ -254,6 +270,7 @@ pub fn sheet(mut a: Args) -> Res {
     let ortho = a.flag("--ortho");
     let columns: Option<usize> = a.parsed("--columns")?;
     let objects = a.value("--objects")?;
+    let looks = a.value("--look")?.map(|s| vm::parse_looks(&s)).transpose()?;
     let matcap = common(&mut a, &mut look)?;
     let files = a.finish()?;
     if files.is_empty() || files.len() > 2 { return Err(Fail::usage("usage: xen sheet FILE [AFTER_FILE] [--views front,right,top,left34] [--ruler] --out sheet.png")); }
@@ -262,7 +279,7 @@ pub fn sheet(mut a: Args) -> Res {
     let ortho = ortho || look.ruler;
     let docs: Vec<Document> = files.iter().map(|f| load::open(Path::new(f))).collect::<Res<_>>()?;
     if let Some(n) = &objects { look.objects = load::named(&docs[0], n)?; }
-    let views = vm::parse_views(&views.unwrap_or_else(|| "front,right,back,left,top,left34,right34,rear34".into()), ortho)?;
+    let views = if let (Some(l), None) = (&looks, &views) { l.clone() } else { vm::parse_views(&views.unwrap_or_else(|| "front,right,back,left,top,left34,right34,rear34".into()), ortho)?.into_iter().chain(looks.into_iter().flatten()).collect() };
     let labelled: Vec<(&str, &Document)> = docs.iter().enumerate().map(|(i, d)| (if docs.len() == 1 { "" } else if i == 0 { "before" } else { "after" }, d)).collect();
     let start = std::time::Instant::now();
     let (image, notes) = contact_sheet(&labelled, frame, &views, &look, matcap, columns)?;

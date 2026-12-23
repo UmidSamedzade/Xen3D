@@ -163,7 +163,8 @@ fn operands(doc: &Document) -> std::collections::HashMap<Id<Object>, Vec<String>
 }
 
 #[derive(Default, Clone)]
-pub struct CheckOptions { pub allow_open: bool, pub skip_uv: bool, pub raw: bool, pub object: Option<String>, pub frame: Option<f32> }
+pub struct CheckOptions { pub allow_open: bool, pub skip_uv: bool, pub raw: bool, pub object: Option<String>, pub frame: Option<f32>, /// The meshes come from a format that doubles vertices at hard edges.
+    pub split: bool }
 
 /// Lints every mesh in world space. The second value: whether anything is wrong.
 pub fn check(doc: &Document, opt: &CheckOptions) -> Res<(Value, bool)> {
@@ -196,7 +197,7 @@ pub fn check(doc: &Document, opt: &CheckOptions) -> Res<(Value, bool)> {
         world.transform(&matrix);
         if matrix.determinant() < 0.0 { world.flip_faces(None); }
         world.validate().map_err(|e| Fail::job(format!("{}: the mesh is damaged: {e}", o.name)))?;
-        let report = xen_mesh::check::lint(&world);
+        let report = if opt.split { xen_mesh::check::lint_split(&world) } else { xen_mesh::check::lint(&world) };
         let mut problems: Vec<String> = report.problems.clone();
         if opt.allow_open { problems.retain(|p| !p.ends_with("the mesh is not a closed solid")); }
         let mut uv = Value::Null;
@@ -233,6 +234,7 @@ pub fn check_text(j: &Value) -> String {
         s += &format!("{}: {}\n  {} verts, {} faces, {} tris, {} part(s), {}, volume {:.6e} m3, area {:.6e} m2\n",
             o["object"].as_str().unwrap_or(""), if problems.is_empty() { "ok".into() } else { format!("{} problem(s)", problems.len()) },
             o["verts"], o["faces"], o["tris"], o["islands"], if o["closed"] == json!(true) { "closed" } else { "open" }, o["volume"].as_f64().unwrap_or(0.0), o["area"].as_f64().unwrap_or(0.0));
+        if let Some(n) = o["split_verts"].as_u64().filter(|n| *n > 0) { s += &format!("  {n} vertices are doubled at hard edges or UV seams, as this format stores them (sharpest {:.0} degrees); counted once here\n", o["sharpest_split"].as_f64().unwrap_or(0.0)); }
         if o["uv"].is_object() {
             let u = &o["uv"];
             let pct = |k: &str| u[k].as_f64().unwrap_or(0.0) * 100.0;
@@ -240,6 +242,8 @@ pub fn check_text(j: &Value) -> String {
                 u["islands"], pct("coverage"), pct("overlap"), u["flipped_faces"], u["out_of_bounds_corners"], u["angle_stretch"].as_f64().unwrap_or(0.0), u["texels_per_metre"].as_f64().unwrap_or(0.0));
         }
         if o["boolean_operand_of"].is_array() { s += &format!("  also a boolean operand of {}\n", list(&o["boolean_operand_of"])); }
+        if let Some(a) = o["thinnest_angle"].as_f64() { s += &format!("  thinnest triangle {a:.2} degrees; {} under 3, of them {} slivers\n", o["thin_tris"], o["sliver_tris"]); }
+        for w in o["warnings"].as_array().into_iter().flatten() { s += &format!("  warning: {}\n", w.as_str().unwrap_or("")); }
         for p in problems { s += &format!("  - {}\n", p.as_str().unwrap_or("")); }
         for n in o["next"].as_array().into_iter().flatten() { s += &format!("  next: {}\n", n.as_str().unwrap_or("")); }
     }
@@ -261,9 +265,10 @@ pub fn info_command(mut a: Args) -> Res {
 
 pub fn check_command(mut a: Args) -> Res {
     let json_out = a.flag("--json");
-    let opt = CheckOptions { allow_open: a.flag("--allow-open"), skip_uv: a.flag("--no-uv"), raw: a.flag("--raw"), object: a.value("--object")?.or(a.value("--objects")?), frame: a.parsed("--frame")? };
+    let opt = CheckOptions { allow_open: a.flag("--allow-open"), skip_uv: a.flag("--no-uv"), raw: a.flag("--raw"), object: a.value("--object")?.or(a.value("--objects")?), frame: a.parsed("--frame")?, split: false };
     let files = a.finish()?;
     let [file] = files.as_slice() else { return Err(Fail::usage("usage: xen check FILE [--object NAME] [--allow-open] [--json]")) };
+    let opt = CheckOptions { split: load::doubles_vertices(Path::new(file)), ..opt };
     let (j, bad) = check(&load::open(Path::new(file))?, &opt)?;
     if json_out { println!("{j:#}"); } else { print!("{}", check_text(&j)); }
     if bad { return Err(Fail { code: 1, msg: "problems found".into() }); }

@@ -98,4 +98,4 @@ pub use solid::{convex_hull, hull, hull_triangles, mirror, symmetrize};
 pub use subdiv::{connect_verts, poke, subdivide_edges};
 pub use tri::{join_triangles, triangulate};
 pub use weld::{root, union};
-pub use weld::{collapse, dissolve_degenerate, find_doubles, remove_doubles, weld};
+pub use weld::{collapse, dissolve_degenerate, find_doubles, remove_doubles, weld, weld_mean};

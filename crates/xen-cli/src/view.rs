@@ -293,9 +293,11 @@ impl State {
         let current = self.generation.clone();
         std::thread::spawn(move || {
             let run = || -> Res<()> {
-                vm::light_if_dark(&mut doc)?;
+                let floor = vm::light_if_dark(&mut doc, None)?;
                 let mut scene = load::evaluate(&doc, Some(frame), true)?;
+                let studio = vm::Studio::new(&mut scene, floor, &[]);
                 scene.camera = Some(camera);
+                studio.show(&mut scene);
                 let mut opt = xen_render::RenderOptions::from_scene(&scene);
                 (opt.width, opt.height, opt.crop, opt.denoise, opt.adaptive_threshold) = (w, h, None, true, None);
                 for samples in [2u32, 8, 32, 128] {

@@ -121,7 +121,7 @@ out('''## Known differences
 - Boolean and bevel results have the same shape, but may be split into other faces.
 - Cycles renders on the GPU when `scene.cycles.device` is `'GPU'`; what the GPU path lacks is said on stderr and rendered on the CPU.
 - Driver expressions know `math` and their variables, not functions put into `bpy.app.driver_namespace`.
-- There is no undo, no sequencer, no compositor and no video output.''')
+- There is no undo. The sequencer has no sound, masks or strip modifiers; video other than PNG in QuickTime needs `ffmpeg` on the PATH.''')
 out(f'\n## Stored, but without effect ({len(unread)})\n'); by = {}
 for k in unread: a, b = k.split('.'); by.setdefault(a, []).append(b)
 for a, b in sorted(by.items()): out(f'- `{a}`: ' + ', '.join(b))

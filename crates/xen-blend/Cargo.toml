@@ -6,8 +6,13 @@ license.workspace = true
 
 [dependencies]
 xen-core.workspace = true
+xen-anim.workspace = true
+xen-io.workspace = true
+glam.workspace = true
+indexmap.workspace = true
 rayon.workspace = true
 zstd.workspace = true
+flate2 = "1"
 serde_json.workspace = true
 bytemuck.workspace = true
 smallvec.workspace = true

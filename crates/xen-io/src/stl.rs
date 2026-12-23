@@ -110,7 +110,7 @@ pub fn import(doc: &mut Document, path: impl AsRef<Path>, opt: &StlImport) -> Re
 
 /// Writes the listed mesh objects, triangulated, in world space.
 pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, opt: &StlExport) -> Result<()> {
-    let path = path.as_ref();
+    let path = path.as_ref(); eval.sound(objects).map_err(|e| XenError::file(path, e))?;
     let scale = opt.global_scale / unit_scale(&eval.doc, opt.use_scene_unit);
     let mut tris: Vec<[Vec3; 3]> = vec![];
     for (mesh, matrix) in build::instances(eval, objects, opt.apply_modifiers, opt.forward_axis, opt.up_axis, scale)? {

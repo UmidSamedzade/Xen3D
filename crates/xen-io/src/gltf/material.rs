@@ -51,7 +51,7 @@ impl<'a> Images<'a> {
         node(&mut tree, "NodeGroupInput", [-200.0, 0.0])?;
         let inputs = ["Occlusion", "Thickness", "Dispersion", "Iridescence Factor", "Iridescence Thickness Minimum"].iter().enumerate()
             .map(|(k, n)| Socket { name: n.to_string(), identifier: format!("Socket_{k}"), kind: "VALUE".into(), default: PropValue::Float(if k == 4 { 100.0 } else { 0.0 }), hide_value: false }).collect();
-        let g = doc.node_groups.insert(NodeGroup { anim: Default::default(), name: NAME.into(), kind: "ShaderNodeTree".into(), tree, inputs, outputs: vec![], custom: CustomProps::new() });
+        let g = doc.node_groups.insert(NodeGroup { anim: Default::default(), interface: Default::default(), name: NAME.into(), kind: "ShaderNodeTree".into(), tree, inputs, outputs: vec![], custom: CustomProps::new() });
         self.group = Some(g);
         Ok(g)
     }
@@ -159,6 +159,105 @@ impl Builder<'_, '_> {
         if let Some(a) = a { self.link(a, &m, "A_Color")?; }
         if let Some(b) = b { self.link(b, &m, "B_Color")?; }
         Ok((m, "Result_Color"))
+    }
+}
+
+/// Extensions beyond the core material, wired as Blender's importer wires them.
+impl Builder<'_, '_> {
+    fn output_node(&mut self) -> Result<String> {
+        let group = self.images.output_group(self.doc)?;
+        let g = node(&mut self.t, "ShaderNodeGroup", [40.0, -370.0])?;
+        if let (Some(n), Some(def)) = (self.t.nodes.get_mut(&g), self.doc.node_groups.get(group)) { n.group = Some(group); n.inputs = def.inputs.clone(); }
+        Ok(g)
+    }
+    /// A number, or one channel of a texture times it, into an input.
+    fn amount(&mut self, e: &Value, key: &str, tex: &str, channel: &'static str, label: &str, factor: f32, to: (&str, &str), y: f32) -> Result<()> {
+        if e[tex].is_null() || factor == 0.0 { return set_input(&mut self.t, to.0, to.1, factor); }
+        let t = self.texture(&e[tex], label, true, [-1100.0, y])?;
+        let from: Out = if channel == "Alpha" { (t, "Alpha") } else { let s = node(&mut self.t, "ShaderNodeSeparateColor", [-800.0, y])?; self.t.link_named(&t, "Color", &s, "Color")?; (s, channel) };
+        let v = self.scaled(from, factor, key, [-600.0, y])?; self.link(&v, to.0, to.1)
+    }
+    fn tint(&mut self, e: &Value, key: &str, tex: &str, label: &str, factor: [f32; 3], to: (&str, &str), y: f32) -> Result<()> {
+        let f = [factor[0], factor[1], factor[2], 1.0]; if e[tex].is_null() { return set_input(&mut self.t, to.0, to.1, f); }
+        let t: Out = (self.texture(&e[tex], label, false, [-1100.0, y])?, "Color");
+        let v = if f == [1.0; 4] { t } else { self.mix(key, "MULTIPLY", Some(&t), None, ([0.5, 0.5, 0.5, 1.0], f), 1.0, [-600.0, y])? }; self.link(&v, to.0, to.1)
+    }
+    /// Returns the "glTF Material Output" node when one was needed.
+    fn extensions(&mut self, m: &Value, bsdf: &str, out: &str) -> Result<Option<String>> {
+        let ext = &m["extensions"]; let mut group: Option<String> = None;
+        let e = &ext["KHR_materials_clearcoat"];
+        if !e.is_null() {
+            self.amount(e, "Clearcoat Factor", "clearcoatTexture", "Red", "CLEARCOAT", number(&e["clearcoatFactor"], 0.0), (bsdf, "Coat Weight"), -1000.0)?;
+            self.amount(e, "Clearcoat Roughness Factor", "clearcoatRoughnessTexture", "Green", "CLEARCOAT ROUGHNESS", number(&e["clearcoatRoughnessFactor"], 0.0), (bsdf, "Coat Roughness"), -1300.0)?;
+            let nt = &e["clearcoatNormalTexture"];
+            if !nt.is_null() {
+                let t = self.texture(nt, "CLEARCOAT NORMAL", true, [-1100.0, -1600.0])?; let nm = node(&mut self.t, "ShaderNodeNormalMap", [-600.0, -1600.0])?;
+                set_input(&mut self.t, &nm, "Strength", number(&nt["scale"], 1.0))?; let uv = self.uv_name(index(&nt["texCoord"]).unwrap_or(0)); set_prop(&mut self.t, &nm, "uv_map", uv);
+                self.t.link_named(&t, "Color", &nm, "Color")?; self.t.link_named(&nm, "Normal", bsdf, "Coat Normal")?;
+            }
+        }
+        let e = &ext["KHR_materials_sheen"];
+        if !e.is_null() {
+            set_input(&mut self.t, bsdf, "Sheen Weight", 1.0f32)?;
+            self.tint(e, "Sheen Color Factor", "sheenColorTexture", "SHEEN COLOR", floats(&e["sheenColorFactor"], [0.0; 3]), (bsdf, "Sheen Tint"), -1900.0)?;
+            self.amount(e, "Sheen Roughness Factor", "sheenRoughnessTexture", "Alpha", "SHEEN ROUGHNESS", number(&e["sheenRoughnessFactor"], 0.0), (bsdf, "Sheen Roughness"), -2200.0)?;
+        }
+        let e = &ext["KHR_materials_specular"];
+        if !e.is_null() {
+            self.amount(e, "Specular Factor", "specularTexture", "Alpha", "SPECULAR", number(&e["specularFactor"], 1.0) * 0.5, (bsdf, "Specular IOR Level"), -2500.0)?;
+            self.tint(e, "Specular Color Factor", "specularColorTexture", "SPECULAR COLOR", floats(&e["specularColorFactor"], [1.0; 3]), (bsdf, "Specular Tint"), -2800.0)?;
+        }
+        let e = &ext["KHR_materials_anisotropy"];
+        if !e.is_null() {
+            let (strength, turn) = (number(&e["anisotropyStrength"], 0.0), number(&e["anisotropyRotation"], 0.0)); let tau = std::f32::consts::TAU;
+            if e["anisotropyTexture"].is_null() { set_input(&mut self.t, bsdf, "Anisotropic", strength)?; set_input(&mut self.t, bsdf, "Anisotropic Rotation", turn / tau)?; } else {
+                // Red and green hold a direction, blue the strength.
+                let y = -3100.0; let t = self.texture(&e["anisotropyTexture"], "ANISOTROPY", true, [-1700.0, y])?; let v = node(&mut self.t, "ShaderNodeVectorMath", [-1400.0, y])?; set_prop(&mut self.t, &v, "operation", "MULTIPLY_ADD");
+                set_input(&mut self.t, &v, "Vector_001", [2.0f32, 2.0, 1.0])?; set_input(&mut self.t, &v, "Vector_002", [-1.0f32, -1.0, 0.0])?; self.t.link_named(&t, "Color", &v, "Vector")?;
+                let s = node(&mut self.t, "ShaderNodeSeparateXYZ", [-1200.0, y])?; self.t.link_named(&v, "Vector", &s, "Vector")?;
+                let mut math = |label: &str, op: &str, x: f32, dy: f32, a: Out, b: PropValue| -> Result<String> { let n = self.labelled("ShaderNodeMath", label, [x, y + dy])?; set_prop(&mut self.t, &n, "operation", op); self.link(&a, &n, "Value")?; if let Some(v) = b.as_f64() { set_value(&mut self.t, &n, 1, v as f32); } Ok(n) };
+                let k = math("Anisotropy strength", "MULTIPLY", -1000.0, 150.0, (s.clone(), "Z"), PropValue::Float(strength as f64))?; let a = math("ArcTan2", "ARCTAN2", -1000.0, -50.0, (s.clone(), "Y"), PropValue::None)?;
+                let r = math("Anisotropy rotation", "ADD", -800.0, -50.0, (a.clone(), "Value"), PropValue::Float(turn as f64))?; let c = math("Rotation conversion", "DIVIDE", -600.0, -50.0, (r, "Value"), PropValue::Float(tau as f64))?;
+                self.t.link_named(&s, "X", &a, "Value_001")?; self.t.link_named(&k, "Value", bsdf, "Anisotropic")?; self.t.link_named(&c, "Value", bsdf, "Anisotropic Rotation")?;
+                let g = node(&mut self.t, "ShaderNodeTangent", [-200.0, -300.0])?; set_prop(&mut self.t, &g, "direction_type", "UV_MAP"); let uv = self.uv_name(index(&e["anisotropyTexture"]["texCoord"]).unwrap_or(0)); set_prop(&mut self.t, &g, "uv_map", uv); self.t.link_named(&g, "Tangent", bsdf, "Tangent")?;
+            }
+        }
+        let e = &ext["KHR_materials_volume"];
+        if !e.is_null() {
+            let far = number(&e["attenuationDistance"], 0.0); let c: [f32; 3] = floats(&e["attenuationColor"], [1.0; 3]);
+            let v = node(&mut self.t, "ShaderNodeVolumeAbsorption", [40.0, -520.0])?; set_input(&mut self.t, &v, "Color", [c[0], c[1], c[2], 1.0])?; set_input(&mut self.t, &v, "Density", if far > 0.0 { 1.0 / far } else { 0.0 })?; self.t.link_named(&v, "Volume", out, "Volume")?;
+            let g = self.output_node()?; self.amount(e, "Thickness Factor", "thicknessTexture", "Green", "THICKNESS", number(&e["thicknessFactor"], 0.0), (&g, "Socket_1"), -3500.0)?; group = Some(g);
+        }
+        let e = &ext["KHR_materials_dispersion"];
+        if !e.is_null() { let g = match group { Some(g) => g, None => self.output_node()? }; set_input(&mut self.t, &g, "Socket_2", number(&e["dispersion"], 0.0))?; group = Some(g); }
+        let e = &ext["KHR_materials_iridescence"];
+        if !e.is_null() {
+            let g = match group { Some(g) => g, None => self.output_node()? }; let (lo, hi) = (number(&e["iridescenceThicknessMinimum"], 100.0), number(&e["iridescenceThicknessMaximum"], 400.0)); let f = number(&e["iridescenceFactor"], 0.0);
+            self.amount(e, "Iridescence Factor", "iridescenceTexture", "Red", "IRIDESCENCE", f, (&g, "Socket_3"), -3800.0)?; set_input(&mut self.t, &g, "Socket_4", lo)?; set_input(&mut self.t, bsdf, "Thin Film IOR", number(&e["iridescenceIor"], 1.3))?; let hi_used = if f > 0.0 { hi } else { 0.0 };
+            if e["iridescenceThicknessTexture"].is_null() || f == 0.0 { set_input(&mut self.t, bsdf, "Thin Film Thickness", hi_used)?; } else {
+                let t = self.texture(&e["iridescenceThicknessTexture"], "IRIDESCENCE THICKNESS", true, [-1100.0, -4100.0])?; let s = node(&mut self.t, "ShaderNodeSeparateColor", [-800.0, -4100.0])?; self.t.link_named(&t, "Color", &s, "Color")?;
+                let r = self.labelled("ShaderNodeMapRange", "Iridescence Thickness", [-600.0, -4100.0])?; set_input(&mut self.t, &r, "To Min", lo)?; set_input(&mut self.t, &r, "To Max", hi)?; self.t.link_named(&s, "Green", &r, "Value")?; self.t.link_named(&r, "Result", bsdf, "Thin Film Thickness")?;
+            }
+            group = Some(g);
+        }
+        // The older workflow: a dielectric whose reflection is all tint.
+        let e = &ext["KHR_materials_pbrSpecularGlossiness"];
+        if !e.is_null() {
+            let (d, s, g) = (floats(&e["diffuseFactor"], [1.0; 4]), floats(&e["specularFactor"], [1.0; 3]), number(&e["glossinessFactor"], 1.0)); set_input(&mut self.t, bsdf, "Metallic", 0.0f32)?; set_input(&mut self.t, bsdf, "IOR", 1000.0f32)?;
+            self.tint(e, "Color Factor", "diffuseTexture", "DIFFUSE", [d[0], d[1], d[2]], (bsdf, "Base Color"), 1130.0)?; self.tint(e, "Specular Color Factor", "specularGlossinessTexture", "SPECULAR COLOR", s, (bsdf, "Specular Tint"), 300.0)?;
+            if m["alphaMode"].as_str() == Some("BLEND") { self.amount(e, "Alpha Factor", "diffuseTexture", "Alpha", "DIFFUSE ALPHA", d[3], (bsdf, "Alpha"), 900.0)?; }
+            if e["specularGlossinessTexture"].is_null() { set_input(&mut self.t, bsdf, "Roughness", 1.0 - g)?; } else { let t = self.texture(&e["specularGlossinessTexture"], "ROUGHNESS", true, [-1100.0, 0.0])?; let n = self.labelled("ShaderNodeMath", "Glossiness to Roughness", [-600.0, 0.0])?; set_prop(&mut self.t, &n, "operation", "MULTIPLY_ADD"); set_value(&mut self.t, &n, 1, -g); set_value(&mut self.t, &n, 2, 1.0); self.t.link_named(&t, "Alpha", &n, "Value")?; self.t.link_named(&n, "Value", bsdf, "Roughness")?; }
+        }
+        Ok(group)
+    }
+    /// Emission that only the camera sees takes the place of the surface.
+    fn unlit(&mut self, bsdf: &str, out: &str, clear: bool) -> Result<()> {
+        let old = |t: &NodeTree, k: &str| t.nodes.get(bsdf).and_then(|n| n.inputs.iter().position(|i| i.name == k)).and_then(|i| t.source(bsdf, i)).and_then(|l| Some((l.from_node.clone(), t.nodes.get(&l.from_node)?.outputs.get(l.from_socket)?.identifier.clone())));
+        let em = node(&mut self.t, "ShaderNodeEmission", [10.0, 300.0])?; let see = node(&mut self.t, "ShaderNodeBsdfTransparent", [10.0, 200.0])?; let ray = node(&mut self.t, "ShaderNodeLightPath", [-200.0, 700.0])?; let mix = node(&mut self.t, "ShaderNodeMixShader", [200.0, 500.0])?;
+        match old(&self.t, "Base Color") { Some((n, s)) => self.t.link_named(&n, &s, &em, "Color")?, None => if let Some(PropValue::Floats(c)) = self.t.nodes[bsdf].input("Base Color").map(|s| s.default.clone()) { set_input(&mut self.t, &em, "Color", [c[0] as f32, c[1] as f32, c[2] as f32, 1.0])?; } }
+        let mut top: Out = (em, "Emission");
+        if clear { let a = node(&mut self.t, "ShaderNodeMixShader", [100.0, 300.0])?; match old(&self.t, "Alpha") { Some((n, s)) => self.t.link_named(&n, &s, &a, "Fac")?, None => { let v = self.t.nodes[bsdf].input("Alpha").and_then(|s| s.default.as_f64()).unwrap_or(1.0) as f32; set_input(&mut self.t, &a, "Fac", v)?; } } self.t.link_named(&see, "BSDF", &a, "Shader")?; self.link(&top, &a, "Shader_001")?; top = (a, "Shader"); }
+        self.t.link_named(&ray, "Is Camera Ray", &mix, "Fac")?; self.t.link_named(&see, "BSDF", &mix, "Shader")?; self.link(&top, &mix, "Shader_001")?; self.t.links.retain(|l| l.to_node != bsdf && l.from_node != bsdf); self.t.nodes.shift_remove(bsdf); self.t.link_named(&mix, "Shader", out, "Surface")
     }
 }
 
@@ -298,12 +397,12 @@ pub(super) fn build(doc: &mut Document, images: &mut Images, i: Option<usize>, v
         set_input(&mut b.t, &bsdf, "Emission Strength", strength)?;
     }
 
+    let output = b.extensions(m, &bsdf, &out)?;
+
     // Occlusion goes to the glTF group, where the exporter finds it again.
     let oc = &m["occlusionTexture"];
     if !oc.is_null() {
-        let group = b.images.output_group(b.doc)?;
-        let g = node(&mut b.t, "ShaderNodeGroup", [40.0, -370.0])?;
-        if let (Some(n), Some(def)) = (b.t.nodes.get_mut(&g), b.doc.node_groups.get(group)) { n.group = Some(group); n.inputs = def.inputs.clone(); }
+        let g = match output { Some(g) => g, None => b.output_node()? };
         let tex = b.texture(oc, "OCCLUSION", true, [-800.0, -710.0])?;
         let sep = node(&mut b.t, "ShaderNodeSeparateColor", [-500.0, -785.0])?;
         b.t.link_named(&tex, "Color", &sep, "Color")?;
@@ -313,7 +412,7 @@ pub(super) fn build(doc: &mut Document, images: &mut Images, i: Option<usize>, v
         b.link(&v, &g, "Socket_0")?;
     }
 
-    b.t.link_named(&bsdf, "BSDF", &out, "Surface")?;
+    if ext["KHR_materials_unlit"].is_null() { b.t.link_named(&bsdf, "BSDF", &out, "Surface")?; } else { b.unlit(&bsdf, &out, mode != "OPAQUE")?; }
     let tree = b.t;
     if let Some(mat) = doc.materials.get_mut(id) {
         mat.tree = tree;
