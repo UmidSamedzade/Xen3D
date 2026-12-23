@@ -10,7 +10,7 @@ vol = lambda m: M.facts(m)['volume']
 def test_booleans():
     a = M.box((2, 2, 2)); b = M.transform(a, move=(1, 1, 1))
     near([vol(M.cut(a, b)), vol(M.union(a, b)), vol(M.intersect(a, b))], [7, 15, 1])
-    n = 32; hole = M.cut(M.box((2, 2, .5)), M.cylinder(.5, 2, n)); near(vol(hole), .5 * (4 - n / 2 * .25 * math.sin(math.tau / n))); assert check(hole, closed=True, uv=False) and 'used twice' in str(check(hole))
+    n = 32; hole = M.cut(M.box((2, 2, .5)), M.cylinder(.5, 2, n)); near(vol(hole), .5 * (4 - n / 2 * .25 * math.sin(math.tau / n))); assert check(hole, closed=True) and 'used twice' in str(check(hole, uv=True))
     _, r = M.boolean_report(a, b); assert r['open_edges'] == 0 and not r['uncertain']
 
 

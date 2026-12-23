@@ -60,17 +60,19 @@ Round shapes are divided as finely as the object's size asks for, and coarser un
 once more for each step, so it must not depend on the clock or on chance. Then written beside the script, or to --out:
   NAME.xen, NAME.glb   the model, all parts
   NAME_review.png      final picture, all sides, close-ups of joints, reflections; with --ref the reference and the model's outline over it
-  NAME_final.png       1200x900, path traced, framed to fit; --view left34 (or from the side of the reference), --size WxH, --spp N
+  NAME_final.png       1200x900, path traced, framed to fit, 800x600 where no GPU can do it; --view left34 (or from the side of the reference), --size WxH, --spp N
 and printed: a verdict, size and triangles of each part, joints and their depth, parts that float, problems. The check looks at the
-.glb as it was written. Exit code 1 when something is wrong or the script failed.
+.glb as it was written. Exit code 1 when something is wrong or the script failed; then the files of an earlier build, which would look
+like the result, are called NAME.glb.old and so on.
 
   xen build make.py --max-tris 20000 --ref photo.jpg",
         "review" => "xen review FILE [--ref PICTURE] [--angle AZIMUTH:ELEVATION] [--max-tris N] [--open] [--out PNG] [--size N]
 
 Everything to judge a model by, in one picture and one text: its views, close-ups of joints, reflections (dents and bad shading
 show as kinks), size and triangles of each part, which parts touch and how deep, which float, and what is wrong.
-With --ref the reference stands beside the model from the same side and with the model's outline drawn over it; the side is found
-by its silhouette, or given with --angle. Works on every format that xen reads; exit code 1 when something is wrong.
+With --ref the reference stands beside the model from the same side and with the model's outline drawn over it, at one scale, so that wrong
+proportions show; they are also told as a number. The side is found by its silhouette and named, with others that fit about as well, or
+given with --angle. Works on every format that xen reads; exit code 1 when something is wrong.
   --max-tris N   more triangles than this is a problem      --open   open surfaces are meant
   --size N       width of one of the pictures, default 480
 
@@ -80,15 +82,19 @@ by its silhouette, or given with --angle. Works on every format that xen reads; 
 
   xen info model.fbx
   xen info scene.blend --json",
-        "check" => "xen check FILE [--object NAMES] [--allow-open] [--no-uv] [--raw] [--frame N] [--json]
+        "check" => "xen check FILE [--object NAMES] [--open] [--uv | --no-uv] [--raw] [--frame N] [--json]
 
-Lints the evaluated meshes in world space: open and non-manifold edges, winding, inverted parts, zero area, duplicates,
-self intersections, loose geometry, collapsed UVs. Warns of sliver triangles (under 1 degree, in flat faces or with a
-blunt corner; the long strips of a round rod do not count), which does not fail the check. Reports volume, area and UV coverage and stretch.
+Lints the evaluated meshes in world space: open and non-manifold edges, winding, inverted parts, normals that point into the surface,
+zero area, duplicates, faces that cross or fold back, pieces that overlap, loose geometry, empty meshes. Warns of sliver triangles
+(under 1 degree, in flat faces or with a blunt corner; the long strips of a round rod do not count) and of solids inside solids, which
+does not fail the check. Reports volume and area.
+--open (or --allow-open): open surfaces are meant.
+UV maps are looked at where a picture in the material uses them: missing or collapsed is a problem. --uv judges every map as one for a
+texture of its own, where also overlap, corners outside the square and uneven density are problems; --no-uv looks at none.
 --raw checks the mesh before modifiers. Exit code 1 when there is a problem.
 
   xen check part.xen
-  xen check game.glb --allow-open --json",
+  xen check game.glb --open --json",
         "convert" => "xen convert INPUT OUTPUT [--force] [--objects A,B] [--frame N]
 
 Reads .xen .blend .fbx .glb .gltf .obj .ply .stl; writes .xen .blend .fbx .obj .ply .stl.

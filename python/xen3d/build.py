@@ -1,6 +1,6 @@
 """`xen build make.py`: runs a script that makes a model, and does all that comes after it: triangle limit, files, check, pictures, verdict."""
 from __future__ import annotations
-import contextlib, io as _text, linecache, math, os, sys, time
+import contextlib, io as _text, linecache, math, os, sys, time, functools, warnings
 from typing import Any
 import _xen3d as _X
 from _xen3d_lazy import np
@@ -92,9 +92,66 @@ def _fit(run, lim, s, said, n, each=0.0):
     why = [f'note: some coarser versions failed and were left out ({str(failed)[:90]})'] if failed else []
     return (*(good or (s, said, n)), why)
 
-def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris: int | None = None, ref: str | None = None, angle: Any = None, view: Any = None, closed: bool = True, final: bool = True, size: tuple[int, int] = (1200, 900), samples: int = 24, timeout: float = 120.0) -> Any:
+# What a build writes; the review picture carries a record of all four, by which a later build knows its own from files that only have the same name.
+_ENDS, _KEY = ('.xen', '.glb', '_final.png', '_review.png'), b'xen build'
+def _crc(p):
+    import zlib
+    with open(p, 'rb') as f: return zlib.crc32(f.read())
+def _sign(out, name):
+    "Writes the record into the review picture, as a text chunk behind its header."
+    import json, struct, zlib
+    p = os.path.join(out, name + _ENDS[3]); c = b'tEXt' + _KEY + b'\0' + json.dumps({'name': name, 'files': {e: _crc(os.path.join(out, name + e)) for e in _ENDS[:3] if os.path.isfile(os.path.join(out, name + e))}}).encode()
+    with open(p, 'rb') as f: b = f.read()
+    with open(p, 'wb') as f: f.write(b[:33] + struct.pack('>I', len(c) - 4) + c + struct.pack('>I', zlib.crc32(c)) + b[33:])
+def _own(out, name, tail=''):
+    "The files of an earlier build of this name, unchanged since; and those that only are called so."
+    import json, struct
+    have = [name + e + tail for e in _ENDS if os.path.isfile(os.path.join(out, name + e + tail))]; pic = name + _ENDS[3] + tail; r = {}
+    if pic in have:
+        with open(os.path.join(out, pic), 'rb') as f: b = f.read(4096)
+        n = struct.unpack('>I', b[33:37])[0] if len(b) > 45 else 0; k = b'tEXt' + _KEY + b'\0'
+        if b[37:37 + len(k)] == k:
+            try: r = json.loads(b[37 + len(k):41 + n])
+            except ValueError: r = {}
+    own = [f for f in have if r.get('name') == name and (f == pic or r['files'].get(f[len(name):len(f) - len(tail)]) == _crc(os.path.join(out, f)))]; return own, [f for f in have if f not in own]
+def _guarded(f):
+    """Around a build: files of an earlier one step aside first, as NAME.glb.old, so that after a failure, or when it is stopped, nothing looks like the result that is none;
+    after a success they go. And what the script was warned of is told with its line."""
+    @functools.wraps(f)
+    def g(script, out=None, **k):
+        name = os.path.splitext(os.path.basename(script))[0]; path = os.path.abspath(script); out = out or os.path.dirname(path); os.makedirs(out, exist_ok=True); own, other = _own(out, name); heard, aside, stuck = {}, [], []; when = lambda x: os.path.getmtime(os.path.join(out, x)) if os.path.isfile(os.path.join(out, x)) else None; was = {x: when(x) for x in own + other}
+        for x in own:
+            try: os.replace(os.path.join(out, x), os.path.join(out, x + '.old')); aside.append(x)
+            except OSError: stuck.append(x)
+        def hear(text, kind, file, line, *_):
+            if issubclass(kind, (DeprecationWarning, PendingDeprecationWarning, ResourceWarning, ImportWarning)): return
+            q = sys._getframe(1)
+            while q and q.f_code.co_filename != path: q = q.f_back
+            heard.setdefault((q.f_lineno if q else None, None if q else str(text)), str(text))
+        words = lambda: [f'{os.path.basename(script)}:{n}: {w}' if n else w for (n, _), w in heard.items()]
+        try:
+            with warnings.catch_warnings(): warnings.simplefilter('always'); warnings.showwarning = hear; r = f(script, out, **k)
+            _sign(out, name)
+        except BaseException as e:
+            for w in words(): e.add_note('warning: ' + w)
+            if aside: e.add_note(f"no result: the files of an earlier build are now called {', '.join(x + '.old' for x in aside)}")
+            left = [x for x in stuck + other if when(x) and when(x) == was[x]]
+            if left: e.add_note(f"{', '.join(left)} in {out} {'is' if len(left) == 1 else 'are'} older and NOT the result of this script")
+            new = [name + x for x in _ENDS if name + x not in left and os.path.isfile(os.path.join(out, name + x))]
+            if new: e.add_note(f"{', '.join(new)}: written, but the build stopped before the check was done")
+            raise
+        for x in _own(out, name, '.old')[0]:
+            try: os.remove(os.path.join(out, x))
+            except OSError: pass
+        r['warnings'][:0] = words(); return r
+    return g
+def _hard(s): "Whether light goes through something or comes from it: that takes more samples."; return any((b := n.inputs.get(k)) is not None and (b.is_linked or b.default_value > 0) for o in s.objects.values() if o.type == 'MESH' and not o.hide_render for m in (x.material for x in o.material_slots) if m and m.node_tree for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED' for k in ('Transmission Weight', 'Subsurface Weight'))
+
+@_guarded
+def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris: int | None = None, ref: str | None = None, angle: Any = None, view: Any = None, closed: bool = True, final: bool = True, size: tuple[int, int] | None = None, samples: int | None = None, timeout: float = 120.0) -> Any:
     """Runs the script, coarser and coarser until it keeps to the limit, writes `<out>/<name>.xen`, `.glb`, `<name>_review.png` and `<name>_final.png`, and returns the report
-    on the .glb as it came out (see `xen3d.review.review`)."""
+    on the .glb as it came out (see `xen3d.review.review`). The final picture is 1200 x 900, at 12 samples or, with glass, 24; without a GPU that traces it is a reduced one, and a note says so.
+    Files of an earlier build of that name are set aside as `.old` meanwhile; they stay so when this one fails."""
     from . import io, render as R, review as V
     from concurrent.futures import ThreadPoolExecutor
     name = os.path.splitext(os.path.basename(script))[0]; out = out or os.path.dirname(os.path.abspath(script)); os.makedirs(out, exist_ok=True); notes = []; tol, k = 2e-4, 1.0; went = time.perf_counter(); s, said = _run(script, argv, tol, k, timeout); went = time.perf_counter() - went; slow = max(SLOW, key=SLOW.get, default=0)
@@ -115,10 +172,13 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
         if n > lim: notes.append('note: coarser than this would spoil the round outlines, so it stops here: simplify or leave out what has most triangles')
         bad = _angular(s, fine, float(np.linalg.norm(hi - lo)))
     _m._DETAIL[:] = [2e-4, 1.0]; files = [os.path.join(out, name + e) for e in ('.xen', '.glb')]; s.save(files[0]); io.export(s, files[1]); t = Scene.open(files[1]); pic, fin = os.path.join(out, name + '_review.png'), os.path.join(out, name + '_final.png')
-    if ref is not None and angle is None and (f := V.match(t, V.read_picture(ref))) and f[2] >= .65: angle = f
+    seen = V._find(t, V.read_picture(ref), tuple(angle[:2]) if angle else None) if ref is not None else None
+    if seen and angle is None and seen['likeness'] >= .65: angle = seen['angle']
+    slow = final and (size is None or samples is None) and not _X.gpu_devices(); hard = final and _hard(s)
+    if slow: notes.append(f"the final picture is a reduced one, {'x'.join(map(str, size or (800, 600)))} at {samples or 12} samples, for no GPU here can trace it: --size 1200x900 --spp 24 makes the full one in about 10 s")
+    size = size or ((800, 600) if slow else (1200, 900)); samples = samples or (24 if hard and not slow else 12)
     main = view or (tuple(angle[:2]) if angle else 'left34'); shot = lambda: R.render(s, [main], size=size, samples=samples, path=fin)[0] if final else None
-    r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, max_tris=lim, closed=closed, first=shot)
-    if angle and len(angle) > 2: r['likeness'] = round(angle[2], 3)
+    r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, seen=seen, max_tris=lim, closed=closed, first=shot)
     if bad: r['warnings'] = [*r.warnings, 'corners show in the round outlines of ' + ', '.join(bad[:6]) + (f' and {len(bad) - 6} more' if len(bad) > 6 else '') + ', made coarser for the limit: save triangles elsewhere, or give these parts `segments` of their own']
     even = [w for w in r.warnings if ' sliver triangle' in w and _even_slivers(t.mesh(w.split(': ')[0]))]; r['warnings'] = [w for w in r.warnings if w not in even]
     notes += ['note: ' + w.split(':')[0] + ':' + w.split(':')[1] + ': each lies in an even face and does not show' for w in even]; r['said'] = said; r['notes'] = notes; r['files'] = [*files, pic] + ([fin] if final else []); return r
@@ -163,6 +223,7 @@ def main(argv: list[str]) -> int:
         else:
             if not l or not isinstance(e, Error): traceback.print_exc()
             print(f'{type(e).__name__}: {e}', file=sys.stderr)
+            for n in getattr(e, '__notes__', ()) if l and isinstance(e, Error) else (): print(n, file=sys.stderr)
         return 1
     if r['said'].strip(): print(r['said'].rstrip())
     print('OK: ready' if r and not r.warnings else 'OK, but read the warnings' if r else f"NOT OK: {len(r.problems)} problem{'s' if len(r.problems) > 1 else ''}"); tell(r); print('\n'.join(r['notes'])) if r['notes'] else None

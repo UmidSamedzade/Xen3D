@@ -1,0 +1,111 @@
+"""Tests of check, report, review and build (round 0.6).  PYTHONPATH=python python python/tests/test_lite_check.py [name ...]"""
+import contextlib, io as txt, json, math, os, sys, tempfile
+import numpy as np
+from xen3d import Error, build, check, checks, io, mesh as M, render, review, scene, uv
+
+T = M.transform
+def words(m, **k): r = check(m, **{'closed': True, **k}); return ' '.join([*r.problems, *r.warnings])
+def two(a, b, **k): s = scene.Scene(); s.add('A', a); s.add('B', b); return s.report(**k)
+def turned(m):
+    s = scene.Scene(); d = s.add('P', M.smooth(m)).data; d.normals_split_custom_set([tuple(-x for x in q.vector) for q in d.corner_normals]); return s
+
+
+def test_normals_into_the_surface():
+    s = turned(M.box(.1)); d = tempfile.mkdtemp()
+    for g in (s, s.report, lambda: review.review(s, os.path.join(d, 'r.png'), size=80)): r = check(s) if g is s else g(); assert not r and 'into the surface' in r.problems[0] and 'near (' in r.problems[0], r.problems
+    p = os.path.join(d, 'a.glb'); io.export(s, p); r = check(scene.Scene.open(p)); assert not r and 'into the surface' in r.problems[0], r.problems
+    assert check(M.smooth(s.mesh('P')), closed=True)  # the cure it names
+    for m in (M.smooth(M.box(.1), None), M.smooth(M.cylinder(.001, 1, 8, radius_top=0), None), M.smooth(M.box((1, 1, .001)), None), M.sphere(.1, 6, 3), M.bar((0, 0, 0), (0, 0, .1), .01, rounding=.002), M.flip(M.smooth(M.box(.1)))):
+        s = scene.Scene(); s.add('A', m); p = os.path.join(d, 'b.glb'); io.export(s, p); assert check(m)['inward_normals'] == 0 and all(o['inward_normals'] == 0 for o in check(scene.Scene.open(p))['objects'].values())
+def test_folded_faces():
+    P = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (.5, .0005, 0), (.503, .003, 0)]  # a small triangle turned back over the large face
+    r = check(M.from_arrays(P, [(0, 1, 2, 3, 4), (0, 4, 5)][:1] + [(4, 3, 5)])); assert r['folded_faces'] == 1 and 'folded back' in str(r), str(r)
+    assert all(check(m)['folded_faces'] == 0 for m in (M.box(.1), M.cylinder(.1, .001), M.cylinder(.01, 1, 32, radius_top=0), M.sphere(.1), M.torus(.1, .01), M.bevel(M.box(.1), M.edges_where(M.box(.1), angle=30), .01, 4)))
+def test_overlap_without_crossing():
+    b = M.box((.1, .1, .02)); cases = [M.join([b, T(b, move=(.05, 0, 0))]), M.join([M.box((3, 1, 1)), M.box((1, 3, 1))]), *(M.join([h, T(h, scale=(-1, 1, 1))]) for h in (T(M.cylinder(.02, .1, 32), move=(.01, 0, 0)), T(M.sphere(.05), move=(.03, 0, 0)), M.box((.05, .1, .02), (.02, 0, 0))))]
+    for i, g in enumerate(cases):
+        for q in (g, T(g, rotate=(20, 30, 40), move=(3, 1, 2)), T(g, scale=.001)): assert 'overlap' in words(q) or 'cross' in words(q), i
+        u = M.union(*M.separate(T(g, rotate=(20, 30, 40)))); assert check(u, closed=True) and M.facts(u)['volume'] < M.facts(g)['volume'] * .95, i  # the cure it names
+    shell = M.join([M.sphere(.1), M.flip(M.sphere(.09))])
+    for i, g in enumerate((M.join([b, T(b, move=(.2, 0, 0))]), M.join([b, T(M.box((.1, .05, .02)), move=(0, 0, .02))]), M.join([b, T(M.box((.02, .02, .02)), move=(0, 0, .02))]), shell, M.join([shell, M.sphere(.02)]))):
+        for q in (g, T(g, rotate=(20, 30, 40))): assert check(q, closed=True) and not [w for w in check(q).warnings if 'sliver' not in w], (i, str(check(q)))
+    assert 'wholly inside' in words(M.join([M.sphere(.1), M.sphere(.02)]))
+def test_no_alarm_at_flush_contact():
+    b, c = M.box((.1, .1, .02)), M.cylinder(.02, .02, 32)
+    for i in range(30): r = np.random.default_rng(i).uniform(0, 360, 3); assert 'cross' not in words(M.cut(T(b, rotate=r), T(c, rotate=r))), i
+    assert 'cross' in words(M.join([b, T(b, rotate=(0, 0, 30), move=(0, 0, .0199))]))
+def test_places_are_named():
+    b = M.box(.1); fan = M.from_arrays([(0, 0, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0), (-1, 0, 0)], [(0, 1, 2), (0, 1, 3), (0, 1, 4)])
+    for m in (fan, M.delete_faces(b, [0]), M.join([b, b]), M.join([b, T(b, move=(.05, .05, .05))]), M.from_arrays([*M.verts(b), (1, 1, 1)], M.faces(b))):
+        for p in check(m, closed=True).problems: assert 'near (' in p, p
+
+
+def test_joint_words():
+    b = M.box(.1); near = lambda a, c, e=.05: abs(a - c) <= e * c
+    for m in (T(b, move=(0, 0, .1)), T(M.cylinder(.02, .04), move=(0, 0, .07)), T(M.box(.04), move=(0, 0, .07))):
+        for q in ((0, 0, 0), (20, 30, 40)): r = two(T(b, rotate=q), T(m, np.block([[np.eye(4)]])) if q == (0, 0, 0) else T(m, rotate=q)); j = r['joints'][0]; assert j['depth'] == 0 and not j['through'] and 'touching' in str(r) and not r['floating'], str(r)
+    for a, c, d in ((M.box((.3, .02, .02)), M.box((.02, .3, .02), (0, 0, .01)), .01), (M.box((.04, .04, 1)), M.box((.5, .2, .02), (.265, 0, .1)), .005), (b, M.box(.04, (0, 0, .065)), .005), (M.box((.4, .4, .03)), T(M.cylinder(.015, .4), move=(.1, .1, -.205)), .01)):
+        r = two(a, c); j = r['joints'][0]; assert near(j['depth'], d) and not j['through'] and f'{d * 1000:.3g}' in str(r), (j, str(r)); assert near(checks.gap(a, c)['penetration'], d)
+    for a, c in ((M.cylinder(.05, .005), M.cylinder(.01, .5)), (M.box((.06, .06, .003)), M.cylinder(.005, .2)), (b, M.box((.3, .02, .02)))): r = two(a, c); assert r['joints'][0]['through'] and 'out again' in str(r), str(r)
+    r = two(b, M.box((.02, .02, .05))); assert r['joints'][0]['enclosed'] == 'B' and 'wholly inside A' in str(r) and not r.warnings[:-1] and not r['floating'], str(r)
+    s = scene.Scene(); s.add('A', b); s.add('B', T(b, move=(0, 0, .1))); s.add('C', T(b, move=(0, 0, .25))); r = check(s, clearance=.001); assert 'A and B touch' in r.problems and not any('C' in p for p in r.problems), r.problems
+def test_loose_and_empty():
+    top = M.box((.4, .4, .03), (0, 0, .415)); at = [(a, b) for a in (-.15, .15) for b in (-.15, .15)]
+    r = two(top, M.join([M.bar((a, b, 0), (a, b, .35 if a < 0 else .41), .015) for a, b in at])); assert any('2 of the 4 pieces of B float free' in w and '50.0 mm from A' in w for w in r.warnings), r.warnings
+    r = two(top, M.join([M.bar((a, b, 0), (a, b, .41), .015) for a, b in at])); assert not any('free' in w for w in r.warnings) and len(r['joints']) == 1, r.warnings
+    b = M.box(.1); r = two(b, M.delete_faces(b, np.ones(6, bool))); assert not r and 'B: the mesh is empty, it has no faces' in r.problems and 'B' in r['parts']
+def test_many_parts_are_fast():
+    import time
+    s = scene.Scene(); g = M.sphere(.01, 16, 8)
+    for i in range(1200): s.add(f'R{i}', T(g, move=(i % 40 * .05, i // 40 * .05, 0)))
+    a = time.perf_counter(); r = s.report(); c = check(s); t = time.perf_counter() - a; assert t < 6 and c and len(r['floating']) == 1199 and len(str(r).splitlines()) < 60, (t, len(str(r).splitlines()))
+
+
+def test_open_and_uv():
+    p = M.plane(.1); s = scene.Scene(); s.add('P', p); assert check(p) and check(s) and s.report(closed=False) and not s.report() and not check(p, closed=True); d = tempfile.mkdtemp(); f = os.path.join(d, 'o.xen'); s.save(f)
+    with contextlib.redirect_stdout(txt.StringIO()): assert [review.main([f, o, '--size', '80', '--out', os.path.join(d, 'o.png')]) for o in ('--open', '--allow-open')] == [0, 0]
+    hole = M.cut(M.box(.1), M.cylinder(.02, .3)); assert check(hole, closed=True) and 'used twice' in str(check(hole, uv=True)) and check(uv.smart(hole), closed=True, uv=True)
+    pic = os.path.join(d, 'p.png'); render.save(pic, np.full((8, 8, 4), 200, 'u1')); mat = scene.Material('Pic', texture=pic)
+    s = scene.Scene(); s.add('P', M.plate(M.rounded_rect(.1, .1, .01), .01), materials=[mat]); assert any('needs a UV map' in q for q in check(s).problems) and any('needs a UV map' in q for q in s.report().problems) and check(s, uv=False)
+    s = scene.Scene(); s.add('P', uv.smart(M.box(.1)), materials=[mat]); assert check(s) and 'uv' in check(s)['objects']['P']
+
+
+def test_reference_side():
+    s = scene.Scene(); s.add('Body', M.box((4, 1.8, .7), (0, 0, .7)), materials=[scene.Material('R', '#b02020')]); s.add('Cab', M.box((2, 1.6, .6), (.3, 0, 1.3)), materials=[scene.Material('R', '#b02020')])
+    for i, (a, b) in enumerate([(-1.3, -.9), (1.3, -.9), (-1.3, .9), (1.3, .9)]): s.add(f'W{i}', T(M.cylinder(.38, .25, 32), rotate=(90, 0, 0), move=(a, b, .38)), materials=[scene.Material('K', '#111111')])
+    off = lambda a, b: max(abs((a[0] - b[0] + 180) % 360 - 180), abs(a[1] - b[1])); d = tempfile.mkdtemp(); p = os.path.join(d, 'r.png')
+    a = render.render(s, [(-35., 20.)], size=(480, 400), samples=4, lens=70, backdrop='light')[0]; f = review.match(s, a); assert off(f, (-35, 20)) <= 8, f  # with its shadow on the floor
+    for side in ((-35., -30.), (176., 20.)): f = review.match(s, render.preview(s, [side], size=(300, 260), background='transparent')[0]); assert off(f, side) <= 8 and -180 <= f[0] <= 180, (side, f)
+    render.save(p, render.preview(s, [(-35., 20.)], size=(300, 260), background='transparent')[0]); wide = scene.Scene(); wide.add('All', T(M.join(s.mesh(o) for o in s.objects), scale=(1, 1, 1.4)))
+    r = review.review(wide, None, ref=p, angle=(-35, 20), size=100); assert r['proportion'] < .9 and any('proportions differ' in n for n in r['legend']), r['legend']
+    r = review.review(s, None, ref=p, angle=(-35, 20), size=100); assert abs(r['proportion'] - 1) < .04 and not any('proportions' in n for n in r['legend']) and r['likeness'] > .95, r['legend']
+def test_every_kind_of_joint():
+    for L in (.3, .02):
+        s = scene.Scene(); s.add('Base', M.box((L, L, L * .1)))
+        for i in range(6): s.add(f'Pin{i}', T(M.cylinder(L * (.01 + .01 * i), L * .3, 24), move=(L * (-.4 + .16 * i), 0, L * .15)))
+        s.add('Twin', T(M.cylinder(L * .01, L * .3, 24), move=(L * -.4, L * .3, L * .15))); s.add('Deep', T(M.cylinder(L * .01, L * .3, 24), move=(L * -.4, -L * .3, L * .11)))
+        t = ' '.join(review.review(s, None, size=80)['legend']); assert all(f'Pin{i}' in t for i in range(1, 6)) and '1 alike' in t and 'Deep' in t, t
+
+
+def test_build_leaves_nothing_old():
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'a.py'); good = "import xen3d as x, warnings\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('Box', m.box(.1), materials=[x.Material('A')])\n"; ls = lambda: sorted(os.listdir(d))
+    def run(text, *a):
+        open(p, 'w').write(text); o, e = txt.StringIO(), txt.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): c = build.main([p, '--size', '120x90', '--spp', '1', *a])
+        return c, o.getvalue(), e.getvalue()
+    four = ['a.glb', 'a.py', 'a.xen', 'a_final.png', 'a_review.png']; assert run(good)[0] == 0 and ls() == four; review.read_picture(os.path.join(d, 'a_review.png'))
+    for bad in (good + 'm.box(', good + 'raise ValueError(1)\n', good + "m.bar((0, 0, 0), (0, 0, 0), 1)\n"): c, o, e = run(bad); assert c == 1 and ls() == ['a.glb.old', 'a.py', 'a.xen.old', 'a_final.png.old', 'a_review.png.old'] and (bad is not good and 'a.glb.old' in e or 'earlier' not in e), (ls(), e)
+    assert run(good, '--no-render')[0] == 0 and ls() == ['a.glb', 'a.py', 'a.xen', 'a_review.png'], ls()
+    open(os.path.join(d, 'a.glb'), 'ab').write(b'mine'); c, o, e = run(good + 'raise ValueError(1)\n'); assert c == 1 and 'a.glb' in ls() and 'NOT the result' in e, e  # changed by somebody: not touched, but named
+    c, o, e = run(good + "warnings.warn('look here')\n"); assert c == 0 and 'read the warnings' in o and 'a.py:4: look here' in o, o
+
+
+if __name__ == '__main__':
+    bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names
+    for n, f in list(globals().items()):
+        if n.startswith('test_') and (not names or any(w in n for w in names)):
+            ran += 1
+            try: f(); print('ok  ', n)
+            except Exception: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-900:])
+    if not ran: print('FAIL no test has such a name:', *names)
+    sys.exit(bool(bad or not ran))

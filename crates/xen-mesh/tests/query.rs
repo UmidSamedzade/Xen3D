@@ -53,3 +53,25 @@ fn lint_names_each_fault() {
     let fan = Mesh::from_polygons("t", vec![Vec3::ZERO, Vec3::Z, Vec3::X, Vec3::Y, -Vec3::X], &[], [[0u32, 1, 2], [0, 1, 3], [0, 1, 4]]).unwrap(); assert_eq!(lint(&fan).non_manifold_edges, 1); let e = lint(&Mesh::default()); assert!(e.problems.is_empty() && !e.closed);
     for s in [1e-5f32, 1e3] { for m in [prim::uv_sphere(32, 16, s), prim::torus(32, 12, s, s * 0.2), prim::ico_sphere(4, s), prim::cone(24, s, 0.0, s, prim::Cap::Tris)] { let r = lint(&m.unwrap()); assert!(r.closed && r.problems.is_empty(), "{:?}", r.problems); } }
 }
+#[test]
+fn lint_finds_pieces_that_share_space() {
+    let c = prim::cube(2.0).unwrap(); let long = |s: Vec3, t: Vec3| { let mut m = c.clone(); m.transform(&(Mat4::from_translation(t) * Mat4::from_scale(s))); m };
+    let r = lint(&both(c.clone(), &moved(c.clone(), Vec3::X))); assert!(r.overlapping_pieces == 1 && r.self_intersections == 0 && r.problems.len() == 1, "{:?}", r.problems); // sides in one plane
+    let r = lint(&both(long(Vec3::new(3.0, 1.0, 1.0), Vec3::ZERO), &long(Vec3::new(1.0, 3.0, 1.0), Vec3::ZERO))); assert_eq!(r.overlapping_pieces, 1); // a cross, flush above and below
+    let r = lint(&both(c.clone(), &long(Vec3::new(1.0, 1.0, 0.5), Vec3::X * 2.0))); assert!(r.problems.is_empty() && r.warnings.is_empty(), "{:?}", r.problems); // only touching
+    let r = lint(&both(c.clone(), &long(Vec3::splat(0.4), Vec3::ZERO))); assert!(r.problems.is_empty() && r.enclosed_pieces == 1 && r.warnings.len() == 1);
+    let mut hole = long(Vec3::splat(0.8), Vec3::ZERO); ops::reverse_faces(&mut hole, None).unwrap(); let r = lint(&both(both(c.clone(), &hole), &long(Vec3::splat(0.4), Vec3::ZERO))); assert!(r.problems.is_empty() && r.warnings.is_empty(), "{:?}", r.warnings); // a ball in a hollow
+}
+#[test]
+fn lint_finds_normals_and_folds() {
+    let mut m = prim::uv_sphere(16, 8, 1.0).unwrap(); let n = m.corner_normals(); xen_mesh::normals::set_custom_normals(&mut m, &n).unwrap(); assert_eq!(lint(&m).inward_normals, 0); let back: Vec<Vec3> = n.iter().map(|n| -*n).collect(); xen_mesh::normals::set_custom_normals(&mut m, &back).unwrap(); let r = lint(&m); assert!(r.inward_normals == m.corners_len() && r.problems.len() == 1);
+    let p = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.5, 0.0005), (0.503, 0.003)].map(|(x, y)| Vec3::new(x, y, 0.0)).to_vec(); let m = Mesh::from_polygons("t", p, &[], [vec![0u32, 1, 2, 3, 4], vec![4, 3, 5]]).unwrap(); let r = lint(&m); assert_eq!((r.folded_faces, r.folded_faces_at), (1, vec![1]));
+}
+#[test]
+fn assemblies() {
+    let c = prim::cube(2.0).unwrap(); let part = |s: Vec3, t: Vec3| { let mut m = c.clone(); m.transform(&(Mat4::from_translation(t) * Mat4::from_scale(s))); m };
+    let (x, y) = (part(Vec3::new(15.0, 1.0, 1.0), Vec3::ZERO), part(Vec3::new(1.0, 15.0, 1.0), Vec3::Z)); let r = clearance(&x, &Mat4::IDENTITY, &y, &Mat4::IDENTITY).unwrap(); assert!((r.penetration - 1.0).abs() < 0.01, "{r:?}"); // no corner of either lies in the other
+    let l = [c.clone(), moved(c.clone(), Vec3::Z * 2.0), part(Vec3::new(5.0, 0.2, 0.2), Vec3::ZERO), part(Vec3::splat(0.05), Vec3::new(0.5, 0.5, 0.5)), both(moved(c.clone(), Vec3::X * 20.0), &moved(c.clone(), Vec3::new(0.0, 2.0, 0.0)))];
+    let r = assembly(&l.iter().collect::<Vec<_>>(), &[true; 5], 1e-3); let j = |a, b| r.joints.iter().find(|j| (j.a, j.b) == (a, b)).unwrap(); assert!(j(0, 1).depth == 0.0 && !j(0, 1).crossing && j(0, 1).through == [false; 2]); assert!(j(0, 2).through == [false, true] && j(0, 2).depth > 0.15); assert_eq!(j(0, 3).enclosed, Some(3));
+    assert_eq!(r.pieces, [1, 1, 1, 1, 2]); assert!(r.loose.len() == 1 && r.loose[0].pieces == [(4, 0)] && (r.loose[0].distance - 14.0).abs() < 1e-3, "{:?}", r.loose);
+}

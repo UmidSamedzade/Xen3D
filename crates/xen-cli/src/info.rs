@@ -2,7 +2,7 @@
 use crate::{cli::{Args, Fail, Res}, load};
 use serde_json::{Map, Value, json};
 use std::path::Path;
-use xen_core::{DataRef, Document, EvalScene, Id, Mat4, Mesh, Object, ObjectData, Vec3};
+use xen_core::{AttrData, Attribute, DataRef, Document, EvalScene, Id, Mat4, Mesh, Object, ObjectData, Vec3};
 
 fn world_bounds(m: &Mesh, x: &Mat4) -> Option<(Vec3, Vec3)> {
     m.positions.iter().map(|p| x.transform_point3(*p)).fold(None, |b, p| Some(b.map_or((p, p), |(a, c): (Vec3, Vec3)| (a.min(p), c.max(p)))))
@@ -138,13 +138,17 @@ pub fn next_step(problem: &str) -> &'static str {
     let has = |s: &str| problem.contains(s);
     if has("bevel") || has("Bevel") { "lower the bevel width, or weld and limited-dissolve the slivers before it (bmesh.ops.remove_doubles, dissolve_limit)" }
     else if has("more than two faces") { "remove the inner or doubled faces at those edges; if parts overlap, join them with a boolean union (solver EXACT)" }
+    else if has("into the surface") { "bpy.ops.mesh.customdata_custom_splitnormals_clear() on the object, or xen3d.mesh.smooth(mesh); after a mirroring do it last" }
+    else if has("folded back") { "change the width of the cut or bevel that left it a little, or bmesh.ops.remove_doubles with a dist just above the face's height" }
+    else if has("no faces") { "leave the object out, or look at the boolean or delete that emptied it" }
     else if has("inward") || has("wound opposite") { "bmesh.ops.recalc_face_normals(bm, faces=bm.faces), then check again" }
-    else if has("cross") { "if the parts should be one solid, unite them with a BOOLEAN modifier (UNION, use_self)" }
+    else if has("cross") && has("through itself") { "change the bend, rounding or rings at the place named" }
+    else if has("cross") || has("overlap") { "if the parts should be one solid, unite them with a BOOLEAN modifier (UNION, use_self)" }
     else if has("not a closed solid") { "close the holes (bmesh.ops.holes_fill on the open edges) or, if the surface is meant to be open, pass allow_open" }
     else if has("repeat") || has("sits on") || has("sit on") { "bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)" }
     else if has("no area") { "bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6)" }
     else if has("no face") || has("no edge") { "delete the loose geometry (bmesh.ops.delete with context 'VERTS' or 'EDGES')" }
-    else if has("UV map") { "unwrap again: bpy.ops.uv.smart_project() or xen3d.uv, then check" }
+    else if has("UV map") { "unwrap again: bpy.ops.uv.smart_project() or xen3d.uv.smart(mesh), then check" }
     else { "fix what the message names and run check again" }
 }
 
@@ -164,7 +168,8 @@ fn operands(doc: &Document) -> std::collections::HashMap<Id<Object>, Vec<String>
 
 #[derive(Default, Clone)]
 pub struct CheckOptions { pub allow_open: bool, pub skip_uv: bool, pub raw: bool, pub object: Option<String>, pub frame: Option<f32>, /// The meshes come from a format that doubles vertices at hard edges.
-    pub split: bool }
+    pub split: bool, /// Judge every UV map as one for a texture of its own; otherwise only maps that a picture uses are looked at.
+    pub uv: bool }
 
 /// Lints every mesh in world space. The second value: whether anything is wrong.
 pub fn check(doc: &Document, opt: &CheckOptions) -> Res<(Value, bool)> {
@@ -175,49 +180,56 @@ pub fn check(doc: &Document, opt: &CheckOptions) -> Res<(Value, bool)> {
     };
     let cuts = operands(doc);
     let scene_objects = doc.scene_objects();
-    let mut reports = vec![];
-    let mut bad = false;
-    for &(id, collection_hidden) in &scene_objects {
-        if only.as_ref().is_some_and(|o| !o.contains(&id)) { continue; }
-        let Some(o) = doc.objects.get(id) else { continue };
+    // A cutter that never shows is a tool, not part of the model: what it does shows in the object it cuts.
+    let one = |&(id, collection_hidden): &(Id<Object>, bool)| -> Res<Option<Value>> {
+        if only.as_ref().is_some_and(|o| !o.contains(&id)) { return Ok(None); }
+        let Some(o) = doc.objects.get(id) else { return Ok(None) };
         let found = match &eval {
             Some(s) => s.instances.iter().find(|i| i.object == id).map(|i| (i.mesh.clone(), i.matrix)),
             None => match o.data { ObjectData::Mesh(m) => doc.mesh(m).map(|m| (m.clone(), o.trs.matrix())), _ => None },
         };
-        // A cutter that never shows is a tool, not part of the model: what it does shows in the object it cuts.
         let used_by = cuts.get(&id);
         let hidden = collection_hidden || o.props.bool("hide_render") || o.props.bool("hide_viewport");
         if let Some(by) = used_by && hidden && only.is_none() {
-            reports.push(json!({"object": o.name, "boolean_operand_of": by, "problems": [], "next": []}));
-            continue;
+            return Ok(Some(json!({"object": o.name, "boolean_operand_of": by, "problems": [], "next": []})));
         }
-        let Some((mesh, matrix)) = found else { continue };
+        let Some((mesh, matrix)) = found else { return Ok(None) };
         // Sizes and volumes are those of the object as placed.
         let mut world = (*mesh).clone();
         world.transform(&matrix);
-        if matrix.determinant() < 0.0 { world.flip_faces(None); }
+        if matrix.determinant() < 0.0 {
+            world.flip_faces(None);
+            // Mirroring has already turned the stored normals; the flip, which turns them with the faces, is for a surface seen from its other side.
+            if let Some(Attribute { data: AttrData::Float3(n), .. }) = world.attributes.get_mut("custom_normal") { for n in n { *n = -*n; } }
+        }
         world.validate().map_err(|e| Fail::job(format!("{}: the mesh is damaged: {e}", o.name)))?;
         let report = if opt.split { xen_mesh::check::lint_split(&world) } else { xen_mesh::check::lint(&world) };
-        let mut problems: Vec<String> = report.problems.clone();
+        let (mut problems, mut notes) = (report.problems.clone(), report.warnings.clone());
         if opt.allow_open { problems.retain(|p| !p.ends_with("the mesh is not a closed solid")); }
+        if report.faces == 0 && report.edges == 0 && !hidden { problems.push("the mesh is empty, it has no faces".into()); }
         let mut uv = Value::Null;
-        if !opt.skip_uv && world.active_uv_map().is_some() {
+        let pictures = !opt.skip_uv && report.faces > 0 && xen_mesh::check::pictures_by_uv(doc, o, &world);
+        if (pictures || (opt.uv && report.faces > 0)) && world.active_uv_map().is_none() { problems.push(format!("{}, but the mesh has no UV map; unwrap it, as with xen3d.uv.smart", if pictures { "a picture in its material needs a UV map" } else { "UVs were asked for" })); }
+        else if pictures || (opt.uv && report.faces > 0) {
             let s = xen_uv::stats(&world)?;
-            if s.collapsed_faces > 0 { problems.push(format!("{} faces have area but (almost) none in the UV map; unwrap them", s.collapsed_faces)); }
+            let (p, w) = xen_mesh::check::uv_verdict(s.collapsed_faces, s.overlap, s.out_of_bounds, [s.texel_density_min, s.texel_density_max], opt.uv); problems.extend(p); notes.extend(w);
             uv = json!({"islands": s.islands, "coverage": s.coverage, "overlap": s.overlap, "overlapping_pairs": s.overlapping_pairs, "flipped_faces": s.flipped_faces, "collapsed_faces": s.collapsed_faces, "out_of_bounds_corners": s.out_of_bounds, "area_stretch": s.area_stretch, "angle_stretch": s.angle_stretch, "texels_per_metre": s.texel_density});
         }
-        bad |= !problems.is_empty();
         let mut next: Vec<&str> = vec![];
         for n in problems.iter().map(|p| next_step(p)) { if !next.contains(&n) { next.push(n); } }
         let mut j = serde_json::to_value(&report).map_err(|e| Fail::job(e.to_string()))?;
         j["object"] = json!(o.name);
         j["problems"] = json!(problems);
+        j["warnings"] = json!(notes);
         j["uv"] = uv;
         j["next"] = json!(next);
         if let Some(by) = used_by { j["boolean_operand_of"] = json!(by); }
-        reports.push(j);
-    }
+        Ok(Some(j))
+    };
+    use rayon::prelude::*;
+    let reports: Vec<Value> = scene_objects.par_iter().map(one).collect::<Res<Vec<_>>>()?.into_iter().flatten().collect();
     if reports.is_empty() { return Err(Fail::job("nothing to check: no object with a mesh")); }
+    let mut bad = reports.iter().any(|r| r["problems"].as_array().is_some_and(|p| !p.is_empty()));
     bad |= !warnings.is_empty();
     let warnings: Vec<Value> = warnings.iter().map(|w| json!({"warning": w, "next": next_step(w)})).collect();
     Ok((json!({"ok": !bad, "objects": reports, "modifier_warnings": warnings}), bad))
@@ -247,6 +259,7 @@ pub fn check_text(j: &Value) -> String {
         for p in problems { s += &format!("  - {}\n", p.as_str().unwrap_or("")); }
         for n in o["next"].as_array().into_iter().flatten() { s += &format!("  next: {}\n", n.as_str().unwrap_or("")); }
     }
+    if j["objects"].as_array().is_some_and(|o| o.iter().all(|o| o["uv"].is_null())) { s += "UV maps were not judged: no picture uses one (--uv judges them all)\n"; }
     for w in j["modifier_warnings"].as_array().into_iter().flatten() {
         s += &format!("warning: {}\n  next: {}\n", w["warning"].as_str().unwrap_or(""), w["next"].as_str().unwrap_or(""));
     }
@@ -265,9 +278,9 @@ pub fn info_command(mut a: Args) -> Res {
 
 pub fn check_command(mut a: Args) -> Res {
     let json_out = a.flag("--json");
-    let opt = CheckOptions { allow_open: a.flag("--allow-open"), skip_uv: a.flag("--no-uv"), raw: a.flag("--raw"), object: a.value("--object")?.or(a.value("--objects")?), frame: a.parsed("--frame")?, split: false };
+    let opt = CheckOptions { allow_open: a.flag("--allow-open") | a.flag("--open"), skip_uv: a.flag("--no-uv"), uv: a.flag("--uv"), raw: a.flag("--raw"), object: a.value("--object")?.or(a.value("--objects")?), frame: a.parsed("--frame")?, split: false };
     let files = a.finish()?;
-    let [file] = files.as_slice() else { return Err(Fail::usage("usage: xen check FILE [--object NAME] [--allow-open] [--json]")) };
+    let [file] = files.as_slice() else { return Err(Fail::usage("usage: xen check FILE [--object NAME] [--open] [--uv] [--json]")) };
     let opt = CheckOptions { split: load::doubles_vertices(Path::new(file)), ..opt };
     let (j, bad) = check(&load::open(Path::new(file))?, &opt)?;
     if json_out { println!("{j:#}"); } else { print!("{}", check_text(&j)); }
