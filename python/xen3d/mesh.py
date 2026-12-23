@@ -1347,21 +1347,34 @@ def _folds(g):
 def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bottom_radius: float | None = None, *, segments: int | None = None, grid: int | None = None) -> Mesh:
     """A plate with rounded edges: a seat, a table top, a rail, a phone. `outline` is a closed (n, 2) line of any shape, in either direction; round its
     corners first with `round_corners`, which takes a radius a corner. It lies on z = 0 and is `thickness` high. `top_radius` and `bottom_radius` (the same
-    unless given) round the two edges, each in `segments` steps for its quarter round; `top_radius='fit'` takes the largest that the outline and the thickness allow. Both faces are even quads, about `grid` along the longer side, so that `deform` and `stand` can bend
+    unless given) round the two edges, each in `segments` steps for its quarter round; one that the outline or the thickness does not allow comes out as the largest that fits, with a warning; `top_radius='fit'` takes that at once. Both faces are even quads, about `grid` along the longer side, so that `deform` and `stand` can bend
     the plate afterwards; by themselves both numbers follow the size of the plate and `detail`. Closed, facing out, shaded smooth over the round edge and flat on the faces."""
-    if isinstance(top_radius, str):
-        if top_radius != 'fit': raise Error(f"plate: top_radius is a number or 'fit', not {top_radius!r}")
-        make = lambda r: plate(outline, thickness, r, bottom_radius, segments=segments, grid=grid); r = most = thickness * .49 if bottom_radius is None else thickness * .98 - bottom_radius; low, out = 0.0, None
-        for _ in range(18):
-            try: out = make(r); low = r
-            except Error:
-                if r < most * .01: raise
-                most = r
-            if low >= most * .93: break
-            r = (low + most) / 2 if low else r * .7
-        return out if out is not None else make(0.0)
     if grid is not None and not isinstance(grid, (int, np.integer)): raise Error(f'plate: grid is one whole number, about as many cells as go along the longer side, not {grid!r}')
     if not isinstance(outline, np.ndarray) and any(len(q) > 2 for q in outline): outline = globals()['outline'](outline)  # written as for `outline`
+    if isinstance(top_radius, str) and top_radius != 'fit': raise Error(f"plate: top_radius is a number or 'fit', not {top_radius!r}")
+    asked = top_radius != 'fit'; make = lambda r, b: _plate_of(outline, thickness, r, b, segments, grid); why = None
+    if asked:
+        big = max(top_radius, bottom_radius or 0)
+        try: return make(top_radius, bottom_radius)
+        except Error as e:
+            if not hasattr(e, 'radius'): raise
+            why = e.radius
+        part = lambda f: make(top_radius * f, None if bottom_radius is None else bottom_radius * f); most = min(1.0, thickness * .98 / max(top_radius + (top_radius if bottom_radius is None else bottom_radius), 1e-30))
+    else: big = thickness * .49 if bottom_radius is None else thickness * .98 - bottom_radius; part = lambda f: make(big * f, bottom_radius); most = 1.0
+    low, out, f, least = 0.0, None, most, most * .02
+    while low < most * .93:  # the largest share of it that fits
+        try: out = part(f); low = f
+        except Error as e:
+            if not hasattr(e, 'radius'): raise
+            most = f
+            if most < least: break
+        f = (low + most) / 2 if low else f * .7
+    if out is None: out = part(0.0)
+    if asked: _warn(f'plate: an edge radius of {big:g} {why}: ' + (f'it came out as {big * low:.3g}, the largest that fits' if low else 'it came out sharp, for none fits'))
+    return out
+def _tight(r, why): e = Error(f'plate: an edge radius of {r:g} {why}'); e.radius = why; return e
+def _plate_of(outline, thickness, top_radius, bottom_radius, segments, grid):
+    "`plate` with these radii or an Error, whose `radius` tells that smaller ones may do."
     p = np.asarray(outline, 'f8').reshape(-1, 2); bottom_radius = top_radius if bottom_radius is None else bottom_radius
     if not np.isfinite(p).all(): raise Error('plate: the outline has a point that is not finite')
     segments = segments or max(_steps(max(top_radius, bottom_radius), math.pi / 2, .08), 1 if _far(max(top_radius, bottom_radius)) > 2 else 2); far = float(np.ptp(p, 0).max()); grid = grid or min(max(int(round(far / math.sqrt(8 * max(far, 1e-9) * _DETAIL[0] * max(_DETAIL[1], 1)))), 2), 16); p = p[np.linalg.norm(p - np.roll(p, 1, 0), axis=1) > far * 1e-4]  # nearer points are one: they would make a corner of no size
@@ -1370,7 +1383,8 @@ def plate(outline: Points, thickness: float, top_radius: float | str = 0.0, bott
     if area == 0: raise Error('plate: the outline has no area')
     if area < 0: p = p[::-1]
     if not _simple(p): raise Error('plate: the outline crosses itself')
-    if thickness <= 0 or min(top_radius, bottom_radius) < 0 or top_radius + bottom_radius > thickness * (1 + 1e-6): raise Error(f'plate: the radii {top_radius:g} and {bottom_radius:g} do not fit a thickness of {thickness:g}; top_radius="fit" takes the largest that does')
+    if not thickness > 0 or not min(top_radius, bottom_radius) >= 0: raise Error(f'plate: the thickness must be above 0 and no radius below it, not {thickness:g}, {top_radius:g} and {bottom_radius:g}')
+    if top_radius + bottom_radius > thickness * (1 + 1e-6): raise _tight(max(top_radius, bottom_radius), f'does not fit a thickness of {thickness:g}')
     err = None; few = _thinned(p)
     for q, near in ((few, False), (few, True), *(((p, False), (p, True)) if few is not p else ())):  # the lightest way that holds
         try: return _plate(q, thickness, top_radius, bottom_radius, segments, grid, far, near)
@@ -1396,7 +1410,7 @@ def _plate(p, thickness, top_radius, bottom_radius, segments, grid, far, near):
     # Inwards along the mitre of the two edges at each point.
     e = np.roll(loop, -1, 0) - loop; l = np.linalg.norm(e, axis=1); e /= l[:, None]; nn = np.c_[-e[:, 1], e[:, 0]]; m = nn + np.roll(nn, 1, 0); m /= np.maximum((m * nn).sum(1), .05)[:, None]; most = -(((np.roll(m, -1, 0) - m) * e).sum(1)) / l; tight_at = loop[int(np.argmax(most))]; most = 1 / most.max() if most.max() > 0 else np.inf
     if max(top_radius, bottom_radius) <= most * 1.05: top_radius, bottom_radius = min(top_radius, most * .97), min(bottom_radius, most * .97)  # as round as the corner: a ball there
-    else: raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its tightest corner, near ({tight_at[0]:.4f}, {tight_at[1]:.4f}), allows {most * .95:.4g}{_close(p, tight_at, max(top_radius, bottom_radius))}. Pass top_radius="fit" for the largest radius that fits, or round the corners more (round_corners)')
+    else: raise _tight(max(top_radius, bottom_radius), f'is too large for the corner near ({tight_at[0]:.4f}, {tight_at[1]:.4f}){_close(p, tight_at, max(top_radius, bottom_radius))}; round the corners more (round_corners) for a larger one')
     turn = np.linspace(0, np.pi / 2, max(int(segments), 1) + 1); rise = lambda r: [(r * (1 - math.sin(t)), r * (1 - math.cos(t))) for t in turn] if r > 0 else [(0.0, 0.0)]
     rim = [(i, h) for i, h in rise(bottom_radius)] + [(i, thickness - h) for i, h in rise(top_radius)[::-1]]
     if bottom_radius + top_radius >= thickness * (1 - 1e-6) and top_radius > 0 and bottom_radius > 0: rim.pop(len(turn))
@@ -1421,7 +1435,7 @@ def _plate(p, thickness, top_radius, bottom_radius, segments, grid, far, near):
         for i in shut[up]: a, b = first[i], last[i]; q[a] = q[(a + b) // 2] if (b - a) % 2 == 0 else (q[(a + b) // 2] + q[(a + b) // 2 + 1]) / 2; keep[a + 1:b + 1] = False; at[a:b + 1] = a
         return q[keep], (np.cumsum(keep) - 1)[at]
     edges_ = [border(0), border(1)]
-    if not all(_simple(q) for q, _ in edges_): raise Error(f'plate: an edge radius of {max(top_radius, bottom_radius):g} is too large for this outline: its sides meet in a narrow place; pass top_radius="fit" for the largest radius that fits')
+    if not all(_simple(q) for q, _ in edges_): raise _tight(max(top_radius, bottom_radius), 'is too large where the sides of the outline meet in a narrow place')
     if strip and any(_over_turned(q[to], np.roll(q[to], -1, 0), np.roll(inner[group], -1, 0), inner[group], cell) for q, to in edges_): strip, full = False, True
     idx = np.arange((rows + 1) * (cols + 1)).reshape(rows + 1, cols + 1); around = np.r_[idx[0], idx[1:, -1], idx[-1, -2::-1], idx[-2:0:-1, 0]]; V, F, ends, at = [], [], [], 0
     if cols * rows > max(1600, 6 * box[0] * box[1] / cell ** 2): strip, full = False, True  # an outline of many points asks for no finer face

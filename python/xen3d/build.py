@@ -19,9 +19,11 @@ def _scene(ns, blender):
         if full(s): return s
     raise Error('the script made no scene with a mesh in it: end it with s = x.Scene(); s.add("Name", mesh, materials=[...])')
 SLOW: dict[int, float] = {}  # seconds by line of the script in its last run
-def _watched(code, main, path, limit):
-    "Runs the script while a second thread looks which of its lines is at work: it says on stderr where a long one is and ends the program at the limit."
-    import threading; SLOW.clear(); begun = last = time.perf_counter(); done = threading.Event(); err = sys.stderr; me = threading.get_ident(); told = 10.0
+class _Late(BaseException): pass  # no `except Exception` of the script may catch it
+def _watched(code, main, path, limit, soft=False):
+    """Runs the script while a second thread looks which of its lines is at work: it says on stderr where a long one is and ends the program at the limit.
+    `soft`: there is an earlier version to go on with, so only this run ends, if it can be stopped."""
+    import threading; SLOW.clear(); begun = last = time.perf_counter(); done = threading.Event(); err = sys.stderr; me = threading.get_ident(); told = 10.0; late = []
     def watch():
         nonlocal last, told
         while not done.wait(.05):
@@ -29,12 +31,14 @@ def _watched(code, main, path, limit):
             while f and f.f_code is not code: f = f.f_back
             if not f: continue
             n = f.f_lineno; now = time.perf_counter(); SLOW[n] = SLOW.get(n, 0.0) + now - last; last = now; t = now - begun; line = lambda: f'{os.path.basename(path)}:{n}: {linecache.getline(path, n).strip()[:100]}'
-            if t >= limit: print(f'xen build: stopped after {t:.0f} s at {line()}\nMake that step simpler or coarser, or allow more with --timeout SECONDS.', file=err, flush=True); os._exit(3)
+            if soft and t >= limit and not late: import ctypes; late.append(now); ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(me), ctypes.py_object(_Late))
+            if t >= limit and (not soft or now - late[0] > 20): print(f'xen build: stopped after {t:.0f} s at {line()}\nMake that step simpler or coarser, or allow more with --timeout SECONDS.', file=err, flush=True); os._exit(3)
             if t > told: told += 10; print(f'xen build: {t:.0f} s, now at {line()}', file=err, flush=True)
     w = threading.Thread(target=watch, daemon=True); w.start()
     try: exec(code, main)
+    except _Late: raise Error('the time was up') from None
     finally: done.set(); w.join(1)
-def _run(path, argv, tolerance, coarse, limit=120.0, spend=()):
+def _run(path, argv, tolerance, coarse, limit=120.0, spend=(), soft=False):
     "One run of the script: its scene, and what it printed. `spend`: size of the object and step of the limit search."
     path = os.path.abspath(path); folder = os.path.dirname(path); out = _text.StringIO(); _m._DETAIL[:] = [tolerance, coarse]; _m._SPEND[:] = spend; Scene._last = None
     if 'bpy' in sys.modules: import bpy; bpy.ops.wm.read_homefile(use_empty=False)
@@ -44,7 +48,7 @@ def _run(path, argv, tolerance, coarse, limit=120.0, spend=()):
     sys.argv = ['blender', '-b', '--python', path, *(['--', *argv] if argv else [])]; main = sys.modules['__main__'].__dict__; old = dict(main); main.clear(); main.update({'__name__': '__main__', '__file__': path, '__builtins__': __builtins__})
     try:
         with contextlib.redirect_stdout(out):
-            try: _watched(code, main, path, limit)
+            try: _watched(code, main, path, limit, soft)
             except SystemExit as e:
                 if e.code: raise Error(f'the script left with {e.code}') from None
         return _scene(dict(main), b'bpy' in text), out.getvalue()
@@ -82,7 +86,7 @@ def _fit(run, lim, s, said, n, each=0.0, faults=None, first=0):
     "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, until the count is just below the limit."
     good = None; fits = []; lo, hi = (0.0, n), None; x = min(max(2 * math.log2(n / (.95 * lim)), .3), FLOOR); failed = None; start = time.perf_counter(); most = n; went = lambda: time.perf_counter() - start  # the count about halves in two steps
     for i in range(10):
-        if went() > 60: break
+        if went() > 60 or good and went() + each > 40: break
         try: t, words = run(x); c = _count(t); m = (t, words, c)
         except Error as e: failed = failed or e; c = m = None
         if m is None: x += .17 if x + .17 <= FLOOR else -.29; continue  # another facet size, not the end
@@ -210,7 +214,7 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     from . import io, render as R, review as V
     from .checks import check
     from concurrent.futures import ThreadPoolExecutor
-    name = os.path.splitext(os.path.basename(script))[0]; out = out or os.path.dirname(os.path.abspath(script)); os.makedirs(out, exist_ok=True); notes = []; tol, k = 2e-4, 1.0; went = time.perf_counter(); s, said = _run(script, argv, tol, k, timeout); went = time.perf_counter() - went; slow = max(SLOW, key=SLOW.get, default=0)
+    start = time.perf_counter(); name = os.path.splitext(os.path.basename(script))[0]; out = out or os.path.dirname(os.path.abspath(script)); os.makedirs(out, exist_ok=True); notes = []; tol, k = 2e-4, 1.0; went = time.perf_counter(); s, said = _run(script, argv, tol, k, timeout); went = time.perf_counter() - went; slow = max(SLOW, key=SLOW.get, default=0)
     if went > 5 and slow: notes.append(f'note: the script takes {went:.0f} s a run, {SLOW[slow]:.0f} s of it in line {slow}: {linecache.getline(os.path.abspath(script), slow).strip()[:100]}')
     lim = max_tris or s.max_tris; lo, hi = s.bounds(); best = float(np.linalg.norm(hi - lo)) * 2e-4
     # Facets as fine as the object's size asks for, then as coarse as the limit does.
@@ -224,15 +228,23 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     def was():  # problems of the first version, which no other may exceed
         if not had: had.append(_faults(fine, closed))
         return had[0]
-    step = lambda x: _run(script, argv, *_level(tol, x), timeout, (best / 2e-4, x))
+    runs = [1 + (tol == best), time.perf_counter() - start]  # how often the script ran, and for how long in all: `timeout` holds for all runs together
+    def step(x):
+        left = timeout - runs[1]
+        if left < .5: raise Error('the time was up')
+        t = time.perf_counter(); runs[0] += 1
+        try: return _run(script, argv, *_level(tol, x), left, (best / 2e-4, x), True)
+        finally: runs[1] += time.perf_counter() - t
     if lim and n > lim: s, said, n, said_why = _fit(step, lim, s, said, n, went, lambda q: _faults(q, closed), was()); notes += said_why
     elif lim and went < 3 and n < .85 * lim:  # room left: finer where facets show most
         t, words, c = _fill(step, lim, s, said, n, went, lambda q: _faults(q, closed) <= was())
         if c > n: notes.append(f'note: made finer where facets showed most, as the limit has room: {c} instead of {n} triangles'); s, said, n = t, words, c
         first = n
+    late = lim and runs[1] > timeout - 1
+    if runs[1] > 15 or late: notes.append(f'note: the script ran {runs[0]} times, {runs[1]:.0f} s in all, to keep to the limit' + (f'; the {timeout:g} s for all runs were up before the best version was found, --timeout SECONDS allows more' if late else '') + ': what only measures or prints belongs into a script of its own')
     if lim and n > lim:  # who has them, and what no build can change
         tris = lambda q: {k: _m.facts(q.mesh(o))['tris'] for k, o in q.objects.items() if o.type == 'MESH' and not o.hide_render}; was, now = tris(fine), tris(s); top = sorted(now, key=now.get, reverse=True)[:4]; own = [k for k in now if now[k] == was.get(k)]; m = sum(now[k] for k in own)
-        notes.append(f"note: {n} triangles are more than the limit of {lim}; most have " + ', '.join(f'{k} {now[k]}' for k in top) + (f"; {m} belong to parts that stay the same at every fineness ({', '.join(sorted(own, key=now.get, reverse=True)[:4])}): take `segments`, `grid` or `voxel` out of these lines, or make them smaller" if m > .4 * lim else ''))
+        notes.append(f"note: {n} triangles are more than the limit of {lim}; most have " + ', '.join(f'{k} {now[k]}' for k in top) + (f"; {m} belong to parts that stay the same at every fineness ({', '.join(sorted(own, key=now.get, reverse=True)[:4])}): take `segments`, `grid` or `voxel` out of these lines, or make them smaller" if m > .4 * lim and not late else ''))
     bad = []
     if n != first:
         notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (what has `segments` or `grid` of its own stays; what one part saves the others get back)')
@@ -243,6 +255,10 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     if seen and angle is None and seen['likeness'] >= .65: angle = seen['angle']
     slow = final and (size is None or samples is None) and not _X.gpu_devices(); hard = final and _hard(s)
     if slow: notes.append(f"the final picture is a reduced one, {'x'.join(map(str, size or (800, 600)))} at {samples or 12} samples, for no GPU here can trace it: --size 1200x900 --spp 24 makes the full one in about 10 s")
+    plain = 48 if hard else 24
+    if final and not slow and ((size or (0, 0))[0] * (size or (0, 0))[1] > 1200 * 900 or (samples or 0) > plain):  # large ones cost more than all the rest: only of a finished model
+        q = t.report(lim, closed=closed)
+        if q.problems: size = samples = None; notes.append('note: the final picture is an ordinary one, 1200x900: the large one is made once the verdict is OK')
     size = size or ((800, 600) if slow else (1200, 900)); samples = samples or (12 if slow else 48 if hard else 24)
     main = view or (tuple(angle[:2]) if angle else 'left34'); shot = lambda: R.render(s, [main], size=size, samples=samples, path=fin)[0] if final else None
     full = lambda e: 'video memory' in str(e)

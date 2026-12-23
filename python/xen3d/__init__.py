@@ -10,12 +10,17 @@ what to do. The same input always gives the same output."""
 from _xen3d import Error
 _MODULES = ('mesh', 'review', 'build', 'sdf', 'uv', 'scene', 'render', 'bake', 'rig', 'io', 'sim', 'session', 'runner')
 _SHORT = {'Scene': 'scene', 'Material': 'scene', 'load': 'io', 'export': 'io'}
-__all__ = ['Error', 'check', *_SHORT, *_MODULES]
+__all__ = ['Error', 'check', 'gap', *_SHORT, *_MODULES]
 
 
 def check(what, **options):
     """Lint for a mesh or a Scene: see `xen3d.checks.check`."""
     from .checks import check as f; return f(what, **options)
+
+
+def gap(a, b, c=None):
+    """The smallest distance between two meshes, or between two objects of a scene, gap(scene, 'Wheel', 'Fork')['distance']: see `xen3d.checks.gap`."""
+    from .checks import gap as f; return f(a, b, c)
 
 
 def __getattr__(n):

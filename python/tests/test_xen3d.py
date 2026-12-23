@@ -108,7 +108,7 @@ def test_plates_and_bars():
             assert r and not r.warnings and r['islands'] == 1, (k, top, r); near(f['size'], [*size, .02], 1e-5); assert max(f3) == 4 and f3.count(3) < .3 * len(f3) and .8 * area * .02 < f['volume'] <= area * .02 * 1.00001, (k, top, f, area * .02)
             if k != 'waist': assert r['thinnest_angle'] > .2, (k, top, r['thinnest_angle'])
     near(vol(M.plate(outlines['square'], .1)), .1); c = M.verts(M.plate(M.circle(1, 256), .5, .1, segments=16)); near(np.linalg.norm(c[:, :2], axis=1).max(), 1, 1e-4)
-    for f in (lambda: M.plate([(0, 0), (1, 0)], .1), lambda: M.plate(M.rounded_rect(1, 1, .02), .2, .05), lambda: M.plate([(0, 0), (1, 0), (2, 0)], .1), lambda: M.plate(M.circle(1), .1, .08), lambda: M.bar((0, 0, 0), (0, 0, 0), .1), lambda: M.bar((0, 0, 0), (0, 0, 1), (.1, 0)), lambda: M.bar((0, 0, 0), (0, 0, 1), .01, rounding=.02)):
+    for f in (lambda: M.plate([(0, 0), (1, 0)], .1), lambda: M.plate([(0, 0), (1, 0), (2, 0)], .1), lambda: M.bar((0, 0, 0), (0, 0, 0), .1), lambda: M.bar((0, 0, 0), (0, 0, 1), (.1, 0)), lambda: M.bar((0, 0, 0), (0, 0, 1), .01, rounding=.02)):
         try: f(); raise AssertionError('no error')
         except Error: pass
     b = M.bar((0, 0, 0), (0, 0, 2), .1, segments=64); near(vol(b), 32 * math.sin(math.tau / 64) * .01 * 2, 1e-6); n = np.linalg.norm(M.verts(M.bar((0, 0, 0), (0, 0, 1), (.05, .1), rings=4))[:, :2], axis=1); near([n.min(), n.max()], [.05, .1])

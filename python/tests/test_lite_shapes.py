@@ -122,10 +122,21 @@ def test_sweeps_that_close_and_turn_back():
 
 
 # ---- plates, outlines, extrusions ----
+def _fitted(*a, **k):
+    "A plate whose radius does not fit: the plate, and the radius that the warning names."
+    import warnings
+    with warnings.catch_warnings(record=True) as w: warnings.simplefilter('always'); m = M.plate(*a, **k)
+    assert len(w) == 1 and 'it came out' in str(w[0].message), w; t = str(w[0].message); return m, 0.0 if 'came out sharp' in t else float(t.split('came out as ')[1].split(',')[0])
+def test_a_radius_that_does_not_fit_gives_way():
+    s = M.outline([(np.cos(a) * (.1 if i % 2 else .05), np.sin(a) * (.1 if i % 2 else .05), .004) for i, a in enumerate(np.arange(10) * np.pi / 5)])
+    m, r = _fitted(s, .02, .009); sound(m); assert .0035 < r < .0045 and abs(M.facts(m)['volume'] - M.facts(M.plate(s, .02, 'fit'))['volume']) < 1e-6
+    m, r = _fitted(M.rounded_rect(.1, .05, .01), .01, .008); sound(m); near(r, .0049, 1e-9); m, r = _fitted(M.rounded_rect(.1, .05, .01), .01, 0, .02); sound(m); assert .008 < r < .01
+    m, r = _fitted([(0, 0), (.1, .001), (0, .002)], .02, .004); assert r == 0 and len(np.unique(M.verts(m)[:, 2])) == 2
+    refuses((lambda: M.plate(s, -.02, .001), 'above 0'), (lambda: M.plate(s, .02, .003, -.1), 'below'))
 def test_plates_with_points_nearly_in_one_place():
     for o in ([(0, 0), (.1, 0), (.1, .1), (2e-5, .1), (0, .1)], [(0, 0), (.1, 0), (.1, .1), (.001, .1), (0, .1)]): m = sound(M.plate(o, .01, .002)); near(M.facts(m)['size'], [.1, .1, .01], 1e-6); near(vol(m), vol(M.plate([(0, 0), (.1, 0), (.1, .1), (0, .1)], .01, .002)), 1e-7)
     for r in (.0199, .01995, .01999, .02): o = M.rounded_rect(.1, .04, r); near(M.facts(sound(M.plate(o, .01, .004)))['size'], [.1, .04, .01], 1e-5); sound(M.shell(o, .02, .002, radius=.004))
-    refuses((lambda: M.plate([(0, 0), (.1, 0), (.1, .099), (.099, .1), (0, .1)], .01, .004), 'too large'), (lambda: M.plate(M.rounded_rect(.1, .04, .002), .01, .004), 'too large'))
+    for o in ([(0, 0), (.1, 0), (.1, .099), (.099, .1), (0, .1)], M.rounded_rect(.1, .04, .002)): m, r = _fitted(o, .01, .004); sound(m); assert .001 < r < .004  # the largest that fits, and a word about it
 
 
 def test_no_face_is_folded_over():

@@ -52,8 +52,8 @@ radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in
 ```
 m.outline(points, size=None)                                       closed 2D outline for plate, shell, extrude; size=(w, d) makes it measure exactly that
 m.rounded_rect(width, height, radius)   m.circle(radius)           ready outlines about the origin
-m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well. top_radius "fit": the largest
-                                                                   that outline and thickness allow
+m.plate(outline, thickness, top_radius=0, bottom_radius=None)      flat slab with round edges, lying on z = 0; bends well. too large a radius comes
+                                                                   out as the largest that fits, with a warning
 m.sheet(outline, thickness, holes=(), edge=0, bends=())            bent sheet metal from its flat pattern; hole: (x, y, r) or an outline; edge: rounds the rims;
                                                                    bend: (point, direction, angle, inner radius[, length of the line]); + folds up. The part at
                                                                    the pattern's origin stays; the point is the middle of the bend, which uses up
@@ -104,7 +104,9 @@ sdf.extruded(outlines, height, round=0) revolved(profile) from_mesh(mesh)      a
 - `joints: Leg - Seat 12.0 mm deep` is a part that enters another; `touching` meets it face to face; `and out again` pierces it; `floats free` touches nothing.
 - A **problem** makes the exit code 1: open or crossing faces, no area, over the limit. A **warning** may be meant. A **note** asks for nothing: needle triangles in even
   faces, as round a hole, do not show.
-- A script that runs long is named with its slowest line; after 120 s it is stopped (`--timeout SECONDS`).
+- The script runs several times, coarser or finer, until the model fits the limit: keep loops that only measure or print out of it. A slow one is named with its slowest line; 120 s are for all runs together (`--timeout SECONDS`).
+- The gap between two parts: the verdict lists parts that nearly touch ("near, not touching: Wheel - Fork 1.50 mm"). Any other: `x.gap(s, "Wheel", "Fork")["distance"]`, in milliseconds; also for two meshes, `x.gap(a, b)`. No loop over points of your own.
+- A picture over 1200x900 is made once the verdict is OK. `--spp` is not needed: the default is free of noise.
 - An error names the line of your script, the cause and what would fit.
 
 ## Other commands
@@ -113,7 +115,7 @@ sdf.extruded(outlines, height, round=0) revolved(profile) from_mesh(mesh)      a
 | Any other close-up | `XEN sheet part.xen --look "knob=.3,-.4,.2 0,0,.1 25" --look "back=0,.5,.2 0,0,.1 30" --out look.png` (name=eye target angle; repeat it); `XEN build` takes `--look` too: NAME_look.png |
 | Judge an existing file | `XEN review part.glb --ref photo.png --max-tris N`; defects only: `XEN check part.glb` (`--allow-open`, `--no-uv`, `--json`) |
 | Chosen views, before and after | `XEN sheet a.xen [b.xen] --views front,left34,orbit:30:15 --style clay --ruler --dimensions --size 700x560 --out sheet.png` |
-| Final picture from elsewhere, larger | `XEN build make.py --view right34 --size 1600x1200 --spp 128`, or `XEN render part.xen --view orbit:30:15 --size 1200x900 --spp 128 --lens 70 --backdrop light --out part.png` |
+| Final picture from elsewhere, larger | `XEN build make.py --view right34 --size 1600x1200`, or `XEN render part.xen --view orbit:30:15 --size 1200x900 --lens 70 --backdrop light --out part.png` |
 | Run a script, change format | `XEN run make.py -- args`; `XEN run --expr "print(1)"`; `XEN convert in.fbx out.glb` (.xen .fbx .glb .obj .ply .stl; reads .blend) |
 
 `XEN <command> --help` lists every option. Exit codes: 0 done, 1 problems found or the script failed, 2 wrong usage, 3 the job failed.

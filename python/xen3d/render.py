@@ -81,20 +81,19 @@ def _brightness(s):
 BACKDROPS = {'light': 1.0, 'grey': 0.2, 'dark': 0.03}
 def studio(scene: Scene, *, exposure: float = 1.0, floor: bool = True, backdrop: str | float | None = None) -> Scene:
     """A copy of the scene with studio lighting: a key, a fill and a rim sun, a soft sky and a floor that takes the shadow and runs into the backdrop
-    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1, by itself grey behind light objects and light behind dark ones; the light on the subject stays the same. Objects without a material are light clay, or grey clay before a light backdrop."""
+    without an edge. `backdrop` is 'light', 'grey', 'dark' or a brightness from 0 to 1, by itself grey behind light objects and light behind dark ones; the light on the subject stays the same. Objects without a material are of reddish clay."""
     bright = _brightness(scene); asked = backdrop is not None
     if not asked: backdrop = .75 if bright is not None and bright < .35 else .2
     b = BACKDROPS.get(backdrop, backdrop) if isinstance(backdrop, str) else backdrop
     if isinstance(b, str) or not 0 <= b <= 1: raise Error(f"backdrop {backdrop!r} is not light, grey, dark or a number from 0 to 1")
     if asked and bright is not None and (b > .6 and bright * 1.14 > b * .6 or b < .1 and bright < .06): import warnings; warnings.warn(f"the objects ({bright:.2f} bright) hardly stand out from a backdrop of {b:.2f}; backdrop={'grey' if b > .6 else 'light'!r} shows their outline", stacklevel=2)
     s = scene.copy(); lo, hi = s.bounds(); c = (lo + hi) / 2; r = max(float(np.linalg.norm(hi - lo)) / 2, 1e-6)
-    if b > .6:
-        clay = None
-        for o in s.objects.values():
-            if o.type != 'MESH' or any(x.material for x in o.material_slots): continue
-            clay = clay or s.material(Material('Studio Clay', (.25,) * 3, roughness=1.0, inputs={'Specular IOR Level': 0.0}))
-            if not len(o.data.materials): o.data.materials.append(clay)
-            for x in o.material_slots: x.material = clay
+    clay = None
+    for o in s.objects.values():  # with some shine: on plain white no low relief shows
+        if o.type != 'MESH' or any(x.material for x in o.material_slots): continue
+        clay = clay or s.material(Material('Studio Clay', (.47, .27, .19), roughness=.42))
+        if not len(o.data.materials): o.data.materials.append(clay)
+        for x in o.material_slots: x.material = clay
     for n, az, el, w, z in (('Key', -50, 45, 3.2, 12), ('Fill', 60, 20, .3, 40), ('Rim', 160, 40, 1.0, 14)):
         a, e = math.radians(az), math.radians(el); s.light('Studio ' + n, 'SUN', power=w * exposure, location=c + np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)]) * r * 4, target=c, size=z)
     # The sky lights with 0.18 and shows the backdrop to the camera; the floor's colour makes it as bright as that under 1.14 of light.

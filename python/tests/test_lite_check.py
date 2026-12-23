@@ -1,7 +1,8 @@
 """Tests of check, report, review and build (round 0.6).  PYTHONPATH=python python python/tests/test_lite_check.py [name ...]"""
-import contextlib, io as txt, json, math, os, sys, tempfile
+import contextlib, io as txt, json, math, os, sys, tempfile, time
 import numpy as np
 import _xen3d as X
+import xen3d as x
 from xen3d import Error, build, check, checks, io, mesh as M, render, review, scene, uv
 
 T = M.transform
@@ -173,6 +174,28 @@ def test_build_takes_close_ups():
         return c, o.getvalue()
     c, o = run('--look', 'top=.3,0,.3 0,0,0 25', '--look=.3,.1,0 0,0,0'); assert c == 0 and 'from the left: top, look2' in o and os.path.getsize(os.path.join(d, 'k_look.png')) > 1000, o
     c, o = run('--look', '1,2 3'); assert c == 2 and 'eye, target' in o, o
+def test_gaps_are_told():
+    s = x.Scene(); s.add('Wheel', M.cylinder(.05, .03)); s.add('Fork', M.transform(M.box((.02, .1, .1)), move=(.0615, 0, 0))); s.add('Peg', M.transform(M.box(.01), move=(0, 0, .02)))
+    g = x.gap(s, 'Wheel', 'Fork'); assert abs(g['distance'] - .0015) < 1e-6 and abs(x.gap(s.mesh('Wheel', world=True), s.mesh('Fork', world=True))['distance'] - .0015) < 1e-6
+    r = s.report(); assert [(j['a'], j['b']) for j in r['near']] in ([('Wheel', 'Fork')], [('Fork', 'Wheel')]) and 'near, not touching' in str(r) and '1.50 mm' in str(r), r['near']  # the peg touches
+    for a in (('Wheel', 'Frok'), (3,)):
+        try: x.gap(s, *a); assert 0
+        except x.Error as e: assert 'gap:' in str(e)
+def _built(text, *a):
+    import subprocess
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'k.py'); open(p, 'w').write(text); t = time.time()
+    r = subprocess.run([*([os.environ['XEN'], 'build'] if os.environ.get('XEN') else [sys.executable, '-W', 'ignore', '-c', 'import sys; from xen3d import build; sys.exit(build.main(sys.argv[1:]))']), p, *a], capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': os.path.join(os.path.dirname(os.path.abspath(__file__)), '..') + os.pathsep + os.environ.get('PYTHONPATH', '')}); return r.returncode, r.stdout + r.stderr, time.time() - t, d
+def test_the_timeout_holds_for_all_runs_together():
+    text = "import time, xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene()\nfor i in range(6): s.add(f'S{i}', m.transform(m.sphere(.05), move=(i * .1, 0, 0)))\nt = time.time()\nwhile time.time() - t < 2: sum(range(1000))\n"
+    c, o, t, d = _built(text, '--no-render', '--max-tris', '2500', '--timeout', '3'); assert c == 1 and 'for all runs were up' in o and 'belong to parts' not in o and t < 12 and os.path.isfile(os.path.join(d, 'k.glb')), (c, o, t)  # the first version is there all the same
+    c, o, t, d = _built(text.replace('< 2:', '< 60:'), '--no-render', '--timeout', '2'); assert c == 3 and 'stopped after' in o and t < 12, (c, o, t)
+def test_large_pictures_wait_for_a_sound_model():
+    from PIL import Image
+    import _xen3d
+    if not _xen3d.gpu_devices(): return
+    text = "import xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); b = m.box(.1); s.add('A', b)\n"
+    for t, size in ((text, (1600, 1200)), (text.replace("s.add('A', b)", "s.add('A', m.delete_faces(b, [0]))"), (1200, 900))): c, o, _, d = _built(t, '--size', '1600x1200'); assert Image.open(os.path.join(d, 'k_final.png')).size == size and ('once the verdict is OK' in o) == (size[0] == 1200), o
+
 
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments

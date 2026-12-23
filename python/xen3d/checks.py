@@ -39,8 +39,17 @@ def _mesh(m, closed, uvs=False, split=False, pictures=False):
         from . import uv
         s = uv.stats(m); r['uv'] = s; p, w = X.uv_verdict(s['collapsed_faces'], s['overlap'], s['out_of_bounds'], [s['texel_density_min'], s['texel_density_max']], bool(uvs)); r['problems'] += p; r['warnings'] += w
     return r
-def gap(a: _m.Mesh, b: _m.Mesh) -> dict[str, Any] | None:
-    """Smallest distance between two meshes, where it is, and how deep one enters the other (closed meshes). None if either is empty."""
+def gap(a: Any, b: Any, c: Any = None) -> dict[str, Any] | None:
+    """Smallest distance between two meshes, `gap(mesh, mesh)`, or two objects of a scene where they stand, `gap(scene, 'Wheel', 'Fork')`: a dict with `distance`,
+    `point_a` and `point_b`, where it is, and `penetration`, how deep one enters the other (closed meshes). Milliseconds, also for large meshes. None if either is empty."""
+    if c is not None:
+        s = a; s.doc.update(); l = []
+        for n in (b, c):
+            if isinstance(n, str) and n not in s.objects: from . import Error; raise Error(f"gap: no object '{n}'; there are: {', '.join(list(s.objects)[:20])}")
+            l.append(s.mesh(n, world=True))
+        a, b = l
+    for q in (a, b):
+        if not isinstance(q, X.MeshData): from . import Error; raise Error(f'gap: give two meshes, or a scene and the names of two objects, not a {type(q).__name__}')
     i = np.eye(4).tolist(); g = X.clearance(a, i, b, i); return None if g is None else dict(zip(('distance', 'point_a', 'point_b', 'face_a', 'face_b', 'penetration'), g))
 def _mm(v): "Metres as millimetres with 3 digits that count."; return f'{_num(v * 1000)} mm'
 def _num(v):
@@ -108,6 +117,7 @@ class Sizes(Report):
         for n, p in show: l.append(f"  {n:{w}}  {p['tris']:6d} tris  {f(p['size'])}  z {_num(p['min'][2])}..{_num(p['max'][2])}  {'see below' if p['problems'] else 'ok'}")
         if rest: bad = sum(bool(self['parts'][n]['problems']) for n in rest); l.append(f"  and {len(rest)} smaller parts, {sum(self['parts'][n]['tris'] for n in rest)} tris, {f'{bad} with problems' if bad else 'all ok'}")
         if self['joints']: l.append('joints: ' + ', '.join(_met(j, self['touch']) if j['enclosed'] else f"{j['a']} - {j['b']} {_met(j, self['touch'])}" for j in self['joints'][:150]) + (f" and {len(self['joints']) - 150} more" if len(self['joints']) > 150 else ''))
+        if self.get('near'): l.append('near, not touching: ' + ', '.join(f"{j['a']} - {j['b']} {_mm(j['distance'])}" for j in self['near'][:12]) + (f" and {len(self['near']) - 12} more" if len(self['near']) > 12 else ''))
         for k, m in (('problem', self['problems']), ('warning', self.warnings)):
             m = _same(m); l += [f'{k}: {p}' for p in m[:20]] + ([f'{k}: and {len(m) - 20} more, in .{k}s'] if len(m) > 20 else [])
         return '\n'.join(l)
@@ -123,7 +133,9 @@ def report(s: Any, max_tris: int | None = None, *, closed: bool = True, touch: f
         world[n] = m; parts[n] = {'tris': f['tris'], 'size': f['size'], 'min': f['min'], 'max': f['max'], 'volume': f['volume'], 'islands': r['islands'], 'closed': r['closed'], 'problems': r['problems'], 'warnings': r['warnings']}
     if not parts: from . import Error; raise Error('there is nothing to report on: no visible mesh has faces' + (f"; empty: {', '.join(empty[:8])}" if empty else ''))
     lo, hi = np.min([p['min'] for p in parts.values()], 0), np.max([p['max'] for p in parts.values()], 0)
-    joints, loose, count = _joints(world, {n: p['closed'] for n, p in parts.items()}, touch); floating = []
+    joints, loose, count = _joints(world, {n: p['closed'] for n, p in parts.items()}, touch); floating = []; near = []
+    if 1 < len(world) <= 200:  # parts that nearly touch: the gap that a builder would else measure
+        far = float(np.linalg.norm(hi - lo)) * .02; near = sorted(({k: j[k] for k in ('a', 'b', 'distance', 'at')} for j in _joints(world, {n: p['closed'] for n, p in parts.items()}, far)[0] if j['distance'] > touch and not j['enclosed']), key=lambda j: j['distance'])
     one = {}  # loose pieces of one part are told together
     for g in loose:
         k = {}
@@ -136,4 +148,4 @@ def report(s: Any, max_tris: int | None = None, *, closed: bool = True, touch: f
     if empty: parts.update({n: {'tris': 0, 'size': [0.0] * 3, 'min': [0.0] * 3, 'max': [0.0] * 3, 'volume': 0.0, 'islands': 0, 'closed': False, 'problems': [p.partition(': ')[2] for p in pr if p.startswith(n + ': ')], 'warnings': []} for n in empty})
     t = sum(p['tris'] for p in parts.values())
     if max_tris and t > max_tris: pr.insert(0, f"{t} triangles are {t - max_tris} over the limit of {max_tris}; most are in {', '.join(sorted(parts, key=lambda n: -parts[n]['tris'])[:3])}")
-    return Sizes(problems=pr, warnings=warn, parts=parts, tris=t, max_tris=max_tris, size=(hi - lo).tolist(), min=lo.tolist(), max=hi.tolist(), joints=joints, floating=floating, touch=touch)
+    return Sizes(problems=pr, warnings=warn, parts=parts, tris=t, max_tris=max_tris, size=(hi - lo).tolist(), min=lo.tolist(), max=hi.tolist(), joints=joints, floating=floating, near=near, touch=touch)
