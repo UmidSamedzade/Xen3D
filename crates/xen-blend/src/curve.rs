@@ -63,7 +63,7 @@ fn point(co: Vec3, w: f32, radius: f32, tilt: f32) -> SplinePoint { SplinePoint 
 
 /// The knots Blender 5.2 keeps for `n` points of this order, or None where it has none; without them it draws nothing.
 pub(crate) fn knots(n: usize, order: usize, cyclic: bool, ends: bool, bezier: bool) -> Option<Vec<f32>> {
-    let k = order.max(2); if n < k || bezier && if cyclic { n % (k - 1) != 0 } else { !ends && n == k } { return None; }
+    let k = order.max(2); if n < k || bezier && if cyclic { !n.is_multiple_of(k - 1) } else { !ends && n == k } { return None; }
     let len = n + k + if cyclic { k - 1 } else { 0 }; let mut o: Vec<f32> = Vec::with_capacity(len);
     // Closed with ends: the first point's knot repeats, and the whole goes on periodically.
     if cyclic && ends && !bezier { for i in 0..=n { o.push(if i == 0 { 0.0 } else { 1.0 + i.saturating_sub(k - 1) as f32 }); } let p = o[n]; while o.len() < len { o.push(o[o.len() - n] + p); } return Some(o); }

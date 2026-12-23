@@ -413,8 +413,8 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     put!(materials, &ma, |v| l.material(v)); put!(images, &im, |v| l.image(v)); put!(lights, &la, |v| l.light(v)); put!(cameras, &ca, |v| l.camera(v)); put!(worlds, &wo, |v| l.world(v)); put!(armatures, &ar, |v| l.armature(v)); put!(collections, &gr, |v| l.collection(v, false)); put!(node_groups, &nt, |v| l.node_group(v)); put!(blocks, &pool, |v| l.any_block(v));
     l.prefix_tree_actions(&mut d, &ma, &wo, &la)?;
     if let Some(s) = main {
-        l.scene(&f.view(s)?, &mut d)?; let mut uid = d.scene.uid;
-        for o in scenes.iter().filter(|o| **o != s) { let root = d.collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() }); uid += 1; let mine = std::mem::replace(&mut d.scene, Scene { root, uid, ..Default::default() }); l.scene(&f.view(*o)?, &mut d)?; let other = std::mem::replace(&mut d.scene, mine); d.other_scenes.push(other); }
+        l.scene(&f.view(s)?, &mut d)?;
+        for (uid, o) in (d.scene.uid + 1..).zip(scenes.iter().filter(|o| **o != s)) { let root = d.collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() }); let mine = std::mem::replace(&mut d.scene, Scene { root, uid, ..Default::default() }); l.scene(&f.view(*o)?, &mut d)?; let other = std::mem::replace(&mut d.scene, mine); d.other_scenes.push(other); }
     } else { l.note("the file has no scene: its objects are not linked to one"); }
     no_loops("parents of object", d.objects.iter().map(|(i, o)| (i, o.name.clone(), o.parent.into_iter().collect())))?;
     no_loops("children of collection", d.collections.iter().map(|(i, c)| (i, c.name.clone(), c.children.clone())))?;
