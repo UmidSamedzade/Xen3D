@@ -41,6 +41,7 @@ struct Inst {
   tris: u32, corners: u32, faces: u32, normals: u32,    // offsets into `words`; for hair `tris` are the segments and `corners` their places
   slots: u32, tri_slot: u32, glow_base: u32, visible: u32,
   flags: u32, strands: u32, uv: u32, corner_vert: u32,
+  lit_in: vec2<u32>, shades_in: vec2<u32>, sets: u32, pad0: u32, pad1: u32, pad2: u32,  // the linking sets that hold it; as a light: `sets_lights` and others
 }
 const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u; const INST_HIDDEN: u32 = 16u;
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: vec4<u32>, glow: vec3<f32>, may: u32 }
@@ -51,6 +52,14 @@ const SH_SEE_THROUGH: u32 = 1u; const SH_GLOW: u32 = 2u; const SH_BUMP_CORRECTIO
 @group(0) @binding(2) var<storage, read> insts: array<Inst>;
 @group(0) @binding(3) var<storage, read> shaders: array<Shader>;
 @group(0) @binding(4) var<storage, read> tab: array<f32>;
+
+// Light linking: sets of objects by number, NO_SET for all.
+const NO_SET: u32 = 255u;
+fn sets_lights(s: u32) -> u32 { return s & 255u; }
+fn sets_shades(s: u32) -> u32 { return (s >> 8u) & 255u; }
+fn in_set(m: vec2<u32>, k: u32) -> bool { return k == NO_SET || ((select(m.y, m.x, k < 32u) >> (k & 31u)) & 1u) != 0u; }
+fn lit_by(inst: u32, k: u32) -> bool { return k == NO_SET || inst == NONE || in_set(insts[inst].lit_in, k); }
+var<private> shade_set: u32 = 255u;  // the objects that rays meet now
 
 fn w_f(i: u32) -> f32 { return bitcast<f32>(words[i]); }
 fn w_v2(i: u32) -> vec2<f32> { return bitcast<vec2<f32>>(vec2<u32>(words[i], words[i + 1u])); }

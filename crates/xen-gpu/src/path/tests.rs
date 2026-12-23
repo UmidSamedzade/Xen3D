@@ -99,6 +99,18 @@ fn options_match() {
     ]);
 }
 
+/// Lamps that light only some objects, or are shaded only by some; glowing objects too.
+#[test]
+fn light_linking_matches() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } use std::sync::Arc; let film = |b: &mut Builder| b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2)), ("Roughness", 0.35.into())]); let o = RenderOptions { passes: vec![Pass::Combined], ..options(64) }; let plain = xen_render::render(&stage(film), &o, &|_| true).unwrap();
+    let mut list = vec![];
+    for (name, lamp, lights) in [("link_lamp", true, true), ("link_lamp_shade", true, false), ("link_glow", false, true), ("link_glow_shade", false, false)] {
+        let mut s = stage(film); let ids: Arc<std::collections::BTreeSet<_>> = Arc::new(s.instances.iter().take(if lights { 2 } else { 1 }).map(|i| i.object).collect()); let m = if lamp { &mut s.lights[0].more } else { &mut s.instances[3].more }; if lights { m.receivers = Some(ids); } else { m.blockers = Some(ids); }
+        // The linking has to change the picture, or the comparison says nothing.
+        let k = xen_render::render(&s, &o, &|_| true).unwrap(); let (e, _) = error(&k.passes[&Pass::Combined], &plain.passes[&Pass::Combined], o.width as usize); assert!(e > 0.01, "{name} changes nothing: {e}"); list.push((name, s, o.clone()));
+    } all(list);
+}
+
 #[test]
 fn time_limits_and_stops_hold() {
     if !gpu() || !crate::available().unwrap().ray_query { return; } let s = stage(|b| b.material("Test", &[])); let o = RenderOptions { passes: vec![Pass::Combined], ..options(1 << 20) };

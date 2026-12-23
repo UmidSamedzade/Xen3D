@@ -1,11 +1,11 @@
 // What the kernels hand to each other. A path lives in a slot of its own; queues hold slot numbers.
 struct Path {
   o: vec3<f32>, tmin: f32, d: vec3<f32>, tmax: f32, thr: vec3<f32>, pdf: f32, origin: vec3<f32>, min_pdf: f32, normal: vec3<f32>, keep: f32, feature: vec3<f32>, dp: f32,
-  rng: Rng, see: u32, flags: u32, bounce: u32, diffuse: u32, glossy: u32, transmission: u32, transparent: u32, lamp: u32, pixel: u32, on: vec2<u32>, sample: u32, pad: u32,
+  rng: Rng, see: u32, flags: u32, bounce: u32, diffuse: u32, glossy: u32, transmission: u32, transparent: u32, lamp: u32, pixel: u32, on: vec2<u32>, sample: u32, last: u32,  // last: the object it bounced off
 }
 struct Head { emission: vec3<f32>, count: u32, transparent: vec3<f32>, flags: u32, holdout: vec3<f32>, pending: u32, normal: vec3<f32>, pad2: f32 }
 // The light chosen for a slot and the lobe its path goes on with; then the shadow ray.
-struct Direct { d: vec3<f32>, dist: f32, light: vec3<f32>, pl: f32, at: vec3<f32>, state: u32, lit: vec2<u32>, visible: u32, lobe: u32, wo: vec3<f32>, label: u32, value: vec3<f32>, pdf: f32, skip: vec2<u32>, layers: u32, shader: u32, uv: vec2<f32>, under: f32, pad: f32 }
+struct Direct { d: vec3<f32>, dist: f32, light: vec3<f32>, pl: f32, at: vec3<f32>, state: u32, lit: vec2<u32>, visible: u32, lobe: u32, wo: vec3<f32>, label: u32, value: vec3<f32>, pdf: f32, skip: vec2<u32>, layers: u32, shader: u32, uv: vec2<f32>, under: f32, sets: u32 }
 struct Sum { rgb: vec3<f32>, clear: f32 }
 struct Aside { matte: vec4<f32>, catcher: vec3<f32>, met: f32, back: vec3<f32>, pad: f32 }  // only with shadow catchers
 struct Guide { albedo: vec3<f32>, pad: f32, normal: vec3<f32>, pad1: f32 }                // only when P.extra > 0
@@ -80,6 +80,8 @@ fn p_add(p: ptr<function, Path>, slot: u32, light: vec3<f32>, direct: bool) -> v
 fn p_clear(p: ptr<function, Path>, slot: u32, amount: f32) { if (CATCHERS && P.catchers != 0u) { if (!p_has(p, F_CATCHER_HIT)) { asides[slot].matte.w += amount; } if (p_has(p, F_CATCHER_PASS)) { return; } } sums[slot].clear += amount; }
 // Weight of light found by a bounce when the light could also have been chosen directly with `pdf`.
 fn p_weigh(p: ptr<function, Path>, pdf: f32, what: u32) -> f32 { if (p_has(p, F_NO_MIS)) { return 1.0; } return r_power((*p).pdf, pdf * light_chance((*p).origin, (*p).normal, p_has(p, F_THROUGH), what)); }
+// Whether the last surface is to get this light by a bounce. Light with shadows of its own is only ever sent straight.
+fn p_linked(p: ptr<function, Path>, sets: u32) -> bool { return !LINKS || ((p_has(p, F_NO_MIS) || sets_shades(sets) == NO_SET) && lit_by((*p).last, sets_lights(sets))); }
 fn p_shine(p: ptr<function, Path>, slot: u32, l0: vec3<f32>) { let l = p_add(p, slot, (*p).thr * l0, (*p).bounce <= 1u); if (P.extra != 0u && (*p).bounce == 0u) { if (P.extra > 1u) { extras[slot].emission += l; } if (p_has(p, F_FEATURES)) { guides[slot].albedo += (*p).feature * l; } } }
 // The shading point on a lamp, for its nodes.
 fn lamp_point(p: ptr<function, Path>, l: ptr<function, Lamp>, k: u32, at: vec3<f32>, ng: vec3<f32>, d: vec3<f32>, dist: f32) -> Hit { let uv = lamp_uv(l, at); let f = r_ortho(ng); var h: Hit; h.position = at; h.ray_length = min(dist, 3.4028234e38); h.normal = ng; h.ng = ng; h.incoming = -d; h.u = uv.x; h.v = uv.y; h.dpdu = f.a; h.dpdv = f.b; h.instance = NONE; h.prim = k; p_mark(p, &h); h.ray_depth += 1u; return h; }
@@ -88,6 +90,6 @@ fn sky_point(p: ptr<function, Path>, d: vec3<f32>, dd: f32) -> Hit { var h = sky
 // A lamp met by a ray: what it adds.
 fn lamp_seen(p: ptr<function, Path>, slot: u32, k: u32, dist: f32, tint: vec3<f32>) {
   // A lamp that shines through things is left to direct light: a bounced ray would lose what is in between.
-  var l = lamps[k]; if ((l.flags & LAMP_HIDDEN) != 0u && p_has(p, F_CATCHER_PASS)) { return; } if ((l.flags & LAMP_SHADOW) == 0u && !p_has(p, F_NO_MIS)) { return; } let e = lamp_eval(&l, (*p).origin, (*p).d, dist, (*p).normal, p_has(p, F_THROUGH) && l.kind != LAMP_SUN); if (e.x == 0.0) { return; } var what = l.emitter; if (l.kind == LAMP_SUN) { for (var i = 0u; i < P.sun_count; i++) { if (words[P.suns + i] == k) { what = DISTANT + i; } } }
+  var l = lamps[k]; if (((l.flags & LAMP_HIDDEN) != 0u && p_has(p, F_CATCHER_PASS)) || !p_linked(p, l.sets)) { return; } if ((l.flags & LAMP_SHADOW) == 0u && !p_has(p, F_NO_MIS)) { return; } let e = lamp_eval(&l, (*p).origin, (*p).d, dist, (*p).normal, p_has(p, F_THROUGH) && l.kind != LAMP_SUN); if (e.x == 0.0) { return; } var what = l.emitter; if (l.kind == LAMP_SUN) { for (var i = 0u; i < P.sun_count; i++) { if (words[P.suns + i] == k) { what = DISTANT + i; } } }
   p_shine(p, slot, l.strength * tint * (e.x * p_weigh(p, e.y, what)));
 }

@@ -43,6 +43,7 @@ fn hair_test(inst: u32, prim: u32, r: Ray, tmax: f32) -> vec3<f32> { var i = ins
 // Nearest hit for rays of the kinds in `visible` (its upper half asks for shadow catchers only); triangle `skip` is passed by.
 // The fast way lets the hardware take every triangle; only when it gives back `skip` itself is each candidate looked at.
 fn nearest(r: Ray, visible: u32, skip: vec2<u32>) -> Found {
+  if (LINKS && shade_set != NO_SET) { return nearest_with(r, visible, skip, RQ_NO_OPAQUE); }
   let first = nearest_with(r, visible, vec2<u32>(NONE), 0u); if (skip.x == NONE || first.inst != skip.x || first.prim != skip.y) { return first; } return nearest_with(r, visible, skip, RQ_NO_OPAQUE);
 }
 fn nearest_with(r: Ray, visible: u32, skip: vec2<u32>, flags: u32) -> Found {
@@ -50,7 +51,7 @@ fn nearest_with(r: Ray, visible: u32, skip: vec2<u32>, flags: u32) -> Found {
   if (CATCHERS && visible >= 65536u) { rayQueryInitialize(&q, catcher_tree, RayDesc(flags, visible >> CATCHER_SHIFT, r.tmin, tmax, r.o, r.d)); } else { rayQueryInitialize(&q, scene_tree, RayDesc(flags, visible & 191u, r.tmin, tmax, r.o, r.d)); }
   var best = tmax;
   while (rayQueryProceed(&q)) {
-    let c = rayQueryGetCandidateIntersection(&q); if (c.instance_custom_data == skip.x && c.primitive_index == skip.y) { continue; }
+    let c = rayQueryGetCandidateIntersection(&q); if ((c.instance_custom_data == skip.x && c.primitive_index == skip.y) || (LINKS && !in_set(insts[c.instance_custom_data].shades_in, shade_set))) { continue; }
     if (c.kind == RAY_QUERY_INTERSECTION_AABB) { if (HAIR) { let h = hair_test(c.instance_custom_data, c.primitive_index, r, best); if (h.x >= 0.0) { best = h.x; rayQueryGenerateIntersection(&q, h.x); } } }
     else { rayQueryConfirmIntersection(&q); }
   }
@@ -60,6 +61,7 @@ fn nearest_with(r: Ray, visible: u32, skip: vec2<u32>, flags: u32) -> Found {
 }
 // Whether anything but the two skipped triangles is in the way.
 fn blocked(r: Ray, visible: u32, skip: vec2<u32>, skip2: vec2<u32>) -> bool {
+  if (LINKS && shade_set != NO_SET) { return blocked_with(r, visible, skip, skip2, RQ_FIRST | RQ_NO_OPAQUE).x != NONE; }
   let a = blocked_with(r, visible, vec2<u32>(NONE), vec2<u32>(NONE), RQ_FIRST); if (a.x == NONE) { return false; }
   if (!(all(a == skip) || all(a == skip2))) { return true; } return blocked_with(r, visible, skip, skip2, RQ_FIRST | RQ_NO_OPAQUE).x != NONE;
 }
@@ -67,7 +69,7 @@ fn blocked_with(r: Ray, visible: u32, skip: vec2<u32>, skip2: vec2<u32>, flags: 
   var q: ray_query; let tmax = min(r.tmax, R_INF); if (!(tmax >= r.tmin)) { return vec2<u32>(NONE); }
   if (CATCHERS && visible >= 65536u) { rayQueryInitialize(&q, catcher_tree, RayDesc(flags, visible >> CATCHER_SHIFT, r.tmin, tmax, r.o, r.d)); } else { rayQueryInitialize(&q, scene_tree, RayDesc(flags, visible & 191u, r.tmin, tmax, r.o, r.d)); }
   while (rayQueryProceed(&q)) {
-    let c = rayQueryGetCandidateIntersection(&q); let me = vec2<u32>(c.instance_custom_data, c.primitive_index); if (all(me == skip) || all(me == skip2)) { continue; }
+    let c = rayQueryGetCandidateIntersection(&q); let me = vec2<u32>(c.instance_custom_data, c.primitive_index); if (all(me == skip) || all(me == skip2) || (LINKS && !in_set(insts[me.x].shades_in, shade_set))) { continue; }
     if (c.kind == RAY_QUERY_INTERSECTION_AABB) { if (HAIR) { let h = hair_test(me.x, me.y, r, tmax); if (h.x >= 0.0) { rayQueryGenerateIntersection(&q, h.x); } } } else { rayQueryConfirmIntersection(&q); }
   }
   let h = rayQueryGetCommittedIntersection(&q); if (h.kind == RAY_QUERY_INTERSECTION_NONE) { return vec2<u32>(NONE); } return vec2<u32>(h.instance_custom_data, h.primitive_index);

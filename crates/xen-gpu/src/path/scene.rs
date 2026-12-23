@@ -29,13 +29,13 @@ pub struct Params {
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct Inst { world: [[f32; 4]; 3], local: [[f32; 4]; 3], color: [f32; 4], index: f32, random: f32, terminator: f32, shading_offset: f32, tris: u32, corners: u32, faces: u32, normals: u32, slots: u32, tri_slot: u32, glow_base: u32, visible: u32, flags: u32, strands: u32, uv: u32, corner_vert: u32 }
+struct Inst { world: [[f32; 4]; 3], local: [[f32; 4]; 3], color: [f32; 4], index: f32, random: f32, terminator: f32, shading_offset: f32, tris: u32, corners: u32, faces: u32, normals: u32, slots: u32, tri_slot: u32, glow_base: u32, visible: u32, flags: u32, strands: u32, uv: u32, corner_vert: u32, lit_in: [u32; 2], shades_in: [u32; 2], sets: u32, pad: [u32; 3] }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: [u32; 4], glow: [f32; 3], may: u32 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct Lamp { co: [f32; 3], kind: u32, strength: [f32; 3], eval: f32, dir: [f32; 3], visible: u32, u: [f32; 3], lu: f32, v: [f32; 3], lv: f32, w: [f32; 3], radius: f32, a: f32, b: f32, c: f32, d: f32, flags: u32, shader: u32, emitter: u32, pad: u32, world: [[f32; 4]; 3], local: [[f32; 4]; 3] }
+struct Lamp { co: [f32; 3], kind: u32, strength: [f32; 3], eval: f32, dir: [f32; 3], visible: u32, u: [f32; 3], lu: f32, v: [f32; 3], lv: f32, w: [f32; 3], radius: f32, a: f32, b: f32, c: f32, d: f32, flags: u32, shader: u32, emitter: u32, sets: u32, world: [[f32; 4]; 3], local: [[f32; 4]; 3] }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
 struct Node { lo: [f32; 3], power: f32, hi: [f32; 3], spread: f32, axis: [f32; 3], falloff: f32, cos: f32, sin: f32, kid: u32, parent: u32 }
@@ -47,6 +47,9 @@ pub struct SceneGpu { pub params: Params, pub params_buffer: wgpu::Buffer, pub l
     // The bind group names it, but the driver finds the levels below through it.
     _trees: (wgpu::Tlas, wgpu::Tlas, Vec<wgpu::Blas>) }
 
+fn halves(x: u64) -> [u32; 2] { [x as u32, (x >> 32) as u32] }
+/// The sets of objects that a light is for, its shadows are cast by, and its light group.
+fn sets(o: &xen_render::path::Origin) -> u32 { o.lights as u32 | (o.shades as u32) << 8 | (o.group as u32) << 16 }
 /// Infinity as WGSL writes it here.
 fn inf(x: f32) -> f32 { if x >= 1e30 { 1e30 } else { x } }
 fn rows(m: &glam::Affine3A) -> [[f32; 4]; 3] { let c = m.to_cols_array(); [0, 1, 2].map(|r| [c[r], c[r + 3], c[r + 6], c[r + 9]]) }
@@ -74,7 +77,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut shapes: Vec<Arc<Geom>> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
     let mut corner_vert = |m: &Arc<Mesh>, w: &mut Pool| *verts.entry(Arc::as_ptr(m) as usize).or_insert_with(|| w.u(m.corner_vert.iter().copied()));
     for i in &s.insts {
-        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, ..Default::default() };
+        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, lit_in: halves(i.lit_in), shades_in: halves(i.shades_in), sets: sets(&i.origin), ..Default::default() };
         match &i.shape {
             Body::Mesh(m) => {
                 let q = *placed.entry(Arc::as_ptr(m) as usize).or_insert_with(|| {
@@ -125,7 +128,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     p.local_lamps = w.u(s.local_lamps.iter().copied()); p.solid_lamps = w.u(s.solid_lamps.iter().copied()); p.suns = w.u(s.suns.iter().copied()); p.glow_of = w.u(s.glow_of.iter().copied()); p.leaf_of = w.u(s.lights.leaf_of.iter().copied());
     (p.local_count, p.lamp_count, p.solid_count, p.sun_count) = (s.local_lamps.len() as u32, s.lamps.len() as u32, s.solid_lamps.len() as u32, s.suns.len() as u32);
     let lamps: Vec<Lamp> = s.lamps.iter().zip(&s.lamp_emitter).map(|(l, e)| {
-        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2 | (l.origin.hidden as u32) << 3, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, world: rows(&glam::Affine3A::from_mat4(l.info.to_world)), local: rows(&glam::Affine3A::from_mat4(l.info.to_object)), ..Default::default() };
+        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2 | (l.origin.hidden as u32) << 3, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, sets: sets(&l.origin), world: rows(&glam::Affine3A::from_mat4(l.info.to_world)), local: rows(&glam::Affine3A::from_mat4(l.info.to_object)), ..Default::default() };
         match &l.shape {
             Shape::Point { radius, sphere } => { g.radius = *radius; g.flags |= *sphere as u32; }
             Shape::Spot { radius, sphere, dir, cos_half, smooth, spread, to_local } => { g.kind = 1; g.radius = *radius; g.flags |= *sphere as u32; g.dir = dir.to_array(); (g.a, g.b, g.c) = (*cos_half, inf(*smooth), *spread); (g.u, g.v, g.w) = (to_local.x_axis.to_array(), to_local.y_axis.to_array(), to_local.z_axis.to_array()); }

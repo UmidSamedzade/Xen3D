@@ -31,7 +31,7 @@ fn size(q: u32, n: u32) { sizes[q * 3u] = (n + 63u) / 64u; sizes[q * 3u + 1u] = 
   sums[slot] = Sum(vec3<f32>(0.0), 0.0); if (P.extra != 0u) { var e: Guide; guides[slot] = e; if (P.extra > 1u) { var x: Extra; x.depth = 1e10; extras[slot] = x; } }
   if (P.catchers != 0u) { let other = slot + P.slots / 2u; sums[other] = sums[slot]; var a: Aside; asides[slot] = a; asides[other] = a; if (P.extra != 0u) { guides[other] = guides[slot]; if (P.extra > 1u) { extras[other] = extras[slot]; } } }
   var rng = r_pixel_rng(x, y, n); let r = camera_ray(x, y, r_get2(rng, D_FILTER), r_get2(rng, D_LENS)); if (r.tmax < 0.0) { return; } rng.offset += BOUNCE_SETS;
-  var p: Path; p.o = r.o; p.tmin = r.tmin; p.d = r.d; p.tmax = r.tmax; p.thr = vec3<f32>(1.0); p.origin = r.o; p.min_pdf = 3.4028234e38; p.keep = 1.0; p.feature = vec3<f32>(1.0); p.dp = P.cam_dp; p.rng = rng; p.see = SEE_CAMERA; p.flags = F_NO_MIS | F_BACKGROUND | select(0u, F_FEATURES, P.features != 0u); p.lamp = NONE; p.pixel = px; p.on = vec2<u32>(NONE); p.sample = n;
+  var p: Path; p.o = r.o; p.tmin = r.tmin; p.d = r.d; p.tmax = r.tmax; p.thr = vec3<f32>(1.0); p.origin = r.o; p.min_pdf = 3.4028234e38; p.keep = 1.0; p.feature = vec3<f32>(1.0); p.dp = P.cam_dp; p.rng = rng; p.see = SEE_CAMERA; p.flags = F_NO_MIS | F_BACKGROUND | select(0u, F_FEATURES, P.features != 0u); p.lamp = NONE; p.pixel = px; p.on = vec2<u32>(NONE); p.sample = n; p.last = NONE;
   paths[slot] = p; put(Q_TRACE_A, slot);
 }
 
@@ -100,7 +100,7 @@ fn wanted(k: u32) -> bool { let o = P.only; if (k_diffuse(k) || k_deep(k)) { ret
   }
   let held = (i.flags & INST_HOLDOUT) != 0u;
   if ((held || (c.flags & H_HOLDOUT) != 0u) && p_has(&p, F_BACKGROUND)) { var q = c.holdout; if (held) { q = vec3<f32>(1.0) - c.transparent; drop_lobes(slot, n, true); c.emission = vec3<f32>(0.0); c.flags &= H_TRANSPARENT; } p_clear(&p, slot, r_avg(q * p.thr)); if (r_min3(q) >= 1.0) { return; } }
-  if (any(c.emission != vec3<f32>(0.0)) && p_sees(&p, i.visible) && !((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS))) {
+  if (any(c.emission != vec3<f32>(0.0)) && p_linked(&p, i.sets) && p_sees(&p, i.visible) && !((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS))) {
     var k = NONE; if (i.glow_base != NONE) { k = words[P.glow_of + i.glow_base + h.prim]; } var m = 1.0; if (k != NONE && !p_has(&p, F_NO_MIS)) { var j = i; m = p_weigh(&p, tri_pdf(world_tri(&j, h.prim), p.origin, p.d, h.ray_length), k); }
     if (p.bounce == 0u) { p.flags |= F_AT_START; } p_shine(&p, slot, c.emission * m); p.flags &= ~F_AT_START;
   }
@@ -138,18 +138,19 @@ fn record(p: ptr<function, Path>, slot: u32, h: ptr<function, Hit>, c: ptr<funct
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   let slot = take(Q_LIGHT, g.x); if (slot == NONE) { return; } directs[slot].state = 0u; directs[slot].label = 0u; let flags = heads[slot].flags; if ((flags & H_EVAL) == 0u || P.node_count + P.distant_count == 0u) { return; }
   var p = paths[slot]; let from_ = hits[slot].position; let r = r_get3(p.rng, D_LIGHT); let through = (flags & H_TRANSMISSION) != 0u; let n = heads[slot].normal; let k = light_pick(from_, n, through, r.z); if (k.what == NONE) { return; }
-  var q: Direct; q.lit = vec2<u32>(NONE); q.shader = NONE; q.state = 1u; var pdf = 0.0; var lamp = NONE;
+  var q: Direct; q.lit = vec2<u32>(NONE); q.shader = NONE; q.state = 1u; q.sets = 0xffffffu; var pdf = 0.0; var lamp = NONE;
   if (k.what >= DISTANT) { let i = k.what - DISTANT; if (i < P.sun_count) { lamp = words[P.suns + i]; } else { let s = env_sample(r.xy); if (s.w <= 0.0) { return; } q.d = s.xyz; q.dist = R_INF; pdf = s.w; q.at = s.xyz; q.visible = P.sky_visible | 256u; q.shader = P.sky_shader; q.light = vec3<f32>(1.0); } }
   else if (k.what < P.local_count) { lamp = words[P.local_lamps + k.what]; }
   else {
     let t = glows[k.what - P.local_count]; if (t.x == hits[slot].instance && t.y == hits[slot].prim) { return; } var i = insts[t.x]; if ((i.flags & INST_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = tri_sample(world_tri(&i, t.y), from_, r.xy); if (s.pdf <= 0.0) { return; }
-    q.d = s.d; q.dist = s.dist; pdf = s.pdf; q.at = s.p; q.lit = t; q.uv = s.uv; q.visible = i.visible & SEE_ALL | 256u; let m = words[slot_of(&i, t.y)]; q.light = vec3<f32>(1.0); if ((shaders[m].flags & SH_GLOW) != 0u) { q.light = shaders[m].glow; } else { q.shader = m; }
+    q.d = s.d; q.dist = s.dist; pdf = s.pdf; q.at = s.p; q.lit = t; q.uv = s.uv; q.sets = i.sets; q.visible = i.visible & SEE_ALL | 256u; let m = words[slot_of(&i, t.y)]; q.light = vec3<f32>(1.0); if ((shaders[m].flags & SH_GLOW) != 0u) { q.light = shaders[m].glow; } else { q.shader = m; }
   }
   if (lamp != NONE) {
-    var l = lamps[lamp]; if ((l.flags & LAMP_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = lamp_sample(&l, from_, n, through, r.xy); if (s.pdf <= 0.0) { return; } q.d = s.d; q.dist = s.t; pdf = s.pdf; q.at = s.p; q.light = l.strength * s.eval; q.visible = (l.visible & SEE_ALL) | select(0u, 256u, (l.flags & LAMP_SHADOW) != 0u); q.shader = l.shader; q.lit = vec2<u32>(NONE, lamp);
+    var l = lamps[lamp]; if ((l.flags & LAMP_HIDDEN) != 0u && p_has(&p, F_CATCHER_PASS)) { return; } let s = lamp_sample(&l, from_, n, through, r.xy); if (s.pdf <= 0.0) { return; } q.d = s.d; q.dist = s.t; pdf = s.pdf; q.at = s.p; q.light = l.strength * s.eval; q.visible = (l.visible & SEE_ALL) | select(0u, 256u, (l.flags & LAMP_SHADOW) != 0u); q.shader = l.shader; q.sets = l.sets; q.lit = vec2<u32>(NONE, lamp);
     // Bounced rays never meet lamps without a size, and leave those without shadows out.
     var sized = l.radius > 0.0; if (l.kind == LAMP_SUN) { sized = l.a > 0.0; } if (l.kind == LAMP_AREA) { sized = l.c > 0.0; } if (!sized || (l.flags & LAMP_SHADOW) == 0u) { q.visible |= 512u; }
   }
+  if (LINKS) { if (!lit_by(hits[slot].instance, sets_lights(q.sets))) { return; } if (sets_shades(q.sets) != NO_SET) { q.visible |= 512u; } }
   q.pl = pdf * k.chance; if (!(q.pl > 0.0) || all(q.light == vec3<f32>(0.0))) { return; } directs[slot] = q; if (q.shader != NONE) { put(Q_TINT, slot); }
 }
 
@@ -193,7 +194,7 @@ fn shift(c0: f32, k: f32) -> f32 { let c = min(c0, 1.0); if (c == 0.0) { return 
     if ((label & 64u) != 0u) { let c0 = lobes[lobe_at(slot, q.lobe)].c0; let away = c0 - h.position; if (dot(away, away) > 1e-9) { p.on = vec2<u32>(NONE); p.o = c0; } else { p.o = leave(&h, c0, q.wo); } p.d = q.wo; p.tmin = 0.0; p.tmax = R_INF; p.lamp = NONE; p.flags |= F_NO_MIS; p.dp += h.ray_length * P.cam_dd; } else { p.tmin = r_next(h.ray_length); }
     paths[slot] = p; put(go.to, slot); return;
   }
-  let d = normalize(q.wo); p.dp += h.ray_length * P.cam_dd; p.o = leave(&h, h.position, d); p.d = d; p.tmin = 0.0; p.tmax = R_INF; p.lamp = NONE; p.pdf = bp; p.min_pdf = min(p.min_pdf, bp); p.origin = h.position; p.normal = normal; p.bounce += 1u;
+  let d = normalize(q.wo); p.dp += h.ray_length * P.cam_dd; p.o = leave(&h, h.position, d); p.d = d; p.tmin = 0.0; p.tmax = R_INF; p.lamp = NONE; p.pdf = bp; p.min_pdf = min(p.min_pdf, bp); p.origin = h.position; p.normal = normal; p.last = h.instance; p.bounce += 1u;
   let held = p.flags & F_BACKGROUND; p.flags &= ~(F_REFLECT | F_SINGULAR | F_PASSED | F_NO_MIS | F_THROUGH | F_BACKGROUND);
   if ((label & 2u) == 0u && (label & 4u) == 0u) { let a = lobes[lobe_at(slot, q.lobe)]; var rough = select(1.0, 0.0, (label & 16u) != 0u); if (k_microfacet(a.kind)) { rough = a.alpha_x * a.alpha_y; } if (rough <= P.clear_glass) { p.flags |= held; } } p.see = 0u; var last = p.bounce > P.max_bounces;
   if ((label & 2u) != 0u) { p.flags |= F_REFLECT; if ((label & 4u) != 0u) { p.diffuse += 1u; last = last || p.diffuse > P.diffuse_bounces; } else { p.glossy += 1u; last = last || p.glossy > P.glossy_bounces; } } else { p.see |= SEE_TRANSMIT; p.transmission += 1u; last = last || p.transmission > P.transmission_bounces; }
@@ -206,7 +207,7 @@ fn shift(c0: f32, k: f32) -> f32 { let c = min(c0, 1.0); if (c == 0.0) { return 
 // The path itself has moved on by now: what this needs of it was kept in `directs`.
 fn deliver(slot: u32, q: ptr<function, Direct>) { if (go.arg == 1u) { extras[slot].ao += r_finite((*q).light); return; } if (go.arg == 2u) { sums[slot].rgb = r_finite((*q).light); return; } var p: Path; p.flags = (*q).state; p.bounce = select(2u, 0u, (*q).pl == 1.0); let _l = p_add(&p, slot, (*q).light, (*q).pl == 1.0); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var q = directs[slot]; var tmin = 0.0;
+  let slot = take(go.from_, g.x); if (slot == NONE) { return; } var q = directs[slot]; var tmin = 0.0; if (LINKS && go.arg == 0u) { shade_set = sets_shades(q.sets); }
   if (go.mode == 1u) { q.light *= r_finite(tints[slot].xyz); if (tints[slot].w != 0.0 || r_max3(tints[slot].xyz) <= 0.0) { return; } tmin = q.uv.x; }
   if (P.see_through == 0u) { if (!blocked(Ray(q.at, 0.0, q.d, q.dist), q.visible, q.skip, q.lit)) { deliver(slot, &q); } return; }
   // The nearest thing in the way that is neither end of the ray.
@@ -309,7 +310,7 @@ fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 { return a.x * b.y - a.y * b.x; }
   }
   atomicAdd(&met[k], 1u); let s = surface(f.inst, f.prim, f.u, f.v);
   var p: Path; p.o = s.position + s.normal; p.tmin = 0.0; p.d = -s.normal; p.tmax = R_INF; p.thr = vec3<f32>(1.0); p.origin = p.o; p.min_pdf = 3.4028234e38; p.keep = 1.0; p.feature = vec3<f32>(1.0); p.dp = select(0.0, c_f(x + 4u), P.only == 0u); p.rng = rng; p.rng.offset += BOUNCE_SETS;
-  p.see = SEE_CAMERA; p.flags = F_NO_MIS | F_BACKGROUND; p.lamp = NONE; p.pixel = k; p.on = vec2<u32>(f.inst, f.prim); p.sample = 1u; paths[slot] = p; founds[slot] = f; put(Q_SHADE, slot);
+  p.see = SEE_CAMERA; p.flags = F_NO_MIS | F_BACKGROUND; p.lamp = NONE; p.pixel = k; p.on = vec2<u32>(f.inst, f.prim); p.sample = 1u; p.last = NONE; paths[slot] = p; founds[slot] = f; put(Q_SHADE, slot);
 }
 
 //#value
