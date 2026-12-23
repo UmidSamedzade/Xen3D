@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use std::{collections::HashMap, sync::Arc};
 use wgpu::BufferUsages as U;
 use xen_core::{AttrData, Domain, Mesh, Result, Vec3, Vec4, XenError};
-use xen_render::{Pass, RenderOptions, camera::{Kind, Pano}, geom::{Geom, Source, element, value}, light::Shape, motion::{Shapes, Track}, rng, scene::{Body, NONE, Prepared, see}};
+use xen_render::{Pass, RenderOptions, camera::{Kind, Pano}, geom::{Geom, Source, element, value}, light::Shape, motion::{Shapes, Track}, rng, scene::{Body, NONE, Prepared, see}, volume::{Field, Method}};
 use xen_shade::{Extension, Interpolation, has, texture::TexturePixels, wgsl::Entry};
 
 /// Flag of objects that move while the shutter is open.
@@ -29,7 +29,7 @@ pub struct Params {
     pub cam_world: [[f32; 4]; 4], pub cam_local: [[f32; 4]; 4], pub cam_window: [[f32; 4]; 4], pub cam_center: [f32; 2], pub cam_half: [f32; 2], pub cam_near: f32, pub cam_length: f32, pub cam_focus: f32, pub cam_aperture: f32,
     pub cam_blades: f32, pub cam_rotation: f32, pub cam_squeeze: f32, pub cam_kind: u32, pub cam_pano: [f32; 8], pub cam_dp: f32, pub cam_dd: f32, pub see_through: u32, pub local_count: u32, pub only: u32, pub slots: u32, pub lobes: u32, pub pending: u32,
     pub clear_glass: f32, pub plan: u32, pub names: u32, pub views: u32, pub fast_bounces: u32, pub fast_add: u32, pub fast_distance: f32, pub fast_factor: f32,
-    pub opens: f32, pub closes: f32, pub rolling: f32, pub moving: u32, pub cam_way: u32, pub pad: [u32; 3],
+    pub opens: f32, pub closes: f32, pub rolling: f32, pub moving: u32, pub cam_way: u32, pub media: u32, pub world_medium: u32, pub volume_bounces: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
@@ -71,6 +71,19 @@ fn places(i: &xen_render::scene::Inst) -> Vec<[f32; 6]> {
         // Between two moments things bulge out of the straight line by the arc's height, and what changes size or shape meanwhile by a little more.
         let pad = turn * turn * far * 0.125 + turn * 0.5 * (step + turn * far) + lo.abs().max(hi.abs()).max_element() * 1e-6; let (lo, hi) = (lo - pad, hi + pad); if lo.is_finite() && hi.is_finite() { [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z] } else { [0.0; 6] }
     }).collect()
+}
+/// Volumes, see inside.wgsl: how many, then 24 words each. Their attributes are sources like those of surfaces, kinds 10 (place in a box) and 11 (a grid).
+fn media(p: &mut Params, s: &Prepared, w: &mut Pool) {
+    let mut grids: HashMap<usize, u32> = HashMap::new(); let bits = |v: Vec3| v.to_array().map(f32::to_bits); let mut all = vec![s.media.len() as u32];
+    for m in &s.media {
+        let mut fields = vec![];
+        for f in &m.fields { let mut r = [0u32; 12]; match f {
+            Field::Const(v) => r[4..8].copy_from_slice(&v.to_array().map(f32::to_bits)), Field::Box(lo, k) => { r[0] = 10; r[4..7].copy_from_slice(&bits(*lo)); r[8..11].copy_from_slice(&bits(*k)); }
+            Field::Grid(g) => { r[0] = 11; r[1] = *grids.entry(Arc::as_ptr(g) as usize).or_insert_with(|| { let at = w.f(&g.values); let mut h: Vec<u32> = g.dims.iter().map(|d| *d as u32).collect(); h.push(g.channels as u32); h.extend(rows(&g.to_index).as_flattened().iter().map(|x| x.to_bits())); h.extend([g.background.to_bits(), g.cubic as u32, at]); w.u(h) }); }
+        } fields.extend(r); }
+        let at = w.u(fields); let c = &m.cells; let range = w.f(c.range.as_flattened()); let b = if m.inst == NONE { (Vec3::ZERO, Vec3::ZERO) } else { let b = s.insts[m.inst as usize].bounds(); (b.lo, b.hi) };
+        all.extend([m.shader, m.inst, at, m.varies as u32 | ((m.method != Method::Equiangular) as u32) << 1 | ((m.method != Method::Distance) as u32) << 2, m.scale.to_bits(), m.group as u32]); all.extend(bits(c.lo)); all.extend(bits(c.scale)); all.extend(c.dims.map(|d| d as u32)); all.extend([range, c.all[0].to_bits(), c.all[1].to_bits()]); all.extend(bits(b.0)); all.extend(bits(b.1));
+    } p.media = w.u(all); p.world_medium = s.world_medium;
 }
 fn halves(x: u64) -> [u32; 2] { [x as u32, (x >> 32) as u32] }
 /// The sets of objects that a light is for, its shadows are cast by, and its light group.
@@ -147,11 +160,11 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
         };
         // Programs of AOV outputs have attributes of their own; words before the material's tell where.
         for q in &i.slots { let more: Vec<u32> = if aovs == 0 { vec![] } else { let at: HashMap<u32, u32> = q.more.iter().map(|(k, l)| { let r: Vec<u32> = l.iter().flat_map(|x| source(x, &mut w)).collect(); (*k, w.u(r)) }).collect(); let mine = &s.shaders[q.shader as usize].aovs; (0..aovs).rev().map(|n| mine.iter().find(|a| a.0 as usize == n).and_then(|a| at.get(&a.1)).copied().unwrap_or(NONE)).collect() };
-            let r: Vec<u32> = q.sources.iter().flat_map(|x| source(x, &mut w)).collect(); w.u(more); let at = w.u(r); slots.extend([q.shader, at]); }
+            let r: Vec<u32> = q.sources.iter().flat_map(|x| source(x, &mut w)).collect(); w.u(more); let at = w.u(r); slots.extend([q.shader, at, q.medium]); }
         if let Some(k) = i.geom().and_then(|_| m.uv_maps.get(m.active_render_uv).or(m.uv_maps.first())).and_then(|n| m.attributes.get_index_of(n)).filter(|k| matches!(m.attributes[*k].data, AttrData::Float2(_))) { let r = source(&Source::Uv(k), &mut w); g.uv = w.u(r); }
         g.slots = w.u(slots);
         // Rays kept to one object are asked of those with subsurface scattering, bevels or local AO.
-        if i.slots.iter().any(|q| { let h = &s.shaders[q.shader as usize].program.info; h.may & has::BSSRDF != 0 || h.uses_bevel || h.uses_ao }) { g.visible |= LOCAL; }
+        if i.slots.iter().any(|q| { let h = &s.shaders[q.shader as usize].program.info; q.medium != NONE || h.may & has::BSSRDF != 0 || h.uses_bevel || h.uses_ao }) { g.visible |= LOCAL; }
         // Where it was a frame ago and will be in one, for the Vector pass.
         if o.passes.contains(&Pass::Vector) && let Some(m) = &i.flow {
             let turns = m.matrices.len() == 3; let bends = m.positions.len() == 3 && i.geom().is_some(); let at = |k: usize, w: &mut Pool| if bends { w.f(bytemuck::cast_slice(&m.positions[k])) } else { NONE }; let (a, b) = (at(0, &mut w), at(2, &mut w)); let cv = if bends { corner_vert(&i.mesh, &mut w) } else { NONE };
@@ -168,6 +181,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
         }
         insts.push(g);
     }
+    media(&mut p, s, &mut w);
     // The passes: where they go, light group of the sky and mist; name and AOV programs of each shader; the camera a frame ago, now and in one.
     p.plan = w.u([s.sky.group as u32, o.mist[0].to_bits(), o.mist[1].to_bits(), o.mist[2].to_bits()].into_iter().chain(xen_render::passes::Plan::new(o).table())); p.names = w.u(s.shaders.iter().flat_map(|h| std::iter::once(h.name.to_bits()).chain((0..aovs).map(|n| h.aovs.iter().find(|a| a.0 as usize == n).map_or(NONE, |a| a.1)))).collect::<Vec<_>>());
     p.views = s.camera.as_ref().map_or(NONE, |c| w.f(c.views().map(|m| rows(&m)).as_flattened().as_flattened()));
@@ -196,7 +210,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
             table.extend([k as u32, t.width, t.height, match t.interpolation { Interpolation::Closest => 0, Interpolation::Linear => 1, _ => 2 } | match t.extension { Extension::Repeat => 0, Extension::Extend => 1, Extension::Clip => 2, Extension::Mirror => 3 } << 4]);
         }
     }
-    let shaders: Vec<Shader> = s.shaders.iter().zip(entries).map(|(h, e)| Shader { function: e.function, flags: h.see_through as u32 | (h.glow.is_some() as u32) << 1 | (h.bump_correction as u32) << 2 | (h.program.info.uses_bump as u32) << 3 | (h.flat_hair() as u32) << 4, pass_index: h.pass_index, attributes: h.program.attributes.len() as u32, bases: e.bases, glow: h.glow.unwrap_or(Vec3::ZERO).to_array(), may: h.program.info.may }).collect();
+    let shaders: Vec<Shader> = s.shaders.iter().zip(entries).map(|(h, e)| Shader { function: e.function, flags: h.see_through as u32 | (h.glow.is_some() as u32) << 1 | (h.bump_correction as u32) << 2 | (h.program.info.uses_bump as u32) << 3 | (h.flat_hair() as u32) << 4 | (h.hollow as u32) << 5, pass_index: h.pass_index, attributes: h.program.attributes.len() as u32, bases: e.bases, glow: h.glow.unwrap_or(Vec3::ZERO).to_array(), may: h.program.info.may }).collect();
     if shaders.len() != s.shaders.len() { return Err(XenError::invalid("a shader has no compiled function")); }
     // Tables: the pixel filter first, then the background's map.
     let mut tab: Vec<f32> = s.camera.as_ref().map_or(vec![0.0; 1025], |c| c.table.clone()); if tab.len() != 1025 { return Err(XenError::invalid("the pixel filter table has the wrong size")); }
@@ -224,7 +238,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
 fn options(p: &mut Params, s: &Prepared, o: &RenderOptions) {
     let [x0, y0, x1, y1] = o.window(); let pattern = rng::Pattern::new(o.width, o.height, o.samples.max(1), o.seed);
     (p.size, p.origin, p.window, p.samples) = ([o.width, o.height], [x0, y0], [x1 - x0, y1 - y0], o.samples.max(1)); (p.seed, p.bits, p.shared) = (pattern.seed, pattern.bits, pattern.shared as u32);
-    (p.max_bounces, p.diffuse_bounces, p.glossy_bounces, p.transmission_bounces, p.transparent_bounces) = (o.max_bounces, o.diffuse_bounces, o.glossy_bounces, o.transmission_bounces, o.transparent_bounces); (p.min_light_bounces, p.min_transparent_bounces) = (o.min_light_bounces + 1, o.min_transparent_bounces + 1); p.caustics = o.caustics_reflective as u32 | (o.caustics_refractive as u32) << 1;
+    (p.max_bounces, p.diffuse_bounces, p.glossy_bounces, p.transmission_bounces, p.transparent_bounces) = (o.max_bounces, o.diffuse_bounces, o.glossy_bounces, o.transmission_bounces, o.transparent_bounces); (p.min_light_bounces, p.min_transparent_bounces) = (o.min_light_bounces + 1, o.min_transparent_bounces + 1); p.volume_bounces = o.volume_bounces; p.caustics = o.caustics_reflective as u32 | (o.caustics_refractive as u32) << 1;
     (p.clamp_direct, p.clamp_indirect, p.blur_glossy, p.ao_distance, p.exposure) = (o.clamp_direct, o.clamp_indirect, o.blur_glossy, o.ao_distance, o.exposure); p.transparent_film = o.transparent_film as u32; p.clear_glass = o.transparent_glass.map_or(-1.0, |r| r.powi(4)); p.catchers = s.catchers as u32; p.see_through = s.see_through as u32;
     p.sky_shader = s.sky.shader.unwrap_or(NONE); p.sky_visible = if s.sky.shader.is_some() { s.sky.visible } else { 0 }; if let Some(k) = s.sky.constant { p.sky_constant = 1; p.sky_color = k.to_array(); }
     if s.sky.shader.is_none() { p.sky_constant = 1; }

@@ -22,6 +22,11 @@ pub struct Entry { pub function: u32, /// data, texture, attribute, object
 #[derive(Clone, Debug)]
 pub struct Shader { pub nodes: String, pub bsdf: String, pub programs: Vec<Entry> }
 pub fn shader(p: &[&Program]) -> Result<Shader> { let (code, programs) = emit(p)?; Ok(Shader { nodes: prune(&code, &["xen_eval"]), bsdf: bsdf_wgsl(u64::MAX), programs }) }
+/// The node code of the marked programs only, with the library functions `more` besides. It takes the same `Shader::programs` as that of all.
+pub fn part_wgsl(p: &[&Program], keep: &[bool], more: &[&str]) -> Result<String> {
+    let (code, entries) = emit(p)?; let used: HashSet<u32> = entries.iter().zip(keep).filter(|x| *x.1).map(|x| x.0.function).collect(); let mut roots = vec!["xen_eval"]; roots.extend(more);
+    let code: String = code.split_inclusive('\n').filter(|l| l.strip_prefix("    case ").and_then(|l| l.split_once("u: { xen_program_")).and_then(|x| x.0.parse().ok()).is_none_or(|k| used.contains(&k))).collect(); Ok(prune(&code, &roots))
+}
 
 /// The node code and the BSDFs in one module:
 /// `fn xen_eval(function: u32, bases: vec4<u32>, hit: ptr<function, Hit>, out: ptr<function, Closures>)` (see `Shader::programs`).

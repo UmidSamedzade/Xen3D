@@ -147,6 +147,37 @@ fn motion_blur_matches() {
     all(list);
 }
 
+/// Fog, smoke, fire and glass that absorbs, around the camera too: even and uneven, by grids and by nodes, one in another, lit by every kind of light.
+#[test]
+fn volumes_match() {
+    if !gpu() || !crate::available().unwrap().ray_query { return; } use std::sync::Arc; use xen_core::block::{Motion, VolumeGrid}; let f = PropValue::Float; let o = RenderOptions { volume_bounces: 4, ..options(48) }; let w = o.width as usize;
+    // A material with only a volume, or a volume under its surface.
+    fn fog(b: &mut Builder, kind: &str, inputs: In, bare: bool) -> (Id<Material>, String) { let m = b.doc.new_material(kind); let n = node(b, m, kind, inputs, &[]); let t = &mut b.doc.materials.get_mut(m).unwrap().tree; let o = t.nodes.keys().find(|k| k.contains("Output")).unwrap().clone(); if bare { t.links.clear(); } t.link_named(&n, "Volume", &o, "Volume").unwrap(); (m, n) }
+    fn noise(b: &mut Builder, m: Id<Material>, n: &str, scale: f64, to: &str) { let t = node(b, m, "ShaderNodeTexNoise", &[("Scale", scale.into())], &[]); let k = node(b, m, "ShaderNodeMath", &[], &[("operation", "MULTIPLY".into())]); b.doc.materials.get_mut(m).unwrap().tree.nodes[&k].inputs[1].default = PropValue::Float(4.0); wire(b, m, &t, "Fac", &k, "Value"); wire(b, m, &k, "Value", n, to); }
+    let scatter = |b: &mut Builder| fog(b, "ShaderNodeVolumeScatter", &[("Density", 1.5.into()), ("Color", col(0.8, 0.6, 0.4)), ("Anisotropy", 0.4.into())], true).0;
+    let mut list: Vec<(&str, EvalScene, RenderOptions)> = vec![("fog_even", stage(scatter), o.clone())];
+    list.push(("fog_noise", stage(|b| { let (m, n) = fog(b, "ShaderNodeVolumePrincipled", &[("Color", col(0.7, 0.8, 0.9)), ("Anisotropy", f(-0.3))], true); noise(b, m, &n, 1.5, "Density"); m }), o.clone()));
+    list.push(("fog_fire", stage(|b| fog(b, "ShaderNodeVolumePrincipled", &[("Density", f(0.6)), ("Blackbody Intensity", f(0.02)), ("Emission Strength", f(0.3)), ("Emission Color", col(1.0, 0.3, 0.1))], true).0), o.clone()));
+    list.push(("fog_glass", stage(|b| { let (m, _) = fog(b, "ShaderNodeVolumeAbsorption", &[("Density", 1.0.into()), ("Color", col(0.3, 0.7, 0.4))], false); b.doc.materials.get_mut(m).unwrap().tree.nodes[P].set_input("Transmission Weight", 1.0).unwrap(); b.doc.materials.get_mut(m).unwrap().tree.nodes[P].set_input("Roughness", 0.1).unwrap(); m }), o.clone()));
+    for (name, how) in [("fog_by_distance", "DISTANCE"), ("fog_by_lamp", "EQUIANGULAR")] { list.push((name, stage(|b| { let (m, n) = fog(b, "ShaderNodeVolumeScatter", &[("Density", 1.5.into())], true); noise(b, m, &n, 1.0, "Density"); b.doc.materials.get_mut(m).unwrap().props.set_raw("cycles.volume_sampling", PropValue::from(how)); m }), o.clone())); }
+    // Thin fog everywhere with a spot, a sun and the glowing ring; and one box of fog around the camera, others inside it.
+    let world = |vary: bool| { let mut b = Builder::new(); let m = b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2))]); room(&mut b, m); b.light("SPOT", Mat4::from_translation(Vec3::new(-3.0, -2.0, 4.0)) * Mat4::from_rotation_y(-0.6), &[("energy", 400.0.into()), ("spot_size", 0.7.into())]); b.light("SUN", Mat4::from_rotation_x(0.6), &[("energy", 1.0.into())]);
+        let k = b.doc.scene.world.unwrap(); let t = &mut b.doc.worlds.get_mut(k).unwrap().tree; let n = t.add("ShaderNodeVolumeScatter", None).unwrap(); t.nodes[&n].set_input("Density", 0.04).unwrap(); let out = t.nodes.keys().find(|k| k.contains("Output")).unwrap().clone(); t.link_named(&n, "Volume", &out, "Volume").unwrap(); if vary { let x = t.add("ShaderNodeTexNoise", None).unwrap(); let k = t.add("ShaderNodeMath", None).unwrap(); t.nodes[&k].props.set("operation", "MULTIPLY").unwrap(); t.nodes[&k].inputs[1].default = PropValue::Float(0.1); t.link_named(&x, "Fac", &k, "Value").unwrap(); t.link_named(&k, "Value", &n, "Density").unwrap(); } b.build() };
+    list.push(("fog_world", world(false), o.clone())); list.push(("fog_world_noise", world(true), o.clone()));
+    let around = |b: &mut Builder| { let m = scatter(b); let (thin, _) = fog(b, "ShaderNodeVolumeScatter", &[("Density", 0.05.into()), ("Color", col(0.5, 0.6, 1.0)), ("Anisotropy", 0.7.into())], true); room(b, m); b.add(cube(Vec3::splat(18.0)), Some(thin), Mat4::from_translation(Vec3::Z * 3.0)); };
+    list.push(("fog_around", { let mut b = Builder::new(); around(&mut b); b.build() }, o.clone())); let mut s = { let mut b = Builder::new(); around(&mut b); b.build() }; s.instances[0].visibility.shadow_catcher = true; list.push(("fog_catcher", s, RenderOptions { passes: vec![Pass::Combined], ..o.clone() }));
+    // Smoke from grids, scaled and turned, smooth and not.
+    for (name, how) in [("smoke", "LINEAR"), ("smoke_smooth", "CUBIC")] {
+        let mut b = Builder::new(); let (m, _) = fog(&mut b, "ShaderNodeVolumePrincipled", &[("Color", col(0.8, 0.8, 0.8)), ("Density", f(4.0)), ("Emission Strength", f(0.0))], true); room(&mut b, m); b.doc.materials.get_mut(m).unwrap().props.set_raw("cycles.volume_interpolation", PropValue::from(how)); let mut s = b.build(); let n = 14u32;
+        let values: Vec<f32> = (0..n * n * n).map(|i| { let p = Vec3::new((i % n) as f32, (i / n % n) as f32, (i / n / n) as f32) / (n - 1) as f32 - 0.5; ((0.45 - p.length()) * 4.0).clamp(0.0, 1.0) * (0.5 + 0.5 * (p.x * 20.0).sin() * (p.z * 17.0).cos()) }).collect();
+        for k in [1, 2] { let i = &mut s.instances[k]; i.mesh = Arc::new(Mesh::default()); i.materials = vec![Some(m)]; i.more.volumes = Some(Arc::new(vec![VolumeGrid { dims: [n; 3], matrix: Mat4::from_scale(Vec3::splat(2.0 / n as f32)) * Mat4::from_translation(Vec3::splat(-(n as f32) / 2.0)), values: Arc::new(values.clone()), ..Default::default() }])); } list.push((name, s, o.clone()));
+    }
+    { let mut s = stage(scatter); let m = s.instances[1].matrix; let t = Mat4::from_translation(Vec3::X * 0.4); s.instances[1].more.motion = Some(Arc::new(Motion { times: vec![-0.25, 0.25], matrices: vec![m * t.inverse(), m * t], positions: vec![] })); list.push(("fog_moving", s, RenderOptions { shutter: Some([-0.25, 0.25]), ..o.clone() })); }
+    list.push(("fog_passes", stage(scatter), RenderOptions { passes: vec![Pass::Combined, Pass::VolumeDirect, Pass::VolumeIndirect, Pass::DiffuseDirect, Pass::DiffuseIndirect, Pass::Environment], ..o.clone() }));
+    let plain = xen_render::render(&stage(|b| b.material("Test", &[("Base Color", col(0.7, 0.3, 0.2))])), &o, &|_| true).unwrap().passes[&Pass::Combined].clone(); for (n, s, x) in &list { let v = xen_render::render(s, &RenderOptions { samples: 8, ..x.clone() }, &|_| true).unwrap(); let e = error(&v.passes[&Pass::Combined], &plain, w).0; assert!(e > 0.02, "{n} shows no volume: {e}"); }
+    all(list);
+}
+
 /// Every other pass: light by its way, groups, AOVs, mist, motion, Cryptomatte and what the denoiser is given. Pixel by pixel, all channels.
 #[test]
 fn passes_match() {

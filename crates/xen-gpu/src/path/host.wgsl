@@ -1,6 +1,7 @@
 // What the node programs ask the renderer, as `Shading` in xen-render's scene.rs. The kernel sets `now` before it runs a program.
 struct Now { rng: Rng, live: bool, sharp: f32, sources: u32, attribute_base: u32 }  // sources NONE: no surface, so no attributes
 var<private> now: Now;
+var<private> now_medium: u32 = 0xffffffffu;  // the volume whose program runs
 @group(0) @binding(11) var<storage, read> constants: array<f32>;
 @group(0) @binding(12) var<storage, read> other_objects: array<ObjectInfo>;
 @group(0) @binding(13) var<storage, read> picture_table: array<vec4<u32>>;  // which, width, height, filter | wrap << 4
@@ -24,9 +25,19 @@ fn h_moved(h: ptr<function, Hit>, o: vec2<f32>) -> vec2<f32> {
   let here = vec2<f32>((*h).u, (*h).v); if (all(o == vec2<f32>(0.0))) { return here; } let m = (*h).dpdx * o.x + (*h).dpdy * o.y; let a = (*h).dpdu; let b = (*h).dpdv; let aa = dot(a, a); let ab = dot(a, b); let bb = dot(b, b); let det = aa * bb - ab * ab; if (det <= 0.0) { return here; }
   let ma = dot(m, a); let mb = dot(m, b); return here + vec2<f32>(ma * bb - mb * ab, mb * aa - ma * ab) / det;
 }
+// Fields of a volume: 10 the place in its box, 11 a grid of numbers, whose record is its size, channels, the way to its cells, what is around it, whether it is smooth, and its values.
+fn h_cell(g: u32, p: vec3<i32>) -> vec3<f32> {
+  let n = vec3<i32>(vec3<u32>(words[g], words[g + 1u], words[g + 2u])); if (any(p < vec3<i32>(0)) || any(p >= n)) { return vec3<f32>(w_f(g + 16u)); } let ch = words[g + 3u]; let i = words[g + 18u] + u32((p.z * n.y + p.y) * n.x + p.x) * ch; if (ch >= 3u) { return w_v3(i); } return vec3<f32>(w_f(i));
+}
+fn h_grid(g: u32, p: vec3<f32>) -> vec3<f32> {
+  let o = vec4<f32>(p, 1.0); let q = vec3<f32>(dot(w_v4(g + 4u), o), dot(w_v4(g + 8u), o), dot(w_v4(g + 12u), o)); let n = vec3<f32>(vec3<u32>(words[g], words[g + 1u], words[g + 2u])); let f = floor(q); if (!all(f >= vec3<f32>(-2.0)) || !all(f <= n + 1.0)) { return vec3<f32>(w_f(g + 16u)); } let i = vec3<i32>(f); let t = q - f;
+  if (words[g + 17u] == 0u) { var e: array<vec3<f32>, 2>; for (var z = 0; z < 2; z++) { let a = mix(h_cell(g, i + vec3<i32>(0, 0, z)), h_cell(g, i + vec3<i32>(1, 0, z)), t.x); let b = mix(h_cell(g, i + vec3<i32>(0, 1, z)), h_cell(g, i + vec3<i32>(1, 1, z)), t.x); e[z] = mix(a, b, t.y); } return mix(e[0], e[1], t.z); }
+  var a = h_spline(t.x); var b = h_spline(t.y); var c = h_spline(t.z); var s = vec3<f32>(0.0); for (var z = 0; z < 4; z++) { for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) { s += h_cell(g, i + vec3<i32>(x - 1, y - 1, z - 1)) * (a[x] * b[y] * c[z]); } } } return s;
+}
+fn h_field(at: u32, h: ptr<function, Hit>) -> vec4<f32> { var p = (*h).position; if ((*h).instance != NONE) { var i = inst_of((*h).instance); p = i_lpoint(&i, p); } if (words[at] == 10u) { return vec4<f32>((p - w_v3(at + 4u)) * w_v3(at + 8u), 1.0); } return vec4<f32>(h_grid(words[at + 1u], p), 1.0); }
 // One source record of twelve words; see `upload` in scene.rs.
 fn h_source(at: u32, h: ptr<function, Hit>, offset: vec2<f32>) -> vec4<f32> {
-  let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } var i = inst_of((*h).instance); let prim = (*h).prim;
+  let kind = words[at]; if (kind == 0u) { return w_v4(at + 4u); } if (MEDIA && now_medium != NONE) { return h_field(at, h); } var i = inst_of((*h).instance); let prim = (*h).prim;
   if (HAIR && (i.flags & INST_BALL) != 0u) {
     let p = w_v4(i.tris + prim * 4u); if (kind == 8u) { return vec4<f32>(i_point(&i, p.xyz), length(i_vector(&i, vec3<f32>(p.w / sqrt(3.0))))); } if (kind == 9u) { return vec4<f32>(f32(strand_hash(prim)) / 4294967295.0); }
     if (kind == 2u) { return h_number(words[at + 2u], words[at + 1u], prim); } if (kind == 4u) { return vec4<f32>((w_v3(words[at + 2u] + 3u * prim) - w_v3(at + 4u)) * w_v3(at + 8u), 1.0); } return vec4<f32>(0.0);
@@ -40,7 +51,7 @@ fn h_source(at: u32, h: ptr<function, Hit>, offset: vec2<f32>) -> vec4<f32> {
   let q = h_moved(h, offset); let first = h_number(data, n, e.x); var r = first * (1.0 - q.x - q.y) + h_number(data, n, e.y) * q.x + h_number(data, n, e.z) * q.y;
   if (kind == 4u) { r = vec4<f32>((r.xyz - w_v3(at + 4u)) * w_v3(at + 8u), 1.0); } if (kind == 7u) { r.w = first.w; } return r;
 }
-fn xen_attribute(h: ptr<function, Hit>, i: u32, offset: vec2<f32>) -> vec4<f32> { if ((*h).instance == NONE) { return vec4<f32>((*h).position, 1.0); } if (now.sources == NONE) { return vec4<f32>(0.0); } return h_source(now.sources + (i - now.attribute_base) * 12u, h, offset); }
+fn xen_attribute(h: ptr<function, Hit>, i: u32, offset: vec2<f32>) -> vec4<f32> { if ((*h).instance == NONE && !(MEDIA && now_medium != NONE)) { return vec4<f32>((*h).position, 1.0); } if (now.sources == NONE) { return vec4<f32>(0.0); } return h_source(now.sources + (i - now.attribute_base) * 12u, h, offset); }
 
 fn h_wrap(x: i32, n: i32, mode: u32) -> i32 { if (mode == 0u) { return ((x % n) + n) % n; } if (mode == 3u) { let m = ((x % (2 * n)) + 2 * n) % (2 * n); return select(m, 2 * n - 1 - m, m >= n); } return clamp(x, 0, n - 1); }
 fn h_texel(t: vec4<u32>, x: i32, y: i32) -> vec4<f32> {
@@ -66,7 +77,7 @@ fn xen_object(h: ptr<function, Hit>) -> ObjectInfo {
 fn xen_other_object(i: u32) -> ObjectInfo { return other_objects[i]; }
 fn xen_camera() -> CameraInfo { return CameraInfo(P.cam_local, P.cam_world, P.cam_window); }
 fn xen_wireframe(h: ptr<function, Hit>, size: f32, pixels: bool, offset: vec2<f32>) -> bool {
-  if ((*h).instance == NONE) { return false; } var i = inst_of((*h).instance); if ((i.flags & INST_HAIR) != 0u) { return false; } let t = world_tri(&i, (*h).prim); let p = (*h).position + (*h).dpdx * offset.x + (*h).dpdy * offset.y;
+  if ((*h).instance == NONE || (MEDIA && now_medium != NONE)) { return false; } var i = inst_of((*h).instance); if ((i.flags & INST_HAIR) != 0u) { return false; } let t = world_tri(&i, (*h).prim); let p = (*h).position + (*h).dpdx * offset.x + (*h).dpdy * offset.y;
   var width = size * 0.5; if (pixels) { width = size * (length((*h).dpdx) + length((*h).dpdy)) * 0.25; } return h_edge(p, t.a, t.b, width) || h_edge(p, t.b, t.c, width) || h_edge(p, t.c, t.a, width);
 }
 fn h_edge(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, width: f32) -> bool { let e = b - a; let c = cross(p - a, e); return dot(c, c) < dot(e, e) * width * width; }

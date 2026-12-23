@@ -12,8 +12,8 @@ fn i_lvector(i: ptr<function, Inst>, p: vec3<f32>) -> vec3<f32> { return vec3<f3
 fn i_normal(i: ptr<function, Inst>, n: vec3<f32>) -> vec3<f32> { return r_norm((*i).l0.xyz * n.x + (*i).l1.xyz * n.y + (*i).l2.xyz * n.z); }
 fn tri_of(i: ptr<function, Inst>, prim: u32) -> Tri { if (bends(i)) { return Tri(bent(i, false, prim * 9u), bent(i, false, prim * 9u + 3u), bent(i, false, prim * 9u + 6u)); } let a = (*i).tris + prim * 9u; return Tri(w_v3(a), w_v3(a + 3u), w_v3(a + 6u)); }
 fn world_tri(i: ptr<function, Inst>, prim: u32) -> Tri { let t = tri_of(i, prim); return Tri(i_point(i, t.a), i_point(i, t.b), i_point(i, t.c)); }
-// A slot is two words: shader, and where its attribute sources start.
-fn slot_of(i: ptr<function, Inst>, prim: u32) -> u32 { if ((*i).tri_slot == NONE) { return (*i).slots; } let w = words[(*i).tri_slot + prim / 2u]; return (*i).slots + 2u * ((w >> (16u * (prim & 1u))) & 0xffffu); }
+// A slot is three words: shader, where its attribute sources start, and the medium inside.
+fn slot_of(i: ptr<function, Inst>, prim: u32) -> u32 { if ((*i).tri_slot == NONE) { return (*i).slots; } let w = words[(*i).tri_slot + prim / 2u]; return (*i).slots + 3u * ((w >> (16u * (prim & 1u))) & 0xffffu); }
 fn shader_at(inst: u32, prim: u32) -> u32 { var i = inst_of(inst); return words[slot_of(&i, prim)]; }
 
 fn catmull(c: array<vec4<f32>, 4>, t: f32) -> vec4<f32> { let s = 1.0 - t; return 0.5 * (c[0] * (-t * s * s) + c[1] * (2.0 + t * t * (3.0 * t - 5.0)) + c[2] * (2.0 + s * s * (3.0 * s - 5.0)) + c[3] * (-s * t * t)); }

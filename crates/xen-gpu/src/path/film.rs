@@ -25,8 +25,10 @@ struct Catch { matte: Vec4, catcher: Vec3, n: f32, back: Vec3, pad: f32 }
 /// The scene's node programs as kernels take them. The BSDF code comes in two sizes only, with and without the lobes few scenes use, so that it is almost always in the cache.
 pub fn programs(s: &Prepared) -> Result<Programs> {
     use xen_shade::kind::*; const RARE: u64 = 1 << DIFFUSE_TOON | 1 << VELVET | 1 << ASHIKHMIN_SHIRLEY | 1 << GLOSSY_TOON | 1 << HAIR_REFLECTION | 1 << HAIR_TRANSMISSION | 1 << HAIR_CHIANG | 1 << HAIR_HUANG;
-    let p: Vec<_> = s.shaders.iter().map(|h| &h.program).collect(); let rare = p.iter().any(|p| p.info.kinds & RARE != 0); let x = xen_shade::wgsl::shader(&p)?; let mut data = xen_shade::wgsl_data(&p); let d = principled::defer(&x.nodes, data.len())?; data.extend(&d.table);
-    Ok(Programs { nodes: d.nodes, bsdf: xen_shade::wgsl::bsdf_wgsl(if rare { u64::MAX } else { !RARE }), principled: if d.record > 0 { principled::body()? } else { String::new() }, pending: d.record, entries: x.programs, data })
+    let p: Vec<_> = s.shaders.iter().map(|h| &h.program).collect(); let rare = p.iter().any(|p| p.info.kinds & RARE != 0); let x = xen_shade::wgsl::shader(&p)?; let mut fog = vec![false; p.len()]; for m in &s.media { fog[m.shader as usize] = true; }
+    let (nodes, fog) = if s.media.is_empty() { (x.nodes, String::new()) } else { let rest: Vec<bool> = fog.iter().map(|f| !f).collect(); (xen_shade::wgsl::part_wgsl(&p, &rest, &[])?, xen_shade::wgsl::part_wgsl(&p, &fog, &["xen_phase_eval", "xen_phase_cos"])?) };
+    let mut data = xen_shade::wgsl_data(&p); let d = principled::defer(&nodes, data.len())?; data.extend(&d.table);
+    Ok(Programs { nodes: d.nodes, fog: principled::phases(&fog), bsdf: xen_shade::wgsl::bsdf_wgsl(if rare { u64::MAX } else { !RARE }), principled: if d.record > 0 { principled::body()? } else { String::new() }, pending: d.record, entries: x.programs, data })
 }
 
 /// Tells how long set-up took so far, when XEN_GPU_PROFILE is set.

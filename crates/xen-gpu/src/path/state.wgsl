@@ -38,6 +38,7 @@ struct Catch { matte: vec4<f32>, catcher: vec3<f32>, n: f32, back: vec3<f32>, pa
 @group(1) @binding(16) var<storage, read_write> pending: array<u32>;         // arguments of Principled BSDFs, see principled.rs
 
 const Q_TRACE_A: u32 = 0u; const Q_TRACE_B: u32 = 1u; const Q_SKY: u32 = 2u; const Q_SHADE: u32 = 3u; const Q_LIGHT: u32 = 4u; const Q_SHADOW: u32 = 5u; const Q_SCATTER: u32 = 6u; const Q_LAMP: u32 = 7u; const Q_TINT: u32 = 8u; const Q_LAYER_A: u32 = 9u; const Q_LAYER_B: u32 = 10u;
+const Q_FOG: u32 = 13u; const Q_PASSED: u32 = 14u;  // paths in volumes, and those that came through
 const Q_START: u32 = 11u; const Q_GATHER: u32 = 12u;  // only their sizes
 // The wave under way, in `counts`.
 const W_NEXT: u32 = 32u; const W_BUSY: u32 = 33u; const W_FIRST: u32 = 34u; const W_COUNT: u32 = 35u; const W_DONE: u32 = 36u; const W_BEGUN: u32 = 37u;
@@ -67,11 +68,11 @@ fn p_has(p: ptr<function, Path>, f: u32) -> bool { return ((*p).flags & f) != 0u
 fn p_sight(p: ptr<function, Path>) -> u32 { var v = (*p).see; if ((v & SEE_TRANSMIT) != 0u) { v &= ~(SEE_DIFFUSE | SEE_GLOSSY); } if (p_has(p, F_CATCHER_PASS)) { v <<= CATCHER_SHIFT; } return v; }
 // Whether a lamp or the sky that only the kinds of rays in `mask` see shows on this path.
 fn p_sees(p: ptr<function, Path>, mask: u32) -> bool {
-  if ((mask & SEE_ALL) == SEE_ALL) { return true; } let h = ~mask & (*p).see; return !((h & SEE_DIFFUSE) != 0u || ((h & SEE_GLOSSY) != 0u && p_has(p, F_REFLECT)) || (h & SEE_TRANSMIT) != 0u || (h & SEE_CAMERA) != 0u);
+  if ((mask & SEE_ALL) == SEE_ALL) { return true; } let h = ~mask & (*p).see; return !((h & SEE_DIFFUSE) != 0u || ((h & SEE_GLOSSY) != 0u && p_has(p, F_REFLECT)) || (h & SEE_TRANSMIT) != 0u || (h & (SEE_CAMERA | SEE_VOLUME)) != 0u);
 }
 // Fills in the parts of a hit that tell where the path has been.
 fn p_mark(p: ptr<function, Path>, h: ptr<function, Hit>) {
-  let s = (*p).see; var f = (*h).flags; if ((s & SEE_CAMERA) != 0u) { f |= 1u; } if ((s & SEE_DIFFUSE) != 0u) { f |= 4u; } if ((s & SEE_GLOSSY) != 0u) { f |= 8u; } if ((s & SEE_TRANSMIT) != 0u) { f |= 64u; } if (p_has(p, F_REFLECT)) { f |= 32u; } if (p_has(p, F_SINGULAR)) { f |= 16u; }
+  let s = (*p).see; var f = (*h).flags; if ((s & SEE_CAMERA) != 0u) { f |= 1u; } if ((s & SEE_DIFFUSE) != 0u) { f |= 4u; } if ((s & SEE_GLOSSY) != 0u) { f |= 8u; } if ((s & SEE_TRANSMIT) != 0u) { f |= 64u; } if ((s & SEE_VOLUME) != 0u) { f |= 128u; } if (p_has(p, F_REFLECT)) { f |= 32u; } if (p_has(p, F_SINGULAR)) { f |= 16u; }
   if ((s & SEE_DIFFUSE) != 0u) { if ((P.caustics & 1u) == 0u) { f |= 2048u; } if ((P.caustics & 2u) == 0u) { f |= 4096u; } }
   (*h).flags = f; (*h).ray_depth = (*p).bounce; (*h).diffuse_depth = (*p).diffuse; (*h).glossy_depth = (*p).glossy; (*h).transmission_depth = (*p).transmission; (*h).transparent_depth = (*p).transparent;
 }

@@ -1,4 +1,6 @@
-// The only kernel that is made for a scene: runs the node programs of whatever a queue holds.
+// Where a queue holds slots that need nothing run.
+fn skip_shade(slot: u32) { if (P.pending > 0u) { heads[slot + P.slots].pending = 0u; } }
+// The kernel that is made for a scene: runs the node programs of whatever a queue holds.
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   let slot = take(go.from_, g.x); if (slot == NONE) { return; } var p = paths[slot]; ray_time = time_of(&p); var h: Hit; var k = P.sky_shader; now = Now(p.rng, false, 0.0, NONE, 0u);
   switch (go.mode) {
@@ -7,12 +9,12 @@
       if (deep && (shaders[k].flags & SH_BUMP) == 0u) { hits[slot] = h; heads[slot].count = 0u; heads[slot].pending = 0u; return; }
     }
     case M_LIGHT: {
-      let q = directs[slot]; k = q.shader; if (q.lit.x != NONE) { let base = hits[slot]; h = hit_of(Found(q.dist, q.uv.x, q.uv.y, q.lit.x, q.lit.y), base.position, q.d, 0.0); p_mark(&p, &h); h.ray_depth += 1u; } else if (q.lit.y != NONE) { var l = lamps[q.lit.y]; h = lamp_point(&p, &l, q.lit.y, q.at, lamp_normal_at(&l, q.at, q.d), q.d, q.dist); } else { h = sky_point(&p, q.d, 0.0); }
+      let q = directs[slot]; k = q.shader; if (MEDIA && (q.state != 1u || k == NONE)) { skip_shade(slot); return; } if (q.lit.x != NONE) { let base = hits[slot]; h = hit_of(Found(q.dist, q.uv.x, q.uv.y, q.lit.x, q.lit.y), base.position, q.d, 0.0); p_mark(&p, &h); h.ray_depth += 1u; } else if (q.lit.y != NONE) { var l = lamps[q.lit.y]; h = lamp_point(&p, &l, q.lit.y, q.at, lamp_normal_at(&l, q.at, q.d), q.d, q.dist); } else { h = sky_point(&p, q.d, 0.0); }
     }
     case M_LAYER: {
-      let q = directs[slot]; let base = hits[slot]; let f = founds[P.slots + slot]; h = hit_of(f, q.at, q.d, q.pdf); k = shader_at(f.inst, f.prim); h.flags |= 2u; h.ray_depth = base.ray_depth + 1u; h.diffuse_depth = base.diffuse_depth; h.glossy_depth = base.glossy_depth; h.transmission_depth = base.transmission_depth; h.transparent_depth = base.transparent_depth + q.layers - 1u;
+      let q = directs[slot]; let base = hits[slot]; let f = founds[P.slots + slot]; if (MEDIA && f.inst >= GONE) { skip_shade(slot); return; } h = hit_of(f, q.at, q.d, q.pdf); k = shader_at(f.inst, f.prim); h.flags |= 2u; h.ray_depth = base.ray_depth + 1u; h.diffuse_depth = base.diffuse_depth; h.glossy_depth = base.glossy_depth; h.transmission_depth = base.transmission_depth; h.transparent_depth = base.transparent_depth + q.layers - 1u; if (MEDIA) { h.transparent_depth += u32(q.wo.x); }
     }
-    case M_AOV: { if (!p_has(&p, F_TELL)) { return; } h = hits[slot]; k = words[P.names + shader_at(h.instance, h.prim) * (1u + plan(L_AOVS)) + 1u + go.arg]; if (k == NONE) { return; } }
+    case M_AOV: { if (!p_has(&p, F_TELL)) { skip_shade(slot); return; } h = hits[slot]; k = words[P.names + shader_at(h.instance, h.prim) * (1u + plan(L_AOVS)) + 1u + go.arg]; if (k == NONE) { skip_shade(slot); return; } }
     case M_LAMP: { let f = founds[slot]; var l = lamps[f.prim]; let at = p.o + p.d * f.t; k = l.shader; h = lamp_point(&p, &l, f.prim, at, lamp_normal(&l, at, p.d), p.d, f.t); }
     case M_SUN: { var l = lamps[go.arg]; k = l.shader; h = lamp_point(&p, &l, go.arg, p.d, -p.d, p.d, 3.4028234e38); }
     default: { h = sky_point(&p, p.d, P.cam_dd); }

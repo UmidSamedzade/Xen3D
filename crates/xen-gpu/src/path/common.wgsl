@@ -5,7 +5,7 @@ const R_PI: f32 = 3.14159265358979;
 const R_TAU: f32 = 6.28318530717959;
 const R_INF: f32 = 1e30;  // stands for infinity: WGSL may assume there are none
 
-const SEE_CAMERA: u32 = 1u; const SEE_DIFFUSE: u32 = 2u; const SEE_GLOSSY: u32 = 4u; const SEE_TRANSMIT: u32 = 8u; const SEE_SHADOW: u32 = 16u; const SEE_ALL: u32 = 63u; const CATCHER_SHIFT: u32 = 16u;
+const SEE_CAMERA: u32 = 1u; const SEE_DIFFUSE: u32 = 2u; const SEE_GLOSSY: u32 = 4u; const SEE_TRANSMIT: u32 = 8u; const SEE_SHADOW: u32 = 16u; const SEE_VOLUME: u32 = 32u; const SEE_ALL: u32 = 63u; const CATCHER_SHIFT: u32 = 16u;
 
 struct Params {
   size: vec2<u32>, origin: vec2<u32>,
@@ -33,7 +33,7 @@ struct Params {
   only: u32, slots: u32, lobes: u32, pending: u32,                // bakes: which light to keep (0: all); how many paths and closures a path there is room for
   clear_glass: f32, plan: u32, names: u32, views: u32,             // places of what passes.wgsl reads; glass up to this roughness (to the fourth) shows a transparent film
   fast_bounces: u32, fast_add: u32, fast_distance: f32, fast_factor: f32,  // Fast GI: after so many bounces only the sky counts (NONE: never), or some light is added everywhere
-  opens: f32, closes: f32, rolling: f32, moving: u32, cam_way: u32, pad0: u32, pad1: u32, pad2: u32,  // motion blur: the shutter in frames, share of the time a row is exposed or -1; the camera's track
+  opens: f32, closes: f32, rolling: f32, moving: u32, cam_way: u32, media: u32, world_medium: u32, volume_bounces: u32,  // volumes, see inside.wgsl; motion blur: the shutter in frames, share of the time a row is exposed or -1; the camera's track
 }
 struct Inst {
   w0: vec4<f32>, w1: vec4<f32>, w2: vec4<f32>,          // rows: object to world
@@ -47,7 +47,7 @@ struct Inst {
 }
 const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u; const INST_HIDDEN: u32 = 16u; const INST_ROUND: u32 = 32u; const INST_BALL: u32 = 64u; const INST_MOVES: u32 = 128u;  // round hair; points as spheres, which count as hair too
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: vec4<u32>, glow: vec3<f32>, may: u32 }
-const SH_SEE_THROUGH: u32 = 1u; const SH_GLOW: u32 = 2u; const SH_BUMP_CORRECTION: u32 = 4u; const SH_BUMP: u32 = 8u; const SH_FLAT_HAIR: u32 = 16u;
+const SH_SEE_THROUGH: u32 = 1u; const SH_GLOW: u32 = 2u; const SH_BUMP_CORRECTION: u32 = 4u; const SH_BUMP: u32 = 8u; const SH_FLAT_HAIR: u32 = 16u; const SH_HOLLOW: u32 = 32u;
 
 @group(0) @binding(0) var<storage, read> P: Params;
 @group(0) @binding(1) var<storage, read> words: array<u32>;
@@ -112,7 +112,7 @@ fn r_equirect_to_dir(u: f32, v: f32) -> vec3<f32> { let phi = -R_TAU * u + R_PI;
 struct Rng { index: u32, seed: u32, offset: u32 }
 const BOUNCE_SETS: u32 = 32u;
 const D_FILTER: u32 = 0u; const D_LENS: u32 = 1u; const D_TERMINATE: u32 = 2u; const D_LIGHT: u32 = 3u; const D_BSDF: u32 = 4u; const D_AO: u32 = 5u; const D_BEVEL: u32 = 6u;
-const D_SSS_BSDF: u32 = 7u; const D_SSS_CHANNEL: u32 = 8u; const D_SSS_DISTANCE: u32 = 9u; const D_SSS_GUIDE: u32 = 10u; const D_SSS_SIDE: u32 = 11u; const D_SSS_DISK: u32 = 12u; const D_SSS_PICK: u32 = 13u; const D_AO_PASS: u32 = 14u; const D_TIME: u32 = 19u;
+const D_SSS_BSDF: u32 = 7u; const D_SSS_CHANNEL: u32 = 8u; const D_SSS_DISTANCE: u32 = 9u; const D_SSS_GUIDE: u32 = 10u; const D_SSS_SIDE: u32 = 11u; const D_SSS_DISK: u32 = 12u; const D_SSS_PICK: u32 = 13u; const D_AO_PASS: u32 = 14u; const D_TIME: u32 = 19u; const D_FADE: u32 = 18u; const GONE: u32 = 0xfffffffeu;  // GONE: a shadow ray that was stopped
 fn r_hash(i0: u32) -> u32 { var i = i0; i ^= i >> 16u; i *= 0x21f0aaadu; i ^= i >> 15u; i *= 0xd35a2d97u; i ^= i >> 15u; return i ^ 0xe6fe3bebu; }
 fn r_hash2(i: u32, seed: u32) -> u32 { return r_hash(i ^ seed ^ (seed << 19u)); }
 fn r_owen(n0: u32, seed: u32) -> u32 { var n = n0; n ^= n * 0x3d20adeau; n += seed; n *= (seed >> 16u) | 1u; n ^= n * 0x05526c56u; return n ^ (n * 0x53a22864u); }
