@@ -444,12 +444,29 @@ def boolean(a: Mesh, others: Mesh | Sequence[Mesh], op: str = 'DIFFERENCE', *, s
     the seams of earlier booleans, so `bevel(result, 'xen_cut_edge', width)` rounds them all. Raises if nothing is left, or if the result is open although the inputs
     were closed; warns about a part that has no effect: a tool that misses, a part that touches no other."""
     return _boolean({'DIFFERENCE': 'cut', 'UNION': 'union', 'INTERSECT': 'intersect'}.get(op, 'boolean'), a, others, op, self_intersect, tolerance)
+def _spokes(m):
+    """The mesh with one face in place of each flat fan, as on the cap of a turned part: a slot through its middle would cut all the spokes and leave a row of points
+    hardly apart, with needles between them."""
+    o = _off(m); c = np.diff(o)
+    if not (c == 3).any(): return m
+    lv = np.asarray(X.mesh_array(m, 'l.vertex_index')).astype(int); f = np.repeat(np.arange(len(c)), c); n = X.mesh_counts(m)[0]; many = np.bincount(lv, minlength=n); odd = np.bincount(lv[c[f] != 3], minlength=n); hub = np.flatnonzero((many >= 8) & (odd == 0))
+    if not len(hub): return m
+    on = np.zeros(n, bool); on[hub] = True; k = np.flatnonzero(on[lv]); P = verts(m).astype('f8'); T = P[lv[o[f[k]][:, None] + np.arange(3)]]; N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); L = np.linalg.norm(N, axis=1); s = np.zeros((n, 3)); np.add.at(s, lv[k], N); s /= np.maximum(np.linalg.norm(s, axis=1), 1e-30)[:, None]
+    bent = np.zeros(n); np.maximum.at(bent, lv[k], np.linalg.norm(N / np.maximum(L, 1e-30)[:, None] - s[lv[k]], axis=1)); mat = np.asarray(X.mesh_array(m, 'a.material_index')).astype(int) if any(x == 'material_index' for x, _, d in X.mesh_attributes(m)) else np.zeros(len(c), int)
+    lo, hi = np.full(n, 1 << 30), np.full(n, -1); np.minimum.at(lo, lv[k], mat[f[k]]); np.maximum.at(hi, lv[k], mat[f[k]]); good = (bent < 1e-4) & (lo == hi)
+    for name, t, d in X.mesh_attributes(m):  # a picture on it must lie flat there too: the middle has one place in it
+        if t == 'FLOAT2' and d == 'CORNER': u = np.asarray(X.mesh_array(m, 'a.' + name), 'f8').reshape(-1, 2)[k]; a, b = np.full((n, 2), np.inf), np.full((n, 2), -np.inf); np.minimum.at(a, lv[k], u); np.maximum.at(b, lv[k], u); good[hub] &= (b[hub] - a[hub]).max(1) < 1e-6
+    hub = hub[good[hub]]
+    if not len(hub): return m
+    try: q = _op(m, 'dissolve_verts', verts=hub.tolist())
+    except (Error, RuntimeError, ValueError): return m
+    x, y = facts(m), facts(q); return q if abs(x['volume'] - y['volume']) <= 1e-6 * x['area'] ** 1.5 and abs(x['area'] - y['area']) <= 1e-5 * x['area'] and _rims(q) == _rims(m) else m
 def _boolean(name, a, others, op, self_intersect=False, tolerance=None):
     o = [others] if isinstance(others, X.MeshData) else list(others)
     for i, q in enumerate([a, *o]):
         if not isinstance(q, X.MeshData): raise Error(f'{name}: part {i} is a {type(q).__name__}, not a mesh; give the parts one by one, a list as *parts')
         if not X.mesh_counts(q)[2]: raise Error(f'{name}: ' + (f'part {i}' if i else 'the first mesh') + ' has no faces: something before this left it empty')
-    m, r = boolean_report(a, o, op, self_intersect=self_intersect, tolerance=tolerance)
+    a, *o = map(_spokes, [a, *o]); m, r = boolean_report(a, o, op, self_intersect=self_intersect, tolerance=tolerance)
     if not o: return _sound(m)
     I = np.eye(4).tolist(); box = lambda q: ' to '.join('(' + ', '.join(f'{v:.4g}' for v in c) + ')' for c in bounds(q)); word = 'tool' if op == 'DIFFERENCE' else 'part'
     def apart(x, y):

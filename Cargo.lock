@@ -3337,7 +3337,7 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xen-anim"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde_json",
@@ -3347,7 +3347,7 @@ dependencies = [
 
 [[package]]
 name = "xen-blend"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "rayon",
@@ -3359,7 +3359,7 @@ dependencies = [
 
 [[package]]
 name = "xen-bool"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde_json",
@@ -3368,7 +3368,7 @@ dependencies = [
 
 [[package]]
 name = "xen-cli"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "image",
  "rayon",
@@ -3391,7 +3391,7 @@ dependencies = [
 
 [[package]]
 name = "xen-comp"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "xen-core",
@@ -3399,7 +3399,7 @@ dependencies = [
 
 [[package]]
 name = "xen-core"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "glam 0.34.4",
@@ -3414,7 +3414,7 @@ dependencies = [
 
 [[package]]
 name = "xen-edit"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde_json",
@@ -3424,7 +3424,7 @@ dependencies = [
 
 [[package]]
 name = "xen-eval"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "rayon",
@@ -3439,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "xen-fbx"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde_json",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "xen-geo"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "xen-core",
@@ -3461,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "xen-gpu"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "ash",
  "bytemuck",
@@ -3477,7 +3477,7 @@ dependencies = [
 
 [[package]]
 name = "xen-io"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "exr",
@@ -3495,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "xen-mesh"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "robust",
@@ -3507,7 +3507,7 @@ dependencies = [
 
 [[package]]
 name = "xen-modify"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde_json",
@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "xen-py"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "glam 0.34.4",
@@ -3552,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "xen-render"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "glam 0.34.4",
@@ -3567,7 +3567,7 @@ dependencies = [
 
 [[package]]
 name = "xen-sculpt"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "xen-core",
@@ -3575,7 +3575,7 @@ dependencies = [
 
 [[package]]
 name = "xen-sdf"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde_json",
@@ -3585,7 +3585,7 @@ dependencies = [
 
 [[package]]
 name = "xen-shade"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "naga",
@@ -3598,7 +3598,7 @@ dependencies = [
 
 [[package]]
 name = "xen-sim"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "bytemuck",
  "rapier3d",
@@ -3611,7 +3611,7 @@ dependencies = [
 
 [[package]]
 name = "xen-uv"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "rayon",
  "serde",

@@ -163,6 +163,16 @@ def test_drilled_plates_are_whole_wherever_they_stand():
         s = x.Scene(); p = M.smooth(p)
         for j in range(8): s.add(f'P{j}', T(p, rotate=tuple(r.uniform(-180, 180, 3)) if j % 2 else (-90, 0, 0), move=tuple(np.array([(j - 3.5) * .08, r.uniform(-.2, .2), r.uniform(0, .2)]) * (1, 3, 12)[j % 3])))
         io.export(s, f); c = check(x.Scene.open(f), closed=True, uv=False); assert c, (i, c.problems)
+def test_slots_and_sinks_leave_few_needles():
+    "In the file: a slot through the flat cap of a turned part, whose spokes all meet in its middle, and countersinks in a plate."
+    import tempfile
+    from xen3d import io
+    f = os.path.join(tempfile.mkdtemp(), 'a.glb'); r = np.random.default_rng(4); t = .0027
+    def needles(m): s = x.Scene(); s.add('A', m); io.export(s, f); c = check(x.Scene.open(f), closed=True, uv=False); assert c, c.problems; return sum(o['sliver_tris'] for o in (c['objects'] if isinstance(c['objects'], list) else c['objects'].values()))
+    h = [M.revolve([(0, -.0009), (.002, -.0009), (.0036, .0009), (.0034, .0013, .0003), (0, .0013)], segments=n) for n in (16, 24, 32, 48)]; cut = [M.cut(q, T(M.box((.009, .0009, .0016), center=(0, 0, .0016)), rotate=(0, 0, r.uniform(0, 90)))) for q in h for _ in range(3)]
+    n = [needles(q) for q in cut]; assert sum(n) <= 20, n  # 350 before
+    n = [needles(M.smooth(M.drill(M.plate(M.rounded_rect(.05, .03, .004), t, .0006, 0), [(a * r.uniform(.012, .02), b * r.uniform(.006, .0105), t) for a in (-1, 1) for b in (-1, 1)], .0019, sink=r.uniform(.003, .0042)))) for _ in range(12)]; assert sum(n) <= 70, n  # 140 before
+    q = M.cut(M.cylinder(.1, .1), M.box((.02, .3, .05), center=(0, 0, .05))); assert abs(M.facts(q)['volume'] - (M.facts(M.cylinder(.1, .1))['volume'] - M.facts(M.intersect(M.cylinder(.1, .1), M.box((.02, .3, .05), center=(0, 0, .05))))['volume'])) < 1e-9
 
 
 if __name__ == '__main__':
