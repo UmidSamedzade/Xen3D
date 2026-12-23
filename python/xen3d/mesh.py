@@ -28,7 +28,7 @@ def detail(tolerance: float | None = None) -> float:
     return _DETAIL[0]
 def _steps(r, angle=2 * math.pi, rough=.02):
     "Into how many steps an arc is divided: as the tolerance asks, but no facet further off than the share `rough` of the radius."
-    t, k = _DETAIL; s = min(t * k / max(abs(r), 1e-12), rough * k, .5); n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
+    t, k = _DETAIL; s = min(t / max(abs(r), 1e-12), rough * k, .5); n = min(math.pi / math.acos(1 - s), 128) * abs(angle) / (2 * math.pi)
     return max(int(math.ceil(n / 4 - 1e-6)) * 4, 6 if k > 3 else 8) if abs(angle) > 6.28 else max(int(math.ceil(n - 1e-6)), 1)
 
 
@@ -252,7 +252,7 @@ def _through(p, closed, seg):
     if seg is None:
         q = _through(p, closed, 8); k = len(p) if closed else len(p) - 1; off = 0.0; q = np.concatenate([q, q[:1]]) if closed else q
         for i in range(k): s = q[i * 8:i * 8 + 9]; d = s[-1] - s[0]; l = max(float(np.linalg.norm(d)), 1e-30); d = d / l; e = s - s[0]; off = max(off, float(np.linalg.norm(e - np.outer(e @ d, d), axis=1).max()) / l * l)
-        seg = min(max(int(math.ceil(math.sqrt(off / (_DETAIL[0] * _DETAIL[1])))), 2 if _DETAIL[1] > 2 else 3), 32)
+        seg = min(max(int(math.ceil(math.sqrt(off / _DETAIL[0]))), 2), 32)
     n = len(p); g = np.concatenate([p[-1:], p, p[:2]]) if closed else np.concatenate([2 * p[:1] - p[1:2], p, 2 * p[-1:] - p[-2:-1]]); out = []
     for i in range(n if closed else n - 1):
         a, b, c, d = g[i:i + 4]; k = np.cumsum([0, *[max(np.linalg.norm(y - x), 1e-12) ** .5 for x, y in ((a, b), (b, c), (c, d))]]); t = (k[1] + (k[2] - k[1]) * np.arange(seg) / seg)[:, None]; L = lambda x, y, i, j: (x * (k[j] - t) + y * (t - k[i])) / (k[j] - k[i])
@@ -414,11 +414,12 @@ def _ring(l, trees, r, step, segments):
 def _sound(m, d=0.0, short=0.0):
     """A boolean's result without what trips up a triangulation: edges shorter than `short`, vertices between two faces only that lie within `d` of a straight
     line, and with faces beside each other as triangles where both would else be cut along the same line, which leaves the exported file open. Whatever would harm the mesh is left out."""
-    bad = lambda q: (lambda r: [r[k] for k in ('open_edges', 'non_manifold_edges', 'inconsistent_edges', 'self_intersections', 'duplicate_faces', 'zero_area_faces', 'loose_edges', 'loose_verts')])(json.loads(X.lint(q))); had = bad(m)
+    bad = lambda q: (lambda r: [r[k] for k in ('open_edges', 'non_manifold_edges', 'inconsistent_edges', 'self_intersections', 'duplicate_faces', 'zero_area_faces', 'loose_edges', 'loose_verts')])(json.loads(X.lint(q))); had = bad(m); f0 = facts(m); slack = 1e-6 * f0['area'] ** 1.5 + max(d, short) * f0['area'] * .1; wide = 1e-4 + 20 * max(d, short) / max(f0['area'] ** .5, 1e-30)
+    same = lambda q: (lambda f: abs(f['volume'] - f0['volume']) <= slack and abs(f['area'] - f0['area']) <= wide * f0['area'])(facts(q))  # cleaning must not change the shape
     def step(q, name, **k):
         try: n = _op(q, name, **k)
         except (Error, RuntimeError, ValueError): return q
-        return n if all(y <= x for x, y in zip(had, bad(n))) else q
+        return n if all(y <= x for x, y in zip(had, bad(n))) and same(n) else q
     def lone(q):
         "Vertices with two edges, their neighbours and how far they lie off the line between these."
         e = edges(q); n = X.mesh_counts(q)[0]; v = np.concatenate([e[:, 0], e[:, 1]]); w = np.concatenate([e[:, 1], e[:, 0]]); o = np.argsort(v, kind='stable'); c = np.bincount(v, minlength=n); at = np.r_[0, np.cumsum(c)[:-1]]; k = np.flatnonzero(c == 2); a, b = w[o[at[k]]], w[o[at[k] + 1]]

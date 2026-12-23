@@ -4,7 +4,7 @@ You are an AI agent with this folder. It is a complete headless 3D modeller: pol
 It has a Python API of its own (`import xen3d`), made for agents, and runs scripts written for Blender 5.2 (`import bpy`). Nothing needs installing: Python 3 with
 numpy is in `runtime/`. No Blender, no window, no network. `XEN` below stands for the full path of `xen.exe` in this folder.
 
-This page is all you need to model: the signatures below are complete, so `help()` and a look into the source tell nothing more.
+This page is all you need to model: the signatures below are all you need, so `help()` and a look into the source tell nothing more.
 Read further only when the task calls for it: `guide/BPY.md` (Blender scripts, limits, differences), `guide/RIGGING.md`
 (skeletons, animation), `guide/TEXTURES.md` (UVs, materials, baking), `guide/MCP.md` (server).
 
@@ -46,7 +46,8 @@ s.add("Tray", m.transform(tray, move=(0, -.0385, .005)), materials=[steel])
 
 ## Functions
 They take meshes and return new ones; no selection, mode or active object. Every solid comes out closed, facing outward and shaded.
-Write arguments shown with `=` by name. **Points** may end in a corner
+Write arguments shown with `=` by name. Not shown below: every round shape also takes `segments=` (steps round a full circle, or round each corner or edge) if you
+must fix it; `plate` and `shell` take `grid=` (cells across the flat face), `sphere` and `bar` `rings=`, `torus` `sides=`. What you fix is not made coarser for the limit. **Points** may end in a corner
 radius or in `"~"`: `(x, y)` sharp, `(x, y, r)` rounded, `(x, y, "~")` passed in a smooth curve. A mesh has `.verts .faces .edges .bounds .size .tris`.
 ```
 m.outline(points, size=None)                                       closed 2D outline for plate, shell, extrude; size=(w, d) makes it measure exactly that
@@ -85,6 +86,7 @@ Organic forms that melt together: `from xen3d import sdf`; `sdf.sphere(.1).move(
 - `joints: Leg - Seat 12.0 mm deep` is a part that enters another; `touching` meets it face to face; `and out again` pierces it; `floats free` touches nothing.
 - A **problem** makes the exit code 1: open or crossing faces, no area, over the limit. A **warning** may be meant. A **note** asks for nothing: needle triangles in even
   faces, as round a hole, do not show.
+- A script that runs long is named with its slowest line; after 120 s it is stopped (`--timeout SECONDS`).
 - An error names the line of your script, the cause and what would fit.
 
 ## Other commands

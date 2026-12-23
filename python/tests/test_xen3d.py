@@ -238,7 +238,7 @@ def test_build():
     import contextlib, io as txt
     d = tempfile.mkdtemp(); p = os.path.join(d, 'made.py'); body = """import xen3d as x
 from xen3d import mesh as m
-print('hello'); s = x.Scene(max_tris=900)
+print('hello'); s = x.Scene(max_tris=2500)
 s.add('Pot', m.revolve([(0, 0), (.05, 0, .01), (.05, .08)], wall=.003), materials=[x.Material('Clay', '#a65')])
 s.add('Lid', m.transform(m.sphere(.05), scale=(1, 1, .3), move=(0, 0, .08)))
 """
@@ -248,7 +248,7 @@ s.add('Lid', m.transform(m.sphere(.05), scale=(1, 1, .3), move=(0, 0, .08)))
         return c, o.getvalue(), e.getvalue()
     old = list(M._DETAIL); argv, path = list(sys.argv), list(sys.path); c, o, e = run(body); assert c == 0 and 'OK' in o and o.count('hello') == 1 and 'made coarser' in o and 'Lid - Pot' in o, (c, o, e); assert M._DETAIL == old
     for f in ('made.xen', 'made.glb', 'made_review.png', 'made_final.png'): assert os.path.getsize(os.path.join(d, f)) > 500, f
-    s = scene.Scene.open(os.path.join(d, 'made.glb')); assert sum(s.mesh(n).tris for n in ('Pot', 'Lid')) <= 900
+    s = scene.Scene.open(os.path.join(d, 'made.glb')); assert sum(s.mesh(n).tris for n in ('Pot', 'Lid')) <= 2500
     c, o, e = run(body + "s.add('Far', m.delete_faces(m.box(.01), [0]))\n", '--no-render'); assert c == 1 and 'NOT OK' in o and 'Far' in o
     c, o, e = run(body + "m.bar((0, 0, 0), (0, 0, 0), 1)\n"); assert c == 1 and 'made.py:6' in e and 'two different points' in e and 'Traceback' not in e, e
     c, o, e = run('import xen3d'); assert c == 1 and 'made no scene' in e, e
@@ -261,7 +261,7 @@ def test_guide_matches():
     import inspect, re
     from xen3d import build, sdf
     import contextlib, io as txt
-    t = open(os.path.join(os.path.dirname(__file__), '../../docs/AGENTS_LITE.md'), encoding='utf8').read(); block = next(b for b in t.split('```')[1::2] if 'm.outline(points' in b); seen = 0
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'); t = open(next(p for p in (os.path.join(root, 'docs', 'AGENTS_LITE.md'), os.path.join(root, 'AGENTS.md')) if os.path.exists(p)), encoding='utf8').read(); block = next(b for b in t.split('```')[1::2] if 'm.outline(points' in b); seen = 0
     for name, args in re.findall(r'\bm\.(\w+)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)', block):
         if 'which = m.' + name in block: continue
         p = inspect.signature(getattr(M, name)).parameters; seen += 1
@@ -276,10 +276,60 @@ def test_guide_matches():
         with contextlib.redirect_stdout(o): assert build.main([p, '--no-render', '--max-tris', '30000']) == 0, o.getvalue()
 
 
+def test_slow_scripts_are_named():
+    import subprocess
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'slow.py'); body = "import time\nimport xen3d as x\nfrom xen3d import mesh as m\ns = x.Scene(); s.add('A', m.box(1))\ntime.sleep(%g)\n"
+    run = lambda t, *a: (open(p, 'w').write(body % t), subprocess.run([sys.executable, '-c', 'import sys; from xen3d import build; sys.exit(build.main(sys.argv[1:]))', p, '--no-render', *a], capture_output=True, text=True, env={**os.environ, 'PYTHONPATH': sys.path[0]}))[1]
+    r = run(20, '--timeout', '4'); assert r.returncode == 3 and 'slow.py:5: time.sleep(20)' in r.stderr and '--timeout' in r.stderr, (r.returncode, r.stderr)
+    r = run(5.3); assert r.returncode == 0 and 'in line 5: time.sleep' in r.stdout, (r.stdout, r.stderr)
+
+
+def test_triangle_limit():
+    "Close under the limit, things rounder than the tolerance asks for coarser before large outlines, and never a failure because of a facet size the build chose itself."
+    from xen3d import build
+    import contextlib, io as txt
+    d = tempfile.mkdtemp(); p = os.path.join(d, 'many.py'); body = """import xen3d as x
+from xen3d import mesh as m
+s = x.Scene(); s.add('Big', m.revolve([(0, 0), (.1, 0, .02), (.08, .1, '~'), (.1, .2)], wall=.004))
+s.add('Small', m.join([m.transform(m.sphere(.001), move=(.12 + .003 * i, 0, 0)) for i in range(40)]))
+"""
+    def made(text, *a):
+        open(p, 'w').write(text); o, e = txt.StringIO(), txt.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): c = build.main([p, '--no-render', *a])
+        s = scene.Scene.open(os.path.join(d, 'many.glb')) if c == 0 else None; return c, [s.mesh(n).tris for n in ('Big', 'Small')] if s else [], o.getvalue() + e.getvalue()
+    c, full, o = made(body); assert c == 0, o; n = sum(full)
+    for share in (.8, .5, .3):
+        c, t, o = made(body, '--max-tris', str(int(n * share))); assert c == 0 and .7 * n * share <= sum(t) <= n * share, (share, t, n, o)
+        assert t[1] / full[1] <= t[0] / full[0] + .02, (share, t, full)
+    c, t, o = made(body + "if m._DETAIL[1] > 1.2 and m._DETAIL[1] < 2.2: raise x.Error('only this facet size fails')\n", '--max-tris', str(n // 2)); assert c == 0 and sum(t) <= n // 2 and 'left out' in o, o
+    c, t, o = made(body, '--max-tris', '200'); assert c == 1 and 'over the limit' in o and 'stops here' in o, o
+    ang = """import xen3d as x
+from xen3d import mesh as m
+s = x.Scene(); s.add('Ball', m.sphere(.05)); s.add('Block', m.transform(m.cut(m.box((.08, .08, .04)), m.cylinder(.025, .2)), move=(.12, 0, 0))); s.add('Fixed', m.transform(m.sphere(.03, segments=32), move=(0, .12, 0)))
+"""
+    c, t, o = made(ang.replace('Ball', 'Big').replace('Fixed', 'Small'), '--max-tris', '1600'); assert t[0] >= 360 and t[1] == 960 and 'corners show in the round outlines of' in o and 'Big' in o.split('outlines of')[1] and 'OK, but' in o, (t, o)
+    c, t, o = made(ang.replace('Ball', 'Big').replace('Fixed', 'Small')); assert c == 0 and 'corners show' not in o, o
+
+
+def test_booleans_keep_their_volume():
+    "The cleaning after a boolean must not change the shape: flush boxes once lost a third of their volume."
+    a = M.box((.1, .1, .02))
+    for axis in range(3):
+        for d in (.01, .05, .09):
+            mv = [0, 0, 0]; mv[axis] = d if axis < 2 else d / 5; b = M.transform(a, move=mv); over = (.1 - d) * .1 * .02 if axis < 2 else .01 * (.02 - d / 5)
+            near([vol(M.union(a, b)), vol(M.cut(a, b)), vol(M.intersect(a, b))], [2 * vol(a) - over, vol(a) - over, over], 1e-9); assert check(M.union(a, b), closed=True, uv=False)
+    rng = np.random.default_rng(4); S = [lambda: M.box((.1, .1, .02)), lambda: M.cylinder(.03, .05, 24), lambda: M.plate(M.rounded_rect(.1, .08, .01), .02, .003), lambda: M.extrude([(0, 0), (.08, 0), (.08, .03), (.03, .03), (.03, .08), (0, .08)], .02)]
+    for i in range(150):
+        p, q = S[rng.integers(4)](), M.transform(S[rng.integers(4)](), move=rng.integers(-4, 5, 3) * .01, rotate=(0, 0, float(rng.choice([0, 90, 180, 37])))); op = ('UNION', 'DIFFERENCE', 'INTERSECT')[i % 3]
+        near(vol(M.boolean(p, q, op)), vol(M.boolean_report(p, q, op)[0]), 2e-9)
+
+
 if __name__ == '__main__':
-    bad = 0; names = sys.argv[1:]
+    bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
     for n, f in list(globals().items()):
         if n.startswith('test_') and (not names or any(w in n for w in names)):  # names, or parts of names, choose tests
+            ran += 1
             try: f(); print('ok  ', n)
             except Exception as e: bad += 1; import traceback; print('FAIL', n, traceback.format_exc()[-700:])
-    sys.exit(bool(bad))
+    if not ran: print('FAIL no test has such a name:', *names)
+    sys.exit(bool(bad or not ran))
