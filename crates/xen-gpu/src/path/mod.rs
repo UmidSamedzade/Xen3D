@@ -87,7 +87,8 @@ fn source(k: K, pre: &str, record: bool, p: &Programs) -> String {
             s.push_str(&p.nodes); s.push_str("\nconst DEFERRED: bool = false;\n"); s.push_str(part("closures")); s.push_str(include_str!("shade.wgsl"));
         }
         K::fog | K::fade => {
-            let fog = include_str!("fog.wgsl"); s = local_lists(s); s.push_str(include_str!("host.wgsl")); if p.fog.contains("xen_ao(") { s.push_str("fn xen_ao(h: ptr<function, Hit>, n: vec3<f32>, distance: f32, samples: u32, inside: bool, only_local: bool) -> f32 { return 1.0; }\n"); } if p.fog.contains("xen_bevel(") { s.push_str("fn xen_bevel(h: ptr<function, Hit>, radius: f32, samples: u32) -> vec3<f32> { return (*h).normal; }\n"); }
+            let fog = include_str!("fog.wgsl"); s = local_lists(s); s.push_str(include_str!("host.wgsl")); if p.fog.contains("xen_ao(") { s.push_str("fn xen_ao(h: ptr<function, Hit>, n: vec3<f32>, distance: f32, samples: u32, inside: bool, only_local: bool) -> f32 { return 1.0; }\n"); }
+            if p.fog.contains("xen_bevel(") { s.push_str("fn xen_bevel(h: ptr<function, Hit>, radius: f32, samples: u32) -> vec3<f32> { return (*h).normal; }\n"); }
             s.push_str(&p.fog); s.push_str(fog.split("//#").next().unwrap_or("")); s.push_str(fog.split("//#").find(|s| s.lines().next() == Some(k.name())).and_then(|s| s.strip_prefix(k.name())).unwrap_or(""));
         }
         K::principled => { s = local_lists(s); s.push_str("@group(0) @binding(11) var<storage, read> constants: array<u32>;\nfn xen_data(i: u32) -> f32 { return bitcast<f32>(constants[i]); }\n"); s.push_str(&p.principled); s.push_str("\nconst DEFERRED: bool = true;  // the hit is there already\n"); s.push_str(part("closures")); s.push_str(part("principled")); }

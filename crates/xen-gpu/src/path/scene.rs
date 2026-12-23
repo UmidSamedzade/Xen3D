@@ -223,7 +223,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     for (i, _) in insts.iter_mut().zip(points.map_or(&[][..], |p| &p.marked)).filter(|x| *x.1) { i.visible |= MARK; }
     let b = |l: &str, d: &[u8]| c.buffer(l, d, U::STORAGE); let words = c.buffer("geometry", bytemuck::cast_slice(&w.w), U::STORAGE | U::BLAS_INPUT)?;
     let buffers = [b("parameters", bytemuck::bytes_of(&p))?, words, b("objects", bytemuck::cast_slice(&insts))?, b("shaders", bytemuck::cast_slice(&shaders))?, b("tables", bytemuck::cast_slice(&tab))?, b("lamps", bytemuck::cast_slice(&lamps))?, b("light tree", bytemuck::cast_slice(&nodes))?, b("distant lights", bytemuck::cast_slice(&distants))?, b("glowing triangles", bytemuck::cast_slice(&glows))?, b("shader constants", bytemuck::cast_slice(data))?, b("other objects", bytemuck::cast_slice(&others))?, b("picture table", bytemuck::cast_slice(&table))?];
-    let trees = trees(c, &buffers[1], &insts, points.filter(|p| p.alone).map(|p| p.own), &blas_of, (&tri_blas, &hair_blas), &shapes, &boxes)?;
+    let trees = trees(c, &buffers[1], &insts, points.filter(|p| p.alone).map(|p| p.own), &blas_of, (&tri_blas, &hair_blas), (&shapes, &boxes))?;
     let storage = |k: u32| wgpu::BindGroupLayoutEntry { binding: k, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None }, count: None };
     let accel = |k: u32| wgpu::BindGroupLayoutEntry { binding: k, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::AccelerationStructure { vertex_return: false }, count: None };
     let slot = |k: usize| if k < 9 { k as u32 } else { k as u32 + 2 };
@@ -255,7 +255,7 @@ fn options(p: &mut Params, s: &Prepared, o: &RenderOptions) {
 /// Where shapes start in a buffer, and how many of its elements they take.
 type Spans<'a> = &'a [(u32, u32)];
 /// Trees over the triangles and hairs of each shape, and over the placed objects: all of them, and only the shadow catchers.
-fn trees(c: &Ctx, words: &wgpu::Buffer, insts: &[Inst], alone: Option<u32>, of: &[(bool, usize)], (tris, hairs): (Spans, Spans), shapes: &[Arc<Geom>], boxes: &[[f32; 6]]) -> Result<(wgpu::Tlas, wgpu::Tlas, Vec<wgpu::Blas>)> {
+fn trees(c: &Ctx, words: &wgpu::Buffer, insts: &[Inst], alone: Option<u32>, of: &[(bool, usize)], (tris, hairs): (Spans, Spans), (shapes, boxes): (&[Arc<Geom>], &[[f32; 6]])) -> Result<(wgpu::Tlas, wgpu::Tlas, Vec<wgpu::Blas>)> {
     use wgpu::*; let geo = AccelerationStructureGeometryFlags::OPAQUE; let fast = AccelerationStructureFlags::PREFER_FAST_TRACE; let boxes = c.buffer("hair boxes", bytemuck::cast_slice(boxes), U::BLAS_INPUT)?;
     if insts.len() as u32 > c.limits.max_tlas_instance_count || insts.len() >= 1 << 24 { return Err(XenError::invalid(format!("the scene has {} objects; this GPU takes at most {}", insts.len(), c.limits.max_tlas_instance_count.min((1 << 24) - 1)))); }
     let ts: Vec<_> = tris.iter().map(|&(_, n)| BlasTriangleGeometrySizeDescriptor { vertex_format: VertexFormat::Float32x3, vertex_count: n, index_format: None, index_count: None, flags: geo }).collect(); let hs: Vec<_> = hairs.iter().map(|&(_, n)| BlasAABBGeometrySizeDescriptor { primitive_count: n, flags: geo }).collect();

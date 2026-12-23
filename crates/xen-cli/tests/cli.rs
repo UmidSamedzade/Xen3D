@@ -109,6 +109,18 @@ fn pictures() {
     }
 }
 
+/// `xen bake` makes the same maps with either engine, and says so when it is given one it cannot bake with.
+#[test]
+fn bakes() {
+    let d = dir("bakes"); let square = |z: f32, s: f32, first: usize, name: &str| { let mut t = format!("o {name}\n"); for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { t += &format!("v {} {} {z}\nvt {} {}\n", x * s, y * s, x * 0.4 + 0.5, y * 0.4 + 0.5); } t + &format!("f {0}/{0} {1}/{1} {2}/{2} {3}/{3}\n", first, first + 1, first + 2, first + 3) };
+    std::fs::write(d.join("two.obj"), square(0.0, 1.0, 1, "Low") + &square(0.05, 0.5, 5, "High")).unwrap();
+    let engines: &[&str] = if xen_gpu_present(&d) { &["cpu", "gpu", "auto"] } else { &["cpu", "auto"] };
+    let maps = |e: &str| { ok(&d, &["bake", "two.obj", "--low", "Low", "--high", "High", "--maps", "normal,position", "--size", "64", "--extrusion", "0.1", "--engine", e, "--out", e]); ["Low_normal.png", "Low_position.exr"].map(|f| { let i = image::open(d.join(e).join(f)).unwrap().to_rgb32f(); assert_eq!(i.dimensions(), (64, 64)); i.into_raw() }) };
+    let first = maps(engines[0]); assert!(first.iter().all(|m| m.iter().any(|x| *x != m[0])), "the maps are plain");
+    for e in &engines[1..] { for (a, b) in maps(e).iter().zip(&first) { let far = a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max); assert!(far < 0.01, "{e} differs from the CPU by {far}"); } }
+    let o = xen(&d, &["bake", "two.obj", "--low", "Low", "--engine", "preview"]); assert!(!o.status.success() && text(&o.stderr).contains("preview cannot bake"), "{}", text(&o.stderr));
+}
+
 fn xen_gpu_present(at: &Path) -> bool { ok_or_report(at).contains("GPU: ") && !ok_or_report(at).contains("GPU: not available") }
 fn ok_or_report(at: &Path) -> String { text(&xen(at, &["doctor"]).stdout) }
 
