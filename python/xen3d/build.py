@@ -145,12 +145,19 @@ def _guarded(f):
             except OSError: pass
         r['warnings'][:0] = words(); return r
     return g
-def _hard(s): "Whether light goes through something or comes from it: that takes more samples."; return any((b := n.inputs.get(k)) is not None and (b.is_linked or b.default_value > 0) for o in s.objects.values() if o.type == 'MESH' and not o.hide_render for m in (x.material for x in o.material_slots) if m and m.node_tree for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED' for k in ('Transmission Weight', 'Subsurface Weight'))
+def _hard(s):
+    "Whether light goes through something, comes from it, or finds its way into it only by a small opening, as inside a box: that takes more samples."
+    parts = [o for o in s.objects.values() if o.type == 'MESH' and not o.hide_render]
+    if any((b := n.inputs.get(k)) is not None and (b.is_linked or b.default_value > 0) for o in parts for m in (x.material for x in o.material_slots) if m and m.node_tree for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED' for k in ('Transmission Weight', 'Subsurface Weight')): return True
+    m = _m.triangulate(_m.join(s.mesh(o, world=True) for o in parts)); tree = _X.BVHTree._of(m); a = np.asarray(_X.mesh_array(m, 'p.area'), 'f8'); T = np.asarray(m.verts, 'f8')[np.asarray(_X.mesh_array(m, 'l.vertex_index')).reshape(-1, 3).astype(int)]; N = np.asarray(_X.mesh_array(m, 'p.normal'), 'f8').reshape(-1, 3)
+    if not len(a) or not a.sum() > 0: return False
+    r = np.random.default_rng(1); f = np.searchsorted(np.cumsum(a) / a.sum(), (np.arange(400) + .5) / 400).clip(0, len(a) - 1); w = r.dirichlet((1, 1, 1), 400); P = (T[f] * w[..., None]).sum(1); size = float(np.ptp(T.reshape(-1, 3), 0).max()); D = r.normal(size=(400, 10, 3)); D /= np.linalg.norm(D, axis=2, keepdims=True); D *= np.sign((D * N[f][:, None]).sum(2, keepdims=True))
+    free = np.array([sum(tree.ray_cast(o, d)[0] is None for d in q) for o, q in zip((P + N[f] * size * 1e-4).tolist(), D.tolist())]); return bool(((free > 0) & (free < 4)).mean() > .06)
 
 @_guarded
 def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris: int | None = None, ref: str | None = None, angle: Any = None, view: Any = None, closed: bool = True, final: bool = True, size: tuple[int, int] | None = None, samples: int | None = None, timeout: float = 120.0) -> Any:
     """Runs the script, coarser and coarser until it keeps to the limit, writes `<out>/<name>.xen`, `.glb`, `<name>_review.png` and `<name>_final.png`, and returns the report
-    on the .glb as it came out (see `xen3d.review.review`). The final picture is 1200 x 900, at 12 samples or, with glass, 24; without a GPU that traces it is a reduced one, and a note says so.
+    on the .glb as it came out (see `xen3d.review.review`). The final picture is 1200 x 900, at 24 samples or, with glass or inside boxes, 48; without a GPU that traces it is a reduced one, and a note says so.
     Files of an earlier build of that name are set aside as `.old` meanwhile; they stay so when this one fails."""
     from . import io, render as R, review as V
     from .checks import check
@@ -189,7 +196,7 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
     if seen and angle is None and seen['likeness'] >= .65: angle = seen['angle']
     slow = final and (size is None or samples is None) and not _X.gpu_devices(); hard = final and _hard(s)
     if slow: notes.append(f"the final picture is a reduced one, {'x'.join(map(str, size or (800, 600)))} at {samples or 12} samples, for no GPU here can trace it: --size 1200x900 --spp 24 makes the full one in about 10 s")
-    size = size or ((800, 600) if slow else (1200, 900)); samples = samples or (24 if hard and not slow else 12)
+    size = size or ((800, 600) if slow else (1200, 900)); samples = samples or (12 if slow else 48 if hard else 24)
     main = view or (tuple(angle[:2]) if angle else 'left34'); shot = lambda: R.render(s, [main], size=size, samples=samples, path=fin)[0] if final else None
     r = V.review(t, pic, ref=ref, angle=tuple(angle[:2]) if angle else None, seen=seen, max_tris=lim, closed=closed, first=shot)
     if bad: r['warnings'] = [*r.warnings, 'corners show in the round outlines of ' + ', '.join(bad[:6]) + (f' and {len(bad) - 6} more' if len(bad) > 6 else '') + ', made coarser for the limit: save triangles elsewhere, or give these parts `segments` of their own']
