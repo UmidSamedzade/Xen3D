@@ -178,3 +178,10 @@ pub fn load_volumes(doc: &mut Document) -> Vec<String> {
     let mut notes = vec![]; let l: Vec<_> = doc.blocks.iter().filter(|b| b.1.kind == "Volume" && matches!(&b.1.data, BlockData::Volume(g) if g.is_empty())).filter_map(|(i, b)| Some((i, b.name.clone(), volume_file(doc, b, doc.scene.frame.floor() as i32)?))).collect();
     for (i, name, p) in l { match std::fs::read(&p).map_err(|e| XenError::file(&p, e)).and_then(|d| read(&d)).and_then(|(g, n)| { notes.extend(n); to_grids(&g) }) { Ok(g) => if let Some(b) = doc.blocks.get_mut(i) { b.data = BlockData::Volume(g); }, Err(e) => notes.push(format!("volume '{name}': {e}")) } } notes
 }
+/// Writes a file that appears only when it is whole.
+pub fn save(grids: &[Grid], path: impl AsRef<std::path::Path>, opt: &WriteOptions) -> R<()> { crate::save(path.as_ref(), &write(grids, opt)?) }
+/// Adds a volume object that shows a file, as Blender's Import Volume does: a path in the document, the grids beside it in memory.
+pub fn import(doc: &mut Document, path: impl AsRef<std::path::Path>) -> R<(Vec<Id<Object>>, Vec<String>)> {
+    let path = path.as_ref(); let (g, notes) = read(&std::fs::read(path).map_err(|e| XenError::file(path, e))?)?; let g = to_grids(&g)?; let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Volume".into()); let id = doc.new_block(&name, "Volume");
+    if let Some(b) = doc.blocks.get_mut(id) { b.props.set_raw("filepath", path.to_string_lossy().into_owned()); b.data = BlockData::Volume(g); } Ok((vec![doc.add_object(&name, ObjectData::Block(id))], notes))
+}

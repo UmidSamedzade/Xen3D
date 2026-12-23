@@ -8,7 +8,7 @@ use xen_core::*;
 fn is_blend(p: &str) -> bool { Path::new(p).extension().is_some_and(|e| e.to_string_lossy().to_lowercase().starts_with("blend")) }
 /// Opens .xen or .blend; returns the document and what a .blend held that is not supported.
 #[pyfunction] fn doc_open(py: Python<'_>, path: &str) -> PyResult<(Doc, Vec<String>)> {
-    py.detach(|| if is_blend(path) { xen_blend::load(path) } else { xen_io::xen::load(path).map(|d| (d, vec![])) }).map(|(d, n)| (Doc::from_document(d), n)).map_err(err)
+    py.detach(|| if is_blend(path) { xen_blend::load(path).map(|(mut d, mut n)| { n.extend(xen_files::vdb::load_volumes(&mut d)); (d, n) }) } else { xen_io::xen::load(path).map(|d| (d, vec![])) }).map(|(d, n)| (Doc::from_document(d), n)).map_err(err)
 }
 #[pyfunction] fn doc_save(d: &Bound<'_, Doc>, path: &str) -> PyResult<()> { let doc = d.get().read().doc.clone(); d.py().detach(|| xen_io::xen::save(&doc, path)).map_err(err) }
 /// Writes a .blend of Blender 5.2; returns what the file cannot hold. An existing file is only replaced with `overwrite`.

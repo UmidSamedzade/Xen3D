@@ -17,6 +17,7 @@ xen-eval.workspace = true
 xen-io.workspace = true
 xen-fbx.workspace = true
 xen-blend.workspace = true
+xen-files.workspace = true
 xen-shade.workspace = true
 xen-render.workspace = true
 xen-gpu.workspace = true

@@ -9,7 +9,7 @@
 what to do. The same input always gives the same output."""
 from _xen3d import Error
 _MODULES = ('mesh', 'sdf', 'uv', 'scene', 'render', 'bake', 'rig', 'io', 'session', 'runner')
-_SHORT = {'Scene': 'scene', 'Material': 'scene', 'load': 'io', 'export': 'io'}
+_SHORT = {'Scene': 'scene', 'Material': 'scene', 'load': 'io', 'export': 'io', 'save_blend': 'session'}
 __all__ = ['Error', 'check', *_SHORT, *_MODULES]
 
 

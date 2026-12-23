@@ -60,13 +60,13 @@ def _(module=''): from .._scene import ADDONS; module in ADDONS._n and ADDONS._n
 
 # ---- import, export ----
 _KEEP = {'filepath', 'files', 'directory', 'check_existing', 'filter_glob'}
-def _read(kind, filepath, files=(), directory='', **k):
+def _read(kind, filepath, files=(), directory='', _by=None, **k):
     from ..path import abspath
     paths = [os.path.join(directory, f['name'] if isinstance(f, dict) else f.name) for f in files] or [filepath]; S.selected.clear()
     for p in paths:
         p = abspath(p)
         if not os.path.isfile(p): raise RuntimeError(f"Error: Cannot open file '{p}'")
-        new = X.import_file(S.doc, kind, p, {a: v for a, v in k.items() if a not in _KEEP and not a.startswith('filter_')})
+        new = (_by or X.import_file)(S.doc, kind, p, {a: v for a, v in k.items() if a not in _KEEP and not a.startswith('filter_')})
         inside = set(S.doc.scene_objects())
         from .._scene import active_collection
         c = active_collection()._h

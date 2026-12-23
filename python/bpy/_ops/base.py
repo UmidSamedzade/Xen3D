@@ -39,7 +39,7 @@ class _Op:
         if u: return _run_user(self._n, u, kw, a)
         args = _table().get(self._n)
         if args is None and self._n not in _impl: raise AttributeError(f'Calling operator "bpy.ops.{self._n}" error, could not be found{nearest(self._n, _table())}')
-        kw = _check(self._n, args or {}, kw); f = _impl.get(self._n)
+        kw = _check(self._n, args, kw) if args else kw; f = _impl.get(self._n)
         if f is None:
             if self._n.split('.')[0] in _VIEW: return NO  # only changes what a window shows
             raise RuntimeError(f'not supported by Xen3D: bpy.ops.{self._n}()')

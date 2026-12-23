@@ -7,6 +7,7 @@ mod bm;
 mod bridge;
 mod doc;
 mod files;
+mod formats;
 mod make;
 mod mesh;
 mod mu;
@@ -25,6 +26,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     parts::register(m)?;
     bridge::register(m)?;
     files::register(m)?;
+    formats::register(m)?;
     refs::register(m)?;
     make::register(m)?;
     m.add_class::<bm::BMeshCore>()?;
