@@ -428,7 +428,7 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
             _ => {}
         }
     }
-    n.push("window layout, workspaces, brushes and tool settings are not imported".into());
+    if f.blocks.iter().any(|b| b.code.starts_with(b"SR") || b.code.starts_with(b"WS")) { n.push("window layout, workspaces, brushes and tool settings are not imported".into()); }
     let mut seen = HashSet::new(); n.retain(|x| seen.insert(x.clone())); n.sort(); Ok((d, n))
 }
 

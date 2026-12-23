@@ -60,3 +60,23 @@ impl<'a> Loader<'a> {
 }
 pub(crate) fn count(v: &View, field: &str) -> Result<usize> { usize::try_from(v.int(field)).map_err(|_| invalid(format!("{}.{field} is negative", v.kind()))) }
 fn point(co: Vec3, w: f32, radius: f32, tilt: f32) -> SplinePoint { SplinePoint { co, handle_left: co, handle_right: co, handle_left_type: String::new(), handle_right_type: String::new(), w, radius, tilt, flags: 0 } }
+
+/// The knots Blender 5.2 keeps for `n` points of this order, or None where it has none; without them it draws nothing.
+pub(crate) fn knots(n: usize, order: usize, cyclic: bool, ends: bool, bezier: bool) -> Option<Vec<f32>> {
+    let k = order.max(2); if n < k || bezier && if cyclic { n % (k - 1) != 0 } else { !ends && n == k } { return None; }
+    let len = n + k + if cyclic { k - 1 } else { 0 }; let mut o: Vec<f32> = Vec::with_capacity(len);
+    // Closed with ends: the first point's knot repeats, and the whole goes on periodically.
+    if cyclic && ends && !bezier { for i in 0..=n { o.push(if i == 0 { 0.0 } else { 1.0 + i.saturating_sub(k - 1) as f32 }); } let p = o[n]; while o.len() < len { o.push(o[o.len() - n] + p); } return Some(o); }
+    let every = if bezier { k - 1 } else { 1 }; let mut left = match (ends, bezier) { (true, _) => if cyclic { 1 } else { k }, (false, true) => 2.min(k - 1), _ => 1 }; let mut v = 0.0;
+    for i in 0..len { o.push(v); left -= 1; if left == 0 { left = every; if cyclic || !ends || i < n { v += 1.0; } } } Some(o)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test] fn knots_are_blenders() {
+        // (points, order, closed, ends, bezier), as Blender 5.2 answers.
+        for (n, k, c, e, b, want) in [(4, 3, 0, 0, 0, "0123456"), (4, 3, 1, 0, 0, "012345678"), (5, 4, 0, 1, 0, "000012222"), (7, 4, 1, 1, 0, "01112345666789"), (4, 4, 1, 1, 0, "01112333455"), (7, 5, 0, 0, 1, "001111222233"), (8, 5, 1, 0, 1, "00111122223333444"), (7, 4, 0, 1, 1, "00001112222"), (4, 3, 1, 1, 1, "011223344"), (4, 2, 0, 1, 1, "001233"), (4, 4, 0, 0, 1, ""), (5, 3, 1, 1, 1, "")] {
+            let got: String = super::knots(n, k, c == 1, e == 1, b == 1).unwrap_or_default().iter().map(|x| (*x as u32).to_string()).collect(); assert_eq!(got, want, "{n} {k} {c}{e}{b}");
+        }
+    }
+}

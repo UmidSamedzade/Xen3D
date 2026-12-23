@@ -393,11 +393,11 @@ impl Struct {
     pub fn location(&self) -> Loc { lock(&self.loc).clone() }
     fn elsewhere(&self, st: &State) -> bool { self.scene.is_some_and(|u| u != st.doc.scene.uid) }
     /// Runs `f` with the document's current scene being this Struct's.
-    fn seen<T>(&self, f: impl FnOnce(&State) -> PyResult<T>) -> PyResult<T> {
+    pub(crate) fn seen<T>(&self, f: impl FnOnce(&State) -> PyResult<T>) -> PyResult<T> {
         { let st = self.doc.get().read(); self.check(&st)?; if !self.elsewhere(&st) { return f(&st); } }
         self.acted(|st| f(st))
     }
-    fn acted<T>(&self, f: impl FnOnce(&mut State) -> PyResult<T>) -> PyResult<T> {
+    pub(crate) fn acted<T>(&self, f: impl FnOnce(&mut State) -> PyResult<T>) -> PyResult<T> {
         let mut st = self.doc.get().write(); self.check(&st)?;
         let Some(i) = self.scene.filter(|_| self.elsewhere(&st)).and_then(|u| st.doc.other_scenes.iter().position(|s| s.uid == u)) else { return f(&mut st) };
         let d = &mut st.doc; std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); let r = f(&mut st);
