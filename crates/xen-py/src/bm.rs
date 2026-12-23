@@ -59,8 +59,16 @@ const HIDDEN: [&str; 4] = ["_xen:iv", "_xen:ie", "_xen:if", "_xen:il"];
 
 /// Domains are numbered 0 vertices, 1 edges, 2 faces, 3 loops.
 #[pyclass(frozen, module = "_xen3d")] pub struct BMeshCore { c: Mutex<Core> }
-type Maps = Option<(Vec<u32>, Vec<u32>, Vec<u32>)>;
-fn maps(t: Option<[Vec<u32>; 3]>) -> Maps { t.map(|[a, b, c]| (a, b, c)) }
+type Maps = Option<(Slots, Slots, Slots)>;
+fn maps(t: Option<[Vec<u32>; 3]>) -> Maps { t.map(|[a, b, c]| (Slots(a), Slots(b), Slots(c))) }
+/// Slot numbers that stay on this side: Python mostly hands them back, or looks up a few. As lists they took longer than most operators.
+#[pyclass(frozen, module = "_xen3d")] pub struct Slots(Vec<u32>);
+fn numbers(v: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> { match v.cast::<Slots>() { Ok(s) => Ok(s.get().0.clone()), Err(_) => v.extract() } }
+#[pymethods]
+impl Slots {
+    fn __len__(&self) -> usize { self.0.len() }
+    fn __getitem__(&self, i: usize) -> PyResult<u32> { self.0.get(i).copied().ok_or_else(|| PyIndexError::new_err("no such slot")) }
+}
 macro_rules! core { ($s:ident) => { crate::mu::lock(&$s.c) } }
 /// For writing: counts the change.
 macro_rules! core_mut { ($s:ident) => {{ let mut c = crate::mu::lock(&$s.c); c.rev += 1; c }} }
@@ -79,6 +87,8 @@ impl BMeshCore {
     fn alive(&self, d: usize, i: u32) -> bool { let c = core!(self); if d == 3 { let k = c.m.face_offsets.partition_point(|o| *o <= i); return k > 0 && c.dead[2].get(k - 1) == Some(&false); } c.ok(d, i).is_ok() }
     /// Live slots in order.
     fn ids(&self, d: usize) -> Vec<u32> { let c = core!(self); c.dead[d].iter().enumerate().filter(|x| !x.1).map(|x| x.0 as u32).collect() }
+    /// The same, to hand to an operator.
+    fn all(&self, d: usize) -> Slots { let c = core!(self); Slots(if c.gone[d] == 0 { (0..c.dead[d].len() as u32).collect() } else { c.dead[d].iter().enumerate().filter(|x| !x.1).map(|x| x.0 as u32).collect() }) }
     fn new_vert(&self, co: [f32; 3], like: Option<usize>) -> u32 { core_mut!(self).vert(co.into(), like) }
     fn new_edge(&self, a: u32, b: u32) -> PyResult<u32> { let mut c = core_mut!(self); c.ok(0, a)?; c.ok(0, b)?; if a == b { return Err(PyValueError::new_err("edges.new(verts): expected 2 different verts")); } c.link(); if c.map.contains_key(&key(a, b)) { return Err(PyValueError::new_err("edges.new(): this edge exists")); } Ok(c.edge(a, b)) }
     fn new_face(&self, v: Vec<u32>, like: Option<u32>) -> PyResult<u32> {
@@ -134,27 +144,27 @@ impl BMeshCore {
     fn uv_layers(&self) -> (Vec<String>, usize) { let c = core!(self); (c.m.uv_maps.clone(), c.m.active_uv) }
     fn shapes(&self) -> Vec<String> { core!(self).m.shape_keys.as_ref().map(|k| k.keys.iter().map(|k| k.name.clone()).collect()).unwrap_or_default() }
     #[pyo3(signature = (name, v, set=None))] fn shape_co(&self, name: &str, v: u32, set: Option<[f32; 3]>) -> PyResult<[f32; 3]> { let mut c = core_mut!(self); let i = c.ok(0, v)?; let k = c.m.shape_keys.as_mut().and_then(|k| k.keys.iter_mut().find(|k| k.name == name)).ok_or_else(|| PyKeyError::new_err("no such shape key"))?; if let Some(s) = set { k.positions[i] = s.into(); } Ok(k.positions[i].to_array()) }
-    fn transform(&self, m: &Bound<'_, PyAny>, only: Option<Vec<u32>>) -> PyResult<()> { let x = mat4(m)?; let mut c = core_mut!(self); match only { None => c.m.positions.iter_mut().for_each(|p| *p = x.transform_point3(*p)), Some(v) => for i in v { let i = c.ok(0, i)?; c.m.positions[i] = x.transform_point3(c.m.positions[i]); } } Ok(()) }
+    fn transform(&self, m: &Bound<'_, PyAny>, only: Option<&Bound<'_, PyAny>>) -> PyResult<()> { let x = mat4(m)?; let only = only.map(numbers).transpose()?; let mut c = core_mut!(self); match only { None => c.m.positions.iter_mut().for_each(|p| *p = x.transform_point3(*p)), Some(v) => for i in v { let i = c.ok(0, i)?; c.m.positions[i] = x.transform_point3(c.m.positions[i]); } } Ok(()) }
     fn volume(&self) -> (f64, Maps) { let mut c = core!(self); let t = c.compact(); (c.m.volume(), maps(t)) }
     /// Triangles as loop triples, over live faces.
     fn tris<'p>(&self, py: Python<'p>) -> (Bound<'p, PyAny>, Maps) { let mut c = core!(self); let t = c.compact(); (c.m.loop_tris().iter().flat_map(|t| t.corners).collect::<Vec<u32>>().into_pyarray(py).into_any(), maps(t)) }
     /// Bevels the given edges (or vertices); options are the BEVEL modifier's properties. Returns the slot tables and the new faces.
     #[allow(clippy::type_complexity)]
-    fn bevel(&self, py: Python<'_>, verts: Vec<u32>, edges: Vec<u32>, kw: &Bound<'_, PyDict>) -> PyResult<((Vec<u32>, Vec<u32>, Vec<u32>), Vec<u32>)> {
+    fn bevel(&self, py: Python<'_>, verts: Vec<u32>, edges: Vec<u32>, kw: &Bound<'_, PyDict>) -> PyResult<((Slots, Slots, Slots), Vec<u32>)> {
         let mut p = Modifier::new("bevel", "BEVEL").map_err(err)?.props; for (k, v) in kw { p.set(&k.extract::<String>()?, crate::doc::from_py(&v)?).map_err(err)?; } p.set("limit_method", "WEIGHT").map_err(err)?; let mut o = xen_modify::bevel::BevelParams::from_props(&p).map_err(err)?; o.weight_edge = "_xen:tbe".into(); o.weight_vert = "_xen:tbv".into();
         let mut c = core_mut!(self); if c.gone != [0; 3] { return Err(PyRuntimeError::new_err("close the gaps first (finish)")); } let mut m = c.m.clone(); let (nv, ne) = (m.verts_len(), m.edges_len());
         let mark = |n: usize, l: &[u32]| { let mut w = vec![0.0f32; n]; for &i in l { if let Some(x) = w.get_mut(i as usize) { *x = 1.0; } } AttrData::Float(w) }; m.set_attr("_xen:tbe", Domain::Edge, mark(ne, &edges)).map_err(err)?; m.set_attr("_xen:tbv", Domain::Point, mark(nv, &verts)).map_err(err)?;
         let (report, t) = py.detach(|| xen_mesh::edit::tracked(&mut m, |m| { let (b, r) = xen_modify::bevel::bevel_report(m, &o)?; *m = b; Ok(r) })).map_err(err)?; crate::bridge::warn(py, report.warning().as_slice())?; m.attributes.shift_remove("_xen:tbe"); m.attributes.shift_remove("_xen:tbv");
-        let mut old = vec![false; m.faces_len()]; for &f in &t.faces { if f != NONE { old[f as usize] = true; } } let new = (0..m.faces_len() as u32).filter(|f| !old[*f as usize]).collect(); { let rev = c.rev; *c = Core::of(m); c.rev = rev; }; Ok(((t.verts, t.edges, t.faces), new))
+        let mut old = vec![false; m.faces_len()]; for &f in &t.faces { if f != NONE { old[f as usize] = true; } } let new = (0..m.faces_len() as u32).filter(|f| !old[*f as usize]).collect(); { let rev = c.rev; *c = Core::of(m); c.rev = rev; }; Ok(((Slots(t.verts), Slots(t.edges), Slots(t.faces)), new))
     }
     /// Runs an operator. Elements are slot numbers; returns (where old slots went, made vertices, edges, faces, extra number).
     #[allow(clippy::type_complexity)]
-    fn op(&self, py: Python<'_>, name: String, kw: &Bound<'_, PyDict>) -> PyResult<((Vec<u32>, Vec<u32>, Vec<u32>), Vec<u32>, Vec<u32>, Vec<u32>, usize)> {
+    fn op(&self, py: Python<'_>, name: String, kw: &Bound<'_, PyDict>) -> PyResult<((Slots, Slots, Slots), Vec<u32>, Vec<u32>, Vec<u32>, usize)> {
         let mut c = core_mut!(self); let gaps = c.compact(); let fix = |d: usize, l: Option<Vec<u32>>| -> PyResult<Option<Vec<u32>>> { l.map(|l| l.into_iter().map(|i| match &gaps { None => Ok(i), Some(t) => t[d].get(i as usize).copied().filter(|x| *x != NONE).ok_or_else(dead_err) }).collect()).transpose() };
-        let ids = |d: usize, k: &str| -> PyResult<Option<Vec<u32>>> { fix(d, kw.get_item(k)?.map(|v| v.extract()).transpose()?) }; let run = crate::edit::plan(&name, kw, ids(0, "verts")?, ids(1, "edges")?, ids(2, "faces")?, ids(0, "target")?, &c.m)?;
+        let ids = |d: usize, k: &str| -> PyResult<Option<Vec<u32>>> { fix(d, kw.get_item(k)?.map(|v| numbers(&v)).transpose()?) }; let run = crate::edit::plan(&name, kw, ids(0, "verts")?, ids(1, "edges")?, ids(2, "faces")?, ids(0, "target")?, &c.m)?;
         // A failed operator must not leave a half-changed mesh.
         let mut m = c.m.clone(); let ((g, n), t) = py.detach(|| xen_mesh::edit::tracked(&mut m, run)).map_err(err)?; { let rev = c.rev; *c = Core::of(m); c.rev = rev; };
         let [a, b2, d] = match gaps { None => [t.verts, t.edges, t.faces], Some([a, b, d]) => { let j = |x: Vec<u32>, y: &[u32]| x.into_iter().map(|i| if i == NONE { NONE } else { y[i as usize] }).collect::<Vec<_>>(); [j(a, &t.verts), j(b, &t.edges), j(d, &t.faces)] } };
-        Ok(((a, b2, d), g.verts, g.edges, g.faces, n))
+        Ok(((Slots(a), Slots(b2), Slots(d)), g.verts, g.edges, g.faces, n))
     }
 }
