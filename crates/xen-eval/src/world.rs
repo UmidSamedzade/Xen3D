@@ -9,7 +9,8 @@ use xen_mesh::curve::{curve_to_mesh_with, text_to_mesh_with, Refs};
 use xen_mesh::query::{Bvh, Hit, KdTree};
 
 #[derive(Clone)]
-pub struct Made { pub mesh: Arc<Mesh>, pub key: Key }
+pub struct Made { pub mesh: Arc<Mesh>, pub key: Key, /// Grids of a volume object.
+    pub volumes: Option<Arc<Vec<VolumeGrid>>> }
 #[derive(Clone)]
 pub struct Frame {
     /// With animated and driven values written in.
@@ -23,7 +24,7 @@ pub struct Frame {
 
 /// Where an object pointer only gives a place, not a surface.
 const PLACES: [&str; 8] = ["mirror_object", "offset_object", "origin", "object_from", "object_to", "texture_coords_object", "start_position_object", "mask_tex_map_object"];
-const PLACE_KINDS: [&str; 6] = ["ARMATURE", "CAST", "HOOK", "LATTICE", "SCREW", "NORMAL_EDIT"];
+const PLACE_KINDS: [&str; 5] = ["ARMATURE", "CAST", "HOOK", "SCREW", "NORMAL_EDIT"];
 
 impl Frame {
     /// Every transform of the document at `opt.frame`.
@@ -37,6 +38,11 @@ impl Frame {
     pub fn object(&self, id: Id<Object>) -> Result<&Object> { self.doc.objects.get(id).ok_or_else(|| XenError::not_found(format!("object {id:?} (it was deleted)"))) }
     pub fn matrix(&self, id: Id<Object>) -> Mat4 { self.world.get(&id).copied().unwrap_or(Mat4::IDENTITY) }
     pub fn pose(&self, id: Id<Object>) -> Option<&Pose> { self.poses.get(&id).map(|p| &**p) }
+    /// An object parented to a lattice or an armature "with deform" is deformed by it before its own modifiers.
+    fn from_parent(&self, o: &Object) -> Option<Modifier> {
+        let p = o.parent.filter(|_| o.parent_bone.is_none())?; let kind = match (o.props.str("parent_type"), self.doc.objects.get(p)?.data) { ("LATTICE", ObjectData::Block(b)) if self.doc.blocks.get(b)?.kind == "Lattice" => "LATTICE", ("ARMATURE", ObjectData::Armature(_)) => "ARMATURE", _ => return None };
+        let mut m = Modifier::new("parent", kind).ok()?; m.props.set_raw("object", PropValue::Ref(DataRef::Object(p))); Some(m)
+    }
     fn active<'a>(&self, o: &'a Object) -> impl Iterator<Item = &'a Modifier> + use<'a> { let r = self.render; o.modifiers.iter().filter(move |m| if r { m.show_render } else { m.show_viewport }) }
 
     /// Objects of a collection and its children.
@@ -48,7 +54,7 @@ impl Frame {
     /// Objects whose finished mesh this one's modifiers read.
     pub fn needs(&self, id: Id<Object>) -> Vec<Id<Object>> {
         let Some(o) = self.doc.objects.get(id) else { return vec![] }; let mut out = vec![];
-        for m in self.active(o) {
+        let first = self.from_parent(o); for m in first.iter().chain(self.active(o)) {
             if PLACE_KINDS.contains(&m.kind.as_str()) { continue; }
             if m.kind == "BOOLEAN" { out.extend(self.operands(id, m)); continue; }
             // Objects set inside a node group count as well.
@@ -80,7 +86,7 @@ impl Frame {
         }
         let s = Arc::new(Strands { offsets: hair.offsets, points: hair.pos, radii: hair.radius, material: None, root_uv: vec![] }); cache::put_strands(key, &s); Ok(s)
     }
-    fn has_mesh(&self, id: Id<Object>) -> bool { match self.doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(_)) => true, Some(ObjectData::Curve(c)) => self.doc.curves.get(c).is_some_and(|c| c.kind != "HAIR"), _ => false } }
+    pub(crate) fn has_mesh(&self, id: Id<Object>) -> bool { match self.doc.objects.get(id).map(|o| o.data) { Some(ObjectData::Mesh(_)) => true, Some(ObjectData::Curve(c)) => self.doc.curves.get(c).is_some_and(|c| c.kind != "HAIR"), Some(ObjectData::Block(b)) => self.doc.blocks.contains(b), _ => false } }
 
     /// Finished meshes of these objects (those that have one) and of all they depend on.
     pub fn meshes(&mut self, wanted: &[Id<Object>]) -> Result<HashMap<Id<Object>, Made>> {
@@ -107,7 +113,7 @@ impl Frame {
     fn base(&self, id: Id<Object>) -> Result<Made> {
         match self.object(id)?.data {
             ObjectData::Mesh(i) => {
-                let m = self.doc.meshes.get(i).ok_or_else(|| XenError::not_found("its mesh (it was deleted)"))?; let name = cache::name(m); if m.shape_keys.is_none() { return Ok(Made { mesh: m.clone(), key: name }); }
+                let m = self.doc.meshes.get(i).ok_or_else(|| XenError::not_found("its mesh (it was deleted)"))?; let name = cache::name(m); if m.shape_keys.is_none() { return Ok(Made { mesh: m.clone(), key: name, volumes: None }); }
                 let ShapeValues { values, eval_time: time } = self.doc.shape_values(i).unwrap_or_default();
                 let key = Hash::new("shapes").key(name).add(&values.iter().map(|v| v.to_bits()).collect::<Vec<_>>()).add(&time.to_bits()).end();
                 cached(key, || {
@@ -121,14 +127,15 @@ impl Frame {
                 let refs = Refs { bevel: other(c.bevel_object.or_else(|| c.props.object("bevel_object"))), taper: other(c.props.object("taper_object")), follow: other(c.props.object("follow_curve")), font: None };
                 cached(Hash::new("curve").add(c).add(&(refs.bevel, refs.taper, refs.follow)).end(), || { let mut m = if c.kind == "FONT" { text_to_mesh_with(c, &refs)? } else { curve_to_mesh_with(c, &refs)? }; if m.materials.is_empty() { m.materials = c.materials.clone(); } Ok((m, vec![])) }).map(|r| r.0)
             }
+            ObjectData::Block(b) => crate::blocks::base(self, id, b),
             _ => Err(XenError::invalid("has no mesh")),
         }
     }
     /// The finished mesh, with remarks, and in lenient mode the modifiers left out and why.
     fn make(&self, id: Id<Object>, done: &HashMap<Id<Object>, Made>) -> Result<(Made, Vec<String>)> {
         let o = self.object(id)?; let mut out = vec![]; let named = |e: XenError, m: &str| wrap(e, &format!("object '{}'{m}", o.name));
-        let mut now = match self.base(id) { Ok(m) => m, Err(e) if self.lenient => { let e = named(e, ""); return Ok((Made { mesh: Arc::new(Mesh { name: o.name.clone(), ..Default::default() }), key: Hash::new("none").add(&e.to_string()).end() }, vec![e.to_string()])) } Err(e) => return Err(named(e, "")) };
-        let mods: Vec<&Modifier> = self.active(o).collect(); let mut i = 0;
+        let mut now = match self.base(id) { Ok(m) => m, Err(e) if self.lenient => { let e = named(e, ""); return Ok((Made { mesh: Arc::new(Mesh { name: o.name.clone(), ..Default::default() }), key: Hash::new("none").add(&e.to_string()).end(), volumes: None }, vec![e.to_string()])) } Err(e) => return Err(named(e, "")) };
+        let first = self.from_parent(o); let mods: Vec<&Modifier> = first.iter().chain(self.active(o)).collect(); let mut i = 0;
         while i < mods.len() {
             // Cutters of one kind in a row are cut in one go; if that cannot be done, each says for itself what is wrong.
             let mut n = 1; if batches(mods[i]) { while i + n < mods.len() && same_cut(mods[i], mods[i + n]) { n += 1; } }
@@ -172,25 +179,27 @@ impl Frame {
                 cached(h.end(), || Ok((xen_anim::skin_with(&now.mesh, arm, pose, to, &opt)?, vec![]))).map(Some)
             }
             "BOOLEAN" => self.cuts(id, &[m], now, done),
+            "MESH_TO_VOLUME" | "VOLUME_DISPLACE" => crate::volumes::step(self, id, m, now, done),
             "NODES" => Err(XenError::unsupported("geometry nodes on a mesh (they work on hair curves)")),
             _ => {
-                let mut sure = true; h.props(&p.values);
+                let mut sure = true; h.props(&p.values); if matches!(m.kind.as_str(), "WAVE" | "BUILD" | "OCEAN" | "MESH_CACHE") { h.add(&self.doc.scene.frame); }
                 for v in p.values.values() {
                     match v {
                         PropValue::Ref(DataRef::Object(o)) => { h.mat(&to_own(*o).as_mat4()); if let Some(d) = done.get(o) { h.key(d.key); } if let Some(ObjectData::Curve(c)) = self.doc.objects.get(*o).map(|o| o.data) { h.add(&self.doc.curves.get(c)); } if let Some(p) = self.pose(*o) { for b in p.bones.values() { h.mat(b); } } }
+                        PropValue::Ref(DataRef::Block(b)) => { h.add(&self.doc.blocks.item_stamp(*b)); if let Some(DataRef::Image(i)) = self.doc.blocks.get(*b).and_then(|b| b.props.get("image")).and_then(|v| v.as_ref()) { h.add(&self.doc.images.item_stamp(i)); } }
                         // What else it may read is not in the key: such results are not kept.
                         PropValue::Ref(_) => sure = false, _ => {}
                     }
                 }
                 // Few modifiers look at where the object is; those that do are kept under a key with its place.
-                let key = h.end(); let here = h.mat(&own).end(); if sure { if let Some((mesh, notes)) = cache::get(key) { return Ok(Some((Made { mesh, key }, notes))); } if let Some((mesh, notes)) = cache::get(here) { return Ok(Some((Made { mesh, key: here }, notes))); } }
-                let ctx = Ctx { frame: self, own, done, placed: Default::default() }; let (mesh, notes) = xen_modify::apply_report(&now.mesh, m, &ctx)?; let mesh = Arc::new(mesh); let notes: Notes = Arc::new(notes.into_iter().map(|t| (0, t)).collect()); if !sure { return Ok(Some((Made { key: cache::name(&mesh), mesh }, notes))); }
-                let key = if ctx.placed.into_inner() { here } else { key }; cache::put(key, &mesh, &notes); Ok(Some((Made { mesh, key }, notes)))
+                let key = h.end(); let here = h.mat(&own).end(); if sure { if let Some((mesh, notes)) = cache::get(key) { return Ok(Some((Made { mesh, key, volumes: None }, notes))); } if let Some((mesh, notes)) = cache::get(here) { return Ok(Some((Made { mesh, key: here, volumes: None }, notes))); } }
+                let ctx = Ctx { frame: self, own, done, placed: Default::default() }; let (mesh, notes) = xen_modify::apply_report(&now.mesh, m, &ctx)?; let mesh = Arc::new(mesh); let notes: Notes = Arc::new(notes.into_iter().map(|t| (0, t)).collect()); if !sure { return Ok(Some((Made { key: cache::name(&mesh), mesh, volumes: None }, notes))); }
+                let key = if ctx.placed.into_inner() { here } else { key }; cache::put(key, &mesh, &notes); Ok(Some((Made { mesh, key, volumes: None }, notes)))
             }
         }
     }
 }
-fn cached(key: Key, make: impl FnOnce() -> Result<(Mesh, Vec<(usize, String)>)>) -> Result<(Made, Notes)> { if let Some((mesh, notes)) = cache::get(key) { return Ok((Made { mesh, key }, notes)); } let (mesh, notes) = make()?; let (mesh, notes) = (Arc::new(mesh), Arc::new(notes)); cache::put(key, &mesh, &notes); Ok((Made { mesh, key }, notes)) }
+pub(crate) fn cached(key: Key, make: impl FnOnce() -> Result<(Mesh, Vec<(usize, String)>)>) -> Result<(Made, Notes)> { if let Some((mesh, notes)) = cache::get(key) { return Ok((Made { mesh, key, volumes: None }, notes)); } let (mesh, notes) = make()?; let (mesh, notes) = (Arc::new(mesh), Arc::new(notes)); cache::put(key, &mesh, &notes); Ok((Made { mesh, key, volumes: None }, notes)) }
 /// Taking away or adding several solids one after another gives what doing it at once gives; intersecting does not go by the same rule.
 fn batches(m: &Modifier) -> bool { m.kind == "BOOLEAN" && matches!(m.props.str("operation"), "DIFFERENCE" | "UNION") }
 fn same_cut(a: &Modifier, b: &Modifier) -> bool { batches(b) && a.props.str("operation") == b.props.str("operation") && a.props.str("material_mode") == b.props.str("material_mode") && ["use_self", "use_hole_tolerant"].iter().all(|k| a.props.bool(k) == b.props.bool(k)) }
@@ -201,11 +210,13 @@ fn remarks(r: &BoolReport) -> Vec<String> {
 /// The same error with the place it happened in front.
 pub(crate) fn wrap(e: XenError, at: &str) -> XenError { match e { XenError::Invalid(m) => XenError::Invalid(format!("{at}: {m}")), XenError::NotFound(m) => XenError::NotFound(format!("{at}: {m}")), XenError::Unsupported(m) => XenError::Unsupported(format!("{at}: {m}")), e => e } }
 
-struct Ctx<'a> { frame: &'a Frame, own: Mat4, done: &'a HashMap<Id<Object>, Made>, /// Whether world matrices were asked for.
-    placed: std::sync::atomic::AtomicBool }
+pub(crate) struct Ctx<'a> { pub frame: &'a Frame, pub own: Mat4, pub done: &'a HashMap<Id<Object>, Made>, /// Whether world matrices were asked for.
+    pub placed: std::sync::atomic::AtomicBool }
 impl Ctx<'_> { fn place(&self) { self.placed.store(true, std::sync::atomic::Ordering::Relaxed); } }
 impl xen_modify::ModCtx for Ctx<'_> {
     fn object_mesh(&self, id: Id<Object>) -> Result<(Arc<Mesh>, Mat4)> { let o = self.frame.object(id)?; let m = self.done.get(&id).ok_or_else(|| XenError::invalid(format!("'{}' has no mesh, or depends on this object", o.name)))?; Ok((m.mesh.clone(), (self.own.as_dmat4().inverse() * self.frame.matrix(id).as_dmat4()).as_mat4())) }
+    fn object_volumes(&self, id: Id<Object>) -> Result<Arc<Vec<VolumeGrid>>> { let o = self.frame.object(id)?; self.done.get(&id).and_then(|m| m.volumes.clone()).ok_or_else(|| XenError::invalid(format!("'{}' is not a volume, or depends on this object", o.name))) }
+    fn bone_matrix(&self, id: Id<Object>, bone: &str) -> Option<Mat4> { self.frame.pose(id)?.get(bone).copied() }
     fn render(&self) -> bool { self.frame.render }
     fn object_matrix(&self, id: Id<Object>) -> Mat4 { self.place(); self.frame.matrix(id) }
     fn document(&self) -> Option<&Document> { Some(&self.frame.doc) }
@@ -249,6 +260,7 @@ impl Geometry for Surfaces {
         let d = match domain { "POINT" => Domain::Point, "EDGE" => Domain::Edge, "FACE" => Domain::Face, "CORNER" => Domain::Corner, _ => return Ok(None) };
         Ok(s.mesh.attributes.get(name).filter(|a| a.domain == d).and_then(|a| match &a.data { AttrData::Float3(x) => last(x.len()).map(|i| v(x[i])), AttrData::Quat(x) => last(x.len()).map(|i| PointValue::Quat(x[i].map(|x| x as f64))), _ => None }))
     }
+    fn vertex(&self, ev: &mut Evaluator, o: Id<Object>, i: u32) -> Result<Option<DVec3>> { Ok(self.of(ev, o)?.mesh.positions.get(i as usize).map(|p| p.as_dvec3())) }
     fn nearest(&self, ev: &mut Evaluator, o: Id<Object>, p: DVec3, vertices_only: bool) -> Result<Option<SurfaceHit>> {
         let s = self.of(ev, o)?; let p = p.as_vec3();
         if vertices_only { return Ok(s.verts.nearest(p).map(|(i, _)| SurfaceHit { position: s.mesh.positions[i as usize].as_dvec3(), normal: DVec3::Z, flat: DVec3::Z })); }

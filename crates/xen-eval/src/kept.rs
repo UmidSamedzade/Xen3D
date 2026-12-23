@@ -6,13 +6,13 @@ use xen_core::*;
 
 /// Everything an evaluation reads.
 #[derive(PartialEq)]
-pub struct Print { stamps: [u64; 12], frame: u32, render: bool, lenient: bool, scene: Scene, filepath: Option<PathBuf>, shapes: BTreeMap<Id<Arc<Mesh>>, ShapeValues>, held: xen_core::Held }
+pub struct Print { stamps: [u64; 13], frame: u32, render: bool, lenient: bool, scene: Scene, filepath: Option<PathBuf>, shapes: BTreeMap<Id<Arc<Mesh>>, ShapeValues>, held: xen_core::Held }
 struct Kept { print: Print, frame: Frame, scene: Option<(EvalScene, Report)> }
 /// Newest last. Two, so that looking at the render's version and the viewport's in turns costs nothing either.
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(vec![]);
 const MOST: usize = 2;
 fn kept() -> MutexGuard<'static, Vec<Kept>> { KEPT.lock().unwrap_or_else(|e| e.into_inner()) }
-fn stamps(d: &Document) -> [u64; 12] { [d.objects.stamp(), d.meshes.stamp(), d.materials.stamp(), d.images.stamp(), d.lights.stamp(), d.cameras.stamp(), d.worlds.stamp(), d.armatures.stamp(), d.actions.stamp(), d.curves.stamp(), d.collections.stamp(), d.node_groups.stamp()] }
+fn stamps(d: &Document) -> [u64; 13] { [d.objects.stamp(), d.meshes.stamp(), d.materials.stamp(), d.images.stamp(), d.lights.stamp(), d.cameras.stamp(), d.worlds.stamp(), d.armatures.stamp(), d.actions.stamp(), d.curves.stamp(), d.collections.stamp(), d.node_groups.stamp(), d.blocks.stamp()] }
 fn find(k: &[Kept], d: &Document, o: &EvalOptions, lenient: bool) -> Option<usize> {
     let s = stamps(d); k.iter().position(|k| { let p = &k.print; p.stamps == s && p.frame == o.frame.to_bits() && p.render == o.render && p.lenient == lenient && p.scene == d.scene && p.filepath == d.filepath && p.shapes == d.animated_shapes && p.held == d.held })
 }

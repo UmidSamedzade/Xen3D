@@ -25,5 +25,5 @@ pub use mesh::*;
 pub use nodes::*;
 pub use pool::{Id, Pool};
 pub use shared::Shared;
-pub use smallvec::SmallVec;
+pub use smallvec::{SmallVec, smallvec};
 pub use value::{ColorRamp, ColorStop, CurveMap, CurvePoint, DataRef, PropBag, PropValue};

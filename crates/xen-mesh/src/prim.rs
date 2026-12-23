@@ -38,7 +38,7 @@ pub fn grid(x: u32, y: u32, size: f32) -> Result<Mesh> {
 }
 pub fn plane(size: f32) -> Result<Mesh> { let mut m = grid(1, 1, size)?; m.name = "Plane".into(); Ok(m) }
 pub fn uv_sphere(seg: u32, rings: u32, r: f32) -> Result<Mesh> {
-    at_least("sphere segments", seg, 3)?; at_least("sphere rings", rings, 3)?; let k = rings - 1; // rings of vertices
+    at_least("sphere segments", seg, 3)?; at_least("sphere rings", rings, 2)?; let k = rings - 1; // rings of vertices
     if seg as u64 * rings as u64 > 1 << 28 { return Err(XenError::invalid("sphere has too many faces")); }
     let r = r as f64; let at = |j: u32, i: u32| { let ((s, c), a) = (ring(j, seg), PI * i as f64 / rings as f64); let z = if 2 * i == rings { 0.0 } else { a.cos() }; DVec3::new(s * a.sin() * r, c * a.sin() * r, z * r).as_vec3() };
     let mut p = vec![Vec3::new(0.0, 0.0, r as f32)]; p.extend((1..=k).map(|i| at(0, i))); p.push(Vec3::new(0.0, 0.0, -r as f32)); for j in 1..seg { p.extend((1..=k).map(|i| at(j, i))); }

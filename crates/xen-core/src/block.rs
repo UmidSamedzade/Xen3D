@@ -36,8 +36,10 @@ pub enum BlockData {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lattice { pub dims: [u32; 3], pub rest: Vec<Vec3>, pub points: Vec<Vec3>, /// By vertex group name, one a point.
-    pub weights: BTreeMap<String, Vec<f32>>, pub shape_keys: Option<crate::mesh::ShapeKeys> }
+    pub weights: indexmap::IndexMap<String, Vec<f32>>, pub shape_keys: Option<crate::mesh::ShapeKeys> }
 impl Lattice {
+    /// Other numbers of points, one unit apart about the middle, as Blender lays them for a lattice no object uses.
+    pub fn spread(dims: [u32; 3]) -> Self { let mut o = Self::grid(dims.map(|d| d.clamp(1, 64))); let k = Vec3::from_array(o.dims.map(|d| d.max(2) as f32 - 1.0)); for (r, q) in o.rest.iter_mut().zip(&mut o.points) { *r *= k; *q = *r; } o }
     /// Evenly over -0.5 .. 0.5; an axis with one point lies at 0.
     pub fn grid(dims: [u32; 3]) -> Self {
         let at = |i: u32, n: u32| if n < 2 { 0.0 } else { i as f32 / (n - 1) as f32 - 0.5 }; let [a, b, c] = dims;

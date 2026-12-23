@@ -1,16 +1,21 @@
 from .base import *
 
 
+def _edited(): from .mesh import _edited as f; return f()
+
+
 # ---- modes and selection ----
 def _leave():
-    o = _active()
+    o = _active(); b = sys.modules.get('bmesh')
+    if b and b._edit and S.mode == 'EDIT' and o is not None and o.type == 'MESH':
+        for x in _edited(): b._leave(x.data)
     if S.mode == 'EDIT' and o is not None and o.type == 'ARMATURE':
         X.bones_finish(o.data); X.bones_in_order(o.data); names = {n for n, _ in X.bone_names(o.data)}; o.data.__dict__.pop('_edit', None); s = S.bones_selected.get(o.data._h, {})
         for n in list(s): n in names or s.pop(n)
         S.touch()
 @op('object.mode_set', 'ACTIVE')
 def _(mode='OBJECT', toggle=False):
-    o = _active(); ok = {'MESH': ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'), 'ARMATURE': ('OBJECT', 'EDIT', 'POSE'), 'CURVE': ('OBJECT', 'EDIT'), 'SURFACE': ('OBJECT', 'EDIT'), 'FONT': ('OBJECT', 'EDIT'), 'CURVES': ('OBJECT', 'EDIT', 'SCULPT_CURVES')}.get(o.type, ('OBJECT',))
+    o = _active(); ok = {'MESH': ('OBJECT', 'EDIT', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'), 'ARMATURE': ('OBJECT', 'EDIT', 'POSE'), 'CURVE': ('OBJECT', 'EDIT'), 'SURFACE': ('OBJECT', 'EDIT'), 'FONT': ('OBJECT', 'EDIT'), 'CURVES': ('OBJECT', 'EDIT', 'SCULPT_CURVES'), 'LATTICE': ('OBJECT', 'EDIT', 'WEIGHT_PAINT'), 'META': ('OBJECT', 'EDIT'), 'POINTCLOUD': ('OBJECT', 'EDIT')}.get(o.type, ('OBJECT',))
     if mode not in ok: raise TypeError(f'Converting py args to operator properties: enum "{mode}" not found in {ok}')
     if toggle and S.mode == mode: mode = 'OBJECT'
     if mode == S.mode: return DONE
@@ -90,7 +95,7 @@ def _(location=True, rotation=True, scale=True, properties=True, isolate_users=F
     done = False
     for o in _sel():
         d = o.data
-        if d is not None and o.type not in ('MESH', 'ARMATURE', 'CURVE', 'SURFACE', 'FONT', 'CURVES'):
+        if d is not None and o.type not in ('MESH', 'ARMATURE', 'CURVE', 'SURFACE', 'FONT', 'CURVES', 'LATTICE', 'META'):
             if location or rotation and o.type != 'EMPTY': raise RuntimeError(f"Error: Objects have no data to transform" if d is None else f"Error: Can't apply to a {o.type.lower()} object '{o.name}'")
             continue
         if d is None: raise RuntimeError('Error: Objects have no data to transform')
@@ -117,17 +122,43 @@ def _(location=True, rotation=True, scale=True, properties=True, isolate_users=F
 def _(type='OBJECT', xmirror=False, keep_transform=False):
     p = _active()
     if p is None: raise RuntimeError('Error: Operation requires an active object')
-    if type not in ('OBJECT', 'ARMATURE', 'ARMATURE_NAME', 'ARMATURE_AUTO', 'BONE'): raise RuntimeError(f'not supported by Xen3D: object.parent_set type {type}')
+    if type == 'PATH_CONST' or type == 'CURVE':
+        if p.type != 'CURVE': raise RuntimeError('Error: the active object must be a curve')
+        for o in _sel():
+            if o == p: continue
+            if type == 'PATH_CONST':
+                o.location -= p.location; o.constraints.new('FOLLOW_PATH').target = p; p.data.use_path = True
+            else:
+                w = o.matrix_world.copy(); o.parent = p; o.matrix_parent_inverse = p.matrix_world.inverted_safe()
+                if keep_transform: o.matrix_world = w
+                o.modifiers.new('CurveDeform', 'CURVE').object = p
+        S.touch(); return
+    if type not in ('OBJECT', 'ARMATURE', 'ARMATURE_NAME', 'ARMATURE_AUTO', 'ARMATURE_ENVELOPE', 'BONE', 'BONE_RELATIVE', 'VERTEX', 'VERTEX_TRI', 'LATTICE'): raise RuntimeError(f'not supported by Xen3D: object.parent_set type {type}')
+    if type.startswith('VERTEX'):
+        if p.type != 'MESH': raise RuntimeError(f'not supported by Xen3D: vertex parents on {p.type.lower()} objects')
+        e = p.evaluated_get(_ctx().evaluated_depsgraph_get()).data; co = X.mesh_array(e, 'v.co').reshape(-1, 3)
+        if len(co) < (3 if type == 'VERTEX_TRI' else 1): raise RuntimeError('Error: the parent does not have enough vertices')
+        m = np.array(p.matrix_world, 'f8'); at = co @ m[:3, :3].T + m[:3, 3]
     if type.startswith('ARMATURE') and p.type != 'ARMATURE': raise RuntimeError('Error: the active object must be an armature')
+    if type == 'LATTICE' and p.type != 'LATTICE': raise RuntimeError('Error: the active object must be a lattice')
     for o in _sel():
         if o == p: continue
         w = o.matrix_world.copy(); o.parent = p; o.parent_type = 'OBJECT'
-        if type == 'BONE':
+        if type.startswith('VERTEX'):
+            near = np.argsort(((at - np.array(o.matrix_world.to_translation())) ** 2).sum(1), kind='stable')
+            o.parent_type = 'VERTEX' if type == 'VERTEX' else 'VERTEX_3'; o.parent_vertices = [int(near[0]), 0, 0] if type == 'VERTEX' else [int(x) for x in near[:3]]
+            o.matrix_parent_inverse = Matrix(); S.touch(); o.matrix_parent_inverse = (o.matrix_world @ o.matrix_basis.inverted_safe()).inverted_safe()
+        elif type == 'BONE_RELATIVE':
+            b = p.data.bones.active
+            if b is None: raise RuntimeError('Error: No active bone')
+            b.use_relative_parent = True; o.parent_type = 'BONE'; o.parent_bone = b.name; o.matrix_parent_inverse = p.matrix_world.inverted_safe()
+        elif type == 'BONE':
             b = p.data.bones.active
             if b is None: raise RuntimeError('Error: No active bone')
             o.parent_type = 'BONE'; o.parent_bone = b.name; pb = p.pose.bones[b.name]; o.matrix_parent_inverse = (p.matrix_world @ pb.matrix @ Matrix.Translation((0, b.length, 0))).inverted_safe()
         else: o.matrix_parent_inverse = p.matrix_world.inverted_safe()
         if keep_transform: o.matrix_world = w
+        if type == 'LATTICE' and o.type in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'LATTICE') and not any(m.type == 'LATTICE' and m.object == p for m in o.modifiers): o.modifiers.new('Lattice', 'LATTICE').object = p
         if type.startswith('ARMATURE') and o.type == 'MESH':
             if not any(m.type == 'ARMATURE' and m.object == p for m in o.modifiers): o.modifiers.new(p.name, 'ARMATURE').object = p
             if type != 'ARMATURE':
@@ -142,15 +173,23 @@ def _(type='CLEAR'):
         o.parent = None; o.matrix_parent_inverse = Matrix()
         if type == 'CLEAR_KEEP_TRANSFORM': o.matrix_world = w
     S.touch()
+def _spots(o, handles=False):
+    """The points of an object's data; with the handles of Bezier curves too."""
+    d = o.data; k = o.type
+    if k == 'MESH': return X.mesh_array(d, 'v.co').reshape(-1, 3)
+    if k == 'LATTICE': p = [q.co_deform for q in d.points]
+    elif k == 'META': p = [e.co for e in d.elements]
+    elif k in ('CURVE', 'SURFACE'): p = [c for s in d.splines for c in ((c for q in s.bezier_points for c in ((q.co, q.handle_left, q.handle_right) if handles else (q.co,))) if s.type == 'BEZIER' else (q.co[:3] for q in s.points))]
+    else: raise RuntimeError(f'not supported by Xen3D: object.origin_set on a {k.lower()} object')
+    return np.array([tuple(c) for c in p], 'f8').reshape(-1, 3)
 @op('object.origin_set', 'OBJECT')
 def _(type='GEOMETRY_ORIGIN', center='MEDIAN'):
     for o in _sel():
-        if o.type != 'MESH': raise RuntimeError('not supported by Xen3D: object.origin_set on other than meshes')
-        co = X.mesh_array(o.data, 'v.co').reshape(-1, 3)
+        co = _spots(o)
         if not len(co): continue
         if type == 'ORIGIN_CURSOR': c = o.matrix_world.inverted_safe() @ S.scene().cursor.location
-        elif type in ('ORIGIN_CENTER_OF_MASS', 'ORIGIN_CENTER_OF_VOLUME'): c = Vector(X.mesh_center(o.data, type.endswith('VOLUME')))
-        else: c = Vector((co.min(0) + co.max(0)) / 2 if center == 'BOUNDS' else co.mean(0, dtype='f8'))
+        elif o.type == 'MESH' and type in ('ORIGIN_CENTER_OF_MASS', 'ORIGIN_CENTER_OF_VOLUME'): c = Vector(X.mesh_center(o.data, type.endswith('VOLUME')))
+        else: c = Vector((co.min(0) + co.max(0)) / 2 if center == 'BOUNDS' or o.type == 'META' else (co if o.type == 'MESH' else _spots(o, True)).mean(0, dtype='f8'))
         o.data.transform(Matrix.Translation(-c))
         if type != 'GEOMETRY_ORIGIN':
             o.location = o.matrix_basis @ c
@@ -159,6 +198,10 @@ def _(type='GEOMETRY_ORIGIN', center='MEDIAN'):
 @op('object.join', 'ACTIVE')
 def _():
     a = _active(); rest = [o for o in _sel() if o != a and o.type == a.type]
+    if a.type == 'CURVE':
+        from .curves import join
+        if a not in _sel(): raise RuntimeError('Error: Active object is not a selected curve')
+        join(a, rest); [_drop(o) for o in rest]; S.touch(); return
     if a.type != 'MESH': raise RuntimeError(f'not supported by Xen3D: joining {a.type.lower()} objects')
     if a not in _sel(): raise RuntimeError('Error: Active object is not a selected mesh')
     m = a.data; inv = a.matrix_world.inverted_safe(); slots = list(X.material_slots(m)); groups = X.group_names(m); full = X.MeshData._of(m)

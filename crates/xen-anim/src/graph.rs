@@ -20,6 +20,8 @@ pub trait Geometry: Sync {
     fn group(&self, _ev: &mut Evaluator, _object: Id<Object>, name: &str) -> Result<Option<(DVec3, DVec3)>> { Err(XenError::unsupported(format!("vertex group '{name}' as a constraint target where no surfaces are at hand"))) }
     /// One element of an attribute of the evaluated mesh, the last one when `index` is past the end; None if it has no such attribute.
     fn attribute(&self, _ev: &mut Evaluator, _object: Id<Object>, name: &str, _domain: &str, _index: usize) -> Result<Option<PointValue>> { Err(XenError::unsupported(format!("reading attribute '{name}' here"))) }
+    /// A vertex of the finished shape, for vertex parents.
+    fn vertex(&self, ev: &mut Evaluator, object: Id<Object>, index: u32) -> Result<Option<DVec3>>;
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceHit { pub position: DVec3, /// Shading normal: the face's own, or the smooth one of a smooth face.
@@ -329,10 +331,15 @@ impl<'a> Evaluator<'a> {
     /// The parent's matrix with the parent inverse; None without a parent.
     pub(crate) fn parent_matrix(&mut self, id: Id<Object>) -> Result<Option<DMat4>> {
         let o = self.object(id)?; let Some(p) = o.parent else { return Ok(None) }; let inv = o.parent_inverse.as_dmat4(); let bone = o.parent_bone.clone(); let name = o.name.clone();
-        if o.props.str("parent_type").starts_with("VERTEX") { self.problem(XenError::unsupported(format!("vertex parenting of object '{name}'; parent it to a bone or an empty")))?; }
+        let kind = o.props.str("parent_type"); let hang = kind.starts_with("VERTEX").then(|| (kind == "VERTEX_3", match o.props.get("parent_vertices") { Some(PropValue::Floats(v)) => std::array::from_fn::<_, 3, _>(|k| v.get(k).copied().unwrap_or(0.0).max(0.0) as u32), _ => [0; 3] }));
         if !self.base.objects.contains(p) { return Err(XenError::not_found(format!("the parent of object '{name}' (it was deleted; clear the parent)"))); }
         let along = self.object(id)?.props.get("parent_bone_head_tail_factor").and_then(|v| v.as_f64()).unwrap_or(1.0);
         let mut m = self.world(p)?;
+        if let Some((three, at)) = hang {
+            let Some(g) = self.geometry() else { return Err(XenError::invalid("vertex parents need evaluated meshes: use xen_eval, not xen_anim alone")) }; let mut v = [None; 3]; for (k, v) in v.iter_mut().enumerate().take(if three { 3 } else { 1 }) { *v = g.vertex(self, p, at[k])?; }
+            if !three { return Ok(Some(DMat4::from_translation(m.transform_point3(v[0].unwrap_or(DVec3::ZERO))) * inv)); }
+            let [a, b, c] = v.map(|v| v.unwrap_or(DVec3::ZERO)); let n = (b - a).cross(c - a).normalize_or_zero(); let q = if n == DVec3::ZERO { DMat3::from_cols(DVec3::X, -DVec3::Z, DVec3::Y) } else { let x = (b - a).normalize(); DMat3::from_cols(x, n.cross(x), n) }; return Ok(Some(compose(m3(&m) * q, m.transform_point3((a + b + c) / 3.0)) * inv));
+        }
         if let Some(b) = bone.filter(|b| !b.is_empty()) {
             match self.bone_index(p, &b) {
                 Ok(i) => { let q = self.bone(p, i)?; let info = &self.poses[&p].arm.bones[i]; m *= if info.relative_parent { q * info.rest_inv } else { compose(m3(&q), loc(&q) + q.y_axis.truncate() * info.length * along) }; }

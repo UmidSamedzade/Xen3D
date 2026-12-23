@@ -50,7 +50,7 @@ pub fn load(path: &std::path::Path) -> Case {
         let data = if let Some(s) = o["splines"].as_array() {
             ObjectData::Curve(doc.curves.insert(Curve { name: "c".into(), kind: "CURVE".into(), materials: vec![], bevel_object: None, props: PropBag::new("types/Curve"), anim: Default::default(), custom: Default::default(), splines: s.iter().map(|s| Spline {
                 kind: s["kind"].as_str().unwrap().into(), cyclic: s["cyclic"].as_bool().unwrap(), order: s["order"].as_u64().unwrap() as u32, use_endpoint: s["endpoint"].as_bool().unwrap(), use_bezier: false, resolution: s["resolution"].as_u64().unwrap() as u32, smooth: true, material_index: 0,
-                points: s["points"].as_array().unwrap().iter().map(|p| { let p = fl(p); SplinePoint { co: Vec3::from_slice(&p), handle_left: Vec3::from_slice(&p[3..]), handle_right: Vec3::from_slice(&p[6..]), handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: p[9], radius: p[10], tilt: p[11] } }).collect() }).collect() }))
+                points: s["points"].as_array().unwrap().iter().map(|p| { let p = fl(p); SplinePoint { co: Vec3::from_slice(&p), handle_left: Vec3::from_slice(&p[3..]), handle_right: Vec3::from_slice(&p[6..]), handle_left_type: "FREE".into(), handle_right_type: "FREE".into(), w: p[9], radius: p[10], tilt: p[11], flags: 0 } }).collect(), across: None }).collect() }))
         } else if let Some(c) = o["camera"].as_object() {
             let mut props = PropBag::new("types/Camera"); for (k, v) in c { props.set(k, PropValue::from_json(v)).unwrap(); } ObjectData::Camera(doc.cameras.insert(Camera { name: "c".into(), props, dof: PropBag::new("types/CameraDOFSettings"), anim: Default::default(), custom: Default::default() }))
         } else { ObjectData::Empty };

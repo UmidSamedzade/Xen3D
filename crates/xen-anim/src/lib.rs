@@ -10,6 +10,7 @@ pub mod decimate;
 pub mod fmod;
 pub mod graph;
 pub mod heat;
+pub mod sparse;
 mod ik;
 pub mod islands;
 pub mod math;
