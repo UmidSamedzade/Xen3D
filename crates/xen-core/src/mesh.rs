@@ -189,12 +189,13 @@ impl Mesh {
     /// about n log n.
     pub fn loop_tris(&self) -> Vec<LoopTri> { crate::tessellate::loop_tris(self) }
 
-    /// Transforms positions, shape keys and custom normals. A mirroring matrix does not flip the faces; call `flip_faces`.
+    /// Transforms positions, shape keys and custom normals. A mirroring matrix does not flip the faces, which then face the other way, and the custom
+    /// normals stay on the side of their faces; call `flip_faces`, which turns both back.
     pub fn transform(&mut self, m: &Mat4) {
         self.positions.par_iter_mut().with_min_len(4096).for_each(|p| *p = m.transform_point3(*p));
         if let Some(k) = &mut self.shape_keys { for k in &mut k.keys { for p in &mut k.positions { *p = m.transform_point3(*p); } } }
         let l = Mat3::from_mat4(*m);
-        if l.determinant() != 0.0 { let n = l.inverse().transpose(); if let Some(Attribute { data: AttrData::Float3(v), .. }) = self.attributes.get_mut("custom_normal") { for x in v { *x = (n * *x).normalize_or_zero(); } } }
+        if l.determinant() != 0.0 { let n = l.inverse().transpose() * l.determinant().signum(); if let Some(Attribute { data: AttrData::Float3(v), .. }) = self.attributes.get_mut("custom_normal") { for x in v { *x = (n * *x).normalize_or_zero(); } } }
     }
 
     /// Reverses the winding of the chosen faces (all when None), keeping corner data with its vertex.

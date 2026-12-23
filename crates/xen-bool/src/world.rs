@@ -1,5 +1,5 @@
 //! Operands on one integer grid: welded nodes, exact triangles, canonical edges, connected parts.
-use crate::{bvh::Bb, geom::*, hash::*, tri::ear_clip};
+use crate::{bvh::Bb, geom::*, hash::*, settle::*, tri::ear_clip, BoolOp};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use xen_core::{Mat4, Mesh, Result, Vec3, XenError};
@@ -17,7 +17,8 @@ pub struct World<'a> {
     pub ip: Vec<V3>, pub node: Vec<u32>, pub at: Weld,
     pub tris: Vec<[u32; 3]>, pub te: Vec<[u32; 3]>, pub corners: Vec<[u32; 3]>, pub tri_face: Vec<u32>, pub tri_op: Vec<u32>, /// Zero area on the grid.
     pub dead: Vec<bool>, pub edge_ends: Vec<[u32; 2]>, /// Canonical id of each edge; empty when every edge is its own.
-    pub canon: Vec<u32>, pub parts: Vec<Part>,
+    pub canon: Vec<u32>, pub parts: Vec<Part>, /// Whether and how far faces in one plane were moved.
+    pub settled: Option<Settled>,
 }
 /// Input vertices by position: an open table of vertex numbers.
 #[derive(Default)]
@@ -50,7 +51,7 @@ fn check(m: &Mesh, i: usize) -> Result<()> {
 }
 
 impl<'a> World<'a> {
-    pub fn new(input: &[(&'a Mesh, Mat4)]) -> Result<World<'a>> {
+    pub fn new(input: &[(&'a Mesh, Mat4)], settle_for: Option<BoolOp>) -> Result<World<'a>> {
         for (i, (m, x)) in input.iter().enumerate() { check(m, i)?; if !x.is_finite() { return Err(XenError::invalid(format!("boolean operand {i} ('{}') has a transform that is not finite", m.name))); } }
         let meshes: Vec<Cow<'a, Mesh>> = input.par_iter().map(|&(m, x)| if x == Mat4::IDENTITY { Cow::Borrowed(m) } else {
             // Positions in f64, so a rotation costs one rounding; the rest (custom normals) as Mesh::transform does it.
@@ -67,8 +68,10 @@ impl<'a> World<'a> {
             v0 += nv; e0 += ne + (nc - 3 * nf); t0 += nc - 2 * nf; f0 += nf;
         }
         if v0.max(e0).max(t0) * 2 > u32::MAX as u64 / 2 { return Err(XenError::unsupported("booleans over a billion elements")); }
-        let ip: Vec<V3> = ops.iter().flat_map(|o| &o.mesh.positions[..]).map(|p| p.to_array().map(|c| (c as f64 * scale).round() as i64)).collect();
+        let mut ip: Vec<V3> = ops.iter().flat_map(|o| &o.mesh.positions[..]).map(|p| p.to_array().map(|c| (c as f64 * scale).round() as i64)).collect();
     crate::lap("grid");
+        let settled = settle_for.and_then(|k| settle(&ops, &mut ip, scale, big, k));
+    crate::lap("settle");
         // Weld by position, over all operands.
         let mut at = Weld::new(ip.len()); let mut multi = vec![false; ip.len()]; let mut any = false;
         let node: Vec<u32> = ip.iter().enumerate().map(|(i, p)| { let n = at.insert(&ip, p, i as u32); if n != i as u32 { multi[n as usize] = true; any = true; } n }).collect();
@@ -123,7 +126,7 @@ impl<'a> World<'a> {
         }
         let dead: Vec<bool> = tris.par_iter().with_min_len(8192).map(|t| { let [a, b, c] = t.map(|n| ip[n as usize]); a == b || b == c || a == c || crossi(sub(b, a), sub(c, a)) == [0; 3] }).collect();
     crate::lap("canon, dead");
-        let mut w = World { ops, scale, ip, node, at, tris, te, corners, tri_face, tri_op, dead, edge_ends, canon, parts: vec![] };
+        let mut w = World { ops, scale, ip, node, at, tris, te, corners, tri_face, tri_op, dead, edge_ends, canon, parts: vec![], settled };
         crate::lap("move"); w.find_closed(); crate::lap("closed"); w.find_parts(); Ok(w)
     }
     fn find_closed(&mut self) {
@@ -141,7 +144,7 @@ impl<'a> World<'a> {
         let op = &self.ops[self.tri_op[t as usize] as usize]; let mut b = Bb::EMPTY;
         for c in self.corners[t as usize] { let p = op.mesh.positions[op.mesh.corner_vert[c as usize] as usize].to_array(); b.grow(&Bb { lo: p, hi: p }); }
         // The grid can move tiny coordinates by half a unit.
-        let e = (1.0 / self.scale) as f32; Bb { lo: b.lo.map(|x| x - e), hi: b.hi.map(|x| x + e) }
+        let e = (1.0 / self.scale + self.settled.as_ref().map_or(0.0, |s| s.pad * 1.001)) as f32; Bb { lo: b.lo.map(|x| x - e), hi: b.hi.map(|x| x + e) }
     }
     fn find_parts(&mut self) {
         let mut last = vec![NONE; self.edge_ends.len()]; let mut uf = Uf::new(self.tris.len());

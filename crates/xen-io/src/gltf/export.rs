@@ -460,7 +460,7 @@ fn primitives(out: &mut Out, mats: &mut Materials, mesh: &Mesh, slots: &[Option<
         let mut attributes = Map::new();
         let positions: Vec<[f32; 3]> = order.iter().map(|&(v, _)| xf.transform_point3(mesh.positions[v]).to_array()).collect();
         attributes.insert("POSITION".into(), out.floats(&positions, ARRAY, true).into());
-        let unit = |n: Vec3| (normal_matrix * n).normalize_or(Vec3::Z) * if mirrored { -1.0 } else { 1.0 };
+        let unit = |n: Vec3| (normal_matrix * n).normalize_or(Vec3::Z); // the turned winding is all that a mirroring matrix needs
         if opt.export_normals {
             let n: Vec<[f32; 3]> = order.iter().map(|&(_, c)| unit(normals[c]).to_array()).collect();
             attributes.insert("NORMAL".into(), out.floats(&n, ARRAY, false).into());

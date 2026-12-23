@@ -26,10 +26,10 @@ fn built(b: Result<Built>) -> PyResult<(MeshData, Vec<String>)> { let b = b.map_
     let (q, t) = xen_mesh::poly::fill(&loops, xen_mesh::poly::FillRule::EvenOdd).map_err(err)?; let to = q.iter().map(|x| p.iter().position(|y| y == x).map(|i| i as u32).ok_or_else(|| PyValueError::new_err("the outlines cross each other"))).collect::<PyResult<Vec<_>>>()?; Ok(t.into_iter().map(|t| t.map(|i| to[i as usize])).collect())
 }
 /// a combined with others [(mesh, matrix)]; op DIFFERENCE, UNION or INTERSECT. Returns the mesh and a report.
-#[pyfunction] #[allow(clippy::too_many_arguments)] fn boolean<'p>(py: Python<'p>, a: &Bound<'p, PyAny>, others: Vec<(Bound<'p, PyAny>, Bound<'p, PyAny>)>, op: &str, self_intersect: bool, hole_tolerant: bool, material_transfer: bool, tolerance: Option<f32>) -> PyResult<(MeshData, Bound<'p, PyDict>)> {
+#[pyfunction] #[pyo3(signature = (a, others, op, self_intersect, hole_tolerant, material_transfer, tolerance, settle=true))] #[allow(clippy::too_many_arguments)] fn boolean<'p>(py: Python<'p>, a: &Bound<'p, PyAny>, others: Vec<(Bound<'p, PyAny>, Bound<'p, PyAny>)>, op: &str, self_intersect: bool, hole_tolerant: bool, material_transfer: bool, tolerance: Option<f32>, settle: bool) -> PyResult<(MeshData, Bound<'p, PyDict>)> {
     use xen_bool::*; let op = match op { "DIFFERENCE" => BoolOp::Difference, "UNION" => BoolOp::Union, "INTERSECT" => BoolOp::Intersect, o => return Err(PyValueError::new_err(format!("operation '{o}' is not one of DIFFERENCE, UNION, INTERSECT"))) };
     let a = get(a)?; let o = others.iter().map(|(m, x)| Ok((get(m)?, mat4(x)?))).collect::<PyResult<Vec<_>>>()?; let l: Vec<(&Mesh, Mat4)> = o.iter().map(|(m, x)| (&**m, *x)).collect();
-    let (m, r) = py.detach(|| boolean_report(&a, &l, op, &BoolOptions { self_intersect, hole_tolerant, material_transfer, tolerance, mark_cuts: true })).map_err(err)?; let d = PyDict::new(py);
+    let (m, r) = py.detach(|| boolean_report(&a, &l, op, &BoolOptions { self_intersect, hole_tolerant, material_transfer, tolerance, mark_cuts: true, settle })).map_err(err)?; let d = PyDict::new(py);
     macro_rules! put { ($($k:ident)*) => { $(d.set_item(stringify!($k), r.$k.clone())?;)* } } put!(new_verts cut_edges merged_verts merged_slivers slivers backward_tris open_edges non_manifold_edges open_operands self_crossing uncertain); Ok((MeshData::wrap(m), d))
 }
 #[pyfunction] fn bevel<'p>(py: Python<'p>, mesh: &Bound<'p, PyAny>, edges: Vec<u32>, kw: &Bound<'p, PyDict>) -> PyResult<MeshData> {

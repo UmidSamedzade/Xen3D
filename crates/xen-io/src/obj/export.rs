@@ -147,7 +147,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
             let d = decimals.min(4);
             let mut s = String::new();
             for (c, n) in normals.iter().enumerate() {
-                let n = (normal_matrix * *n).normalize_or_zero() * if mirrored { -1.0 } else { 1.0 };
+                let n = (normal_matrix * *n).normalize_or_zero();
                 s.clear();
                 number(&mut s, n.x, d); s.push(' '); number(&mut s, n.y, d); s.push(' '); number(&mut s, n.z, d);
                 corner_vn[c] = vns.add("vn", &s);

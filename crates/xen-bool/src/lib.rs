@@ -16,6 +16,7 @@ mod cells;
 mod geom;
 mod hash;
 mod poly;
+mod settle;
 mod tri;
 mod world;
 
@@ -35,10 +36,12 @@ pub struct BoolOptions {
     /// New edges and slivers thinner than this are merged away (scene units). None: two millionths of the first mesh's size.
     /// The first mesh's vertices stay where they are (those that differ only by float rounding may join); a cutter's vertex this close to one of them joins it.
     pub tolerance: Option<f32>,
-    /// Write "xen_cut_edge" (Edge Bool), "xen_cut_id" (Edge Int: index in `others` of the cutter whose seam it is, else -1) and "xen_cut_face" (Face Int, the same for faces).
+    /// Write "xen_cut_edge" (Edge Bool, beside the marks that the operands bring along), "xen_cut_id" (Edge Int: index in `others` of the cutter whose seam it is, else -1) and "xen_cut_face" (Face Int, the same for faces).
     pub mark_cuts: bool,
+    /// Faces of different operands in one plane but for rounding count as in one plane: united parts close up, a flush tool leaves no film.
+    pub settle: bool,
 }
-impl Default for BoolOptions { fn default() -> Self { Self { self_intersect: false, hole_tolerant: false, material_transfer: false, tolerance: None, mark_cuts: true } } }
+impl Default for BoolOptions { fn default() -> Self { Self { self_intersect: false, hole_tolerant: false, material_transfer: false, tolerance: None, mark_cuts: true, settle: true } } }
 
 /// What a boolean did, and anything about its result worth a second look.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -69,19 +72,25 @@ pub fn boolean_report(a: &Mesh, others: &[(&Mesh, Mat4)], op: BoolOp, opt: &Bool
     if opt.tolerance.is_some_and(|t| !t.is_finite() || t < 0.0) { return Err(xen_core::XenError::invalid("boolean tolerance must be zero or a positive length")); }
     let mut input = Vec::with_capacity(others.len() + 1); input.push((a, Mat4::IDENTITY)); input.extend_from_slice(others);
     // Enter the thread pool once: each parallel step started from outside it would cost a hand-over between threads.
-    rayon::join(|| solve(&input, op, opt, false), || ()).0
+    rayon::join(|| {
+        let r = solve(&input, op, opt, false)?; let bad = |r: &BoolReport| r.open_edges + r.non_manifold_edges;
+        if !r.2 || bad(&r.1) == 0 && !r.1.uncertain { return Ok((r.0, r.1)); }
+        // Moving did not help: the better of the two, as it came or moved.
+        let q = solve(&input, op, &BoolOptions { settle: false, ..opt.clone() }, false)?; Ok(if (q.1.uncertain, bad(&q.1)) < (r.1.uncertain, bad(&r.1)) { (q.0, q.1) } else { (r.0, r.1) })
+    }, || ()).0
 }
 
-fn solve(input: &[(&Mesh, Mat4)], op: BoolOp, opt: &BoolOptions, unsure: bool) -> Result<(Mesh, BoolReport)> {
+/// The third value tells whether faces were moved into one plane.
+fn solve(input: &[(&Mesh, Mat4)], op: BoolOp, opt: &BoolOptions, unsure: bool) -> Result<(Mesh, BoolReport, bool)> {
     let (mut own, mut unsure) = (opt.self_intersect, unsure); lap("");
     loop {
-        let mut w = world::World::new(input)?; lap("world, parts");
+        let mut w = world::World::new(input, opt.settle.then_some(op))?; lap("world, parts");
         let arr = arrange::arrange(&mut w, own); lap("pieces"); let open: Vec<usize> = (0..w.ops.len()).filter(|&i| !w.ops[i].closed).collect();
         if unsure { for o in &mut w.ops { o.closed = false; } }
         let keep = cells::classify(&w, &arr, op, !opt.hole_tolerant); lap("labels");
         // An operand that crosses itself where it is cut: resolve that too. If that does not settle it, go by winding numbers of whole patches.
         if !keep.sound { if own { unsure = true; own = opt.self_intersect; } else { own = true; } continue; }
-        let mut r = build::build(&w, &arr, &keep.keep, opt)?; lap("assemble"); r.1.open_operands = open; r.1.self_crossing = !unsure && own && !opt.self_intersect; r.1.uncertain = unsure; return Ok(r);
+        let mut r = build::build(&w, &arr, &keep.keep, opt)?; lap("assemble"); r.1.open_operands = open; r.1.self_crossing = !unsure && own && !opt.self_intersect; r.1.uncertain = unsure; return Ok((r.0, r.1, w.settled.is_some()));
     }
 }
 
@@ -95,7 +104,7 @@ mod tests {
     fn winding_numbers_alone_give_the_same_solids() {
         let a = cube(Vec3::ZERO);
         for at in [Vec3::new(0.3, 0.4, 0.5), Vec3::new(0.5, 0.0, 0.0), Vec3::new(0.25, 0.25, -0.5), Vec3::new(3.0, 0.0, 0.0)] { let b = cube(at); for op in [BoolOp::Union, BoolOp::Intersect, BoolOp::Difference] {
-            let l = [(&a, Mat4::IDENTITY), (&b, Mat4::IDENTITY)]; let (x, p) = solve(&l, op, &BoolOptions::default(), false).unwrap(); let (y, q) = solve(&l, op, &BoolOptions::default(), true).unwrap();
+            let l = [(&a, Mat4::IDENTITY), (&b, Mat4::IDENTITY)]; let (x, p, _) = solve(&l, op, &BoolOptions::default(), false).unwrap(); let (y, q, _) = solve(&l, op, &BoolOptions::default(), true).unwrap();
             assert!(!p.uncertain && q.uncertain && q.open_edges == 0 && q.open_operands.is_empty(), "{at} {op:?} {q:?}"); assert!((x.volume() - y.volume()).abs() < 1e-6, "{at} {op:?}: {} {}", x.volume(), y.volume());
         } }
     }
