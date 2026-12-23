@@ -324,6 +324,15 @@ def test_booleans_keep_their_volume():
         near(vol(M.boolean(p, q, op)), vol(M.boolean_report(p, q, op)[0]), 2e-9)
 
 
+def test_holes_close_to_the_edge():
+    rng = np.random.default_rng(1)
+    for i in range(150):
+        w, h = rng.uniform(.05, 1, 2); r = rng.uniform(.05, .45) * min(w, h); gap = 10 ** rng.uniform(-4, -1.5) * h
+        if 2 * r + gap > h: continue
+        c = M.circle(r, int(rng.choice([16, 24, 64]))) + [w / 2, r + gap]; d = np.roll(c, -1, 0); a = abs((c[:, 0] * d[:, 1] - c[:, 1] * d[:, 0]).sum() / 2)
+        near(vol(M.extrude([(0, 0), (w, 0), (w, h), (0, h)], .02, holes=[c])) / ((w * h - a) * .02), 1, 1e-5)
+
+
 if __name__ == '__main__':
     bad = ran = 0; names = sys.argv[1:]; names = names[names.index('--') + 1:] if '--' in names else [] if '--python' in names else names  # `xen run` passes Blender's arguments
     for n, f in list(globals().items()):
