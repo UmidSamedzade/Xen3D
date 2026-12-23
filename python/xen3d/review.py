@@ -52,10 +52,11 @@ def _masks(a):
     if out:
         lin = lambda v: np.clip(v / 255, 1e-4, 1) ** 2.2; r = lin(p) / lin(np.clip(B @ q, 1, 255)); b = r.mean(-1); dull = (np.ptp(r, -1) < .07 + .1 * (1 - b)) & (b < 1.02); k = m & ~_open(dull & m)
         if k.any(): add(_filled(_clean(k)))
-    for v in (3, 5, 8, 13, 20, 30):
+    for v in (1.5, 2.2, 3.3, 5, 8, 13, 20, 30):
         if v < least: continue
-        k = _filled(_grow(g > v, 1)); k = ~_grow(~k, 2)
-        if k.any(): add(_clean(k))
+        for wide in (1, 3):  # an edge may be lost in places: wide closes gaps
+            k = _filled(_grow(g > v, wide)); k = _open(~_grow(~k, wide + 1))
+            if k.any(): add(_clean(k))
     return out
 def _soft(g): a = np.pad(g, 1, 'edge'); return (a[:-2, 1:-1] + a[2:, 1:-1] + a[1:-1, :-2] + a[1:-1, 2:] + 2 * a[1:-1, 1:-1]) / 6
 def _grow(m, n):
@@ -71,50 +72,55 @@ def _norm(m, n=32, k=4):
     x0, y0, x1, y1 = _box(m); a = np.pad(_shrink(m[y0:y1, x0:x1, None].astype('f4'), n, n)[..., 0], k); w = 2 * k + 1
     for _ in (0, 1): c = np.cumsum(np.pad(a, ((1, 0), (0, 0))), 0); a = ((c[w:] - c[:-w]) / w).T
     return a, (x1 - x0) / (y1 - y0)
+def _eye(s, a, fov):
+    "The view (azimuth, elevation) through a lens of `fov` degrees that takes in the whole scene."
+    lo, hi = s.bounds(); c = (lo + hi) / 2; r = max(float(np.linalg.norm(hi - lo)) / 2, 1e-9); p, q = np.radians(a); d = np.array([math.sin(p) * math.cos(q), -math.cos(p) * math.cos(q), math.sin(q)]); return {'eye': (c + d * r * 1.02 / math.sin(math.radians(fov) / 2)).tolist(), 'target': c.tolist(), 'fov': fov}
 def _shapes(s, views, size=128):
     "Silhouettes of the scene."
     return [a[..., 3] > 127 for a in R.preview(s, views, size=(size, size), style='albedo', supersample=1, background='transparent')]
-def _like(want, q):
-    "Likeness, 0..1, of a silhouette to a wanted one of `_norm`."
-    if not q.any(): return 0.0
-    (a, r), (b, wide) = _norm(q), want; return float(np.minimum(a, b).sum() / np.maximum(a, b).sum()) * min(r / wide, wide / r)
+def _like(want, wide, q):
+    "Likeness, 0..1, of a silhouette to each wanted one, `want` a stack of `_norm`; the best, and which."
+    if not q.any(): return 0.0, 0
+    a, r = _norm(q); k = np.minimum(a, want).sum((1, 2)) / np.maximum(a, want).sum((1, 2)) * np.minimum(r / wide, wide / r); i = int(k.argmax()); return float(k[i]), -i
 def _turned(a, b): "Degrees between two directions of view."; (p, q), (r, s) = np.radians(a), np.radians(b); return math.degrees(math.acos(min(max(math.sin(q) * math.sin(s) + math.cos(q) * math.cos(s) * math.cos(p - r), -1), 1)))
 def _find(s, picture, angle=None):
-    """The side that a reference shows, by its silhouette, as a dict: `angle`, `likeness`, `others` (sides that fit about as well: [(azimuth, elevation, likeness)]), `mask` (which of `_masks`).
-    With `angle` only the likeness from there. None when the picture's backdrop is too busy."""
-    l = _masks(_shrink(picture, *(max(int(d * min(256 / max(picture.shape[:2]), 1)), 1) for d in picture.shape[1::-1])))
+    """The side that a reference shows, by its silhouette, as a dict: `angle`, `fov` (of the lens that fits best), `likeness` and `others` (sides that fit about as well: [(azimuth, elevation, likeness)]).
+    With `angle` only the lens and the likeness from there. None when the picture's backdrop is too busy."""
+    small = _shrink(picture, *(max(int(d * min(256 / max(picture.shape[:2]), 1)), 1) for d in picture.shape[1::-1])); l = _masks(small)
     if not l: return None
-    want = [_norm(m) for m in l]; score = lambda v: [max((_like(k, q), -i) for i, k in enumerate(want)) for q in _shapes(s, v)]  # equal: the whole
-    if angle is not None: k = score([angle])[0]; return {'angle': tuple(angle), 'likeness': k[0], 'others': [], 'mask': -k[1]}
-    v = [(float(a), float(e)) for e in (-45, -30, -15, 0, 10, 20, 30, 45, 65) for a in range(-180, 180, 15)] + [(float(a), float(e)) for e in (-88, 88) for a in range(-180, 180, 30)]; order = sorted(zip(score(v), v), reverse=True); tops = []
-    for k, a in order:
-        if len(tops) < 4 and k[0] > order[0][0][0] - .1 and all(_turned(a, b[1]) > 22 for b in tops): tops.append((k, a))
+    want, wide = (np.array(x) for x in zip(*map(_norm, l))); score = lambda v: [_like(want, wide, q) for q in _shapes(s, [_eye(s, a, f) for a, f in v])]; LENS = (55., 28., 8.)  # near, usual, far away
+    if angle is not None: v = [(tuple(angle), f) for f in LENS]; k, b = max(zip(score(v), v)); return {'angle': b[0], 'fov': b[1], 'likeness': k[0], 'others': []}
+    v = [((float(a), float(e)), 28.) for e in (-45, -30, -15, 0, 10, 20, 30, 45, 65) for a in range(-180, 180, 15)] + [((float(a), float(e)), 28.) for e in (-88, 88) for a in range(-180, 180, 30)]; order = sorted(zip(score(v), v), reverse=True); tops = []
+    for k, b in order:
+        if len(tops) < 5 and k[0] > order[0][0][0] - .1 and all(_turned(b[0], c[1][0]) > 18 for c in tops): tops.append((k, b))
     done = []
     for best in tops:
-        for d in (5, 2): a, e = best[1]; v = [(a + i * d, min(max(e + j * d, -89.), 89.)) for i in (-2, -1, 0, 1, 2) for j in (-1, 0, 1)]; best = max(best, max(zip(score(v), v)))
-        if all(_turned(best[1], b[1]) > 12 for b in done): done.append(best)
-    done.sort(reverse=True); done = [(k, ((a + 180) % 360 - 180, e)) for k, (a, e) in done if k[0] > done[0][0][0] - .05]
+        v = [(best[1][0], f) for f in LENS]; best = max(best, max(zip(score(v), v)))
+        for d in (7, 4, 2):
+            (a, e), f = best[1]; v = [((a + i * d, min(max(e + j * d, -89.), 89.)), g) for i in (-2, -1, 0, 1, 2) for j in (-1, 0, 1) for g in (LENS if d == 4 else (f,))]; best = max(best, max(zip(score(v), v)))
+        if all(_turned(best[1][0], b[1][0]) > 12 for b in done): done.append(best)
+    done.sort(reverse=True); done = [(k, ((a + 180) % 360 - 180, e), f) for k, ((a, e), f) in done if k[0] > done[0][0][0] - .05]
     if len(done) > 1:  # outlines that fit alike: what is seen inside them decides
-        inside = _inside(s, picture, [a for _, a in done]); done = [d for _, d in sorted(zip([k[0] + .15 * i for (k, _), i in zip(done, inside)], done), reverse=True)]
-    (k, a), rest = done[0], done[1:]; return {'angle': a, 'likeness': k[0], 'others': [(*b, q[0]) for q, b in rest], 'mask': -k[1]}
-def _inside(s, picture, views):
-    "How well edges and colours within the outline agree from each view, -1..1."
-    n = 48; full = _fit(picture, 256, 256); m = _masks(full)
+        inside = _inside(s, small, [l[-k[1]] for k, _, _ in done], [_eye(s, a, f) for _, a, f in done]); done = [d for _, d in sorted(zip([k[0] + .08 * i for (k, _, _), i in zip(done, inside)], done), reverse=True)]
+    k, a, f = done[0]; return {'angle': a, 'fov': f, 'likeness': k[0], 'others': [(*b, round(q[0], 3)) for q, b, _ in done[1:] if q[0] > k[0] - .03]}
+def _inside(s, picture, masks, views):
+    "How well edges and colours within the outline agree from each view, -1..1; `masks`: the outline in the picture for each."
+    n = 48; out = []
     def look(a, m): x0, y0, x1, y1 = _box(m); return _shrink(a[y0:y1, x0:x1, :3].astype('f4'), n, n), _shrink(m[y0:y1, x0:x1, None].astype('f4'), n, n)[..., 0] > .9
     def signs(a): g = _soft(a.mean(-1)); return [np.hypot(*np.gradient(g)), *np.moveaxis(a, -1, 0)]
     def agree(p, q, k): p, q = p[k] - p[k].mean(), q[k] - q[k].mean(); d = math.sqrt(float((p * p).sum() * (q * q).sum())); return float((p * q).sum()) / d if d > 1e-3 * k.sum() else 0.0
-    ref = look(full, m[-1]); out = []
-    for a in R.preview(s, views, size=(256, 256), background='transparent'):
-        q, on = look(a, a[..., 3] > 127) if (a[..., 3] > 127).any() else (ref[0] * 0, ref[1]); k = _soft((on & ref[1]).astype('f4')) > .99; out.append(float(np.mean([agree(x, y, k) for x, y in zip(signs(ref[0]), signs(q))])) if k.sum() > 20 else 0.0)
+    for a, m in zip(R.preview(s, views, size=(256, 256), background='transparent'), masks):
+        if not (a[..., 3] > 127).any(): out.append(-1.0); continue
+        (p, on), (q, there) = look(picture, m), look(a, a[..., 3] > 127); k = _soft((on & there).astype('f4')) > .99; out.append(float(np.mean([agree(x, y, k) for x, y in zip(signs(p), signs(q))])) if k.sum() > 20 else 0.0)
     return out
 def match(s: Scene, picture: np.ndarray) -> tuple[float, float, float] | None:
     """(azimuth, elevation, likeness 0..1) of the side that a reference shows, by its silhouette; None when the picture's backdrop is too busy."""
     f = _find(s, picture); return f and (*f['angle'], f['likeness'])
-def _outline_over(ref, s, view, w, h, which=0):
+def _outline_over(ref, s, view, w, h):
     "The reference with the model's outline over it, middle on middle and at one scale for width and height; and how much wider the model is for its height."
     a = _fit(ref, w, h); l = _masks(a); q = _shapes(s, [view], max(w, h))[0]
     if not l or not q.any(): return None, None
-    x0, y0, x1, y1 = _box(l[min(which, len(l) - 1)]); u0, v0, u1, v1 = _box(q); kx, ky = (x1 - x0) / (u1 - u0), (y1 - y0) / (v1 - v0); k = math.sqrt(kx * ky); n, m = max(round((u1 - u0) * k), 1), max(round((v1 - v0) * k), 1)
+    want, wide = (np.array(x) for x in zip(*map(_norm, l))); x0, y0, x1, y1 = _box(l[-_like(want, wide, q)[1]]); u0, v0, u1, v1 = _box(q); kx, ky = (x1 - x0) / (u1 - u0), (y1 - y0) / (v1 - v0); k = math.sqrt(kx * ky); n, m = max(round((u1 - u0) * k), 1), max(round((v1 - v0) * k), 1)
     u = _shrink(q[v0:v1, u0:u1, None].astype('f4'), n, m)[..., 0] > .5; f = np.zeros((h + 2 * m + 2, w + 2 * n + 2), bool); y, x = m + 1 + (y0 + y1 - m) // 2, n + 1 + (x0 + x1 - n) // 2; f[y:y + m, x:x + n] = u
     e = f & ~(np.roll(f, 1, 0) & np.roll(f, -1, 0) & np.roll(f, 1, 1) & np.roll(f, -1, 1)); e |= np.roll(e, 1, 0) | np.roll(e, 1, 1); a[e[m + 1:m + 1 + h, n + 1:n + 1 + w]] = (255, 40, 40, 255); return a, ky / kx
 
@@ -135,7 +141,7 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
             r['likeness'] = round(found['likeness'], 3); r['others'] = found['others']; main = found['angle']
             if angle is None and found['likeness'] < .65: notes.append(f"no side of the model has the outline of the reference (best {found['likeness'] * 100:.0f} %): compare by eye or give --angle")
             if found['others']: notes.append(f"the side is not certain, the outline also fits from {', '.join(f'{say(o)} ({o[2] * 100:.0f} %)' for o in found['others'])}: compare by eye, and give --angle if it is another")
-        main = main or (-35.0, 20.0); r['angle'] = main; add(_fit(p, w, h), 'reference'); o, wide = _outline_over(p, s, main, w, h, found['mask'] if found else 0); add(shot([main])[0], say(main))
+        main = main or (-35.0, 20.0); r['angle'] = main; add(_fit(p, w, h), 'reference'); view = _eye(s, main, found['fov']) if found else main; o, wide = _outline_over(p, s, view, w, h); add(shot([view])[0], say(main))
         if o is not None:
             add(o, 'outline over'); r['proportion'] = round(wide, 3)
             if abs(math.log(wide)) > .04: notes.append(f"proportions differ: seen from {say(main)} the model is {wide:.2f} times as wide for its height as the reference")
@@ -149,20 +155,23 @@ def review(scene: Scene | Any, path: str | None = 'review.png', *, ref: str | No
     picks = []; sizes = lambda j: np.sort(np.concatenate([r['parts'][j[k]]['size'] for k in 'ab'])); floor = float(np.linalg.norm(r['size'])) * 1e-3
     alike = lambda i, j: bool(i['through'] == j['through'] and (np.abs(sizes(i) - sizes(j)) <= np.maximum(sizes(i) * .05, floor * .1)).all() and abs(i['depth'] - j['depth']) <= max(i['depth'] * .1, floor))
     for j in sorted((j for j in r['joints'] if not j['enclosed']), key=lambda j: -min(np.linalg.norm(r['parts'][j[k]]['size']) for k in 'ab')):
-        if len(picks) < 64 and not any(alike(i, j) for i in picks): picks.append(j)
+        same = next((i for i in picks if alike(i, j)), None)
+        if same is None: picks.append(j); j['like'] = 0
+        else: same['like'] += 1
     mid = (np.array(r['min']) + r['max']) / 2; whole = float(np.linalg.norm(r['size']))
     from . import mesh as _m; tree = X.BVHTree._of(_m.join(s.mesh(o, world=True) for o in s.objects.values() if o.type == 'MESH' and not o.hide_render))
     def hidden(eye, at, d):  # how much of the middle something else stands before
         n = 0
         for q in ((0, 0, 0), (d, 0, 0), (-d, 0, 0), (0, d, 0), (0, -d, 0), (0, 0, d), (0, 0, -d)): v = at + np.array(q) * .3 - eye; l = float(np.linalg.norm(v)); h = tree.ray_cast(eye, v / l); n += h[0] is not None and h[3] < l - d * .7
         return n
-    left = picks[2:-2] if len(picks) > 4 else []; picks = picks if len(picks) <= 4 else picks[:2] + picks[-2:]  # of the largest parts and of the smallest
+    MOST = 12; left = picks[MOST // 2:-MOST // 2] if len(picks) > MOST else []; picks = [j for j in picks if not any(j is k for k in left)]  # of the largest parts and of the smallest
     for i, j in enumerate(picks):
-        at = np.array(j['at']); small = min((r['parts'][j[k]]['size'] for k in 'ab'), key=np.linalg.norm); d = max(float(np.sort(small)[1]) * 3, whole * .06); unit = lambda v: v / max(np.linalg.norm(v), 1e-9); thin = min((r['parts'][j[k]] for k in 'ab'), key=lambda p: abs(p['volume']))
+        p, q = (r['parts'][j[k]] for k in 'ab'); lo, hi = np.maximum(p['min'], q['min']), np.minimum(p['max'], q['max']); solid = p['islands'] == q['islands'] == 1 and (lo <= hi + 1e-4).all(); at = (lo + hi) / 2 if solid else np.array(j['at'])  # where both are; of several pieces the place that was measured
+        small = min((p['size'], q['size']), key=np.linalg.norm); d = max(float(np.sort(small)[1]) * 2.2, min(float((hi - lo).max()) * 1.6, float(np.linalg.norm(small)) * 1.5) if solid else 0, whole * .004); unit = lambda v: v / max(np.linalg.norm(v), 1e-9); thin = min((p, q), key=lambda p: abs(p['volume']))
         to = unit((np.array(thin['min']) + thin['max']) / 2 - at); out = (at - mid) * [1, 1, 0]; out = unit(out) if np.linalg.norm(out) > whole * .02 and out @ to > -.2 * np.linalg.norm(out) else np.array([-.5, -.86, 0.]); out = out - min(out @ to, 0) * to; out = to * .6 + unit(out) * .8 + [0, 0, -.3 if to[2] < -.4 else .35]  # from the side where the part that goes in stands
         turn = lambda a: at + np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]) @ unit(out) * d * 2; eye = min((turn(math.radians(a)) for a in (0, 35, -35, 70, -70, 110, -110)), key=lambda e: hidden(e, at, d))
-        add(shot([{'eye': eye.tolist(), 'target': at.tolist(), 'fov': 30}], 'solid')[0], f'joint {i + 1}'); notes.append(f"joint {i + 1}: {j['a']} - {j['b']}")
-    if left: notes.append(f"{len(left)} more kinds of joint not shown: " + ', '.join(f"{j['a']} - {j['b']}" for j in left[:4]) + (' ...' if len(left) > 4 else ''))
+        add(shot([{'eye': eye.tolist(), 'target': at.tolist(), 'fov': 30}], 'solid')[0], f'joint {i + 1}'); notes.append(f"joint {i + 1}: {j['a']} - {j['b']}" + (f" (and {j['like']} alike)" if j['like'] else ''))
+    if left: notes.append(f"{len(left)} more kinds of joint not shown: " + ', '.join(f"{j['a']} - {j['b']}" for j in left[:12]) + (f' and {len(left) - 12} more' if len(left) > 12 else ''))
     for v, t in zip(shot([(-35, 25), (145, 25)], 'zebra'), ('zebra', 'zebra back')): add(v, t)
     wide = min((5, 4, 3), key=lambda c: -len(tiles) % c)
     while len(tiles) % wide: tiles.append(np.full_like(tiles[0], (60, 60, 60, 255)))
