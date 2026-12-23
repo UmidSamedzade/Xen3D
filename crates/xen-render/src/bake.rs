@@ -89,15 +89,17 @@ impl<'a> Low<'a> {
     }
     /// Texel centres on the faces. Shared borders belong to one side only.
     fn cover(&self, w: usize, h: usize, stats: &mut BakeStats, target: &BakeTarget) -> Vec<Texel> {
-        let mut own = vec![u32::MAX; w * h]; let mut double = vec![false; w * h]; let n = self.i.mesh.faces_len(); let (mut flat, mut area) = (vec![0.0f64; n], vec![0.0f64; n]);
+        let clip = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize; let n = self.i.mesh.faces_len();
+        // Only the part of the sheet that the map covers is looked at: many parts often share one sheet.
+        let (lo, hi) = self.uv.iter().flatten().filter(|p| p.is_finite()).fold((Vec2::MAX, Vec2::MIN), |(a, b), p| (a.min(*p), b.max(*p))); let (ox, oy) = (clip(lo.x as f64 - 1.0, w), clip(lo.y as f64 - 1.0, h)); let (cw, ch) = (clip(hi.x as f64 + 2.0, w).saturating_sub(ox), clip(hi.y as f64 + 2.0, h).saturating_sub(oy)); let mut own = vec![u32::MAX; cw * ch]; let mut double = vec![false; cw * ch]; let (mut flat, mut area) = (vec![0.0f64; n], vec![0.0f64; n]);
         for (t, p) in self.uv.iter().enumerate() {
             let q = p.map(|p| p.as_dvec2()); let f = self.geom.face[t] as usize; let s = (q[1] - q[0]).perp_dot(q[2] - q[0]); if s.is_finite() { flat[f] += s.abs() * 0.5; } let [a, b, c] = self.geom.tris[t]; area[f] += (b - a).cross(c - a).length() as f64 * 0.5; if s == 0.0 || !s.is_finite() { continue; }
-            let (lo, hi) = (q[0].min(q[1]).min(q[2]), q[0].max(q[1]).max(q[2])); let clip = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize; let (x0, x1, y0, y1) = (clip((lo.x - 0.5).ceil(), w), clip((hi.x - 0.5).floor() + 1.0, w), clip((lo.y - 0.5).ceil(), h), clip((hi.y - 0.5).floor() + 1.0, h));
+            let (lo, hi) = (q[0].min(q[1]).min(q[2]), q[0].max(q[1]).max(q[2])); let (x0, x1, y0, y1) = (clip((lo.x - 0.5).ceil(), w), clip((hi.x - 0.5).floor() + 1.0, w), clip((lo.y - 0.5).ceil(), h), clip((hi.y - 0.5).floor() + 1.0, h));
             let sg = s.signum(); let edges = [(q[1], q[2]), (q[2], q[0]), (q[0], q[1])].map(|(a, b)| { let d = (b - a) * sg; (a, d, d.y < 0.0 || (d.y == 0.0 && d.x > 0.0)) });
-            for y in y0..y1 { for x in x0..x1 { let c = glam::DVec2::new(x as f64 + 0.5, y as f64 + 0.5); if edges.iter().all(|(a, d, keep)| { let e = d.perp_dot(c - *a); e > 0.0 || (e == 0.0 && *keep) }) { let o = &mut own[y * w + x]; if *o != u32::MAX && !double[y * w + x] { double[y * w + x] = true; stats.overlapped += 1; } *o = t as u32; } } }
+            for y in y0..y1 { for x in x0..x1 { let c = glam::DVec2::new(x as f64 + 0.5, y as f64 + 0.5); if edges.iter().all(|(a, d, keep)| { let e = d.perp_dot(c - *a); e > 0.0 || (e == 0.0 && *keep) }) { let i = (y - oy) * cw + x - ox; let o = &mut own[i]; if *o != u32::MAX && !double[i] { double[i] = true; stats.overlapped += 1; } *o = t as u32; } } }
         }
         let total = area.iter().sum::<f64>().max(1e-300); stats.no_uv_faces = (0..n).filter(|&f| area[f] / total > 1e-9 && flat[f] < 1e-6).map(|f| f as u32).collect();
-        let v: Vec<Texel> = own.iter().enumerate().filter(|x| *x.1 != u32::MAX).map(|(i, &t)| { let (u, v) = self.weights(t, Vec2::new((i % w) as f32 + 0.5, (i / w) as f32 + 0.5)); Texel { at: i as u32, tri: t, u, v } }).collect();
+        let v: Vec<Texel> = own.par_chunks(cw.max(1)).enumerate().flat_map_iter(|(y, row)| row.iter().enumerate().filter(|x| *x.1 != u32::MAX).map(move |(x, &t)| { let (x, y) = (x + ox, y + oy); let (u, v) = self.weights(t, Vec2::new(x as f32 + 0.5, y as f32 + 0.5)); Texel { at: (y * w + x) as u32, tri: t, u, v } })).collect();
         stats.texels = v.len() as u64; stats.overwritten = v.iter().filter(|t| target.baked[t.at as usize]).count() as u64; v
     }
     /// Barycentrics of a point of the sheet, pulled onto the triangle.
@@ -153,8 +155,8 @@ pub fn bake_with(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>],
         if s.1 == 0 { return Vec4::ZERO; } let mut v = s.0 / s.1 as f32; if opt.divides(lit) { let p = plain[i] / s.1 as f32; v = if opt.kind == BakeKind::Shadow { Vec3::select(p.cmpgt(Vec3::ZERO), v / p, Vec3::ONE) } else { safe_div(v, p) }; }
         if opt.kind == BakeKind::Normal { let e = low.encode(&texels[i], v.normalize_or_zero(), opt); v = Vec3::new(opt.normal_r.of(e), opt.normal_g.of(e), opt.normal_b.of(e)) * 0.5 + 0.5; } finite(v).extend(1.0)
     }).collect();
-    let mut mine = vec![false; w * h]; for ((x, v), (_, n)) in texels.iter().zip(&done).zip(&sums) { if *n == 0 { stats.missed += 1; continue; } stats.covered += 1; target.pixels[x.at as usize] = v.to_array(); mine[x.at as usize] = true; target.baked[x.at as usize] = true; }
-    if opt.margin > 0 { margin(target, &mine, &low, &texels, opt); } stats.trace = begin.elapsed(); Ok(stats)
+    for ((x, v), (_, n)) in texels.iter().zip(&done).zip(&sums) { if *n == 0 { stats.missed += 1; continue; } stats.covered += 1; target.pixels[x.at as usize] = v.to_array(); target.baked[x.at as usize] = true; }
+    if opt.margin > 0 { let hit: Vec<Texel> = texels.iter().zip(&sums).filter(|x| x.1.1 > 0).map(|x| *x.0).collect(); margin(target, &low, &hit, opt); } stats.trace = begin.elapsed(); Ok(stats)
 }
 /// The CPU's way: texels in groups, points sorted by shader.
 fn sample(job: &BakeJob) -> BakeSums {
@@ -223,23 +225,28 @@ fn color(cl: &Closures, h: &Hit, k: BakeKind) -> Vec3 {
         match k { BakeKind::Diffuse if d => full(true, true), BakeKind::Glossy if !d && !t && c.kind < kind::TRANSPARENT => full(true, false), BakeKind::Transmission if t || g => full(false, true), _ => Vec3::ZERO } }).sum()
 }
 
-/// Colours the texels around what was baked. Texels that any bake filled stay as they are.
-fn margin(t: &mut BakeTarget, mine: &[bool], low: &Low, texels: &[Texel], opt: &BakeOptions) {
-    let (w, h) = (t.width as usize, t.height as usize); let tangent = opt.kind == BakeKind::Normal && opt.normal_space == NormalSpace::Tangent;
-    let across = opt.margin_type == MarginType::AdjacentFaces && !tangent; let start = (0..w * h).filter(|&i| mine[i]).collect();
+/// A part of the sheet: the texels that a bake and its margin can touch.
+struct Part { x: usize, y: usize, w: usize, h: usize, sheet: usize }
+impl Part { fn at(&self, i: usize) -> usize { (i / self.w + self.y) * self.sheet + i % self.w + self.x } }
+/// Colours the texels around what was baked (`texels`). Texels that any bake filled stay as they are.
+fn margin(t: &mut BakeTarget, low: &Low, texels: &[Texel], opt: &BakeOptions) {
+    let (sw, sh, m) = (t.width as usize, t.height as usize, opt.margin as usize); let tangent = opt.kind == BakeKind::Normal && opt.normal_space == NormalSpace::Tangent; if texels.is_empty() { return; }
+    let (x0, x1, y0, y1) = texels.iter().fold((sw, 0, sh, 0), |(a, b, c, d), x| { let (x, y) = (x.at as usize % sw, x.at as usize / sw); (a.min(x), b.max(x), c.min(y), d.max(y)) }); let (x, y) = (x0.saturating_sub(m + 2), y0.saturating_sub(m + 2));
+    let part = Part { x, y, w: (x1 + m + 3).min(sw) - x, h: (y1 + m + 3).min(sh) - y, sheet: sw }; let (w, h) = (part.w, part.h); let mut mine = vec![false; w * h]; for x in texels { mine[(x.at as usize / sw - part.y) * w + x.at as usize % sw - part.x] = true; }
+    let across = opt.margin_type == MarginType::AdjacentFaces && !tangent; let start = (0..w * h).into_par_iter().with_min_len(1 << 14).filter(|&i| mine[i] && around(i, w, h, 8).any(|(j, _)| !mine[j])).collect();
     // Extend grows by straight steps. The other kind measures distances (2 straight, 3 across), one texel further, as Blender's pictures show.
-    let rings = if across { rings(start, w, h, 2 * opt.margin as usize + 2, |straight| if straight { 2 } else { 3 }) } else { rings(start, w, h, opt.margin as usize, |straight| if straight { 1 } else { usize::MAX }) };
-    let mut ready = mine.to_vec(); if across { adjacent(t, mine, &mut ready, low, texels, &rings); }
-    // What is left gets the mean of the neighbours that have a colour, straight ones counting double.
-    for ring in &rings[1..] {
+    let rings = if across { rings(start, &mine, w, h, 2 * m + 2, |straight| if straight { 2 } else { 3 }) } else { rings(start, &mine, w, h, m, |straight| if straight { 1 } else { usize::MAX }) };
+    let mut ready = mine.clone(); if across { adjacent(t, &part, &mine, &mut ready, low, texels, &rings); }
+    // What is left gets the mean of the neighbours that have a colour, straight ones counting double. Where no face adjoins Blender goes only half as far.
+    for ring in &rings[1..if across { (m + 3).min(rings.len()) } else { rings.len() }] {
         let (px, have) = (&t.pixels, &ready);
-        let new: Vec<Option<[f32; 4]>> = ring.par_iter().map(|&i| { if have[i] { return None; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for (j, k) in around(i, w, h, 8) { if have[j] { s += Vec4::from_array(px[j]) * k; n += k; } } (n > 0.0).then(|| (s / n).to_array()) }).collect();
-        for (&i, v) in ring.iter().zip(new) { if let Some(v) = v { ready[i] = true; if !t.baked[i] { t.pixels[i] = v; } } }
+        let new: Vec<Option<[f32; 4]>> = ring.par_iter().with_min_len(256).map(|&i| { if have[i] { return None; } let (mut s, mut n) = (Vec4::ZERO, 0.0); for (j, k) in around(i, w, h, 8) { if have[j] { s += Vec4::from_array(px[part.at(j)]) * k; n += k; } } (n > 0.0).then(|| (s / n).to_array()) }).collect();
+        for (&i, v) in ring.iter().zip(new) { if let Some(v) = v { ready[i] = true; let i = part.at(i); if !t.baked[i] { t.pixels[i] = v; } } }
     }
 }
 /// Texels by their distance from the first ones, up to `reach`.
-fn rings(first: Vec<usize>, w: usize, h: usize, reach: usize, step: impl Fn(bool) -> usize) -> Vec<Vec<usize>> {
-    let mut dist = vec![usize::MAX; w * h]; for &i in &first { dist[i] = 0; } let mut rings = vec![vec![]; reach + 1]; rings[0] = first;
+fn rings(first: Vec<usize>, inside: &[bool], w: usize, h: usize, reach: usize, step: impl Fn(bool) -> usize) -> Vec<Vec<usize>> {
+    let mut dist: Vec<usize> = inside.iter().map(|i| if *i { 0 } else { usize::MAX }).collect(); let mut rings = vec![vec![]; reach + 1]; rings[0] = first;
     for d in 0..=reach {
         let ring = std::mem::take(&mut rings[d]); let ring: Vec<usize> = ring.into_iter().filter(|&i| dist[i] == d).collect();
         for &i in &ring { for (j, k) in around(i, w, h, 8) { let e = d.saturating_add(step(k == 2.0)); if e <= reach && e < dist[j] { dist[j] = e; rings[e].push(j); } } } rings[d] = ring;
@@ -252,20 +259,20 @@ fn around(i: usize, w: usize, h: usize, n: usize) -> impl Iterator<Item = (usize
 }
 const AROUND: [(isize, isize); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
 /// Texels beyond a seam take the colour of the face that the seam joins to, from as far inside it as they lie outside.
-fn adjacent(t: &mut BakeTarget, mine: &[bool], ready: &mut [bool], low: &Low, texels: &[Texel], rings: &[Vec<usize>]) {
-    let (w, h) = (t.width as usize, t.height as usize); let m = &low.i.mesh; let faces = m.corner_faces(); let Some(uvs) = m.uv(&low.name) else { return }; let size = Vec2::new(w as f32, h as f32);
+fn adjacent(t: &mut BakeTarget, part: &Part, mine: &[bool], ready: &mut [bool], low: &Low, texels: &[Texel], rings: &[Vec<usize>]) {
+    let (w, h) = (part.w, part.h); let m = &low.i.mesh; let faces = m.corner_faces(); let Some(uvs) = m.uv(&low.name) else { return }; let size = Vec2::new(t.width as f32, t.height as f32);
     let mut by_edge: Vec<[u32; 2]> = vec![[u32::MAX; 2]; m.edges_len()]; for (c, &e) in m.corner_edge.iter().enumerate() { let s = &mut by_edge[e as usize]; if s[0] == u32::MAX { s[0] = c as u32; } else if s[1] == u32::MAX { s[1] = c as u32; } }
     let after = |c: u32| { let r = m.face(faces[c as usize] as usize); let n = c as usize + 1; if n == r.end { r.start } else { n } };
     // The face each texel is nearest to, spread outwards.
-    let mut near = vec![u32::MAX; w * h]; for x in texels { if mine[x.at as usize] { near[x.at as usize] = low.geom.face[x.tri as usize]; } } let fresh: Vec<usize> = rings[1..].iter().flatten().copied().collect();
+    let mut near = vec![u32::MAX; w * h]; for x in texels { near[(x.at as usize / part.sheet - part.y) * w + x.at as usize % part.sheet - part.x] = low.geom.face[x.tri as usize]; } let fresh: Vec<usize> = rings[1..].iter().flatten().copied().collect();
     for &i in &fresh { if let Some((j, _)) = around(i, w, h, 8).find(|(j, _)| near[*j] != u32::MAX) { near[i] = near[j]; } }
-    let old = &t.pixels; let new: Vec<Option<[f32; 4]>> = fresh.par_iter().map(|&i| {
-        if t.baked[i] || near[i] == u32::MAX { return None; } let p = Vec2::new((i % w) as f32 + 0.5, (i / w) as f32 + 0.5); let f = near[i] as usize; let mut best: Option<(f32, u32, f32)> = None;
+    let old = &t.pixels; let new: Vec<Option<[f32; 4]>> = fresh.par_iter().with_min_len(64).map(|&i| {
+        if t.baked[part.at(i)] || near[i] == u32::MAX { return None; } let p = Vec2::new((i % w + part.x) as f32 + 0.5, (i / w + part.y) as f32 + 0.5); let f = near[i] as usize; let mut best: Option<(f32, u32, f32)> = None;
         for c in m.face(f) { let (a, b) = (uvs[c] * size, uvs[after(c as u32)] * size); let e = b - a; let k = ((p - a).dot(e) / e.length_squared().max(1e-20)).clamp(0.0, 1.0); let d = (a + e * k).distance(p); if best.is_none_or(|q| d < q.0) { best = Some((d, c as u32, k)); } }
         let (d, c, k) = best?; let pair = by_edge[m.corner_edge[c as usize] as usize]; let o = if pair[0] == c { pair[1] } else { pair[0] }; if o == u32::MAX { return None; }
         let n = after(o) as u32; let k = if m.corner_vert[c as usize] == m.corner_vert[o as usize] { k } else { 1.0 - k }; let (a, b) = (uvs[o as usize] * size, uvs[n as usize] * size); let e = b - a; let mine_len = (uvs[after(c)] * size - uvs[c as usize] * size).length(); if e.length() < 1e-6 || mine_len < 1e-6 { return None; }
         let r = m.face(faces[o as usize] as usize); let mid = r.clone().map(|c| uvs[c]).sum::<Vec2>() / r.len() as f32 * size; let side = e.perp() / e.length(); let side = if side.dot(mid - a) < 0.0 { -side } else { side }; let q = a + e * k + side * (d * e.length() / mine_len);
-        if q.x < 0.0 || q.y < 0.0 || q.x >= size.x || q.y >= size.y { return None; } let j = q.y as usize * w + q.x as usize; mine[j].then(|| old[j])
+        if q.x < 0.0 || q.y < 0.0 || q.x >= size.x || q.y >= size.y { return None; } let (x, y) = ((q.x as usize).wrapping_sub(part.x), (q.y as usize).wrapping_sub(part.y)); if x >= w || y >= h { return None; } let j = y * w + x; mine[j].then(|| old[part.at(j)])
     }).collect();
-    for (&i, v) in fresh.iter().zip(new) { if let Some(v) = v { t.pixels[i] = v; ready[i] = true; } }
+    for (&i, v) in fresh.iter().zip(new) { if let Some(v) = v { t.pixels[part.at(i)] = v; ready[i] = true; } }
 }
