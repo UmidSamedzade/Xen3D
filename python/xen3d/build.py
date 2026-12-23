@@ -70,7 +70,7 @@ def _angular(s, before, size):
     return [n for _, n in sorted(out, reverse=True)]
 def _fit(run, lim, s, said, n, each=0.0):
     "The finest version within the limit: steps x between one that is too fine and one that is coarse enough, halved until the count is just below the limit."
-    good = None; lo, hi = (0.0, n), None; x = 1.0 if each < 3 else min(2.3 + 2 * math.log2(n / lim), FLOOR); failed = None; start = time.perf_counter()  # a slow script gets few, larger steps
+    good = None; lo, hi = (0.0, n), None; x = 1.0 if each < 3 else min(2.3 + 2 * math.log2(n / lim), FLOOR); failed = None; start = time.perf_counter(); most = n  # a slow script gets few, larger steps
     for i in range(10):
         if time.perf_counter() - start > 60: break
         try: t, words = run(x); c = _count(t); m = (t, words, c)
@@ -85,7 +85,7 @@ def _fit(run, lim, s, said, n, each=0.0):
             if c < n: s, said, n = m
         if hi is None:
             if x >= FLOOR: break
-            x = min(x + max(math.log2(c / lim) * 1.3, .5), FLOOR)
+            x = FLOOR if each > 1.5 or c > .8 * most or time.perf_counter() - start > 8 else min(x + max(math.log2(c / lim) * 1.3, .5), FLOOR)  # what hardly gets fewer, or takes long: see at once whether the limit can be kept
         else:
             if hi[0] - lo[0] < .06 or time.perf_counter() - start > 6 and good: break
             f = math.log(lo[1] / (.96 * lim)) / max(math.log(lo[1] / max(hi[1], 1)), 1e-9); x = lo[0] + (hi[0] - lo[0]) * min(max(f, .15), .85)
@@ -176,6 +176,9 @@ def build(script: str, out: str | None = None, *, argv: list[str] = (), max_tris
             if c > n: notes.append(f'note: small rounds made finer, as the limit has room: {c} instead of {n} triangles'); s, said, n = t, words, c
             break
         first = n
+    if lim and n > lim:  # who has them, and what no build can change
+        tris = lambda q: {k: _m.facts(q.mesh(o))['tris'] for k, o in q.objects.items() if o.type == 'MESH' and not o.hide_render}; was, now = tris(fine), tris(s); top = sorted(now, key=now.get, reverse=True)[:4]; own = [k for k in now if now[k] == was.get(k)]; m = sum(now[k] for k in own)
+        notes.append(f"note: {n} triangles are more than the limit of {lim}; most have " + ', '.join(f'{k} {now[k]}' for k in top) + (f"; {m} belong to parts that stay the same at every fineness ({', '.join(sorted(own, key=now.get, reverse=True)[:4])}): take `segments`, `grid` or `voxel` out of these lines, or make them smaller" if m > .4 * lim else ''))
     bad = []
     if n != first:
         notes.append(f'made coarser to keep to the limit: {n} instead of {first} triangles (what has `segments` or `grid` of its own stays; what one part saves the others get back)')
