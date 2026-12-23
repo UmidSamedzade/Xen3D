@@ -199,8 +199,6 @@ pub fn check(doc: &Document, opt: &CheckOptions) -> Res<(Value, bool)> {
         world.transform(&matrix);
         if matrix.determinant() < 0.0 {
             world.flip_faces(None);
-            // Mirroring has already turned the stored normals; the flip, which turns them with the faces, is for a surface seen from its other side.
-            if let Some(Attribute { data: AttrData::Float3(n), .. }) = world.attributes.get_mut("custom_normal") { for n in n { *n = -*n; } }
         }
         world.validate().map_err(|e| Fail::job(format!("{}: the mesh is damaged: {e}", o.name)))?;
         let report = if opt.split { xen_mesh::check::lint_split(&world) } else { xen_mesh::check::lint(&world) };

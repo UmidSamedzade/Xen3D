@@ -337,3 +337,13 @@ fn build_one_command() {
     assert_eq!(o.status.code(), Some(1)); assert!(text(&o.stderr).contains("wrong.py:5"), "{}", text(&o.stderr));
     assert_eq!(xen(&d, &["build"]).status.code(), Some(2));
 }
+
+/// Smooth shading stored on a mirrored object faces outward, in the document and in every format.
+#[test]
+fn a_mirrored_object_is_not_inside_out() {
+    let d = dir("mirrored");
+    let made = "import xen3d as x\nfrom xen3d import mesh as m\nfor i, k in enumerate([(-1, 1, 1), (-1, -1, -2)]):\n    s = x.Scene(); s.add('A', m.smooth(m.cylinder(.05, .1))).scale = k\n    [f(s, f'a{i}.{e}') for e in ('glb', 'obj', 'fbx', 'ply') for f in [x.export]]; s.save(f'a{i}.xen')\n";
+    std::fs::write(d.join("m.py"), made).unwrap();
+    ok(&d, &["run", "m.py"]);
+    for i in 0..2 { for e in ["xen", "glb", "obj", "fbx", "ply"] { let t = ok(&d, &["check", &format!("a{i}.{e}")]); assert!(!t.contains("into the surface"), "a{i}.{e}: {t}"); } }
+}

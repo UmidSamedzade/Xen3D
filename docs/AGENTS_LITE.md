@@ -71,7 +71,8 @@ m.cut(a, *others)  m.union(a, *others)  m.intersect(a, *others)    exact solids;
 m.drill(mesh, points, radius, direction=(0, 0, -1), depth=None, sink=None)       round holes from points on the surface; sink: radius of the countersink
 m.bevel(mesh, which, width, segments=2)      which = m.edges_where(mesh, angle=30):    rounds the sharp edges of boxes and extrusions; edges_where also takes inside=(lo, hi), concave=,
                                                                    direction=; "xen_cut_edge" instead of it: all seams that cut and union have left. A width that
-                                                                   does not fit is narrowed evenly, with a warning that tells the one that does
+                                                                   does not fit is narrowed evenly, with a warning that tells the one that does. Good for
+                                                                   straight edges and rims of holes; where curved parts were united use fuse from the start
 m.transform(mesh, move=(0, 0, 0), rotate=(0, 0, 0), scale=1)       about the origin: scale, turn, move
 m.place(what, origin, z=(0, 0, 1), x=None)                         a part modelled upright at the origin, to a place and direction; `what`: mesh or list
 m.turn(what, angle, axis=(0, 0, 1), about=(0, 0, 0))               mesh or list turned about an axis anywhere: a lid on its hinge

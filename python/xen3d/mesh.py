@@ -623,13 +623,15 @@ def _skirt(m, look, l, ids, q, to, r, skin, uv, slot):
 def _sound(m, d=0.0, short=0.0):
     """A boolean's result without what trips up a triangulation: edges shorter than `short`, vertices between two faces only that lie within `d` of a straight
     line, and with faces beside each other as triangles where both would else be cut along the same line, which leaves the exported file open. Whatever would harm the mesh is left out."""
-    bad = lambda q: (lambda r: [r[k] for k in ('open_edges', 'non_manifold_edges', 'inconsistent_edges', 'self_intersections', 'duplicate_faces', 'zero_area_faces', 'loose_edges', 'loose_verts')])(json.loads(X.lint(q))); had = bad(m); f0 = facts(m); slack = 1e-6 * f0['area'] ** 1.5 + max(d, short) * f0['area'] * .1; wide = 1e-4 + 20 * max(d, short) / max(f0['area'] ** .5, 1e-30)
+    bad = lambda q: X.defects(q)[:8]; first, had = m, []; f0 = facts(m); slack = 1e-6 * f0['area'] ** 1.5 + max(d, short) * f0['area'] * .1; wide = 1e-4 + 20 * max(d, short) / max(f0['area'] ** .5, 1e-30)
     same = lambda q: (lambda f: abs(f['volume'] - f0['volume']) <= slack and abs(f['area'] - f0['area']) <= wide * f0['area'])(facts(q))  # cleaning must not change the shape
     def step(q, name, **k):
         try: n = _op(q, name, **k)
         except (Error, RuntimeError, ValueError): return q
-        return n if all(y <= x for x, y in zip(had, bad(n))) and same(n) else q
-    folds = lambda q: json.loads(X.lint(q))['folded_faces']
+        if n is q or not same(n): return q
+        if not had: had.extend(bad(first))
+        return n if all(y <= x for x, y in zip(had, bad(n))) else q
+    folds = lambda q: len(X.folds(q))
     def lone(q):
         "Vertices with two edges, their neighbours and how far they lie off the line between these."
         e = edges(q); n = X.mesh_counts(q)[0]; v = np.concatenate([e[:, 0], e[:, 1]]); w = np.concatenate([e[:, 1], e[:, 0]]); o = np.argsort(v, kind='stable'); c = np.bincount(v, minlength=n); at = np.r_[0, np.cumsum(c)[:-1]]; k = np.flatnonzero(c == 2); a, b = w[o[at[k]]], w[o[at[k] + 1]]
@@ -664,16 +666,16 @@ def _sound(m, d=0.0, short=0.0):
         if bent: n = step(m, 'triangulate', faces=bent); m = n if len(X.shared_diagonals(n)) <= len(X.shared_diagonals(m)) and folds(n) <= folds(m) else m
     def unfold(q):
         "Without one of the tiny faces that lie folded over a neighbour: its shortest edge goes."
-        r = json.loads(X.lint(q)); F = faces(q); P = verts(q)
-        for f in r['folded_faces_at'][:6]:
+        r = X.folds(q); F = faces(q); P = verts(q)
+        for f in r[:6]:
             v = F[f]; l = np.linalg.norm(P[v] - P[np.roll(v, -1)], axis=1)
             for g in ([f], [i for i, w in enumerate(F) if len(w) > 3 and not set(v).isdisjoint(w)]):
                 n = step(q, 'triangulate', faces=g) if g else q
-                if n is not q and folds(n) < r['folded_faces'] and len(X.shared_diagonals(n)) <= len(X.shared_diagonals(q)): return n
+                if n is not q and folds(n) < len(r) and len(X.shared_diagonals(n)) <= len(X.shared_diagonals(q)): return n
             for i in np.argsort(l)[:2].tolist():
                 for x, y in ((v[i], v[(i + 1) % len(v)]), (v[(i + 1) % len(v)], v[i])):
                     t = np.arange(len(P)); t[x] = y; n = step(q, 'weld_verts', target=t.tolist())
-                    if n is not q and folds(n) < r['folded_faces'] and len(X.shared_diagonals(n)) <= len(X.shared_diagonals(q)): return n
+                    if n is not q and folds(n) < len(r) and len(X.shared_diagonals(n)) <= len(X.shared_diagonals(q)): return n
         return q
     for _ in range(12):
         n = unfold(m) if folds(m) else m
@@ -683,7 +685,7 @@ def _sound(m, d=0.0, short=0.0):
         "How many triangles come out folded or backward when a file divides the faces, which it does along other lines than `triangulate`, and the faces to blame."
         c = copy(q); X.mesh_add_attribute(c, '_xen_from', 'INT', 'FACE', True); X.mesh_assign(c, 'a._xen_from', np.arange(X.mesh_counts(c)[2], dtype='i4')); at, n, N = set(), 0, normals(q)
         for way in ('BEAUTY', 'EAR_CLIP'):
-            t = _op(c, 'triangulate', quad_method='FIXED', ngon_method=way); f = np.asarray(X.mesh_array(t, 'a._xen_from')); back = (normals(t) * N[f]).sum(1) < 0; k = json.loads(X.lint(t))['folded_faces_at']; n += len(k) + int(back.sum()); at |= set(f[back].tolist())
+            t = _op(c, 'triangulate', quad_method='FIXED', ngon_method=way); f = np.asarray(X.mesh_array(t, 'a._xen_from')); back = (normals(t) * N[f]).sum(1) < 0; k = X.folds(t); n += len(k) + int(back.sum()); at |= set(f[back].tolist())
             if k: o, lv = _off(t), np.asarray(X.mesh_array(t, 'l.vertex_index')).astype(int); v = np.isin(lv, np.concatenate([lv[o[g]:o[g + 1]] for g in k])); at |= set(f[np.unique(np.repeat(np.arange(len(o) - 1), np.diff(o))[v])].tolist())
         c = np.diff(_off(q)); return n, [g for g in at if c[g] > 3]
     n, at = filed(m)

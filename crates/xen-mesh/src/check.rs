@@ -130,7 +130,16 @@ fn thin(m: &Mesh, ec: &[([u32; 2], u32)], face: &[u32], r: &mut LintReport) {
     let mut l: Vec<(f64, u32)> = found.iter().filter(|x| x.2).map(|x| (x.0, x.1)).collect(); l.sort_by(|a, b| a.0.total_cmp(&b.0)); let worst = l.first().map(|x| x.0).unwrap_or(0.0); let mut l: Vec<u32> = l.into_iter().map(|x| x.1).collect(); let mut had = std::collections::HashSet::new(); l.retain(|f| had.insert(*f)); l.truncate(SHOW); r.sliver_faces_at = l;
     if r.sliver_tris > 0 { r.warnings.push(format!("{} sliver triangle{}, the thinnest {worst:.2} degrees, first in face {}: harmless in a face that stays flat, bad for bending, smooth shading and UVs", r.sliver_tris, if r.sliver_tris == 1 { "" } else { "s" }, r.sliver_faces_at[0])); }
 }
-pub fn lint(m: &Mesh) -> LintReport {
+pub fn lint(m: &Mesh) -> LintReport { lint_of(m, false) }
+/// The counts alone of open, non-manifold, inconsistent and loose edges, loose vertices, repeated and empty faces, crossings and folds: what tells within a tool whether
+/// a step did harm. No words, pieces, normals or thin triangles.
+pub fn defects(m: &Mesh) -> LintReport { lint_of(m, true) }
+/// The small faces that lie folded back over a neighbour, as `lint` finds them.
+pub fn folds(m: &Mesh) -> Vec<u32> {
+    let areas: Vec<(f64, bool)> = (0..m.faces_len()).into_par_iter().with_min_len(1024).map(|f| { let v = m.face_verts(f); let l = (0..v.len()).map(|i| m.positions[v[i] as usize].distance_squared(m.positions[v[(i + 1) % v.len()] as usize])).fold(0f32, f32::max) as f64; let a = m.face_area(f); (a, a <= l * 1e-7) }).collect();
+    folded(m, &m.edge_corners(), &m.corner_faces(), &areas, m.bounds().map(|(a, b)| (b - a).max_element()).unwrap_or(0.0))
+}
+fn lint_of(m: &Mesh, quick: bool) -> LintReport {
     let mut r = LintReport { verts: m.verts_len(), edges: m.edges_len(), faces: m.faces_len(), tris: m.corners_len().saturating_sub(2 * m.faces_len()), ngons: m.iter_faces().filter(|f| f.len() > 4).count(), ..Default::default() };
     if m.positions.iter().any(|p| !p.is_finite()) { let i = m.positions.iter().position(|p| !p.is_finite()).unwrap_or(0); r.problems.push(format!("some vertices are not finite numbers, the first is {i}; nothing else was checked, and it cannot be saved")); return r; } r.bounds = m.bounds().map(|(a, b)| [a.to_array(), b.to_array()]);
     let ec = m.edge_corners(); let face = m.corner_faces(); let one_way = |c: [u32; 2]| m.corner_vert[c[0] as usize] == m.corner_vert[c[1] as usize];
@@ -146,6 +155,7 @@ pub fn lint(m: &Mesh) -> LintReport {
     let root: Vec<u32> = (0..r.faces as u32).map(|f| ops::root(&mut p, f)).collect(); let mut open = vec![false; r.faces]; for (c, n) in &ec { if *n > 0 && (*n != 2 || one_way(*c)) { open[root[face[c[0] as usize] as usize] as usize] = true; } } r.islands = root.iter().enumerate().filter(|(i, r)| *i as u32 == **r).count();
     r.closed = r.faces > 0 && r.open_edges == 0 && r.non_manifold_edges == 0; let o = m.positions.first().map(|p| p.as_dvec3()).unwrap_or_default(); let mut vol = vec![0f64; r.faces]; for f in 0..r.faces { let v = m.face_verts(f); let q = |i: usize| m.positions[v[i] as usize].as_dvec3() - o; let a = q(0); for i in 1..v.len() - 1 { vol[root[f] as usize] += a.dot(q(i).cross(q(i + 1))) / 6.0; } } r.volume = vol.iter().sum();
     let tree = Bvh::new(m); let tol = (size * 2e-6).max(m.positions.iter().map(|p| p.abs().max_element()).fold(0.0, f32::max) * 4.0 * f32::EPSILON); let hits = tree.self_crossings_over(size * 2e-6); r.self_intersections = hits.len(); r.self_intersections_at = hits.iter().take(SHOW).map(|x| [x.0, x.1]).collect();
+    if quick { r.folded_faces = folded(m, &ec, &face, &areas, size).len(); return r; }
     let back: Vec<u32> = (0..r.faces as u32).filter(|&f| root[f as usize] == f && !open[f as usize] && vol[f as usize] < 0.0).collect();
     r.inverted_shells = back.par_iter().filter(|&&f| { let v = m.face_verts(f as usize); let c = v.iter().map(|&v| m.positions[v as usize]).sum::<Vec3>() / v.len() as f32; let mut n = std::collections::HashMap::new(); for h in tree.ray_all(c, Vec3::new(0.577_213, 0.314_159, 0.753_1), f32::INFINITY) { let i = root[h.face as usize]; if i != f && !open[i as usize] { *n.entry(i).or_insert(0u32) += 1; } } n.values().all(|k| k % 2 == 0) }).count();
     let crossed: std::collections::HashSet<(u32, u32)> = hits.iter().map(|h| { let (a, b) = (root[h.0 as usize], root[h.1 as usize]); (a.min(b), a.max(b)) }).collect(); let (over, inner) = sharing(m, &tree, &root, &open, &vol, &crossed, tol); (r.overlapping_pieces, r.enclosed_pieces) = (over.len(), inner.len());
