@@ -24,7 +24,8 @@ fn matrix(m: &Mat4) -> [f64; 16] { m.as_dmat4().to_cols_array() }
 fn extent(v: &[Vec3], r: f32) -> Prop { let (a, b) = v.par_iter().fold(|| (Vec3::MAX, Vec3::MIN), |x, p| (x.0.min(*p), x.1.max(*p))).reduce(|| (Vec3::MAX, Vec3::MIN), |x, y| (x.0.min(y.0), x.1.max(y.1))); let (a, b) = if v.is_empty() { (Vec3::ZERO, Vec3::ZERO) } else { (a - r, b + r) }; Prop::new("float3[]", points(&[a, b])) }
 fn lin(c: u8) -> f32 { xen_io::image::srgb_to_linear(c as f32 / 255.0) }
 
-struct Ex<'a> { doc: &'a Document, opt: &'a UsdExport, notes: Vec<String>, mats: IndexMap<Id<Material>, String>, pictures: IndexMap<Id<Image>, (String, Vec<u8>)>, volumes: Vec<(String, Vec<u8>)>, root: String, names: HashSet<String>, scale: f32 }
+struct Ex<'a> { doc: &'a Document, opt: &'a UsdExport, notes: Vec<String>, mats: IndexMap<Id<Material>, String>, pictures: IndexMap<Id<Image>, (String, Vec<u8>)>, volumes: Vec<(String, Vec<u8>)>, root: String, names: HashSet<String>, scale: f32, /// Meshes shown more than once, by place.
+    often: HashSet<usize> }
 impl Ex<'_> {
     fn name(&self, s: &str) -> String { valid(s, self.opt.allow_unicode) }
     fn note(&mut self, s: String) { if !self.notes.contains(&s) { self.notes.push(s); } }
@@ -54,7 +55,8 @@ impl Ex<'_> {
         let mut p = Prim::new(&self.name(name), "Mesh"); let nf = m.faces_len(); let word = |s: &str| ("interpolation", token(s)); p.set("extent", extent(&m.positions, 0.0));
         p.set("faceVertexCounts", Prop::new("int[]", Val::indices(m.face_offsets.windows(2).map(|w| (w[1] - w[0]) as i32).collect()))); p.set("faceVertexIndices", Prop::new("int[]", Val::indices(m.corner_vert.iter().map(|v| *v as i32).collect()))); p.set("points", Prop::new("point3f[]", points(&m.positions)));
         p.set("subdivisionScheme", Prop::uniform("token", token(if smooth { "catmullClark" } else { "none" }))); if smooth { p.set("faceVaryingLinearInterpolation", Prop::new("token", token("boundaries"))); p.set("interpolateBoundary", Prop::new("token", token("edgeOnly"))); }
-        if self.opt.export_normals && !smooth && nf > 0 { let (k, v) = word("faceVarying"); p.set("normals", Prop::new("normal3f[]", points(&m.corner_normals())).with(k, v)); }
+        let want = self.opt.export_normals && !smooth && nf > 0; let (normals, mut maps) = rayon::join(|| if want { m.corner_normals() } else { vec![] }, || m.uv_maps.par_iter().filter(|_| self.opt.export_uvmaps).filter_map(|n| match &m.attributes.get(n)?.data { AttrData::Float2(v) => Some((n.clone(), shared(v))), _ => None }).collect::<HashMap<_, _>>());
+        if want { let (k, v) = word("faceVarying"); p.set("normals", Prop::new("normal3f[]", points(&normals)).with(k, v)); }
         if let Some(c) = m.floats("crease_edge", Domain::Edge) { let on: Vec<usize> = (0..c.len()).filter(|i| c[*i] > 0.0).collect(); if !on.is_empty() { p.set("creaseIndices", Prop::new("int[]", Val::indices(on.iter().flat_map(|e| m.edges[*e].map(|v| v as i32)).collect()))); p.set("creaseLengths", Prop::new("int[]", Val::indices(vec![2; on.len()]))); p.set("creaseSharpnesses", Prop::new("float[]", Val::vecs(1, on.iter().map(|e| 10.0 * c[*e] * c[*e]).collect()))); } }
         if let Some(c) = m.floats("crease_vert", Domain::Point) { let on: Vec<usize> = (0..c.len()).filter(|i| c[*i] > 0.0).collect(); if !on.is_empty() { p.set("cornerIndices", Prop::new("int[]", Val::indices(on.iter().map(|v| *v as i32).collect()))); p.set("cornerSharpnesses", Prop::new("float[]", Val::vecs(1, on.iter().map(|e| 10.0 * c[*e] * c[*e]).collect()))); } }
         for (n, a) in &m.attributes {
@@ -67,7 +69,7 @@ impl Ex<'_> {
             };
             if ty.starts_with("color") { Self::linear(&mut p); }
             let key = format!("primvars:{}", if uv && self.opt.rename_uvmaps && m.uv_maps.get(m.active_render_uv) == Some(n) { "st".into() } else { self.name(n) }); let (k, w) = word(over);
-            if uv && let AttrData::Float2(v) = &a.data { let (values, index) = shared(v); p.set(&key, Prop::new(ty, Val::vecs(2, values)).with(k, w)); p.set(&format!("{key}:indices"), Prop::new("int[]", Val::indices(index))); } else { p.set(&key, Prop::new(ty, v).with(k, w)); }
+            if uv && let Some((values, index)) = maps.remove(n) { p.set(&key, Prop::new(ty, Val::vecs(2, values)).with(k, w)); p.set(&format!("{key}:indices"), Prop::new("int[]", Val::indices(index))); } else { p.set(&key, Prop::new(ty, v).with(k, w)); }
         }
         if self.opt.export_materials && !slots.is_empty() && slots.iter().any(|s| s.is_some()) {
             let index = m.ints("material_index", Domain::Face); let last = slots.len() - 1; let mut faces: Vec<Vec<i32>> = vec![vec![]; slots.len()]; match index { Some(i) => for (f, s) in i.iter().enumerate() { faces[(*s).clamp(0, last as i32) as usize].push(f as i32); }, None => faces[0] = vec![] } let used = faces.iter().filter(|f| !f.is_empty()).count();
@@ -164,6 +166,7 @@ impl Ex<'_> {
 
     /// The whole tree at one frame.
     fn tree(&mut self, w: &Walk, now: &Now, aspect: f32, cache: &mut HashMap<(usize, bool), Prim>) -> Result<Vec<Prim>> {
+        let mut once = HashSet::new(); self.often = now.eval.instances.iter().map(|x| std::sync::Arc::as_ptr(&x.mesh) as usize).filter(|p| !once.insert(*p)).collect();
         let mut path: HashMap<Id<Object>, String> = HashMap::new(); let mut kids_of: HashMap<Option<Id<Object>>, Vec<Id<Object>>> = HashMap::new(); for &id in &w.order { let p = w.skins.get(&id).copied().or(w.doc.objects.get(id).and_then(|o| o.parent)).filter(|p| now.world.contains_key(p)); kids_of.entry(p).or_default().push(id); }
         // Names first: skins and blend shapes point at each other.
         let mut stack: Vec<(Option<Id<Object>>, String)> = vec![(None, self.root.clone())]; while let Some((p, at)) = stack.pop() { let mut taken = HashSet::new(); if let Some(p) = p && let Some(n) = data_name(self.doc, p) { taken.insert(self.name(&n)); } else { taken.insert("_materials".into()); } for id in kids_of.get(&p).into_iter().flatten() { let n = unique(self.name(&self.doc.objects.get(*id).map(|o| o.name.clone()).unwrap_or_default()), &mut taken); let q = format!("{at}/{n}"); path.insert(*id, q.clone()); stack.push((Some(*id), q)); } }
@@ -175,7 +178,7 @@ impl Ex<'_> {
             else { let n = data_name(self.doc, x.object).unwrap_or_else(|| "Mesh".into()); let m = self.kept(cache, &x.mesh, &x.materials, false, &n)?; p.kids.push(m); } roots.push(p); }
         Ok(roots)
     }
-    fn kept(&mut self, cache: &mut HashMap<(usize, bool), Prim>, m: &std::sync::Arc<Mesh>, slots: &[Option<Id<Material>>], smooth: bool, name: &str) -> Result<Prim> { let k = (std::sync::Arc::as_ptr(m) as usize, smooth); if slots == m.materials && let Some(p) = cache.get(&k) { return Ok(p.clone()); } let mut p = self.mesh(m, slots, smooth, name)?; self.custom(&mut p, Some(("data_name", name)), &m.custom); if slots == m.materials { cache.insert(k, p.clone()); } Ok(p) }
+    fn kept(&mut self, cache: &mut HashMap<(usize, bool), Prim>, m: &std::sync::Arc<Mesh>, slots: &[Option<Id<Material>>], smooth: bool, name: &str) -> Result<Prim> { let k = (std::sync::Arc::as_ptr(m) as usize, smooth); if slots == m.materials && let Some(p) = cache.get(&k) { return Ok(p.clone()); } let mut p = self.mesh(m, slots, smooth, name)?; self.custom(&mut p, Some(("data_name", name)), &m.custom); if slots == m.materials && self.often.contains(&k.0) { cache.insert(k, p.clone()); } Ok(p) }
     #[allow(clippy::too_many_arguments)]
     fn object(&mut self, w: &Walk, now: &Now, id: Id<Object>, up: Option<Id<Object>>, aspect: f32, path: &HashMap<Id<Object>, String>, kids_of: &HashMap<Option<Id<Object>>, Vec<Id<Object>>>, cache: &mut HashMap<(usize, bool), Prim>, depth: u32) -> Result<Prim> {
         if depth > 400 { return Err(XenError::invalid("objects are nested too deeply")); }
@@ -200,7 +203,7 @@ impl Ex<'_> {
                 if shaped.is_some() && let ObjectData::Mesh(mid) = o.data && let Some(k) = self.doc.mesh(mid).and_then(|m| m.shape_keys.clone()) {
                     let (names, shapes) = self.shapes(&k); let at = format!("{here}/{}", q.name); q.api("SkelBindingAPI"); q.set("skel:blendShapes", Prop::uniform("token[]", Val::Tokens(names.clone()))); q.set("skel:blendShapeTargets", Prop { rel: true, targets: Some(ListOp { explicit: Some(names.iter().map(|n| format!("{at}/{n}")).collect()), ..Default::default() }), ..Default::default() }); q.kids.extend(shapes);
                     // Weights live in an animation, and that hangs on a skeleton, which may be empty.
-                    if skel.is_none() { p.ty = "SkelRoot".into(); let mut s = Prim::new("Skel", "Skeleton"); s.api("SkelBindingAPI"); s.set("joints", Prop::uniform("token[]", Val::Tokens(vec![]))); s.kids.push(self.anim(None, &names, weights(&now.eval.doc, mid, &k))); s.set("skel:animationSource", Prop::to("", format!("{here}/Skel/Anim"))); q.set("skel:skeleton", Prop::to("", format!("{here}/Skel"))); data.push(s); }
+                    if skel.is_none() { p.ty = "SkelRoot".into(); let mut s = Prim::new("Skel", "Skeleton"); s.api("SkelBindingAPI"); s.set("joints", Prop::uniform("token[]", Val::Tokens(vec![]))); s.kids.push(self.anim("Anim", None, &names, weights(&now.eval.doc, mid, &k))); s.set("skel:animationSource", Prop::to("", format!("{here}/Skel/Anim"))); q.set("skel:skeleton", Prop::to("", format!("{here}/Skel"))); data.push(s); }
                 }
                 if let Some((at, a)) = skel.take() && let Some(ObjectData::Armature(arm)) = w.doc.objects.get(a).map(|o| o.data) && let Some(arm) = w.doc.armatures.get(arm) { q.api("SkelBindingAPI"); q.set("skel:skeleton", Prop::to("", format!("{at}/{}", self.name(&arm.name)))); let g = now.world[&a].inverse() * world; self.skin(&mut q, m, arm, &g); }
                 data.push(q);
@@ -213,8 +216,8 @@ impl Ex<'_> {
         let mut taken = HashSet::new(); let base = &k.keys[0].positions;
         k.keys.iter().skip(1).map(|s| { let rel = k.keys.get(s.relative_to).map_or(base, |r| &r.positions); let at: Vec<usize> = (0..base.len()).filter(|i| s.positions[*i] != rel[*i]).collect(); let n = unique(self.name(&s.name), &mut taken); let mut p = Prim::new(&n, "BlendShape"); p.set("offsets", Prop::uniform("vector3f[]", points(&at.iter().map(|i| s.positions[*i] - rel[*i]).collect::<Vec<_>>()))); p.set("pointIndices", Prop::uniform("int[]", Val::indices(at.iter().map(|i| *i as i32).collect()))); (n, p) }).unzip()
     }
-    fn anim(&self, rig: Option<(&[String], &[Mat4])>, names: &[String], weights: Vec<f32>) -> Prim {
-        let mut p = Prim::new("Anim", "SkelAnimation"); if !names.is_empty() { p.set("blendShapes", Prop::uniform("token[]", Val::Tokens(names.to_vec()))); p.set("blendShapeWeights", Prop::new("float[]", Val::vecs(1, weights))); }
+    fn anim(&self, name: &str, rig: Option<(&[String], &[Mat4])>, names: &[String], weights: Vec<f32>) -> Prim {
+        let mut p = Prim::new(name, "SkelAnimation"); if !names.is_empty() { p.set("blendShapes", Prop::uniform("token[]", Val::Tokens(names.to_vec()))); p.set("blendShapeWeights", Prop::new("float[]", Val::vecs(1, weights))); }
         if let Some((j, m)) = rig { let t: Vec<_> = m.iter().map(|m| m.to_scale_rotation_translation()).collect(); p.set("joints", Prop::uniform("token[]", Val::Tokens(j.to_vec()))); p.set("translations", Prop::new("float3[]", points(&t.iter().map(|x| x.2).collect::<Vec<_>>()))); p.set("rotations", Prop::new("quatf[]", Val::vecs(4, t.iter().flat_map(|x| [x.1.w, x.1.x, x.1.y, x.1.z]).collect()))); p.set("scales", Prop::new("half3[]", Val::vecs(3, t.iter().flat_map(|x| x.0.to_array()).collect()))); } p
     }
     /// Bones that are written, with their joint names and written parents.
@@ -224,9 +227,9 @@ impl Ex<'_> {
     }
     fn skeleton(&mut self, w: &Walk, now: &Now, id: Id<Object>, a: Id<Armature>, skins: &[Id<Object>]) -> Result<Option<Prim>> {
         let Some(arm) = w.doc.armatures.get(a) else { return Ok(None) }; let arm = arm.clone(); let j = self.joints(&arm); let mut p = Prim::new(&self.name(&arm.name), "Skeleton"); p.api("SkelBindingAPI"); let rest: Vec<Mat4> = j.iter().map(|b| xen_anim::bone_rest_matrix(b.0)).collect(); let near = |m: &[Mat4]| -> Vec<Mat4> { j.iter().enumerate().map(|(i, b)| b.2.map_or(m[i], |q| m[q].inverse() * m[i])).collect() }; let list = |m: &[Mat4]| Val::D(Arr { w: 16, many: true, v: m.iter().flat_map(matrix).collect() });
-        let names: Vec<String> = j.iter().map(|b| b.1.clone()).collect(); p.set("bindTransforms", Prop::uniform("matrix4d[]", list(&rest))); p.set("restTransforms", Prop::uniform("matrix4d[]", list(&near(&rest)))); p.set("joints", Prop::uniform("token[]", Val::Tokens(names.clone()))); p.set("primvars:blender:bone_lengths", Prop::new("float[]", Val::vecs(1, j.iter().map(|b| (b.0.tail - b.0.head).length()).collect())).with("interpolation", token("uniform"))); self.custom(&mut p, None, &arm.custom);
+        let names: Vec<String> = j.iter().map(|b| b.1.clone()).collect(); p.set("bindTransforms", Prop::uniform("matrix4d[]", list(&rest))); p.set("joints", Prop::uniform("token[]", Val::Tokens(names.clone()))); p.set("primvars:blender:bone_lengths", Prop::new("float[]", Val::vecs(1, j.iter().map(|b| (b.0.tail - b.0.head).length()).collect())).with("interpolation", token("uniform"))); self.custom(&mut p, None, &arm.custom);
         let (mut shapes, mut values) = (vec![], vec![]); for s in skins { if w.shaped.contains_key(s) && let Some(ObjectData::Mesh(m)) = w.doc.objects.get(*s).map(|o| o.data) && let Some(k) = self.doc.mesh(m).and_then(|m| m.shape_keys.clone()) { let v = weights(&now.eval.doc, m, &k); for (n, v) in self.shapes(&k).0.into_iter().zip(v) { if !shapes.contains(&n) { shapes.push(n); values.push(v); } } } }
-        let pose: Vec<Mat4> = j.iter().zip(&rest).map(|(b, r)| now.poses.get(&id).and_then(|p| p.get(&b.0.name)).copied().unwrap_or(*r)).collect(); p.kids.push(self.anim(Some((&names, &near(&pose))), &shapes, values)); p.set("skel:animationSource", Prop::to("", format!("{}/{}/Anim", self.path_of(w, id), p.name))); Ok(Some(p))
+        let act = w.doc.objects.get(id).and_then(|o| o.anim.action).and_then(|a| w.doc.actions.get(a)).map_or("Anim".to_string(), |a| self.name(&a.name)); let pose: Vec<Mat4> = j.iter().zip(&rest).map(|(b, r)| now.poses.get(&id).and_then(|p| p.get(&b.0.name)).copied().unwrap_or(*r)).collect(); /* Without animation the rest pose is the pose shown, as in Blender. */ p.set("restTransforms", Prop::uniform("matrix4d[]", list(&near(if self.opt.export_animation { &rest } else { &pose })))); p.kids.push(self.anim(&act, Some((&names, &near(&pose))), &shapes, values)); p.set("skel:animationSource", Prop::to("", format!("{}/{}/{act}", self.path_of(w, id), p.name))); Ok(Some(p))
     }
     fn path_of(&self, w: &Walk, id: Id<Object>) -> String { let mut parts = vec![]; let mut at = Some(id); while let Some(i) = at { let Some(o) = w.doc.objects.get(i) else { break }; parts.push(self.name(&o.name)); at = o.parent.filter(|p| w.order.contains(p)); if parts.len() > 400 { break; } } parts.reverse(); format!("{}/{}", self.root, parts.join("/")) }
     fn skin(&self, q: &mut Prim, m: &Mesh, arm: &Armature, g: &Mat4) {
@@ -242,7 +245,16 @@ impl Ex<'_> {
 fn weights(d: &Document, m: Id<std::sync::Arc<Mesh>>, k: &ShapeKeys) -> Vec<f32> { let v = d.shape_values(m).map(|v| v.values).unwrap_or_default(); k.keys.iter().enumerate().skip(1).map(|(i, k)| if k.mute { 0.0 } else { v.get(i).copied().unwrap_or(k.value) }).collect() }
 fn data_name(d: &Document, id: Id<Object>) -> Option<String> { Some(match d.objects.get(id)?.data { ObjectData::Mesh(m) => d.mesh(m)?.name.clone(), ObjectData::Curve(c) => d.curves.get(c)?.name.clone(), ObjectData::Light(l) => d.lights.get(l)?.name.clone(), ObjectData::Camera(c) => d.cameras.get(c)?.name.clone(), ObjectData::Armature(a) => d.armatures.get(a)?.name.clone(), ObjectData::Block(b) => d.blocks.get(b)?.name.clone(), ObjectData::Empty => return None }) }
 /// Values without repeats, and which each one is.
-fn shared(v: &[Vec2]) -> (Vec<f32>, Vec<i32>) { let mut at: HashMap<[u32; 2], i32> = HashMap::with_capacity(v.len() / 2); let mut o = vec![]; let i = v.iter().map(|x| *at.entry(x.to_array().map(f32::to_bits)).or_insert_with(|| { o.extend(x.to_array()); (o.len() / 2 - 1) as i32 })).collect(); (o, i) }
+/// Each value once, in the order of first use. The corners are shared out by hash, so that every part finds its repeats alone.
+fn shared(v: &[Vec2]) -> (Vec<f32>, Vec<i32>) {
+    const PARTS: usize = 32; let hash: Vec<u32> = v.par_iter().map(|x| ((((x.x.to_bits() as u64) << 32 | x.y.to_bits() as u64) ^ (x.x.to_bits() as u64) << 13).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32).collect(); let same = |a: Vec2, b: Vec2| a.x.to_bits() == b.x.to_bits() && a.y.to_bits() == b.y.to_bits();
+    let part = |k: usize| -> Vec<(u32, u32)> {
+        let of: Vec<u32> = hash.iter().enumerate().filter(|h| (*h.1 >> 27) as usize == k).map(|h| h.0 as u32).collect(); let size = (of.len() * 2).next_power_of_two().max(16); let mut table = vec![0u32; size];
+        of.into_iter().map(|c| { let mut h = hash[c as usize] as usize & (size - 1); while table[h] > 0 && !same(v[table[h] as usize - 1], v[c as usize]) { h = (h + 1) & (size - 1); } if table[h] == 0 { table[h] = c + 1; } (c, table[h] - 1) }).collect()
+    };
+    let parts: Vec<Vec<(u32, u32)>> = (0..PARTS).into_par_iter().map(part).collect(); let mut first = vec![0u32; v.len()]; for (c, f) in parts.into_iter().flatten() { first[c as usize] = f; }
+    let mut o = Vec::with_capacity(v.len()); let mut at = vec![0i32; v.len()]; for (c, f) in first.into_iter().enumerate() { at[c] = if f as usize == c { o.extend(v[c].to_array()); (o.len() / 2 - 1) as i32 } else { at[f as usize] }; } (o, at)
+}
 /// Blender's knots: clamped where the ends are, stepping by one between.
 pub(crate) fn knot(s: &Spline) -> Vec<f64> {
     let (n, k) = (s.points.len(), s.order.max(2) as usize); let n = if s.cyclic { n + k - 1 } else { n }; let mut o = Vec::with_capacity(n + k); let mut x = 0.0; let step = if s.use_bezier { k - 1 } else { 1 };
@@ -259,7 +271,7 @@ pub fn export(doc: &Document, objects: &[Id<Object>], path: impl AsRef<Path>, op
     let path = path.as_ref(); let end = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(); if !matches!(end.as_str(), "usda" | "usdc" | "usd" | "usdz") { return Err(XenError::file(path, "use a .usd, .usda, .usdc or .usdz ending")); }
     let root = format!("/{}", opt.root_prim_path.trim_matches('/').split('/').map(|p| valid(p, opt.allow_unicode)).collect::<Vec<_>>().join("/")); let mpu = match opt.convert_scene_units.as_str() { "KILOMETERS" => 1000.0, "CENTIMETERS" => 0.01, "MILLIMETERS" => 0.001, "INCHES" => 0.0254, "FEET" => 0.3048, "YARDS" => 0.9144, "CUSTOM" => opt.meters_per_unit, _ => 1.0 };
     let walk = Walk::new(doc, objects, &Wants { render: opt.evaluation_mode != "VIEWPORT", skins: opt.export_armatures, shapes: opt.export_shapekeys, subdivision: opt.export_subdivision.clone(), hidden: false })?; let times = frames(doc, opt.export_animation); let r = doc.scene.get("RenderSettings"); let aspect = r.f32("resolution_x") * r.f32("pixel_aspect_x").max(1e-6) / (r.f32("resolution_y") * r.f32("pixel_aspect_y")).max(1e-6);
-    let mut ex = Ex { doc, opt, notes: vec![], mats: IndexMap::new(), pictures: IndexMap::new(), volumes: vec![], root: if root == "/" { String::new() } else { root.clone() }, names: HashSet::new(), scale: mpu as f32 }; let mut top: Vec<Prim> = vec![]; let mut was = 0.0; let mut looks: IndexMap<String, Prim> = IndexMap::new();
+    let mut ex = Ex { doc, opt, notes: vec![], mats: IndexMap::new(), pictures: IndexMap::new(), volumes: vec![], root: if root == "/" { String::new() } else { root.clone() }, names: HashSet::new(), scale: mpu as f32, often: HashSet::new() }; let mut top: Vec<Prim> = vec![]; let mut was = 0.0; let mut looks: IndexMap<String, Prim> = IndexMap::new();
     for (i, t) in times.iter().enumerate() {
         let now = walk.at(*t)?; let mut cache = HashMap::new(); let tree = ex.tree(&walk, &now, aspect, &mut cache)?; let t = *t as f64; let all = now.eval.doc.clone();
         for (id, n) in ex.mats.clone() { let Some(m) = all.materials.get(id) else { continue }; let p = ex.look(m, &n); match looks.get_mut(&n) { Some(q) => later(q, p, was, t), None => { looks.insert(n, p); } } }

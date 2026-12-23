@@ -1,5 +1,6 @@
 //! Writing the binary form (.usdc), version 0.8, or 0.9 where time codes are.
 use super::{binary::{PLAIN, split}, *};
+use rayon::prelude::*;
 use std::collections::HashMap;
 
 fn pack(d: &[u8]) -> Vec<u8> {
@@ -26,7 +27,8 @@ fn long(n: usize) -> [u8; 8] { (n as u64).to_le_bytes() }
 
 /// `same`: where small data were written, so that equal ones are kept once.
 #[derive(Default)]
-struct W { o: Vec<u8>, tokens: IndexMap<String, u32>, strings: IndexMap<String, u32>, paths: IndexMap<String, u32>, fields: IndexMap<(u32, u64), u32>, sets: Vec<i32>, known: HashMap<Vec<u32>, i32>, specs: Vec<[i32; 3]>, same: HashMap<Vec<u8>, u64>, list: Vec<u32> }
+struct W { o: Vec<u8>, tokens: IndexMap<String, u32>, strings: IndexMap<String, u32>, paths: IndexMap<String, u32>, fields: IndexMap<(u32, u64), u32>, sets: Vec<i32>, known: HashMap<Vec<u32>, i32>, specs: Vec<[i32; 3]>, /// Long lists of numbers, packed beforehand on all cores: by place.
+    ready: HashMap<usize, Vec<u8>>, same: HashMap<Vec<u8>, u64>, list: Vec<u32> }
 impl W {
     fn token(&mut self, s: &str) -> u32 { if let Some(i) = self.tokens.get(s) { return *i; } let n = self.tokens.len() as u32; self.tokens.insert(s.into(), n); n }
     /// The number of a text; `list` holds the word of each.
@@ -52,7 +54,7 @@ impl W {
             }
             Val::D(a) if k.quat => { let t: Vec<f64> = a.v.as_chunks::<4>().0.iter().flat_map(|c| [c[1], c[2], c[3], c[0]]).collect(); if a.many { self.array(k.id, a.v.len() / 4, raw(&t)) } else { self.at(k.id, raw(&t)) } }
             Val::D(a) => if a.many { self.array(or(9), a.v.len() / a.w, raw(&a.v)) } else { self.at(or(9), raw(&a.v)) },
-            Val::I(a) => if a.many && a.w == 1 && a.v.len() >= PLAIN { self.packed(or(3), a.v.len(), &pack32(&a.v)) } else if a.many { self.array(or(3), a.v.len() / a.w, raw(&a.v)) } else { self.at(or(3), raw(&a.v)) },
+            Val::I(a) => if a.many && a.w == 1 && a.v.len() >= PLAIN { { let p = self.ready.remove(&(a.v.as_ptr() as usize)).unwrap_or_else(|| pack32(&a.v)); self.packed(or(3), a.v.len(), &p) } } else if a.many { self.array(or(3), a.v.len() / a.w, raw(&a.v)) } else { self.at(or(3), raw(&a.v)) },
             Val::L(a) => match k.s {
                 Scalar::UInt => { let v: Vec<i32> = a.iter().map(|x| *x as u32 as i32).collect(); if v.len() >= PLAIN { self.packed(4, v.len(), &pack32(&v)) } else { self.array(4, v.len(), raw(&v)) } }
                 Scalar::UChar => self.array(2, a.len(), &a.iter().map(|x| *x as u8).collect::<Vec<_>>()), _ => if a.len() >= PLAIN { self.packed(or(5), a.len(), &pack64(a)) } else { self.array(or(5), a.len(), raw(a)) },
@@ -101,9 +103,13 @@ impl W {
     }
 }
 
+/// About how much a tree takes.
+fn size(p: &Prim) -> usize { let of = |v: &Val| match v { Val::F(a) => a.v.len() * 4, Val::D(a) => a.v.len() * 8, Val::I(a) => a.v.len(), _ => 64 }; p.props.values().map(|q| q.value.as_ref().map_or(0, of) + q.samples.iter().map(|s| of(&s.1)).sum::<usize>() + 64).sum::<usize>() + p.kids.iter().map(size).sum::<usize>() }
+fn long_lists<'a>(p: &'a [Prim], o: &mut Vec<&'a [i32]>) { let mut add = |v: &'a Val| if let Val::I(a) = v && a.many && a.w == 1 && a.v.len() >= 4096 { o.push(&a.v); }; for q in p.iter().flat_map(|p| p.props.values()) { q.value.iter().chain(q.samples.iter().map(|s| &s.1)).for_each(&mut add); } for q in p { long_lists(&q.kids, o); } }
 pub fn write(l: &Layer) -> Vec<u8> {
+    let mut lists = vec![]; long_lists(&l.kids, &mut lists); let ready = lists.into_par_iter().map(|v| (v.as_ptr() as usize, pack32(v))).collect();
     // Word 0 is empty: the sign of a word's number tells properties from prims.
-    let mut w = W { o: vec![0; 88], ..Default::default() }; w.token(""); w.path("/"); let mut f = vec![]; w.meta(&l.meta, &mut f); f.push(("primChildren", w.words(l.kids.iter().map(|k| &k.name)))); w.spec("/", 7, f); for k in &l.kids { w.prim(&format!("/{}", k.name), k, 6); }
+    let mut w = W { o: vec![0; 88], ready, ..Default::default() }; w.o.reserve(l.kids.iter().map(size).sum()); w.token(""); w.path("/"); let mut f = vec![]; w.meta(&l.meta, &mut f); f.push(("primChildren", w.words(l.kids.iter().map(|k| &k.name)))); w.spec("/", 7, f); for k in &l.kids { w.prim(&format!("/{}", k.name), k, 6); }
     // Every path needs its owner too.
     let mut i = 0; while i < w.paths.len() { let p = w.paths.get_index(i).expect("in range").0.clone(); let (up, last, _) = split(&p); w.token(last); if !up.is_empty() { w.path(up); } i += 1; }
     let mut kids: HashMap<&str, Vec<&str>> = HashMap::new(); for p in w.paths.keys() { if p != "/" && !p.is_empty() { kids.entry(split(p).0).or_default().push(p); } } for v in kids.values_mut() { v.sort(); }
