@@ -1,6 +1,7 @@
 //! OpenVDB files against OpenVDB 13's own reading of them (tests/data/grids.py).
 use xen_files::vdb::{Grid, WriteOptions, read, write};
 
+#[allow(clippy::type_complexity)]
 fn facts(g: &[Grid]) -> Vec<(String, [i32; 3], [u32; 3], usize, f64)> { let mut v: Vec<_> = g.iter().map(|g| { let (a, n) = g.bounds().unwrap(); (g.name.clone(), a, n, g.leaves.len(), g.dense(a, n).unwrap().iter().map(|x| *x as f64).sum()) }).collect(); v.sort_by(|a, b| a.0.cmp(&b.0)); v }
 #[test]
 fn grids_hold_what_openvdb_finds() {

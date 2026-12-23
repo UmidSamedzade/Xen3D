@@ -73,7 +73,7 @@ impl<'a> Writer<'a> {
     /// `tree`: writes what belongs to the node tree inside the datablock; else what belongs to the datablock itself.
     pub fn anim(&self, w: &mut Arena<'a>, a: At, x: &'a AnimData, r: Option<DataRef>, tree: bool, what: &str) {
         let split = has_tree(r); let mine = |p: &str| !split || tree == p.starts_with(TREE); let cut = |p: &'a str| if tree { &p[TREE.len()..] } else { p };
-        let action = x.action.and_then(|i| Some((i, self.slot(i, &x.action_slot, tree)))).filter(|(_, s)| !tree || s.is_some()); let drivers: Vec<&Driver> = x.drivers.iter().filter(|d| mine(&d.data_path)).collect(); let nla = if tree { &[][..] } else { &x.nla[..] }; if action.is_none() && drivers.is_empty() && nla.is_empty() { return; }
+        let action = x.action.map(|i| (i, self.slot(i, &x.action_slot, tree))).filter(|(_, s)| !tree || s.is_some()); let drivers: Vec<&Driver> = x.drivers.iter().filter(|d| mine(&d.data_path)).collect(); let nla = if tree { &[][..] } else { &x.nla[..] }; if action.is_none() && drivers.is_empty() && nla.is_empty() { return; }
         if split && !tree && !x.nla.is_empty() && x.nla.iter().flat_map(|t| &t.strips).filter_map(|s| s.action).any(|i| self.slots.get(&i).is_some_and(|l| l.iter().any(|s| s.tree))) { self.note(format!("{what}: NLA strips that animate its node tree are not written for the tree")); }
         let ad = w.template("AnimData"); w.link(a, "adt", ad); w.ptr(ad, "action", 0); w.int(ad, "slot_handle", 0i64); w.str(ad, "slot_name", "");
         if let Some((i, s)) = action { w.ptr(ad, "action", self.address(DataRef::Action(i))); if let Some(h) = s { w.int(ad, "slot_handle", h); let n = self.slots[&i][h as usize - 1].name.clone(); w.str(ad, "slot_name", &n); } }

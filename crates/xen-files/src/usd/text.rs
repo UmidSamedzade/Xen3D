@@ -56,7 +56,7 @@ impl<'a> P<'a> {
             _ => { let mut v: Vec<i64> = vec![]; self.numbers(&mut v)?; self.whole(v.len(), k)?; if k.w == 1 && !k.many { Val::Int(v[0]) } else if k.s == Scalar::Int { Val::I(Arr { w: k.w, many: k.many, v: v.iter().map(|x| *x as i32).collect() }) } else { Val::L(v) } }
         })
     }
-    fn whole(&self, n: usize, k: Kind) -> R<()> { if n % k.w == 0 && (k.many || n == k.w) { Ok(()) } else { self.err("a value has the wrong number of parts") } }
+    fn whole(&self, n: usize, k: Kind) -> R<()> { if n.is_multiple_of(k.w) && (k.many || n == k.w) { Ok(()) } else { self.err("a value has the wrong number of parts") } }
     /// Passes over a value whose kind is not declared.
     fn free(&mut self) -> R<()> {
         self.skip(); let mut open = 0u32; loop {
@@ -160,7 +160,7 @@ fn value(o: &mut String, v: &Val, pad: &str) {
 /// A 2x2 matrix is four numbers like any other four, but is written in rows.
 fn typed(o: &mut String, ty: &str, v: &Val, pad: &str) {
     let Val::D(a) = v else { return value(o, v, pad) }; if !ty.starts_with("matrix2d") { return value(o, v, pad); }
-    let rows = |c: &[f64]| { let mut o = String::from("( "); group(&mut o, &c[..2], 2); o += ", "; group(&mut o, &c[2..], 2); o + " )" }; if a.many { let l: Vec<&[f64]> = a.v.chunks_exact(4).collect(); list(o, &l, |c| rows(c)); } else { *o += &rows(&a.v); }
+    let rows = |c: &[f64]| { let mut o = String::from("( "); group(&mut o, &c[..2], 2); o += ", "; group(&mut o, &c[2..], 2); o + " )" }; if a.many { let l: Vec<&[f64]> = a.v.as_chunks::<4>().0.iter().map(|c| &c[..]).collect(); list(o, &l, |c| rows(c)); } else { *o += &rows(&a.v); }
 }
 fn ops<T: Clone + PartialEq>(o: &mut String, pad: &str, name: &str, l: &ListOp<T>, f: impl Fn(&T) -> String + Copy) {
     let mut put = |how: &str, v: &[T]| { let _ = write!(o, "{pad}{how}{name} = "); if v.len() == 1 && name != "apiSchemas" { *o += &f(&v[0]); } else { list(o, v, f); } o.push('\n'); };

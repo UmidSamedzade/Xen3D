@@ -75,7 +75,7 @@ fn rules(s: &str) -> Vec<(String, String)> { s.split(';').filter_map(|r| r.split
 impl Im<'_> {
     fn note(&mut self, s: String) { if !self.notes.contains(&s) { self.notes.push(s); } }
     fn style(&self, e: &El, s: &Style) -> Style {
-        let mut o = s.clone(); let mut put = |k: &str, v: &str| match k { "fill" if v != "inherit" => o.fill = Some(v.into()), "display" => if v == "none" { o.hidden = true; }, _ => {} }; for k in ["fill", "display"] { if let Some(v) = e.get(k) { put(k, v); } }
+        let mut o = s.clone(); let mut put = |k: &str, v: &str| match k { "fill" if v != "inherit" => o.fill = Some(v.into()), "display" if v == "none" => o.hidden = true, _ => {} }; for k in ["fill", "display"] { if let Some(v) = e.get(k) { put(k, v); } }
         for pass in 0..3 { for (sel, r) in &self.sheet { let hit = match sel.as_bytes().first() { Some(b'.') if pass == 1 => e.get("class").is_some_and(|c| c.split_whitespace().any(|c| c == &sel[1..])), Some(b'#') if pass == 2 => e.get("id") == Some(&sel[1..]), Some(b'.' | b'#') => false, _ => pass == 0 && *sel == e.tag }; if hit { for (k, v) in r { put(k, v); } } } } for (k, v) in rules(e.get("style").unwrap_or("")) { put(&k, &v); } o
     }
     fn walk(&mut self, e: &El, m: DAffine2, s: &Style, name: Option<&str>, deep: u32) -> Result<()> {

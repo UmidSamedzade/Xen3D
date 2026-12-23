@@ -258,7 +258,7 @@ pub(crate) fn shared(v: &[Vec2]) -> (Vec<f32>, Vec<i32>) {
 /// Blender's knots: clamped where the ends are, stepping by one between.
 pub(crate) fn knot(s: &Spline) -> Vec<f64> {
     let (n, k) = (s.points.len(), s.order.max(2) as usize); let n = if s.cyclic { n + k - 1 } else { n }; let mut o = Vec::with_capacity(n + k); let mut x = 0.0; let step = if s.use_bezier { k - 1 } else { 1 };
-    for i in 1..=n + k { o.push(x); if s.cyclic || !(s.use_endpoint || s.use_bezier) { x += 1.0; } else if i >= k && i < n + 1 { if (i - k).is_multiple_of(step) { x += 1.0; } } } o
+    for i in 1..=n + k { o.push(x); if s.cyclic || !(s.use_endpoint || s.use_bezier) || i >= k && i < n + 1 && (i - k).is_multiple_of(step) { x += 1.0; } } o
 }
 /// Gives `to` the values of the same tree at another time, where they are others.
 fn later(to: &mut Prim, from: Prim, was: f64, t: f64) {
