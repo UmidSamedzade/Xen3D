@@ -2,7 +2,13 @@
 //! published `crateFile` format (OpenUSD, Tomorrow Open Source Technology License 1.0); what is made of a stage follows what Blender 5.2.1 does.
 pub mod binary;
 mod binary_write;
+mod export;
+mod import;
+mod shape;
+pub mod stage;
 pub mod text;
+pub use export::{UsdExport, export};
+pub use import::{UsdImport, import};
 use indexmap::IndexMap;
 use xen_core::{Result, XenError};
 

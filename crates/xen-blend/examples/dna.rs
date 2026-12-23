@@ -1,0 +1,2 @@
+//! dna FILE STRUCT..: the fields a .blend file's own tables give a struct.
+fn main() -> xen_core::Result<()> { let a: Vec<String> = std::env::args().skip(1).collect(); let f = xen_blend::file::BlendFile::open(&a[0])?; println!("version {}", f.version); for s in &a[1..] { println!("{s}: {}", f.struct_named(s).map(|i| f.structs[i as usize].fields.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default()); } Ok(()) }

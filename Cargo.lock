@@ -3180,6 +3180,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "xen-anim",
+ "xen-blend",
  "xen-core",
  "xen-eval",
  "xen-io",

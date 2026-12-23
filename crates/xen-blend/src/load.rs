@@ -253,6 +253,7 @@ impl<'a> Loader<'a> {
         let name = v.id_name(); let what = format!("light '{name}'"); let mut kind = map::name_of("parts/Light", "type", v.int("type"));
         if kind.is_empty() { self.note(format!("{what} has an old type ({}): imported as a point light", v.int("type"))); kind = "POINT"; }
         let mut props = PropBag::new(format!("types/Light_{kind}")); self.fill(&mut props, v, &what); self.cycles_extra(v, &mut props);
+        if !v.has("radius") && v.has("soft") { props.set_raw("shadow_soft_size", v.f32("soft")); }
         if !v.has("energy_new") { props.set_raw("energy", v.f32("energy")); }
         let (tree, anim) = self.owned_tree(v, &what)?;
         Ok(Light { kind: kind.into(), props, use_nodes: if self.f.version >= 500 { !tree.nodes.is_empty() } else { v.int("use_nodes") != 0 }, tree, anim, custom: self.custom(v, "id.properties"), name })
@@ -404,7 +405,7 @@ pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     no_loops("parents of object", d.objects.iter().map(|(i, o)| (i, o.name.clone(), o.parent.into_iter().collect())))?;
     no_loops("children of collection", d.collections.iter().map(|(i, c)| (i, c.name.clone(), c.children.clone())))?;
     no_loops("groups inside node group", d.node_groups.iter().map(|(i, g)| (i, g.name.clone(), g.tree.nodes.values().filter_map(|n| n.group).collect())))?;
-    let mut n = l.notes.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut n = l.notes.lock().unwrap_or_else(|e| e.into_inner()).clone(); if f.version < 502 { crate::old::update(&mut d, f.version as i64, &mut n); }
     for b in f.blocks.iter().enumerate().filter(|b| b.1.code[2..] == [0, 0]) {
         let v = || f.view(b.0 as u32).map(|v| v.id_name()).unwrap_or_default();
         match &b.1.code[..2] {

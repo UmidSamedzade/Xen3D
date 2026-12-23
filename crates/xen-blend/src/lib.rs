@@ -14,6 +14,7 @@ pub mod map;
 mod mesh;
 mod nodes;
 mod normals;
+mod old;
 mod save;
 mod save_anim;
 mod save_nodes;
