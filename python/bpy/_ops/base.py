@@ -35,7 +35,8 @@ DONE, NO = {'FINISHED'}, {'CANCELLED'}
 
 def _table():
     global _ARGS
-    if _ARGS is None: _ARGS = json.load(open(os.path.join(os.path.dirname(os.path.dirname(__file__)), '_operators.json')))
+    if _ARGS is None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), '_operators.json'), 'rb') as f: _ARGS = X.json(f.read())
     return _ARGS
 
 

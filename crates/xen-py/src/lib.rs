@@ -24,6 +24,7 @@ mod refs;
 use xen_shade::generated;
 #[path = "../../xen-shade/src/ramp.rs"] #[allow(dead_code)] mod ramp;
 mod rig;
+mod json;
 mod sim;
 #[cfg(feature = "sim")]
 mod sim_run;
@@ -40,6 +41,7 @@ fn _xen3d(m: &Bound<'_, PyModule>) -> PyResult<()> {
     refs::register(m)?;
     make::register(m)?;
     sim::register(m)?;
+    m.add_function(wrap_pyfunction!(json::json, m)?)?;
     #[cfg(feature = "sim")]
     sim_run::register(m)?;
     m.add("LITE", cfg!(not(feature = "sim")))?;

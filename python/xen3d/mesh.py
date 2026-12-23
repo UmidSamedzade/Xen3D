@@ -11,8 +11,8 @@ import _xen3d as X
 from . import Error
 
 Mesh = X.MeshData
-Points = Union[Sequence[Sequence[float]], np.ndarray]
-Edges = Union[Sequence[int], np.ndarray, str]
+Points = Union[Sequence[Sequence[float]], 'np.ndarray']
+Edges = Union[Sequence[int], 'np.ndarray', str]
 
 
 # ---- plain data ----
