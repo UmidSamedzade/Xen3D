@@ -113,9 +113,9 @@ pub fn run(n: &mut N, id: &str) -> Result<bool> {
                 let r = match v.ty { Ty::F => go::<f32>(&c, &g), Ty::I => go::<i32>(&c, &g), Ty::V => go::<Vec3>(&c, &g), Ty::M => go::<Mat4>(&c, &g), _ => return Err(XenError::invalid("this type cannot be accumulated")) }; Ok(r.into_iter().map(|c| back(e, c, d)).collect()) }); return outs(n, f);
         }
         "GeometryNodeFieldAverage" | "GeometryNodeFieldVariance" => {
-            let var = id == "GeometryNodeFieldVariance"; let (v, g, d) = (n.fld("Value")?, n.fld("Group Index")?, n.dom()?); let ty = v.ty; fn mean(v: &[f32]) -> f32 { v.iter().sum::<f32>() / v.len() as f32 } fn variance(v: &mut Vec<f32>) -> f32 { let m = mean(v); v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32 }
+            let var = id == "GeometryNodeFieldVariance"; let (v, g, d) = (n.fld("Value")?, n.fld("Group Index")?, n.dom()?); let ty = v.ty; fn mean(v: &[f32]) -> f32 { v.iter().sum::<f32>() / v.len() as f32 } fn variance(v: &mut [f32]) -> f32 { let m = mean(v); v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32 }
             let f = whole(&[ty; 2], move |e| { let o = e.on(d); if o.n == 0 { return Ok(vec![Col::zeros(ty, 1); 2]); } let c = o.full(&v)?; let g = groups(&o, &g)?; let l = by_group(o.n, &g);
-                let r = if var { [axes(&c, &l, |v| variance(v).sqrt()), axes(&c, &l, variance)] } else { [axes(&c, &l, |v| mean(v)), axes(&c, &l, |v| median(v))] }; Ok(r.into_iter().map(|c| back(e, spread(c, &g), d)).collect()) }); return outs(n, f);
+                let r = if var { [axes(&c, &l, |v| variance(v).sqrt()), axes(&c, &l, |v| variance(v))] } else { [axes(&c, &l, |v| mean(v)), axes(&c, &l, |v| median(v))] }; Ok(r.into_iter().map(|c| back(e, spread(c, &g), d)).collect()) }); return outs(n, f);
         }
         "GeometryNodeFieldMinAndMax" => {
             let (v, g, d) = (n.fld("Value")?, n.fld("Group Index")?, n.dom()?); let ty = v.ty;

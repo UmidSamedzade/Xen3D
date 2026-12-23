@@ -86,7 +86,7 @@ pub fn constant(v: &PropValue, ty: Ty) -> Col {
         Ty::F => Col::F(vec![one as f32]), Ty::I => Col::I(vec![v.as_i64().unwrap_or(0) as i32]), Ty::B => Col::B(vec![v.as_bool().unwrap_or(false)]), Ty::V => Col::V(vec![if f.is_empty() { Vec3::splat(one as f32) } else { Vec3::new(g(0), g(1), g(2)) }]), Ty::C => Col::C(vec![Vec4::new(g(0), g(1), g(2), if f.len() < 4 { 1.0 } else { g(3) })]),
         // A plain triple is Euler angles; four numbers are w, x, y, z.
         Ty::Q => Col::Q(vec![if f.len() == 4 { Quat::from_xyzw(g(1), g(2), g(3), g(0)).normalize() } else { quat_of(Vec3::new(g(0), g(1), g(2))) }]),
-        Ty::M => Col::M(vec![if f.len() == 16 { Mat4::from_cols_array(&std::array::from_fn(|i| g(i))).transpose() } else { Mat4::IDENTITY }]), Ty::S => Col::S(vec![v.as_str().unwrap_or("").into()]), Ty::I3 => Col::I3(vec![IVec3::new(g(0) as i32, g(1) as i32, g(2) as i32)]),
+        Ty::M => Col::M(vec![if f.len() == 16 { Mat4::from_cols_array(&std::array::from_fn(g)).transpose() } else { Mat4::IDENTITY }]), Ty::S => Col::S(vec![v.as_str().unwrap_or("").into()]), Ty::I3 => Col::I3(vec![IVec3::new(g(0) as i32, g(1) as i32, g(2) as i32)]),
     }
 }
 

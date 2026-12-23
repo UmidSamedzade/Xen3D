@@ -46,7 +46,7 @@ impl Fine {
         if self.plain { return c.clone(); } let n = self.positions.len(); let row = |i: usize| &self.items[self.start[i] as usize..self.start[i + 1] as usize]; fn go<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> { (0..n).into_par_iter().with_min_len(2048).map(f).collect() }
         fn most(r: &[(u32, f32)]) -> usize { r.iter().fold((0, f32::MIN), |a, x| if x.1 > a.1 { (x.0 as usize, x.1) } else { a }).0 }
         match c { Col::F(v) => Col::F(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] * x.1).sum())), Col::V(v) => Col::V(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] * x.1).sum())), Col::C(v) => Col::C(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] * x.1).sum::<Vec4>())), Col::I(v) => Col::I(go(n, |i| { let r = row(i); if r.len() == 1 { v[r[0].0 as usize] } else { r.iter().map(|x| v[x.0 as usize] as f32 * x.1).sum::<f32>().round() as i32 } })), Col::B(v) => Col::B(go(n, |i| row(i).iter().map(|x| v[x.0 as usize] as u8 as f32 * x.1).sum::<f32>() >= 0.5)),
-            Col::Q(v) => Col::Q(go(n, |i| crate::value::unlog(row(i).into_iter().map(|x| crate::value::log(v[x.0 as usize]) * x.1).sum()))), o => o.take(&go(n, |i| most(row(i)) as u32)) }
+            Col::Q(v) => Col::Q(go(n, |i| crate::value::unlog(row(i).iter().map(|x| crate::value::log(v[x.0 as usize]) * x.1).sum()))), o => o.take(&go(n, |i| most(row(i)) as u32)) }
     }
     pub fn tangents(&self, c: &Curves) -> Vec<Vec3> {
         let (ty, cyc) = (c.types(), c.cyclic()); let (hl, hr) = (c.vecs("handle_left", Domain::Point), c.vecs("handle_right", Domain::Point)); let mut o = vec![Vec3::ZERO; self.positions.len()];
@@ -101,8 +101,8 @@ impl Lengths {
     pub fn find(&self, i: usize, l: f32) -> (u32, u32, f32) { let r = self.fine.span(i); let p = self.part(i); if p.is_empty() { return (r.start as u32, r.start as u32, 0.0); } let l = l.clamp(0.0, p[p.len() - 1]); let k = p.partition_point(|x| *x < l).min(p.len() - 1); let a = self.upto(i, k); let d = p[k] - a; let t = if d > 0.0 { (l - a) / d } else { 0.0 }; (r.start as u32 + k as u32, r.start as u32 + ((k + 1) % r.len()) as u32, t.clamp(0.0, 1.0)) }
     /// For each control point how far along its curve it is, NURBS by the lines between control points.
     pub fn at_points(&self, c: &Curves, factor: bool) -> Vec<f32> {
-        let cyc = c.cyclic(); let mut o = vec![0f32; c.positions.len()]; split(&c.offsets, &mut o).into_par_iter().enumerate().with_min_len(64).for_each(|(i, o)| { let r = c.span(i); let n = r.len(); if n == 0 { return; } let nurbs = self.fine.at[r.start] == u32::MAX; let total;
-            if nurbs { let p = &c.positions[r]; let mut s = 0.0; for k in 1..n { s += p[k - 1].distance(p[k]); o[k] = s; } if cyc[i] { s += p[n - 1].distance(p[0]); } total = s; } else { let b = self.fine.offsets[i]; for (k, o) in o.iter_mut().enumerate() { *o = self.upto(i, (self.fine.at[r.start + k] - b) as usize); } total = self.total(i); }
+        let cyc = c.cyclic(); let mut o = vec![0f32; c.positions.len()]; split(&c.offsets, &mut o).into_par_iter().enumerate().with_min_len(64).for_each(|(i, o)| { let r = c.span(i); let n = r.len(); if n == 0 { return; } let nurbs = self.fine.at[r.start] == u32::MAX; let total = 
+if nurbs { let p = &c.positions[r]; let mut s = 0.0; for k in 1..n { s += p[k - 1].distance(p[k]); o[k] = s; } if cyc[i] { s += p[n - 1].distance(p[0]); } s } else { let b = self.fine.offsets[i]; for (k, o) in o.iter_mut().enumerate() { *o = self.upto(i, (self.fine.at[r.start + k] - b) as usize); } self.total(i) };
             if factor { for o in o { *o = if total > 0.0 { *o / total } else { 0.0 }; } } }); o
     }
 }

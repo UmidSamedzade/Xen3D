@@ -90,7 +90,7 @@ impl<'a> Eval<'a> {
     pub fn quats(&self, f: &Fld) -> Result<Vec<Quat>> { Ok(match self.full(f)? { Col::Q(v) => v, c => Quat::get(&cast(&c, Ty::Q)).to_vec() }) }
     pub fn mats(&self, f: &Fld) -> Result<Vec<Mat4>> { Ok(match self.full(f)? { Col::M(v) => v, c => Mat4::get(&cast(&c, Ty::M)).to_vec() }) }
     /// The selected elements' numbers.
-    pub fn picked(&self, f: &Fld) -> Result<Vec<u32>> { let c = self.get(f)?; Ok(match &*c { Col::B(v) if v.len() == 1 && self.n != 1 => if v[0] { (0..self.n as u32).collect() } else { vec![] }, Col::B(v) => v.iter().enumerate().filter(|x| *x.1).map(|x| x.0 as u32).collect(), _ => vec![] }) }
+    pub fn picked(&self, f: &Fld) -> Result<Vec<u32>> { let c = self.get(f)?; Ok(match &*c { Col::B(v) if v.len() == 1 && self.n != 1 => if v[0] { (0..self.n as u32).into_par_iter().with_min_len(1 << 14).collect() } else { vec![] }, Col::B(v) => v.iter().enumerate().filter(|x| *x.1).map(|x| x.0 as u32).collect(), _ => vec![] }) }
     pub fn all(&self, f: &Fld) -> bool { matches!(&f.op, Op::Const(Col::B(v)) if v == &[true]) }
 
     pub fn many(&self, fs: &[&Fld]) -> Result<Vec<Arc<Col>>> {

@@ -1,7 +1,7 @@
 //! Evaluates a document: animation, drivers, constraints, poses and modifiers, in dependency order.
 //! `evaluate` is strict: the first thing that cannot be done is an error. `evaluate_report` does what it can and lists the rest.
 // Lines hold several short statements here; loops over axes and corners index several arrays at once.
-#![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention)]
+#![allow(clippy::possible_missing_else, clippy::suspicious_else_formatting, clippy::needless_range_loop, clippy::collapsible_if, clippy::type_complexity, clippy::wrong_self_convention, clippy::too_many_arguments)]
 mod cache;
 mod joints;
 pub mod geo;
