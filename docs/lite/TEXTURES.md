@@ -10,7 +10,7 @@ s.add("Part", part, materials=[x.Material("Paint", "#b3452c", roughness=.4, bump
 maps = bake.bake(s, "Part", (), ("color", "roughness", "normal", "ao"), size=1024, folder="tex")                        # its own material into pictures
 render.contact_sheet(s, "sheet.png")
 ```
-- `uv.smart(mesh)` cuts by angle, `uv.unwrap(mesh)` follows seams (`m.name_edges(mesh, "seam", edges)`), `uv.project` boxes or planes, `uv.pack` and `uv.even` fill the square and even out the density.
+- `uv.smart(mesh)` cuts by angle, `uv.unwrap(mesh)` follows seams (`m.name_edges(mesh, "seam", edges)`), `uv.project` boxes or planes, `uv.pack` and `uv.even` fill the square and even out the density. `margin` is the same gap in all of them, a fraction of the square's side.
 - From a detailed mesh onto a light one: `bake.bake(s, "Low", ["High"], ("normal", "ao"), size=2048, folder="tex")`, or
   `XEN bake a.xen --low Low --high High --maps normal,ao,diffuse,roughness --size 2048 --out textures`. `bake.orm` packs ambient occlusion, roughness and metal into one picture.
 - `x.Material(name, color, roughness=, metallic=, emission=, transmission=, coat=, texture=, normal_map=, orm=, nodes=)`; `nodes(tree)` builds any graph with Blender's node names. Files know only numbers and pictures: what `bump=` and `nodes=` make must be baked before `.glb` or `.fbx`; the export names what it cannot hold. `orm=` carries ambient occlusion into `.glb` too.
