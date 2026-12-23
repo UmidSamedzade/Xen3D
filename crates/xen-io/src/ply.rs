@@ -278,7 +278,7 @@ pub fn export(eval: &EvalScene, objects: &[Id<Object>], path: impl AsRef<Path>, 
         let mut first_of = vec![u32::MAX; m.verts_len()];
         let mut vertex = |verts: &mut Vec<Vertex>, v: usize, corner: Option<usize>| -> u32 {
             let t = corner.and_then(|c| uv.map(|u| u[c])).filter(|_| has_uv).unwrap_or(Vec2::ZERO);
-            let n = if opt.export_normals { (nm * corner.map_or(vnormals[v], |c| normals[c])).normalize_or_zero() * if mirrored { -1.0 } else { 1.0 } } else { Vec3::ZERO };
+            let n = if opt.export_normals { (nm * corner.map_or(vnormals[v], |c| normals[c])).normalize_or_zero() } else { Vec3::ZERO };
             let col = if has_color { match corner { Some(c) => color_at(v, c), None if !corner_color => color_at(v, 0), None => [255; 4] } } else { [255; 4] };
             let key = (v as u32, [t.x.to_bits(), t.y.to_bits()], [n.x.to_bits(), n.y.to_bits(), n.z.to_bits()], col);
             let id = *made.entry(key).or_insert_with(|| {

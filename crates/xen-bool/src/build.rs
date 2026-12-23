@@ -52,7 +52,7 @@ fn dissolve(cx: &Cx, lists: &mut [Loop], src: &mut Map<(u32, u32), u32>, tol: f6
 pub fn build(w: &World, a: &Arrangement, keep: &[u8], opt: &BoolOptions) -> Result<(Mesh, BoolReport)> {
     let cx = Cx { w, a, inv: 1.0 / w.scale }; let mut rep = BoolReport { open_operands: (0..w.ops.len()).filter(|&i| !w.ops[i].closed).collect(), ..Default::default() };
     let size = w.ops[0].mesh.bounds().or_else(|| w.ops.iter().find_map(|o| o.mesh.bounds())).map_or(0.0, |(a, b)| (b.as_dvec3() - a.as_dvec3()).length());
-    let tol = opt.tolerance.map_or(size * 2e-6, |t| t as f64);
+    let tol = opt.tolerance.map_or(size * 2e-6, |t| t as f64).max(w.settled.as_ref().map_or(0.0, |s| s.tol));
     let nt = w.tris.len(); let n0 = a.touched.iter().zip(&w.dead).filter(|(t, d)| !**t && !**d).count();
     let gface = |t: u32| w.ops[w.tri_op[t as usize] as usize].f0 + w.tri_face[t as usize]; let nfaces = w.ops.iter().map(|o| o.mesh.faces_len()).sum::<usize>();
 
@@ -356,12 +356,15 @@ fn assemble(cx: &Cx, polys: &[Poly], hot: &[bool], first: &[u32], keep: &[u8], i
     }
     crate::lap("faces");
     // Vertices: each operand's own in order, then the new ones on its faces.
+    // New ones on a face that `settle` moved go back with it.
+    let mut lift: Map<u32, SmallVec<[DVec3; 2]>> = Map::default();
+    if let Some(s) = &w.settled { for p in polys.iter() { if let Some(&d) = s.moved.get(&(p.op, p.face)) { for &n in &p.nodes { if n as usize >= base { let l = lift.entry(n).or_default(); if !l.iter().any(|x| x.normalize().dot(d.normalize()) > 0.99999) { l.push(d); } } } } } }
     let mut vmap = vec![NONE; base + a.pts.np.len()]; for &n in &nodes { vmap[n as usize] = 0; }
     let mut vert_src: Vec<u32> = vec![]; let mut vert_end = vec![0; nops]; let mut vmixed: Vec<(u32, Mix)> = vec![]; let mut fresh: Vec<Vec<u32>> = vec![vec![]; nops];
     for (i, &o) in owner.iter().enumerate() { if vmap[base + i] != NONE && o != NONE { fresh[o as usize].push(i as u32); } }
     for (oi, o) in w.ops.iter().enumerate() {
         for v in 0..o.mesh.verts_len() as u32 { let x = &mut vmap[(o.v0 + v) as usize]; if *x != NONE { *x = m.positions.len() as u32; m.positions.push(o.mesh.positions[v as usize]); vert_src.push(v); } }
-        for &i in &fresh[oi] { vmap[base + i as usize] = m.positions.len() as u32; vmixed.push((m.positions.len() as u32, std::mem::take(&mut vmix[i as usize]))); vert_src.push(NONE); m.positions.push(cx.pos32(base as u32 + i)); rep.new_verts += 1; }
+        for &i in &fresh[oi] { vmap[base + i as usize] = m.positions.len() as u32; vmixed.push((m.positions.len() as u32, std::mem::take(&mut vmix[i as usize]))); vert_src.push(NONE); m.positions.push(match lift.get(&(base as u32 + i)) { Some(l) => (cx.pos(base as u32 + i) + w.settled.as_ref().map_or(DVec3::ZERO, |s| s.back(l))).as_vec3(), None => cx.pos32(base as u32 + i) }); rep.new_verts += 1; }
         vert_end[oi] = m.positions.len();
     }
     m.corner_vert = nodes.par_iter().with_min_len(8192).map(|&n| vmap[n as usize]).collect();
@@ -436,8 +439,11 @@ fn assemble(cx: &Cx, polys: &[Poly], hot: &[bool], first: &[u32], keep: &[u8], i
     }
     if opt.mark_cuts {
         let cut: Vec<(bool, i32)> = eorder.iter().map(|&e| { let e = &es[e as usize]; if e.lo != e.hi || (e.src == NONE && e.seam) { (true, e.hi as i32 - 1) } else { (false, -1) } }).collect();
+        // Seams of earlier booleans stay marked, without an id: that would name a cutter of another call.
+        let old: Vec<Option<&[bool]>> = w.ops.iter().map(|o| o.mesh.bools("xen_cut_edge", Domain::Edge)).collect();
+        let marks: Vec<bool> = eorder.iter().zip(&cut).map(|(&e, c)| { let e = &es[e as usize]; c.0 || (e.src != NONE && old[e.op as usize].is_some_and(|v| v[e.src as usize])) }).collect();
         rep.cut_edges = cut.iter().filter(|c| c.0).count();
-        m.set_attr("xen_cut_edge", Domain::Edge, AttrData::Bool(cut.iter().map(|c| c.0).collect()))?; m.set_attr("xen_cut_id", Domain::Edge, AttrData::Int(cut.iter().map(|c| c.1).collect()))?;
+        m.set_attr("xen_cut_edge", Domain::Edge, AttrData::Bool(marks))?; m.set_attr("xen_cut_id", Domain::Edge, AttrData::Int(cut.iter().map(|c| c.1).collect()))?;
         let mut v = Vec::with_capacity(face_src.len()); for (i, &e) in face_end.iter().enumerate() { v.resize(e, i as i32 - 1); } m.set_attr("xen_cut_face", Domain::Face, AttrData::Int(v))?;
     }
     crate::lap("materials, marks");

@@ -60,6 +60,16 @@ fn bad_input_is_an_error_not_a_crash() {
     let bad = Mesh::from_polygons("b", vec![Vec3::ZERO, Vec3::ZERO, Vec3::X, Vec3::X * 2.0, Vec3::Y, Vec3::Y], &[[4, 5]], [vec![0u32, 1, 2], vec![0, 2, 3], vec![1, 2, 4, 5]]).unwrap();
     for m in [Mesh::default(), bad] { let all = Geom::all(&m); let run = |f: &dyn Fn(&mut Mesh)| { let mut x = m.clone(); f(&mut x); x.validate().unwrap(); }; run(&|m| { let _ = remove_doubles(m, None, 1e-4); }); run(&|m| { let _ = recalc_face_normals(m, None); }); run(&|m| { let _ = triangulate(m, None, QuadMethod::Beauty, NgonMethod::Beauty); }); run(&|m| { let _ = dissolve_limit(m, 0.1, Delimit::default(), None, None); }); run(&|m| { let _ = dissolve_degenerate(m, None, 1e-4); }); run(&|m| { let _ = extrude_face_region(m, &all.faces, &ExtrudeOptions::default()); }); run(&|m| { let _ = inset_region(m, &all.faces, &o); }); run(&|m| { let _ = inset_individual(m, &all.faces, &o); }); run(&|m| { let _ = subdivide_edges(m, &all.edges, &SubdivideOptions { cuts: 2, ..Default::default() }); }); run(&|m| { let _ = poke(m, &all.faces, 0.1, PokeCenter::MeanWeighted, true); }); run(&|m| { let _ = bisect_plane(m, Vec3::X * 0.5, Vec3::X, false, true, 1e-5); }); run(&|m| { let _ = fill_holes(m, 0); }); run(&|m| { let _ = symmetrize(m, "X", 1e-5); }); run(&|m| { let _ = collapse(m, &all.edges); }); run(&|m| { let _ = xen_mesh::normals::shade_smooth_by_angle(m, 0.5, false); }); lint(&m); }
 }
+/// Two slabs in line, as a union gives them: the corners of the second lie on the long edges of the first and have only two edges.
+#[test]
+fn vertices_between_two_edges_go_and_the_faces_stay() {
+    let base = Mesh::from_polygons("slab", [0.0f32, 1.0].iter().flat_map(|&z| [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [0.0, 1.0]].map(|p| Vec3::new(p[0], p[1], z))).collect(), &[],
+        [vec![5u32, 4, 3, 2, 1, 0], vec![6, 7, 8, 9, 10, 11], vec![0, 1, 2, 8, 7, 6], vec![2, 3, 9, 8], vec![3, 4, 5, 11, 10, 9], vec![5, 0, 6, 11]]).unwrap();
+    let mut m = base.clone(); dissolve_verts(&mut m, &[1, 4, 7, 10]).unwrap(); m.validate().unwrap();
+    assert_eq!((m.verts_len(), m.edges_len(), m.faces_len()), (8, 12, 6)); assert!((m.volume() - 2.0).abs() < 1e-6 && (m.area() - 10.0).abs() < 1e-6);
+    // A corner with three edges still joins its faces.
+    let mut m = base; dissolve_verts(&mut m, &[0]).unwrap(); m.validate().unwrap(); assert_eq!(m.faces_len(), 4);
+}
 /// Faces that already share vertices with others must not be cut along them. closed.json: a cylinder and a torus, bevelled, joined to an ico sphere.
 #[test]
 fn closed_meshes_keep_two_faces_to_an_edge() {

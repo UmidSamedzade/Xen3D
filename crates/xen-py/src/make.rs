@@ -26,10 +26,10 @@ fn built(b: Result<Built>) -> PyResult<(MeshData, Vec<String>)> { let b = b.map_
     let (q, t) = xen_mesh::poly::fill(&loops, xen_mesh::poly::FillRule::EvenOdd).map_err(err)?; let to = q.iter().map(|x| p.iter().position(|y| y == x).map(|i| i as u32).ok_or_else(|| PyValueError::new_err("the outlines cross each other"))).collect::<PyResult<Vec<_>>>()?; Ok(t.into_iter().map(|t| t.map(|i| to[i as usize])).collect())
 }
 /// a combined with others [(mesh, matrix)]; op DIFFERENCE, UNION or INTERSECT. Returns the mesh and a report.
-#[pyfunction] #[allow(clippy::too_many_arguments)] fn boolean<'p>(py: Python<'p>, a: &Bound<'p, PyAny>, others: Vec<(Bound<'p, PyAny>, Bound<'p, PyAny>)>, op: &str, self_intersect: bool, hole_tolerant: bool, material_transfer: bool, tolerance: Option<f32>) -> PyResult<(MeshData, Bound<'p, PyDict>)> {
+#[pyfunction] #[pyo3(signature = (a, others, op, self_intersect, hole_tolerant, material_transfer, tolerance, settle=true))] #[allow(clippy::too_many_arguments)] fn boolean<'p>(py: Python<'p>, a: &Bound<'p, PyAny>, others: Vec<(Bound<'p, PyAny>, Bound<'p, PyAny>)>, op: &str, self_intersect: bool, hole_tolerant: bool, material_transfer: bool, tolerance: Option<f32>, settle: bool) -> PyResult<(MeshData, Bound<'p, PyDict>)> {
     use xen_bool::*; let op = match op { "DIFFERENCE" => BoolOp::Difference, "UNION" => BoolOp::Union, "INTERSECT" => BoolOp::Intersect, o => return Err(PyValueError::new_err(format!("operation '{o}' is not one of DIFFERENCE, UNION, INTERSECT"))) };
     let a = get(a)?; let o = others.iter().map(|(m, x)| Ok((get(m)?, mat4(x)?))).collect::<PyResult<Vec<_>>>()?; let l: Vec<(&Mesh, Mat4)> = o.iter().map(|(m, x)| (&**m, *x)).collect();
-    let (m, r) = py.detach(|| boolean_report(&a, &l, op, &BoolOptions { self_intersect, hole_tolerant, material_transfer, tolerance, mark_cuts: true })).map_err(err)?; let d = PyDict::new(py);
+    let (m, r) = py.detach(|| boolean_report(&a, &l, op, &BoolOptions { self_intersect, hole_tolerant, material_transfer, tolerance, mark_cuts: true, settle })).map_err(err)?; let d = PyDict::new(py);
     macro_rules! put { ($($k:ident)*) => { $(d.set_item(stringify!($k), r.$k.clone())?;)* } } put!(new_verts cut_edges merged_verts merged_slivers slivers backward_tris open_edges non_manifold_edges open_operands self_crossing uncertain); Ok((MeshData::wrap(m), d))
 }
 #[pyfunction] fn bevel<'p>(py: Python<'p>, mesh: &Bound<'p, PyAny>, edges: Vec<u32>, kw: &Bound<'p, PyDict>) -> PyResult<MeshData> {
@@ -37,6 +37,14 @@ fn built(b: Result<Built>) -> PyResult<(MeshData, Vec<String>)> { let b = b.map_
     let mut m = (*get(mesh)?).clone(); let mut w = vec![0.0f32; m.edges_len()]; for e in edges { *w.get_mut(e as usize).ok_or_else(|| PyIndexError::new_err(format!("edge {e} does not exist")))? = 1.0; } m.set_attr("_xen:tbe", Domain::Edge, AttrData::Float(w)).map_err(err)?;
     let (mut r, report) = py.detach(|| xen_modify::bevel::bevel_report(&m, &o)).map_err(err)?; crate::bridge::warn(py, report.warning().as_slice())?; r.attributes.shift_remove("_xen:tbe"); Ok(MeshData::wrap(r))
 }
+/// A bevel with a share of the width for each edge. Gives the mesh, the smallest width used and the spots that narrowed it: (edge, its two vertices, share of the width that fits there).
+#[pyfunction] #[allow(clippy::type_complexity)] fn bevel_report(py: Python<'_>, mesh: &Bound<'_, PyAny>, edges: Vec<u32>, shares: Vec<f32>, kw: &Bound<'_, PyDict>) -> PyResult<(MeshData, f32, Vec<(u32, [u32; 2], f32)>)> {
+    let mut p = Modifier::new("bevel", "BEVEL").map_err(err)?.props; let mut local = false; for (k, v) in kw { let k = k.extract::<String>()?; if k == "clamp_local" { local = v.extract()?; } else { p.set(&k, from_py(&v)?).map_err(err)?; } } p.set("limit_method", "WEIGHT").map_err(err)?; let mut o = xen_modify::bevel::BevelParams::from_props(&p).map_err(err)?; o.weight_edge = "_xen:tbe".into(); o.vertices = false; o.clamp_local = local;
+    let mut m = (*get(mesh)?).clone(); let mut w = vec![0.0f32; m.edges_len()]; for (e, s) in edges.into_iter().zip(shares) { *w.get_mut(e as usize).ok_or_else(|| PyIndexError::new_err(format!("edge {e} does not exist")))? = s; } m.set_attr("_xen:tbe", Domain::Edge, AttrData::Float(w)).map_err(err)?;
+    let (mut r, q) = py.detach(|| xen_modify::bevel::bevel_report(&m, &o)).map_err(err)?; r.attributes.shift_remove("_xen:tbe"); Ok((MeshData::wrap(r), q.used, q.limits.iter().map(|l| (l.edge, l.verts, l.width / o.width)).collect()))
+}
+/// Pairs of faces that cross.
+#[pyfunction] fn self_crossings(py: Python<'_>, mesh: &Bound<'_, PyAny>) -> PyResult<Vec<(u32, u32)>> { let m = get(mesh)?; Ok(py.detach(|| xen_mesh::query::Bvh::new(&m).self_crossings())) }
 /// The lint report as JSON.
 #[pyfunction] #[pyo3(signature = (mesh, split=false))] fn lint(py: Python<'_>, mesh: &Bound<'_, PyAny>, split: bool) -> PyResult<String> { let m = get(mesh)?; let r = py.detach(|| if split { xen_mesh::check::lint_split(&m) } else { xen_mesh::check::lint(&m) }); serde_json::to_string(&r).map_err(|e| PyRuntimeError::new_err(e.to_string())) }
 type Gap = (f32, [f32; 3], [f32; 3], u32, u32, f32);
@@ -76,4 +84,4 @@ impl SdfNode {
 #[pyfunction] fn ramp_eval(d: &Bound<'_, PyAny>, x: f32) -> PyResult<[f32; 4]> { match from_py(d)? { PropValue::Ramp(r) => Ok(table::color(&r, x)), _ => Err(PyTypeError::new_err("not a colour ramp")) } }
 #[pyfunction] fn curve_map_eval(d: &Bound<'_, PyAny>, curve: usize, x: f32) -> PyResult<f32> { match from_py(d)? { PropValue::Curves(c) => Ok(table::Curve::new(c.curves.get(curve).map(|c| c.as_slice()).unwrap_or(&[]), c.extend != "HORIZONTAL").at(x)), _ => Err(PyTypeError::new_err("not a curve mapping")) } }
 
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(loft revolve sweep extrude_polygon round_corners fill_polygon boolean bevel lint shared_diagonals assembly pictures_by_uv uv_verdict clearance volume_to_mesh mesh_to_volume noise3 ramp_eval curve_map_eval); m.add_class::<SdfNode>() }
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(loft revolve sweep extrude_polygon round_corners fill_polygon boolean bevel bevel_report self_crossings lint shared_diagonals assembly pictures_by_uv uv_verdict clearance volume_to_mesh mesh_to_volume noise3 ramp_eval curve_map_eval); m.add_class::<SdfNode>() }
