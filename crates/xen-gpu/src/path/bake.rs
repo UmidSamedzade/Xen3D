@@ -10,7 +10,7 @@ pub fn bake(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>], targ
 
 fn trace(c: &Ctx, j: &BakeJob) -> Result<BakeSums> {
     if j.texels.is_empty() { return Ok((vec![], vec![])); } let color = match j.bake.kind { BakeKind::Position => 0, BakeKind::Uv => 1, BakeKind::Normal => 2, BakeKind::Emit => 3, BakeKind::Roughness => 4, BakeKind::Ao => 5, BakeKind::Diffuse => 6, BakeKind::Glossy => 7, BakeKind::Transmission => 8, BakeKind::Environment => 10, BakeKind::Combined | BakeKind::Shadow => 9 };
-    let mut p = film::programs(j.scene)?; let at = p.data.len() as u32; let t = table(j, at); p.data.extend(t.into_iter().map(f32::from_bits)); let o = j.only; let only = 64 | o.emit as u32 | (o.direct as u32) << 1 | (o.indirect as u32) << 2 | (o.diffuse as u32) << 3 | (o.glossy as u32) << 4 | (o.transmission as u32) << 5;
+    let begin = std::time::Instant::now(); let mut p = film::programs(j.scene)?; film::note("programs", begin); let at = p.data.len() as u32; let t = table(j, at); p.data.extend(t.into_iter().map(f32::from_bits)); film::note("table", begin); let o = j.only; let only = 64 | o.emit as u32 | (o.direct as u32) << 1 | (o.indirect as u32) << 2 | (o.diffuse as u32) << 3 | (o.glossy as u32) << 4 | (o.transmission as u32) << 5;
     c.job(|| {
         let main = run(c, j, &p, at, if j.lit { (only, None) } else { (0, Some(color)) }, false)?; if !j.bake.divides(j.lit) { return Ok((main, vec![])); }
         // For Shadow the same paths again, meeting only the baked objects.
@@ -19,9 +19,9 @@ fn trace(c: &Ctx, j: &BakeJob) -> Result<BakeSums> {
 }
 /// All samples of all texels: sums and how many samples met a surface.
 fn run(c: &Ctx, j: &BakeJob, p: &Programs, table: u32, (only, value): (u32, Option<u32>), alone: bool) -> Result<Vec<(Vec3, u32)>> {
-    const ROUND: u32 = 16; let n = j.texels.len() as u32; let points = Points { table, own: j.own.unwrap_or(0) as u32, marked: j.from.to_vec(), value, alone }; let bits = |b: &wgpu::Buffer, e: &Engine| e.fetch::<u32>(b, n as usize);
+    const ROUND: u32 = 16; let n = j.texels.len() as u32; let points = Points { table, own: j.own.unwrap_or(0) as u32, marked: j.from.to_vec(), value, alone }; let begin = std::time::Instant::now(); let bits = |b: &wgpu::Buffer, e: &Engine| e.fetch::<u32>(b, n as usize);
     let mut e = Engine::new(c, j.scene, j.options, p, Setup { area: n as u64, want: n as u64 * j.samples.min(ROUND) as u64, record: false, only, bake: Some(&points) })?; c.queue.write_buffer(&e.pixels, 0, bytemuck::cast_slice(&(0..n).collect::<Vec<u32>>()));
-    let mut at = 0; while at < j.samples { let k = (j.samples - at).min(ROUND).min(e.slots); e.sample(n, e.slots / k, at, k)?; at += k; }
+    let mut at = 0; while at < j.samples { let k = (j.samples - at).min(ROUND).min(e.slots); e.sample(n, e.slots / k, at, k)?; at += k; } e.tell(); film::note("samples", begin);
     let core: Vec<film::Core> = e.fetch(&e.film[0], n as usize)?; let met = bits(&e.film[4], &e)?; Ok(core.iter().zip(met).map(|(c, n)| (c.rgb, n)).collect())
 }
 /// What the `bake` kernel reads, see there. `at`: its place in the constants.

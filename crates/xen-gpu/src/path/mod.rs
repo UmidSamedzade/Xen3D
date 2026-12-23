@@ -186,6 +186,10 @@ impl<'a> Engine<'a> {
         }
         self.c.check()
     }
+    /// The GPU time each kernel took, when XEN_GPU_PROFILE is set.
+    pub fn tell(&self) {
+        if let Some(p) = &self.profile { let p = p.borrow(); let mut v: Vec<_> = p.total.iter().collect(); v.sort_by(|a, b| b.1.0.total_cmp(&a.1.0)); eprintln!("{} slots; GPU ms a kernel: {}", self.slots, v.iter().map(|(n, (t, k))| format!("{n} {t:.1} ({k})")).collect::<Vec<_>>().join(", ")); }
+    }
     /// Marks finished pixels and lists the others; gives their number.
     pub fn converge(&self, area: u32) -> Result<u32> {
         self.c.queue.write_buffer(&self.counts, 60, &[0; 4]); let _ = self.pass(|q| for mode in 0..4 { self.plain(q, K::converge, area, Go { mode, ..Default::default() }); }); self.c.read(&self.counts_back, |b| bytemuck::cast_slice::<u8, u32>(b)[15])

@@ -57,7 +57,7 @@ pub fn trace(c: &Ctx, s: &Prepared, p: &Programs, opt: &RenderOptions, start: In
             total += live as u64 * (to - from) as u64; from = to; if threshold.is_some() && from > least && from < samples { live = e.converge(area)?; if live == 0 { break; } }
             if from < samples { let late = opt.time_limit.is_some_and(|l| start.elapsed() >= l); if !progress(from as f32 / samples as f32) || late { stopped = true; break; } }
         }
-        if let Some(p) = &e.profile { let p = p.borrow(); let mut v: Vec<_> = p.total.iter().collect(); v.sort_by(|a, b| b.1.0.total_cmp(&a.1.0)); eprintln!("{} slots; GPU ms a kernel: {}", e.slots, v.iter().map(|(n, (t, k))| format!("{n} {t:.1} ({k})")).collect::<Vec<_>>().join(", ")); }
+        e.tell();
         let stats = Stats { samples: total, max_samples: from, triangles: e.scene.triangles, lights: s.lamps.len() + s.glows.len(), prepare, trace: begin.elapsed(), stopped, ..Default::default() };
         if direct { let (core, guides) = (e.film[0].clone(), e.film[3].clone()); drop(e); let t = Instant::now(); let v = crate::denoise::of_film(c, &core, &guides, w as usize, h as usize, opt.exposure)?; return Ok((None, v, Stats { denoiser: Some("xen"), denoise: t.elapsed(), ..stats })); }
         let n = area as usize; let core: Vec<Core> = e.fetch(&e.film[0], n)?; let xs: Vec<Extra> = if data { e.fetch(&e.film[1], n)? } else { vec![] }; let gs: Vec<Guide> = if extra { e.fetch(&e.film[3], n)? } else { vec![] }; let cs: Vec<Catch> = if s.catchers { e.fetch(&e.film[2], n)? } else { vec![] };
