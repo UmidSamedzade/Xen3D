@@ -6,7 +6,7 @@ struct Globals {
     near: f32, far: f32, ztop: f32, zbottom: f32,
     style: u32, flags: u32, cavity: f32, xray: f32,
     bg0: vec4f, bg1: vec4f,
-    pixel: f32, matcap: u32, pad0: u32, pad1: u32,
+    pixel: f32, matcap: u32, floor: u32, tint: u32,
 };
 struct Object { m: mat4x4f, n0: vec4f, n1: vec4f, n2: vec4f, color: vec4f, id: u32, slots: u32, slot_count: u32, mirrored: u32 };
 struct Material { base: vec4f, id_color: vec4f, emission: vec4f, uv0: vec4f, uv1: vec4f, tex: i32, metallic: f32, roughness: f32, clip: u32 };
@@ -77,6 +77,20 @@ fn checker(uv: vec2f, w: vec2f) -> vec3f {
     return col;
 }
 
+/// Base colour, or the picture in its place.
+fn tinted(m: Material, at: vec2f, gx: vec2f, gy: vec2f) -> vec4f {
+    var c = m.base;
+    if m.tex >= 0 && !no_uv(at) {
+        let a = mat2x2f(m.uv0.xy, m.uv0.zw); let uv = a * at + m.uv1.xy;
+        let t = textureSampleGrad(tex[m.tex], samp, uv, a * gx, a * gy);
+        var rgb = t.rgb; if m.uv1.z > 0.5 { rgb = to_linear(rgb); }
+        let outside = m.clip == 1u && (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)));
+        c = vec4f(select(rgb, vec3f(0.0), outside), m.base.a);
+        if m.uv1.w > 0.5 { c.a *= select(t.a, 0.0, outside); }
+    }
+    return c;
+}
+
 struct Surf { color: vec3f, alpha: f32, n: vec3f, metallic: f32, roughness: f32, id: u32 };
 fn surface(v: V, front_: bool) -> Surf {
     let ob = objects[push.object]; let front = front_ != (ob.mirrored == 1u); let e = eye_dir(v.view_pos);
@@ -86,21 +100,14 @@ fn surface(v: V, front_: bool) -> Surf {
     let m = materials[slot_map[ob.slots + min(v.slot, ob.slot_count - 1u)]];
     let gx = dpdx(v.uv); let gy = dpdy(v.uv);
     switch g.style {
+        case SOLID: { if g.tint == 1u { let c = tinted(m, v.uv, gx, gy); s.color = c.rgb; } else if g.tint == 2u { s.color = to_linear(ob.color.rgb) * 0.8; } }
         case NORMALS: { let w = select(-n, n, front) * mat3x3f(g.view[0].xyz, g.view[1].xyz, g.view[2].xyz); s.color = to_linear(0.5 + 0.5 * w); s.id |= UNLIT; }
         case FACES: { s.color = select(vec3f(0.75, 0.03, 0.03), vec3f(0.06, 0.16, 0.8), front); }
         case UV: { s.color = checker(v.uv, abs(gx) + abs(gy)); }
         case OBJECT_ID: { s.color = to_linear(ob.color.rgb); s.id |= UNLIT; }
         case MATERIAL_ID: { s.color = to_linear(m.id_color.rgb); s.id |= UNLIT; }
         case MATERIAL, ALBEDO: {
-            var c = m.base;
-            if m.tex >= 0 && !no_uv(v.uv) {
-                let a = mat2x2f(m.uv0.xy, m.uv0.zw); let uv = a * v.uv + m.uv1.xy;
-                let t = textureSampleGrad(tex[m.tex], samp, uv, a * gx, a * gy);
-                var rgb = t.rgb; if m.uv1.z > 0.5 { rgb = to_linear(rgb); }
-                let outside = m.clip == 1u && (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)));
-                c = vec4f(select(rgb, vec3f(0.0), outside), m.base.a);
-                if m.uv1.w > 0.5 { c.a *= select(t.a, 0.0, outside); }
-            }
+            let c = tinted(m, v.uv, gx, gy);
             s.color = c.rgb; s.alpha = c.a; s.metallic = m.metallic; s.roughness = m.roughness;
             if any(m.emission.rgb > vec3f(0.0)) && g.style == MATERIAL { s.color = c.rgb * 0.3 + m.emission.rgb * select(vec3f(1.0), c.rgb, m.emission.a > 0.5); s.id |= UNLIT; }
             if g.style == ALBEDO { s.id |= UNLIT; }
@@ -278,4 +285,57 @@ struct L { @builtin(position) clip: vec4f, @location(0) @interpolate(flat) color
     for (var y = 0; y < k; y++) { for (var x = 0; x < k; x++) { let c = textureLoad(t_color, o + vec2i(x, y), 0); s += vec4f(clamp(c.rgb, vec3f(0.0), vec3f(1.0)) * c.a, c.a); } }
     if s.a <= 0.0 { return vec4f(0.0); }
     return vec4f(to_srgb(s.rgb / s.a), s.a / f32(k * k));
+}
+
+// --- marks: what an editor draws over the scene. push.mode bits: 1 lit by a lamp beside the viewer, 2 round dots ---
+fn nearer(p: vec3f) -> vec3f { if g.ortho > 0.5 { return p + vec3f(0.0, 0.0, push.bias * g.pixel); } return p * (1.0 - push.bias * g.pixel); }
+struct Face { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) view_pos: vec3f };
+@vertex fn vs_face(@location(0) p: vec3f, @location(1) f: u32) -> Face {
+    var o: Face; let v = nearer((g.view * vec4f(p, 1.0)).xyz); let c = unpack4x8unorm(f);
+    o.clip = g.proj * vec4f(v, 1.0); o.view_pos = v; o.color = vec4f(to_linear(c.rgb), c.a); return o;
+}
+@fragment fn fs_face(v: Face) -> @location(0) vec4f {
+    let n = normalize(cross(dpdx(v.view_pos), dpdy(v.view_pos))); let l = 0.35 + 0.65 * abs(dot(n, normalize(vec3f(-0.4, 0.5, 0.77))));
+    return vec4f(v.color.rgb * select(1.0, l, (push.mode & 1u) != 0u), v.color.a);
+}
+struct Dot { @builtin(position) clip: vec4f, @location(0) @interpolate(flat) color: vec4f, @location(1) at: vec2f };
+@vertex fn vs_dot(@builtin(vertex_index) i: u32, @location(0) p: vec3f, @location(1) f: u32) -> Dot {
+    var o: Dot; let v = nearer((g.view * vec4f(p, 1.0)).xyz); let c = g.proj * vec4f(v, 1.0); let col = unpack4x8unorm(f);
+    o.at = vec2f(select(-1.0, 1.0, at_end(i)), on_side(i)); o.color = vec4f(to_linear(col.rgb), col.a); o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+    if g.ortho < 0.5 && v.z > -g.near { return o; }
+    o.clip = vec4f(c.xy + o.at * push.width * g.ss / g.size * c.w, clamp(c.z, 0.0, c.w), c.w); return o;
+}
+@fragment fn fs_dot(v: Dot) -> @location(0) vec4f { if (push.mode & 2u) != 0u && length(v.at) > 1.0 { discard; } return v.color; }
+
+// --- the floor: a grid without end, lines ten times further apart appearing as one moves away. g.floor: the axis it stands across ---
+fn rules(uv: vec2f, w: vec2f, cell: f32) -> f32 { let a = abs(fract(uv / cell - 0.5) - 0.5) * cell / w; return 1.0 - min(min(a.x, a.y), 1.0); }
+@fragment fn fs_floor(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let back = transpose(mat3x3f(g.view[0].xyz, g.view[1].xyz, g.view[2].xyz)); let q = view_at(at.xy, 1.0);
+    let o = back * (select(vec3f(0.0), vec3f(q.xy, 0.0), g.ortho > 0.5) - g.view[3].xyz); let d = back * select(q, vec3f(0.0, 0.0, -1.0), g.ortho > 0.5);
+    let k = g.floor; let slope = select(d[k], 1e-9, abs(d[k]) < 1e-9); let t = -o[k] / slope; let p = o + d * t;
+    let u = select(0u, 1u, k == 0u); let v = select(2u, 1u, k == 2u); let uv = vec2f(p[u], p[v]);
+    // How much of the plane a pixel covers, from the ray itself: derivatives break at the horizon.
+    let step = g.pixel * select(abs(t), 1.0, g.ortho > 0.5) / g.ss * g.ss; let lean = abs(normalize(d)[k]); let w = vec2f(step) * (1.0 + (1.0 / max(lean, 1e-4) - 1.0) * abs(normalize(vec2f(d[u], d[v]) + 1e-12)));
+    if g.ortho < 0.5 && t <= g.near { return vec4f(0.0); }
+    let z = textureLoad(t_depth, vec2i(at.xy), 0); if z > 0.0 && linear_z(z) < t * select(0.99995, 1.0, g.ortho > 0.5) - 1e-5 { return vec4f(0.0); }
+    let lod = log2(length(w) * 9.0) / log2(10.0) + 1.0; let part = fract(lod); let cell = pow(10.0, floor(lod));
+    let a = max(max(rules(uv, w, cell) * (1.0 - part) * 0.35, rules(uv, w, cell * 10.0) * mix(0.6, 0.35, part)), rules(uv, w, cell * 100.0) * 0.6);
+    let fade = smoothstep(0.01, 0.16, lean); var c = vec4f(vec3f(0.135), a * fade);
+    var axis = array<vec3f, 3>(vec3f(0.62, 0.055, 0.075), vec3f(0.22, 0.46, 0.035), vec3f(0.045, 0.19, 0.68));
+    let along = 1.0 - min(abs(uv) / (w * 1.1), vec2f(1.0)); if along.y > 0.0 { c = vec4f(axis[u], max(along.y * 0.9, c.a) * fade); } if along.x > along.y { c = vec4f(axis[v], max(along.x * 0.9, c.a) * fade); }
+    return c;
+}
+
+// --- outlines of chosen objects: their numbers go into a mask, whose borders are drawn. push.color: number, chosen first ---
+@fragment fn fs_mask(v: V) -> @location(0) vec4f {
+    let z = textureLoad(t_depth, vec2i(v.clip.xy), 0); return vec4f(f32(push.mask) / 255.0, f32(push.color) / 255.0, select(0.0, 1.0, v.clip.z >= z * 0.9999 - 1e-7), 1.0);
+}
+@fragment fn fs_outline(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let p = vec2i(at.xy); let hi = vec2i(g.size) - 1; let me = textureLoad(t_color, p, 0); let r = i32(g.ss + 0.5); var best = me; var edge = false;
+    for (var i = 0; i < 8; i++) {
+        let a = f32(i) * 0.7853982; let o = vec2i(round(vec2f(cos(a), sin(a)) * f32(r) * 1.4)); let c = textureLoad(t_color, clamp(p + o, vec2i(0), hi), 0);
+        if c.r != me.r { edge = true; if c.r > 0.0 && (best.r == 0.0 || c.b > best.b || c.g > best.g) { best = c; } }
+    }
+    if !edge { return vec4f(0.0); }
+    return vec4f(select(vec3f(0.85, 0.13, 0.0), vec3f(1.0, 0.40, 0.05), best.g > 0.5), select(0.28, 1.0, best.b > 0.5));
 }

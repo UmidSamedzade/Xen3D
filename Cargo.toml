@@ -27,6 +27,7 @@ xen-comp = { path = "crates/xen-comp" }
 xen-sculpt = { path = "crates/xen-sculpt" }
 xen-sim = { path = "crates/xen-sim" }
 xen-geo = { path = "crates/xen-geo" }
+xen-view = { path = "crates/xen-view" }
 glam = { version = "0.34", features = ["serde", "bytemuck"] }
 rayon = "1"
 serde = { version = "1", features = ["derive", "rc"] }

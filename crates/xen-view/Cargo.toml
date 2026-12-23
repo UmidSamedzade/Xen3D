@@ -1,0 +1,25 @@
+[package]
+name = "xen-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xen-core.workspace = true
+xen-mesh.workspace = true
+xen-anim.workspace = true
+xen-eval.workspace = true
+xen-io.workspace = true
+xen-render.workspace = true
+xen-gpu.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+bytemuck.workspace = true
+egui = { version = "0.38", default-features = false, features = ["bytemuck"] }
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "wayland", "x11"] }
+winit = "0.30"
+softbuffer = "0.4"
+rfd = "0.18"
+
+[dev-dependencies]
+image.workspace = true

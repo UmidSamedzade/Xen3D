@@ -7,6 +7,8 @@ pub enum View {
     /// The scene's active camera.
     SceneCamera,
     Camera(Box<EvalCamera>),
+    /// Worked out by the caller.
+    Exact(Projection),
     /// Orthographic along an axis, framed on the subject.
     Axis(Axis),
     /// Perspective (or orthographic) from an angle, framed on the subject. Degrees: azimuth 0 looks along +Y (from the front), positive turns the viewer to the right; elevation is up.
@@ -82,6 +84,7 @@ pub fn scene_bounds(scene: &EvalScene, only: &[Id<Object>], hidden: bool) -> Opt
 pub(crate) fn projection(scene: &EvalScene, view: &View, fr: &Framing, size: (u32, u32), bounds: Option<(Vec3, Vec3)>) -> Result<Projection> {
     let aspect = size.0 as f32 / size.1 as f32;
     let (dir, up, ortho) = match view {
+        View::Exact(p) => return Ok(*p),
         View::SceneCamera | View::Camera(_) => {
             let c = match view { View::Camera(c) => c, _ => scene.camera.as_ref().ok_or_else(|| XenError::not_found("the scene has no active camera; set scene.camera, or use an Axis or Orbit view"))? };
             let r = scene.doc.scene.get("RenderSettings");
