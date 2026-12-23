@@ -106,7 +106,7 @@ pub(crate) fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option
         Loc::PoseBone(n) => obj(d, id)?.pose.get(n).map(|p| &p.props),
         Loc::Bone(n) => bone(d, id, n).map(|b| &b.props),
         Loc::Node(n) => tree_ref(d, id)?.nodes.get(n).map(|n| &n.props),
-        Loc::Nested(k) => match id { None | Some(DataRef::Scene) => d.scene.nested.get(k), _ => obj(d, id)?.nested.get(k) }, Loc::ModNested(m, k) => obj(d, id)?.modifiers.iter().find(|x| &x.name == m)?.nested.get(k), Loc::Particles(i) => obj(d, id)?.particles.get(*i).map(|x| &x.props),
+        Loc::Nested(k) => match id { None | Some(DataRef::Scene) => d.scene.nested.get(k), _ => obj(d, id)?.nested.get(k) }.or_else(|| xen_core::sim::unset("", k)), Loc::ModNested(m, k) => { let m = obj(d, id)?.modifiers.iter().find(|x| &x.name == m)?; m.nested.get(k).or_else(|| xen_core::sim::unset(&m.kind, k)) } Loc::Particles(i) => obj(d, id)?.particles.get(*i).map(|x| &x.props),
         _ => None,
     }
 }

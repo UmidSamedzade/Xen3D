@@ -22,5 +22,5 @@ for f in range(1, 21): sc.frame_set(f); r.append(ev(o).particle_systems[0].parti
 fact('bounce sign', [v > 0 for v in r]); fact('before the bounce ~', r[:9])
 # dynamic paint: colours by distance, drying
 sc = clear(); O.mesh.primitive_grid_add(x_subdivisions=20, y_subdivisions=20, size=4); c = bpy.context.object; c.modifiers.new('d', 'DYNAMIC_PAINT'); O.dpaint.type_toggle(type='CANVAS'); O.dpaint.output_toggle(output='A'); O.dpaint.output_toggle(output='B'); u = c.modifiers[0].canvas_settings.canvas_surfaces[0]; fact('surface', [u.name, u.surface_type, u.surface_format, u.output_name_a, u.output_name_b, sorted(a.name for a in c.data.color_attributes)])
-b = cube(0, 1); b.modifiers.new('d', 'DYNAMIC_PAINT'); O.dpaint.type_toggle(type='BRUSH'); b.modifiers[0].brush_settings.paint_color = (.2, .4, .8)
+O.mesh.primitive_uv_sphere_add(radius=.55); b = bpy.context.object; b.modifiers.new('d', 'DYNAMIC_PAINT').ui_type = 'BRUSH'; O.dpaint.type_toggle(type='BRUSH'); b.modifiers[0].brush_settings.paint_color = (.2, .4, .8)
 for f in (1, 2, 3): sc.frame_set(f); a = ev(c).data.attributes['dp_paintmap']; fact(f'paint {f}', [a.domain, a.data_type, sum(x.color_srgb[3] > .5 for x in a.data), max(round(x.color_srgb[2], 3) for x in a.data)])

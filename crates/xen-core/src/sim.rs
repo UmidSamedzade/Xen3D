@@ -41,6 +41,11 @@ pub fn group_type(kind: &str, path: &str) -> Option<&'static str> {
 }
 /// The settings groups a new modifier comes with.
 pub fn groups_of(kind: &str) -> std::collections::BTreeMap<String, PropBag> { let g: &[&str] = match kind { "CLOTH" => &["settings", "settings.effector_weights", "collision_settings", "point_cache"], _ => &[] }; g.iter().map(|k| (k.to_string(), PropBag::new(group_type(kind, k).unwrap_or("")))).collect() }
+/// What a settings group reads as before anything in it was set. None for those whose being there means something.
+pub fn unset(kind: &str, path: &str) -> Option<&'static PropBag> {
+    const ALL: [&str; 16] = ["types/EffectorWeights", "types/PointCache", "types/SoftBodySettings", "types/CollisionSettings", "types/FieldSettings", "types/ClothSettings", "types/ClothCollisionSettings", "types/FluidDomainSettings", "types/FluidFlowSettings", "types/FluidEffectorSettings", "types/DynamicPaintCanvasSettings", "types/DynamicPaintBrushSettings", "types/DynamicPaintSurface", "types/RigidBodyObject", "types/RigidBodyConstraint", "types/RigidBodyWorld"];
+    static PLAIN: std::sync::LazyLock<Vec<PropBag>> = std::sync::LazyLock::new(|| ALL.map(PropBag::new).into_iter().collect()); let t = group_type(kind, path)?; if matches!(path, "rigid_body" | "rigid_body_constraint" | "rigidbody_world") { return None; } PLAIN.iter().find(|b| b.schema == *t)
+}
 /// A settings group, or Blender's defaults where nothing was set.
 pub fn group<'a>(nested: &'a std::collections::BTreeMap<String, PropBag>, kind: &str, path: &str) -> Cow<'a, PropBag> { match nested.get(path) { Some(b) => Cow::Borrowed(b), None => Cow::Owned(PropBag::new(group_type(kind, path).unwrap_or(""))) } }
 /// The values under a dotted prefix of a bag as a bag of their own: how a datablock without `nested` keeps groups, such as "effector_weights.gravity".

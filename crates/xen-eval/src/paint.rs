@@ -32,8 +32,9 @@ pub(crate) fn is_canvas(m: &Modifier) -> bool { canvas(m).is_some() }
 pub(crate) fn cache_bag(m: &Modifier) -> PropBag {
     let mut b = PropBag::new("types/PointCache"); let l = surfaces(m); if let (Some(a), Some(z)) = (l.iter().map(|s| s.i32("frame_start")).min(), l.iter().map(|s| s.i32("frame_end")).max()) { b.set_raw("frame_start", a as i64); b.set_raw("frame_end", z as i64); } b.set_raw("is_baked", m.nested.get("point_cache").is_some_and(|c| c.bool("is_baked"))); b
 }
+/// A brush paints only while its modifier shows the brush settings, as in Blender.
 fn brushes(f: &Frame, own: Id<Object>, within: Option<Id<Collection>>) -> Vec<(Id<Object>, PropBag)> {
-    let only = within.map(|c| f.members(c)); f.doc.scene_objects().into_iter().map(|x| x.0).filter(|i| *i != own && only.as_ref().is_none_or(|l| l.contains(i))).filter_map(|i| f.doc.objects.get(i)?.modifiers.iter().find(|m| m.show_viewport && m.kind == "DYNAMIC_PAINT" && m.nested.contains_key("brush_settings")).map(|m| (i, group(&m.nested, "DYNAMIC_PAINT", "brush_settings").into_owned()))).collect()
+    let only = within.map(|c| f.members(c)); f.doc.scene_objects().into_iter().map(|x| x.0).filter(|i| *i != own && only.as_ref().is_none_or(|l| l.contains(i))).filter_map(|i| f.doc.objects.get(i)?.modifiers.iter().find(|m| m.show_viewport && m.kind == "DYNAMIC_PAINT" && m.props.str("ui_type") == "BRUSH" && m.nested.contains_key("brush_settings")).map(|m| (i, group(&m.nested, "DYNAMIC_PAINT", "brush_settings").into_owned()))).collect()
 }
 pub(crate) fn needs(f: &Frame, own: Id<Object>, m: &Modifier) -> Vec<Id<Object>> { if is_canvas(m) { brushes(f, own, None).into_iter().map(|b| b.0).filter(|i| f.has_mesh(*i)).collect() } else { vec![] } }
 fn no(what: &str) -> XenError { XenError::unsupported(format!("dynamic paint with {what}")) }
