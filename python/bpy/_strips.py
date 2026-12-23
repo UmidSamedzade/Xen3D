@@ -33,9 +33,13 @@ class Strip:
         a, b = max(x.frame_final_start for x in i), min(x.frame_final_end for x in i); return a, max(b - a, 1)
     def _fixed(self):
         if self._in: raise AttributeError(f'bpy_struct: attribute "frame_final_duration" from "{type(self).__name__}" is read-only')
+    def _left(self, v):
+        self._fixed(); end = self.frame_final_end; v = min(v, end - 1)
+        if self._n == 1: self._cs, self._lo, self._hi = v, 0, v + 1 - end  # a single picture moves along
+        else: self._lo = v - self._cs
     frame_start = property(lambda self: float(self._span()[0]), lambda self, v: (self._fixed(), object.__setattr__(self, '_cs', int(v))) and None); content_start = frame_start
     content_end = property(lambda self: int(sum(self._span()))); frame_duration = property(lambda self: int(self._span()[1])); content_duration = frame_duration
-    frame_final_start = property(lambda self: int(self._span()[0] + self._lo), lambda self, v: (self._fixed(), object.__setattr__(self, '_lo', min(int(v), self.frame_final_end - 1) - self._cs)) and None); left_handle = frame_final_start
+    frame_final_start = property(lambda self: int(self._span()[0] + self._lo), lambda self, v: self._left(int(v))); left_handle = frame_final_start
     frame_final_end = property(lambda self: int(sum(self._span()) - self._hi), lambda self, v: (self._fixed(), object.__setattr__(self, '_hi', self._cs + self._n - max(int(v), self.frame_final_start + 1))) and None); right_handle = frame_final_end
     frame_final_duration = property(lambda self: self.frame_final_end - self.frame_final_start, lambda self, v: setattr(self, 'frame_final_end', self.frame_final_start + max(int(v), 1))); duration = frame_final_duration
     frame_offset_start = property(lambda self: float(self._lo), lambda self, v: (self._fixed(), object.__setattr__(self, '_lo', int(v))) and None); left_handle_offset = frame_offset_start

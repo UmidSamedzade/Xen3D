@@ -76,7 +76,11 @@ def _active_name(scene): from ._layers import data_of; return data_of(scene._sce
 _known = {}
 def passes_of(scene, name):
     key = (S.doc.writes, scene._scene, name)
-    if key not in _known: _known.clear(); _known[key] = X.comp_passes(layer_doc(scene, name))
+    if key not in _known:
+        _known.clear(); l = X.comp_passes(layer_doc(scene, name)); v = scene.view_layers.get(name)
+        if scene.render.engine == 'CYCLES' and scene.cycles.use_denoising and v is not None and v.cycles.use_denoising and not any(p[0] == 'Noisy Image' for p in l):
+            at = next((i for i, p in enumerate(l) if p[0].startswith('Combined_') or p[0] in [a.name for a in v.aovs]), len(l)); l = l[:at] + [('Noisy Image', 'RGBA')] + l[at:]  # there whenever the picture is denoised
+        _known[key] = l
     return _known[key]
 
 
@@ -250,15 +254,16 @@ def trees(root):
         if any(x == t for x in out): continue
         out.append(t); todo += [g for n in t.nodes if n.bl_idname == 'CompositorNodeGroup' and (g := n.node_tree) is not None]
     return out
+def noisy(root): return any(n.bl_idname == 'CompositorNodeRLayers' and any(o.name == 'Noisy Image' and o.is_linked for o in n.outputs) for t in trees(root) for n in t.nodes)
 def needed(scene, root):
     """The (scene, view layer) pairs a tree reads, beyond those the render makes anyway."""
     want = []
     for t in trees(root):
         for n in t.nodes:
+            if n.bl_idname == 'CompositorNodeMask' and n.mask is not None: n.mask = n.mask  # as it is now
             if n.mute or n.bl_idname not in ('CompositorNodeRLayers', 'CompositorNodeCryptomatteV2'): continue
             s = n.scene; name = n.layer if n.bl_idname == 'CompositorNodeRLayers' else None
             if s is not None and s != scene: want += [(s, l.name) for l in s.view_layers if (l.use if name is None else l.name == name)]
-            if n.bl_idname == 'CompositorNodeMask' and n.mask is not None: n.mask = n.mask
     return list(dict.fromkeys(want))
 def run(scene, root, size, picture, strip=None):
     """The pictures a tree makes; File Output nodes write their files."""

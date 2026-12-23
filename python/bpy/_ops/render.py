@@ -20,23 +20,31 @@ def _picture(path, rgba, lin, own):
     if f == 'OPEN_EXR_MULTILAYER' and own and X.write_multilayer(S.doc, path, int(s.color_depth), s.exr_codec, bool(s._get('use_exr_interleave'))): return
     if rgba is None or f in ('OPEN_EXR', 'OPEN_EXR_MULTILAYER', 'HDR') or f in ('PNG', 'TIFF') and s.color_depth == '16': save(path, lin, s)
     else: X.write_picture(path, rgba, f, s.color_mode, s.quality)
-def _layers_drawn(sc, only=None):
+def _for_comp(sc, n, noisy):
+    """Renders a view layer and keeps it for the compositor; the picture before denoising is only made when a node reads it."""
+    c = sc.view_layers[n].cycles; old = c.denoising_store_passes
+    if noisy: c.denoising_store_passes = True
+    try: r = _draw(sc, n)
+    finally:
+        if noisy: c.denoising_store_passes = old
+    X.comp_layer(sc._scene, n, r[0], sc.render.engine != 'BLENDER_WORKBENCH'); return r
+def _layers_drawn(sc, only=None, noisy=False):
     """Renders every view layer that is on (or the one named) and keeps them for the compositor; the first is the picture."""
     from .._layers import data_of
     names = [only] if only else [l['name'] for l in data_of()['layers'] if l['use']]
     if not names: raise RuntimeError('Error: All render layers are disabled')
     first = None
-    for n in names: lin, px = _draw(sc, n); X.comp_layer(sc._scene, n, lin, sc.render.engine != 'BLENDER_WORKBENCH'); first = first or (lin, px)
+    for n in names: r = _for_comp(sc, n, noisy); first = first or r
     return first
 def render_frame(sc, only=None):
     """(linear, display or None, whether it is the renderer's own) of the current scene at the current frame, sequencer and compositor included."""
     from .. import _comp
     r = sc.render; tree = sc.compositing_node_group if r.use_compositing else None; X.comp_clear()
-    lin, px = _layers_drawn(sc, only)
+    noisy = tree is not None and _comp.noisy(tree); lin, px = _layers_drawn(sc, only, noisy)
     if tree is None or not len(tree.nodes): return (*_cropped(sc, lin, px), True)
     for s, n in _comp.needed(sc, tree):
         old = S.doc.current_scene(); S.activate(s._scene); q = s.render; keep = q.resolution_x, q.resolution_y, q.resolution_percentage; q.resolution_x, q.resolution_y, q.resolution_percentage = lin.shape[1], lin.shape[0], 100
-        try: l, _ = _draw(s, n); X.comp_layer(s._scene, n, l, s.render.engine != 'BLENDER_WORKBENCH')
+        try: _for_comp(s, n, noisy)
         finally: q.resolution_x, q.resolution_y, q.resolution_percentage = keep; S.activate(old)
     out = _comp.run(sc, tree, (lin.shape[1], lin.shape[0]), lin)
     if out is None: return (*_cropped(sc, lin, px), True)

@@ -31,6 +31,7 @@ impl Picture {
     }
     /// The picture laid into a frame, its middle on the frame's middle.
     pub fn place(self, w: usize, h: usize, p: &Place, filter: &str) -> Result<Self> {
+        let mut p = *p; for i in 0..2 { if p.flip[i] { p.crop.swap(2 * i, 2 * i + 1); } } // cropped first, then turned over
         let still = p.scale == [1.0; 2] && p.rotation == 0.0 && p.offset == [0.0; 2]; let plain = p.crop == [0.0; 4] && p.flip == [false; 2]; if still && plain && (w, h) == (self.w, self.h) { return Ok(self); }
         if p.scale[0] == 0.0 || p.scale[1] == 0.0 || self.px.is_empty() { return Ok(Self { bytes: self.bytes, ..Self::empty(w, h) }); }
         let big = |s: f32| s.abs() > 2.0; let small = |s: f32| s.abs() < 0.5; let s = p.scale;
