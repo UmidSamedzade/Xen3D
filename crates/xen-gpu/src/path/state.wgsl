@@ -87,6 +87,6 @@ fn sky_point(p: ptr<function, Path>, d: vec3<f32>, dd: f32) -> Hit { var h = sky
 // A lamp met by a ray: what it adds.
 fn lamp_seen(p: ptr<function, Path>, slot: u32, k: u32, dist: f32, tint: vec3<f32>) {
   // A lamp that shines through things is left to direct light: a bounced ray would lose what is in between.
-  var l = lamps[k]; if ((l.flags & LAMP_SHADOW) == 0u && !p_has(p, F_NO_MIS)) { return; } let e = lamp_eval(&l, (*p).origin, (*p).d, dist, (*p).normal, p_has(p, F_THROUGH) && l.kind != LAMP_SUN); if (e.x == 0.0) { return; } var what = l.emitter; if (l.kind == LAMP_SUN) { for (var i = 0u; i < P.sun_count; i++) { if (words[P.suns + i] == k) { what = DISTANT + i; } } }
+  var l = lamps[k]; if ((l.flags & LAMP_HIDDEN) != 0u && p_has(p, F_CATCHER_PASS)) { return; } if ((l.flags & LAMP_SHADOW) == 0u && !p_has(p, F_NO_MIS)) { return; } let e = lamp_eval(&l, (*p).origin, (*p).d, dist, (*p).normal, p_has(p, F_THROUGH) && l.kind != LAMP_SUN); if (e.x == 0.0) { return; } var what = l.emitter; if (l.kind == LAMP_SUN) { for (var i = 0u; i < P.sun_count; i++) { if (words[P.suns + i] == k) { what = DISTANT + i; } } }
   p_shine(p, slot, l.strength * tint * (e.x * p_weigh(p, e.y, what)));
 }

@@ -87,7 +87,6 @@ def glowing_beads():
     for k in range(300): o = b[k % 3].copy(); o.location = (r.uniform(-6, 6), r.uniform(-6, 6), r.uniform(.1, 2)); bpy.context.scene.collection.objects.link(o)
     K.paint(K.box('c', (2, 2, 2), (0, 0, 1)), K.mat('c', Base_Color=(.8, .8, .8))); K.cam((0, -9, 5), (0, 0, .4)); K.render('a', (192, 144), bounces=2)
 
-K.main()
 @K.case
 def panoramas():
     """All panoramic cameras, whole and with a part of the view."""
@@ -95,3 +94,4 @@ def panoramas():
         bpy.ops.wm.read_factory_settings(use_empty=True); stage(); K.world((.3, .35, .5), 1); K.light('AREA', (1.5, -2, 3), 150, size=1.); c = bpy.context.scene.camera.data; c.type = 'PANO'
         for k, v in kw.items(): setattr(c, k, v)
         K.render(n)
+K.main()

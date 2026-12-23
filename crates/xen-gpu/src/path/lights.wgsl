@@ -7,7 +7,7 @@ struct Lamp {
   flags: u32, shader: u32, emitter: u32, pad: u32,
 }
 const LAMP_POINT: u32 = 0u; const LAMP_SPOT: u32 = 1u; const LAMP_AREA: u32 = 2u; const LAMP_SUN: u32 = 3u;
-const LAMP_SPHERE: u32 = 1u; const LAMP_ROUND: u32 = 2u; const LAMP_SHADOW: u32 = 4u;
+const LAMP_SPHERE: u32 = 1u; const LAMP_ROUND: u32 = 2u; const LAMP_SHADOW: u32 = 4u; const LAMP_HIDDEN: u32 = 8u;  // hidden: not there when only shadow catchers are looked at
 struct Node { lo: vec3<f32>, power: f32, hi: vec3<f32>, spread: f32, axis: vec3<f32>, falloff: f32, cos: f32, sin: f32, kid: u32, parent: u32 }
 struct Distant { dir: vec3<f32>, irradiance: f32, angle: f32, aimed: u32, pad0: u32, pad1: u32 }
 @group(0) @binding(5) var<storage, read> lamps: array<Lamp>;

@@ -74,7 +74,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
     let mut corner_vert = |m: &Arc<Mesh>, w: &mut Pool| *verts.entry(Arc::as_ptr(m) as usize).or_insert_with(|| w.u(m.corner_vert.iter().copied()));
     for i in &s.insts {
-        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3, tri_slot: NONE, uv: NONE, ..Default::default() };
+        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, ..Default::default() };
         match &i.shape {
             Body::Mesh(m) => {
                 let q = *placed.entry(Arc::as_ptr(m) as usize).or_insert_with(|| {
@@ -125,7 +125,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     p.local_lamps = w.u(s.local_lamps.iter().copied()); p.solid_lamps = w.u(s.solid_lamps.iter().copied()); p.suns = w.u(s.suns.iter().copied()); p.glow_of = w.u(s.glow_of.iter().copied()); p.leaf_of = w.u(s.lights.leaf_of.iter().copied());
     (p.local_count, p.lamp_count, p.solid_count, p.sun_count) = (s.local_lamps.len() as u32, s.lamps.len() as u32, s.solid_lamps.len() as u32, s.suns.len() as u32);
     let lamps: Vec<Lamp> = s.lamps.iter().zip(&s.lamp_emitter).map(|(l, e)| {
-        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, ..Default::default() };
+        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2 | (l.origin.hidden as u32) << 3, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, ..Default::default() };
         match &l.shape {
             Shape::Point { radius, sphere } => { g.radius = *radius; g.flags |= *sphere as u32; }
             Shape::Spot { radius, sphere, dir, cos_half, smooth, spread, to_local } => { g.kind = 1; g.radius = *radius; g.flags |= *sphere as u32; g.dir = dir.to_array(); (g.a, g.b, g.c) = (*cos_half, inf(*smooth), *spread); (g.u, g.v, g.w) = (to_local.x_axis.to_array(), to_local.y_axis.to_array(), to_local.z_axis.to_array()); }
