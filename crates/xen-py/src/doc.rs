@@ -12,19 +12,21 @@ pub struct State {
     /// World matrices as of the last update: Blender's `matrix_world` is as stale as this.
     pub world: HashMap<Id<Object>, Mat4>,
     /// Armature-space pose matrices as of the last update.
-    pub pose: HashMap<Id<Object>, HashMap<String, Mat4>>,
+    pub pose: HashMap<Id<Object>, Arc<xen_anim::Pose>>,
     /// Raised when the whole document is replaced: pointers made before are invalid.
     pub epoch: u32,
+    /// What the actions were when they were last applied, and at which frame.
+    pub noted: Option<crate::held::Noted>,
 }
 #[pyclass(frozen, module = "_xen3d")]
 pub struct Doc { state: RwLock<State>, writes: std::sync::atomic::AtomicU64 }
 impl Doc {
     pub fn read(&self) -> RwLockReadGuard<'_, State> { self.state.read().unwrap_or_else(|e| e.into_inner()) }
     pub fn write(&self) -> RwLockWriteGuard<'_, State> { self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed); self.state.write().unwrap_or_else(|e| e.into_inner()) }
-    pub fn from_document(doc: Document) -> Self { Self { state: RwLock::new(State { doc, world: HashMap::new(), pose: HashMap::new(), epoch: 0 }), writes: Default::default() } }
+    pub fn from_document(doc: Document) -> Self { Self { state: RwLock::new(State { doc, world: HashMap::new(), pose: HashMap::new(), epoch: 0, noted: None }), writes: Default::default() } }
 }
 
-pub const KINDS: [&str; 13] = ["Object", "Mesh", "Material", "Image", "Light", "Camera", "World", "Armature", "Action", "Curve", "Collection", "NodeGroup", "Scene"];
+pub const KINDS: [&str; 14] = ["Object", "Mesh", "Material", "Image", "Light", "Camera", "World", "Armature", "Action", "Curve", "Collection", "NodeGroup", "Scene", "Block"];
 /// A datablock as a Python int: kind, generation, index.
 pub fn handle(r: DataRef) -> i64 {
     fn h<T>(k: i64, i: Id<T>) -> i64 { (k << 56) | ((i.generation as i64 & 0xff_ffff) << 32) | i.index as i64 }
@@ -49,30 +51,35 @@ pub enum Loc {
     FCurve(usize), Key(usize, usize), Driver(usize), DriverVar(usize, usize), DriverTarget(usize, usize, usize),
     Spline(usize), Point(usize, usize), ShapeKey(String), Target(String, usize), PoseTarget(String, String, usize),
     /// Settings groups of an object or the scene, and of a modifier, by the property that leads to them.
-    Nested(String), ModNested(String, String), Particles(usize),
+    Nested(String), ModNested(String, String), Particles(usize), Anim(crate::anim::Place), /// Settings that Cycles hangs on a datablock: kept among its own as "cycles.name".
+    Side(String), /// Values below a dotted prefix of a datablock's or particle system's own.
+    Dot(Option<usize>, String),
     /// Not part of the document: the Struct keeps its own values.
     Free,
 }
 fn loc_of(t: &Bound<'_, PyTuple>) -> PyResult<Loc> {
     if t.is_empty() { return Ok(Loc::Id); }
-    let k: String = t.get_item(0)?.extract()?; let s = |i: usize| -> PyResult<String> { t.get_item(i)?.extract() }; let n = |i: usize| -> PyResult<usize> { t.get_item(i)?.extract() };
+    let k: String = t.get_item(0)?.extract()?;
+    if k == "scene" { return loc_of(&t.get_slice(2, t.len())); }
+    let s = |i: usize| -> PyResult<String> { t.get_item(i)?.extract() }; let n = |i: usize| -> PyResult<usize> { t.get_item(i)?.extract() };
     Ok(match k.as_str() {
         "settings" => Loc::Settings(s(1)?), "dof" => Loc::Dof, "mod" => Loc::Modifier(s(1)?), "con" => Loc::Constraint(s(1)?), "pb" => Loc::PoseBone(s(1)?), "pbcon" => Loc::PoseConstraint(s(1)?, s(2)?), "bone" => Loc::Bone(s(1)?),
         "node" => Loc::Node(s(1)?), "in" => Loc::Input(s(1)?, n(2)?), "out" => Loc::Output(s(1)?, n(2)?), "gin" => Loc::GroupInput(n(1)?), "gout" => Loc::GroupOutput(n(1)?),
         "fc" => Loc::FCurve(n(1)?), "kp" => Loc::Key(n(1)?, n(2)?), "drv" => Loc::Driver(n(1)?), "dvar" => Loc::DriverVar(n(1)?, n(2)?), "dtgt" => Loc::DriverTarget(n(1)?, n(2)?, n(3)?),
-        "spl" => Loc::Spline(n(1)?), "pt" => Loc::Point(n(1)?, n(2)?), "key" => Loc::ShapeKey(s(1)?), "tgt" => Loc::Target(s(1)?, n(2)?), "pbtgt" => Loc::PoseTarget(s(1)?, s(2)?, n(3)?), "nested" => Loc::Nested(s(1)?), "modnested" => Loc::ModNested(s(1)?, s(2)?), "psys" => Loc::Particles(n(1)?), "free" => Loc::Free,
-        _ => return Err(PyValueError::new_err(format!("unknown location '{k}'"))),
+        "spl" => Loc::Spline(n(1)?), "pt" => Loc::Point(n(1)?, n(2)?), "key" => Loc::ShapeKey(s(1)?), "tgt" => Loc::Target(s(1)?, n(2)?), "pbtgt" => Loc::PoseTarget(s(1)?, s(2)?, n(3)?), "nested" => Loc::Nested(s(1)?), "modnested" => Loc::ModNested(s(1)?, s(2)?), "psys" => Loc::Particles(n(1)?), "dot" => Loc::Dot(None, s(1)?), "psysdot" => Loc::Dot(Some(n(1)?), s(2)?), "side" => Loc::Side(s(1)?), "free" => Loc::Free,
+        _ => return crate::anim::place(t)?.ok_or_else(|| PyValueError::new_err(format!("unknown location '{k}'"))),
     })
 }
 
 #[pyclass(frozen, subclass, weakref, module = "_xen3d")]
-pub struct Struct { pub doc: Py<Doc>, pub id: Option<DataRef>, pub loc: Mutex<Loc>, epoch: u32, free: Mutex<BTreeMap<String, PropValue>> }
+pub struct Struct { pub doc: Py<Doc>, pub id: Option<DataRef>, pub loc: Mutex<Loc>, epoch: u32, free: Mutex<BTreeMap<String, PropValue>>, /// Set: a part of this scene of the file, current or not.
+    scene: Option<u32> }
 
 // ---- parts of the document ----
 pub fn tree_ref(d: &Document, id: Option<DataRef>) -> Option<&NodeTree> { match id? { DataRef::Material(i) => d.materials.get(i).map(|x| &x.tree), DataRef::World(i) => d.worlds.get(i).map(|x| &x.tree), DataRef::Light(i) => d.lights.get(i).map(|x| &x.tree), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.tree), DataRef::Block(i) => match &d.blocks.get(i)?.data { BlockData::Tree(t) => Some(t), _ => None }, _ => None } }
 pub fn tree_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut NodeTree> { match id? { DataRef::Material(i) => d.materials.get_mut(i).map(|x| &mut x.tree), DataRef::World(i) => d.worlds.get_mut(i).map(|x| &mut x.tree), DataRef::Light(i) => d.lights.get_mut(i).map(|x| &mut x.tree), DataRef::NodeGroup(i) => d.node_groups.get_mut(i).map(|x| &mut x.tree), DataRef::Block(i) => match &mut d.blocks.get_mut(i)?.data { BlockData::Tree(t) => Some(t), _ => None }, _ => None } }
-pub fn anim_ref(d: &Document, id: Option<DataRef>) -> Option<&AnimData> { match id? { DataRef::Object(i) => d.objects.get(i).map(|x| &x.anim), DataRef::Mesh(i) => d.meshes.get(i)?.shape_keys.as_ref().map(|k| &k.anim), DataRef::Material(i) => d.materials.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Light(i) => d.lights.get(i).map(|x| &x.anim), DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.anim), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.anim), DataRef::Scene => Some(&d.scene.anim), _ => None } }
-pub fn anim_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut AnimData> { match id? { DataRef::Object(i) => d.objects.get_mut(i).map(|x| &mut x.anim), DataRef::Mesh(i) => d.mesh_mut(i)?.shape_keys.as_mut().map(|k| &mut k.anim), DataRef::Material(i) => d.materials.get_mut(i).map(|x| &mut x.anim), DataRef::World(i) => d.worlds.get_mut(i).map(|x| &mut x.anim), DataRef::Light(i) => d.lights.get_mut(i).map(|x| &mut x.anim), DataRef::Camera(i) => d.cameras.get_mut(i).map(|x| &mut x.anim), DataRef::Armature(i) => d.armatures.get_mut(i).map(|x| &mut x.anim), DataRef::Curve(i) => d.curves.get_mut(i).map(|x| &mut x.anim), DataRef::Block(i) => d.blocks.get_mut(i).map(|x| &mut x.anim), DataRef::NodeGroup(i) => d.node_groups.get_mut(i).map(|x| &mut x.anim), DataRef::Scene => Some(&mut d.scene.anim), _ => None } }
+pub fn anim_ref(d: &Document, id: Option<DataRef>) -> Option<&AnimData> { match id.unwrap_or(DataRef::Scene) { DataRef::Object(i) => d.objects.get(i).map(|x| &x.anim), DataRef::Mesh(i) => d.meshes.get(i)?.shape_keys.as_ref().map(|k| &k.anim), DataRef::Material(i) => d.materials.get(i).map(|x| &x.anim), DataRef::World(i) => d.worlds.get(i).map(|x| &x.anim), DataRef::Light(i) => d.lights.get(i).map(|x| &x.anim), DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.anim), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.anim), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.anim), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.anim), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.anim), DataRef::Scene => Some(&d.scene.anim), _ => None } }
+pub fn anim_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut AnimData> { match id.unwrap_or(DataRef::Scene) { DataRef::Object(i) => d.objects.get_mut(i).map(|x| &mut x.anim), DataRef::Mesh(i) => d.mesh_mut(i)?.shape_keys.as_mut().map(|k| &mut k.anim), DataRef::Material(i) => d.materials.get_mut(i).map(|x| &mut x.anim), DataRef::World(i) => d.worlds.get_mut(i).map(|x| &mut x.anim), DataRef::Light(i) => d.lights.get_mut(i).map(|x| &mut x.anim), DataRef::Camera(i) => d.cameras.get_mut(i).map(|x| &mut x.anim), DataRef::Armature(i) => d.armatures.get_mut(i).map(|x| &mut x.anim), DataRef::Curve(i) => d.curves.get_mut(i).map(|x| &mut x.anim), DataRef::Block(i) => d.blocks.get_mut(i).map(|x| &mut x.anim), DataRef::NodeGroup(i) => d.node_groups.get_mut(i).map(|x| &mut x.anim), DataRef::Scene => Some(&mut d.scene.anim), _ => None } }
 pub fn custom_ref(d: &Document, id: Option<DataRef>) -> Option<&CustomProps> { match id { None | Some(DataRef::Scene) => Some(&d.scene.custom), Some(r) => match r { DataRef::Scene => None, DataRef::Object(i) => d.objects.get(i).map(|x| &x.custom), DataRef::Mesh(i) => d.meshes.get(i).map(|x| &x.custom), DataRef::Material(i) => d.materials.get(i).map(|x| &x.custom), DataRef::Image(i) => d.images.get(i).map(|x| &x.custom), DataRef::Light(i) => d.lights.get(i).map(|x| &x.custom), DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.custom), DataRef::World(i) => d.worlds.get(i).map(|x| &x.custom), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.custom), DataRef::Action(i) => d.actions.get(i).map(|x| &x.custom), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.custom), DataRef::Collection(i) => d.collections.get(i).map(|x| &x.custom), DataRef::NodeGroup(i) => d.node_groups.get(i).map(|x| &x.custom), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.custom) } } }
 pub fn custom_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut CustomProps> { match id { None | Some(DataRef::Scene) => Some(&mut d.scene.custom), Some(r) => match r { DataRef::Scene => None, DataRef::Object(i) => d.objects.get_mut(i).map(|x| &mut x.custom), DataRef::Mesh(i) => d.mesh_mut(i).map(|x| &mut x.custom), DataRef::Material(i) => d.materials.get_mut(i).map(|x| &mut x.custom), DataRef::Image(i) => d.images.get_mut(i).map(|x| &mut x.custom), DataRef::Light(i) => d.lights.get_mut(i).map(|x| &mut x.custom), DataRef::Camera(i) => d.cameras.get_mut(i).map(|x| &mut x.custom), DataRef::World(i) => d.worlds.get_mut(i).map(|x| &mut x.custom), DataRef::Armature(i) => d.armatures.get_mut(i).map(|x| &mut x.custom), DataRef::Action(i) => d.actions.get_mut(i).map(|x| &mut x.custom), DataRef::Curve(i) => d.curves.get_mut(i).map(|x| &mut x.custom), DataRef::Collection(i) => d.collections.get_mut(i).map(|x| &mut x.custom), DataRef::NodeGroup(i) => d.node_groups.get_mut(i).map(|x| &mut x.custom), DataRef::Block(i) => d.blocks.get_mut(i).map(|x| &mut x.custom) } } }
 fn obj(d: &Document, id: Option<DataRef>) -> Option<&Object> { match id? { DataRef::Object(i) => d.objects.get(i), _ => None } }
@@ -93,9 +100,9 @@ pub fn action(d: &Document, id: Option<DataRef>) -> Option<&Action> { match id? 
 pub fn action_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut Action> { match id? { DataRef::Action(i) => d.actions.get_mut(i), _ => None } }
 fn curve(d: &Document, id: Option<DataRef>) -> Option<&Curve> { match id? { DataRef::Curve(i) => d.curves.get(i), _ => None } }
 fn curve_mut(d: &mut Document, id: Option<DataRef>) -> Option<&mut Curve> { match id? { DataRef::Curve(i) => d.curves.get_mut(i), _ => None } }
-fn shape<'a>(d: &'a Document, id: Option<DataRef>, n: &str) -> Option<(&'a ShapeKeys, usize)> { match id? { DataRef::Mesh(i) => { let k = d.meshes.get(i)?.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } _ => None } }
+fn shape<'a>(d: &'a Document, id: Option<DataRef>, n: &str) -> Option<(&'a ShapeKeys, usize)> { match id? { DataRef::Mesh(i) => { let k = d.meshes.get(i)?.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } DataRef::Block(i) => { let BlockData::Lattice(l) = &d.blocks.get(i)?.data else { return None }; let k = l.shape_keys.as_ref()?; Some((k, k.keys.iter().position(|x| x.name == n)?)) } _ => None } }
 
-fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option<&'a PropBag> {
+pub(crate) fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option<&'a PropBag> {
     match loc {
         Loc::Id => match id? { DataRef::Object(i) => d.objects.get(i).map(|x| &x.props), DataRef::Material(i) => d.materials.get(i).map(|x| &x.props), DataRef::Image(i) => d.images.get(i).map(|x| &x.props), DataRef::Light(i) => d.lights.get(i).map(|x| &x.props), DataRef::Camera(i) => d.cameras.get(i).map(|x| &x.props), DataRef::World(i) => d.worlds.get(i).map(|x| &x.props), DataRef::Armature(i) => d.armatures.get(i).map(|x| &x.props), DataRef::Curve(i) => d.curves.get(i).map(|x| &x.props), DataRef::Block(i) => d.blocks.get(i).map(|x| &x.props), _ => None },
         Loc::Settings(n) => d.scene.settings.get(n),
@@ -105,7 +112,7 @@ fn bag<'a>(d: &'a Document, id: Option<DataRef>, loc: &Loc) -> Option<&'a PropBa
         Loc::PoseBone(n) => obj(d, id)?.pose.get(n).map(|p| &p.props),
         Loc::Bone(n) => bone(d, id, n).map(|b| &b.props),
         Loc::Node(n) => tree_ref(d, id)?.nodes.get(n).map(|n| &n.props),
-        Loc::Nested(k) => match id { None | Some(DataRef::Scene) => d.scene.nested.get(k), _ => obj(d, id)?.nested.get(k) }, Loc::ModNested(m, k) => obj(d, id)?.modifiers.iter().find(|x| &x.name == m)?.nested.get(k), Loc::Particles(i) => obj(d, id)?.particles.get(*i).map(|x| &x.props),
+        Loc::Nested(k) => match id { None | Some(DataRef::Scene) => d.scene.nested.get(k), _ => obj(d, id)?.nested.get(k) }.or_else(|| xen_core::sim::unset("", k)), Loc::ModNested(m, k) => { let m = obj(d, id)?.modifiers.iter().find(|x| &x.name == m)?; m.nested.get(k).or_else(|| xen_core::sim::unset(&m.kind, k)) } Loc::Particles(i) => obj(d, id)?.particles.get(*i).map(|x| &x.props),
         _ => None,
     }
 }
@@ -119,6 +126,9 @@ fn bag_mut<'a>(d: &'a mut Document, id: Option<DataRef>, loc: &Loc) -> Option<&'
         Loc::PoseBone(n) => obj_mut(d, id)?.pose.entry(n.clone()).or_insert_with(|| PoseBone { props: PropBag::new("types/PoseBone"), ..Default::default() }).props_mut(),
         Loc::Bone(n) => bone_mut(d, id, n).map(|b| &mut b.props),
         Loc::Node(n) => tree_mut(d, id)?.nodes.get_mut(n).map(|n| &mut n.props),
+        // "ViewLayer@Name": the settings of a view layer that is not the current one.
+        Loc::Nested(k) if k.contains('@') => Some(d.scene.nested.entry(k.clone()).or_insert_with(|| PropBag::new(format!("types/{}", k.split('@').next().unwrap_or(k))))),
+        Loc::Nested(k) if k == "ToolSettings" => Some(d.scene.nested.entry(k.clone()).or_insert_with(|| PropBag::new("types/ToolSettings"))), // older files have none
         Loc::Nested(k) => match id { None | Some(DataRef::Scene) => d.scene.nested.get_mut(k), _ => obj_mut(d, id)?.nested.get_mut(k) }, Loc::ModNested(m, k) => obj_mut(d, id)?.modifiers.iter_mut().find(|x| &x.name == m)?.nested.get_mut(k), Loc::Particles(i) => obj_mut(d, id)?.particles.get_mut(*i).map(|x| &mut x.props),
         _ => None,
     }
@@ -156,7 +166,10 @@ fn trs_set(t: &mut Trs, n: &str, v: &PropValue) -> bool {
     match n {
         "location" => t.location = Vec3::new(f(0), f(1), f(2)), "scale" => t.scale = Vec3::new(f(0), f(1), f(2)), "rotation_euler" => t.euler = Vec3::new(f(0), f(1), f(2)),
         "rotation_quaternion" => t.quat = Quat::from_xyzw(f(1), f(2), f(3), f(0)), "rotation_axis_angle" => t.axis_angle = [f(0), f(1), f(2), f(3)],
-        "rotation_mode" => { let Some(m) = v.as_str().and_then(|s| MODES.iter().find(|x| x.0 == s)) else { return false }; if m.1 != t.mode { let q = t.rotation(); t.mode = m.1; set_rotation(t, [q.w as f64, q.x as f64, q.y as f64, q.z as f64]); } }
+        "rotation_mode" => { let Some(m) = v.as_str().and_then(|s| MODES.iter().find(|x| x.0 == s)) else { return false }; if m.1 != t.mode {
+            // Angles stay as they are between Euler orders; a quaternion that is left comes out normalised.
+            let turned = |m: RotationMode| matches!(m, RotationMode::Quaternion | RotationMode::AxisAngle); let (q, was) = (t.rotation(), t.mode); t.mode = m.1; if was == RotationMode::Quaternion { t.quat = q; } if turned(was) || turned(m.1) { set_rotation(t, [q.w as f64, q.x as f64, q.y as f64, q.z as f64]); }
+        } }
         "matrix_basis" => { if let Some(m) = value_mat(v) { set_trs(t, &m); } }
         _ => return false,
     }
@@ -167,18 +180,21 @@ impl State {
     /// What the parent contributes, from the cached matrices: the parent's world matrix, at the tail of the parent bone if there is one.
     pub fn parent_matrix(&self, o: &Object) -> Option<Mat4> {
         let p = o.parent.filter(|p| self.doc.objects.contains(*p))?; let w = self.world_of(p);
-        let Some(b) = &o.parent_bone else { return Some(w) };
+        let Some(b) = &o.parent_bone else {
+            // A vertex parent only moves the child: what it contributes follows from where the child is now.
+            return Some(if o.props.str("parent_type") == "VERTEX" { self.world.get(&self.doc.objects.iter().find(|x| std::ptr::eq(x.1, o))?.0).map_or(w, |m| *m * o.trs.matrix().inverse() * o.parent_inverse.inverse()) } else { w });
+        };
         let Some(ObjectData::Armature(a)) = self.doc.objects.get(p).map(|x| x.data) else { return Some(w) };
         let Some(bone) = self.doc.armatures.get(a).and_then(|a| a.bone(b)) else { return Some(w) };
         Some(w * self.pose_matrix(p, b) * Mat4::from_translation(Vec3::Y * bone.head.distance(bone.tail)))
     }
     pub fn pose_matrix(&self, o: Id<Object>, b: &str) -> Mat4 {
-        if let Some(m) = self.pose.get(&o).and_then(|p| p.get(b)) { return *m; }
+        if let Some(m) = self.pose.get(&o).and_then(|p| p.bones.get(b)) { return *m; }
         match self.doc.objects.get(o).map(|x| x.data) { Some(ObjectData::Armature(a)) => self.doc.armatures.get(a).and_then(|a| a.bone(b)).map(crate::rig::rest_matrix).unwrap_or(Mat4::IDENTITY), _ => Mat4::IDENTITY }
     }
     fn set_world(&mut self, id: Id<Object>, m: Mat4) {
         let Some(o) = self.doc.objects.get(id) else { return };
-        let local = match self.parent_matrix(o) { Some(p) => (p * o.parent_inverse).inverse() * m, None => m };
+        let hung = o.parent.is_some() && o.parent_bone.is_none() && o.props.str("parent_type").starts_with("VERTEX"); let local = if hung { o.trs.matrix() * self.world_of(id).inverse() * m } else { match self.parent_matrix(o) { Some(p) => (p * o.parent_inverse).inverse() * m, None => m } };
         if let Some(o) = self.doc.objects.get_mut(id) { set_trs(&mut o.trs, &local); }
         self.world.insert(id, m);
     }
@@ -187,7 +203,7 @@ impl State {
         let parent = bone.parent.as_ref().map(|p| self.pose_matrix(id, p));
         let Ok(basis) = xen_anim::basis_from_pose(arm, b, parent.as_ref(), &m) else { return };
         if let Some(o) = self.doc.objects.get_mut(id) { let connected = arm_connected(bone); let pb = o.pose.entry(b.into()).or_default(); let keep = pb.trs.location; set_trs(&mut pb.trs, &basis); if connected { pb.trs.location = keep; } }
-        self.pose.entry(id).or_default().insert(b.into(), m);
+        Arc::make_mut(self.pose.entry(id).or_default()).bones.insert(b.into(), m);
     }
 }
 fn arm_connected(b: &Bone) -> bool { b.use_connect && b.parent.is_some() }
@@ -208,7 +224,7 @@ fn field(st: &State, id: Option<DataRef>, loc: &Loc, n: &str) -> Option<PropValu
                     let o = d.objects.get(i)?;
                     if let Some(v) = trs_get(&o.trs, n) { return Some(v); } if let Some(v) = n.strip_prefix("delta_").and_then(|n| trs_get(&o.delta, n)) { return Some(v); }
                     Some(match n {
-                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { "OBJECT" }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
+                        "data" => r(data_of(o)), "parent" => r(o.parent.filter(|p| d.objects.contains(*p)).map(DataRef::Object)), "parent_bone" => s(o.parent_bone.as_deref().unwrap_or("")), "parent_type" => s(if o.parent_bone.is_some() { "BONE" } else { match o.props.str("parent_type") { "" | "BONE" => "OBJECT", t => t } }), "matrix_parent_inverse" => mat_value(&o.parent_inverse),
                         "matrix_world" => mat_value(&st.world_of(i)), "matrix_local" => mat_value(&match st.parent_matrix(o) { Some(p) => p.inverse() * st.world_of(i), None => st.world_of(i) }),
                         "type" => s(match o.data { ObjectData::Empty => "EMPTY", ObjectData::Mesh(_) => "MESH", ObjectData::Light(_) => "LIGHT", ObjectData::Camera(_) => "CAMERA", ObjectData::Armature(_) => "ARMATURE", ObjectData::Curve(c) => match d.curves.get(c).map(|c| c.kind.as_str()) { Some("FONT") => "FONT", Some("HAIR") => "CURVES", Some("SURFACE") => "SURFACE", _ => "CURVE" }, ObjectData::Block(b) => match d.blocks.get(b).map(|b| b.kind.as_str()) { Some("MetaBall") => "META", Some("Volume") => "VOLUME", Some("PointCloud") => "POINTCLOUD", _ => "LATTICE" } }),
                         _ => return None,
@@ -246,13 +262,12 @@ fn field(st: &State, id: Option<DataRef>, loc: &Loc, n: &str) -> Option<PropValu
         }
         Loc::Node(k) => { let x = tree_ref(d, id)?.nodes.get(k)?; Some(match n { "name" => s(k), "label" => s(&x.label), "location" | "location_absolute" => floats(&x.location), "mute" => x.mute.into(), "bl_idname" => s(&x.idname), "type" => s(xen_core::schema::type_def(&x.props.schema).map(|t| t.kind.as_str()).unwrap_or("CUSTOM")), "bl_label" => s(xen_core::schema::type_def(&x.props.schema).map(|t| t.label.as_str()).unwrap_or("")), "node_tree" => r(x.group.map(DataRef::NodeGroup)), _ => return None }) }
         Loc::Input(..) | Loc::Output(..) | Loc::GroupInput(_) | Loc::GroupOutput(_) => { let x = socket(d, id, loc)?; Some(match n { "name" => s(&x.name), "identifier" => s(&x.identifier), "type" => s(&x.kind), "default_value" => x.default.clone(), "hide_value" => x.hide_value.into(), _ => return None }) }
-        Loc::FCurve(i) => { let f = action(d, id)?.curves.get(*i)?; Some(match n { "data_path" => s(&f.data_path), "array_index" => PropValue::Int(f.array_index as i64), "group" => s(&f.group), "slot" => s(&f.slot), "extrapolation" => s(&f.extrapolation), "mute" => f.mute.into(), "cycles" => f.cycles.into(), "count" => PropValue::Int(f.keys.len() as i64), _ => return None }) }
-        Loc::Key(i, k) => { let f = action(d, id)?.curves.get(*i)?.keys.get(*k)?; Some(match n { "co" => floats(&[f.frame, f.value]), "handle_left" => floats(&f.handle_left), "handle_right" => floats(&f.handle_right), "interpolation" => s(&f.interpolation), "easing" => s(&f.easing), "handle_left_type" => s(&f.handle_left_type), "handle_right_type" => s(&f.handle_right_type), _ => return None }) }
-        Loc::Driver(i) => { let x = anim_ref(d, id)?.drivers.get(*i)?; Some(match n { "type" => s(&x.kind), "expression" => s(&x.expression), "data_path" => s(&x.data_path), "array_index" => PropValue::Int(x.array_index as i64), "mute" => x.mute.into(), "polynomial" => floats(&x.polynomial), "count" => PropValue::Int(x.vars.len() as i64), _ => return None }) }
+        Loc::FCurve(i) => crate::anim::curve_field(action(d, id)?.curves.get(*i)?, n), Loc::Key(i, k) => crate::anim::key_field(action(d, id)?.curves.get(*i)?.keys.get(*k)?, n), Loc::Anim(p) => crate::anim::field(d, id, p, n),
+        Loc::Driver(i) => { let x = anim_ref(d, id)?.drivers.get(*i)?; Some(match n { "use_self" => x.use_self.into(), "type" => s(&x.kind), "expression" => s(&x.expression), "data_path" => s(&x.data_path), "array_index" => PropValue::Int(x.array_index as i64), "mute" => x.mute.into(), "polynomial" => floats(&x.polynomial), n => return crate::anim::curve_field(&crate::anim::curve(d, id, &crate::anim::At::Driver(*i))?, n) }) }
         Loc::DriverVar(i, j) => { let x = anim_ref(d, id)?.drivers.get(*i)?.vars.get(*j)?; Some(match n { "name" => s(&x.name), "type" => s(&x.kind), "count" => PropValue::Int(x.targets.len() as i64), _ => return None }) }
         Loc::DriverTarget(i, j, k) => { let x = anim_ref(d, id)?.drivers.get(*i)?.vars.get(*j)?.targets.get(*k)?; Some(match n { "id" => r(x.id), "data_path" => s(&x.data_path), "bone_target" => s(&x.bone), "transform_type" => s(&x.transform_type), "transform_space" => s(&x.transform_space), "rotation_mode" => s(&x.rotation_mode), _ => return None }) }
-        Loc::Spline(i) => { let x = curve(d, id)?.splines.get(*i)?; Some(match n { "type" => s(&x.kind), "use_cyclic_u" => x.cyclic.into(), "order_u" => PropValue::Int(x.order as i64), "use_endpoint_u" => x.use_endpoint.into(), "use_bezier_u" => x.use_bezier.into(), "resolution_u" => PropValue::Int(x.resolution as i64), "use_smooth" => x.smooth.into(), "material_index" => PropValue::Int(x.material_index as i64), "point_count_u" | "count" => PropValue::Int(x.points.len() as i64), _ => return None }) }
-        Loc::Point(i, j) => { let sp = curve(d, id)?.splines.get(*i)?; let x = sp.points.get(*j)?; Some(match n { "co" => if sp.kind == "BEZIER" { floats(&x.co.to_array()) } else { floats(&[x.co.x, x.co.y, x.co.z, x.w]) }, "handle_left" => floats(&x.handle_left.to_array()), "handle_right" => floats(&x.handle_right.to_array()), "handle_left_type" => s(&x.handle_left_type), "handle_right_type" => s(&x.handle_right_type), "weight" => x.w.into(), "radius" => x.radius.into(), "tilt" => x.tilt.into(), _ => return None }) }
+        Loc::Spline(i) => { let x = curve(d, id)?.splines.get(*i)?; Some(match n { "type" => s(&x.kind), "use_cyclic_u" => x.cyclic.into(), "order_u" => PropValue::Int(x.order as i64), "use_endpoint_u" => x.use_endpoint.into(), "use_bezier_u" => x.use_bezier.into(), "resolution_u" => PropValue::Int(x.resolution as i64), "use_smooth" => x.smooth.into(), "material_index" => PropValue::Int(x.material_index as i64), "count" => PropValue::Int(x.points.len() as i64), "point_count_u" => PropValue::Int((x.points.len() / x.across.as_ref().map_or(1, |a| a.count.max(1) as usize)) as i64), _ => { let a = x.across.clone().unwrap_or(Across { order: 0, count: 1, ..Default::default() }); match n { "point_count_v" => PropValue::Int(a.count as i64), "use_cyclic_v" => a.cyclic.into(), "order_v" => PropValue::Int(a.order as i64), "use_endpoint_v" => a.use_endpoint.into(), "use_bezier_v" => a.use_bezier.into(), "resolution_v" => PropValue::Int(a.resolution as i64), _ => return None } } }) }
+        Loc::Point(i, j) => { let sp = curve(d, id)?.splines.get(*i)?; let x = sp.points.get(*j)?; Some(match n { "co" => if sp.kind == "BEZIER" { floats(&x.co.to_array()) } else { floats(&[x.co.x, x.co.y, x.co.z, x.w]) }, "handle_left" => floats(&x.handle_left.to_array()), "handle_right" => floats(&x.handle_right.to_array()), "handle_left_type" => s(&x.handle_left_type), "handle_right_type" => s(&x.handle_right_type), "weight" => x.w.into(), "radius" => x.radius.into(), "tilt" => x.tilt.into(), n => (x.flags & point_flag(n)? != 0).into() }) }
         Loc::ShapeKey(k) => { let (ks, i) = shape(d, id, k)?; let x = &ks.keys[i]; Some(match n { "name" => s(&x.name), "value" => x.value.into(), "slider_min" => x.slider_min.into(), "slider_max" => x.slider_max.into(), "mute" => x.mute.into(), "vertex_group" => s(&x.vertex_group), "relative_key" => s(&ks.keys.get(x.relative_to).map(|k| k.name.clone()).unwrap_or_default()), _ => return None }) }
         _ => None,
     }
@@ -324,14 +339,14 @@ fn set_field(st: &mut State, id: Option<DataRef>, loc: &Loc, n: &str, v: &PropVa
             "inherit_scale" => put!(b.inherit_scale = text(v)), "use_inherit_rotation" => put!(b.use_inherit_rotation = flag(v)), "use_local_location" => put!(b.use_local_location = flag(v)), "collections" => put!(b.collections = match v { PropValue::Strs(s) => s.clone(), _ => vec![] }), _ => {} } }
         Loc::Node(k) => { let x = tree_mut(d, id).and_then(|t| t.nodes.get_mut(k)).ok_or_else(gone)?; match n { "label" => put!(x.label = text(v)), "location" | "location_absolute" => put!(x.location = arr(v)), "mute" => put!(x.mute = flag(v)), "node_tree" => put!(x.group = match v.as_ref() { Some(DataRef::NodeGroup(i)) => Some(i), _ => None }), _ => {} } }
         Loc::Input(..) | Loc::Output(..) | Loc::GroupInput(_) | Loc::GroupOutput(_) => { let x = socket_mut(d, id, loc).ok_or_else(gone)?; match n { "name" => put!(x.name = text(v)), "default_value" => put!(x.default = v.clone()), "hide_value" => put!(x.hide_value = flag(v)), _ => {} } }
-        Loc::FCurve(i) => { let f = action_mut(d, id).and_then(|a| a.curves.get_mut(*i)).ok_or_else(gone)?; match n { "data_path" => put!(f.data_path = text(v)), "array_index" => put!(f.array_index = int(v) as u32), "group" => put!(f.group = text(v)), "extrapolation" => put!(f.extrapolation = text(v)), "mute" => put!(f.mute = flag(v)), "cycles" => put!(f.cycles = flag(v)), _ => {} } }
-        Loc::Key(i, k) => { let f = action_mut(d, id).and_then(|a| a.curves.get_mut(*i)?.keys.get_mut(*k)).ok_or_else(gone)?; match n { "co" => put!([f.frame, f.value] = arr(v)), "handle_left" => put!(f.handle_left = arr(v)), "handle_right" => put!(f.handle_right = arr(v)), "interpolation" => put!(f.interpolation = text(v)), "easing" => put!(f.easing = text(v)), "handle_left_type" => put!(f.handle_left_type = text(v)), "handle_right_type" => put!(f.handle_right_type = text(v)), _ => {} } }
-        Loc::Driver(i) => { let x = anim_mut(d, id).and_then(|a| a.drivers.get_mut(*i)).ok_or_else(gone)?; match n { "type" => put!(x.kind = text(v)), "expression" => put!(x.expression = text(v)), "data_path" => put!(x.data_path = text(v)), "array_index" => put!(x.array_index = int(v) as u32), "mute" => put!(x.mute = flag(v)), "polynomial" => put!(x.polynomial = v.as_floats().unwrap_or(&[]).iter().map(|x| *x as f32).collect()), _ => {} } }
+        Loc::FCurve(i) => { crate::anim::set_curve_field(action_mut(d, id).and_then(|a| a.curves.get_mut(*i)).ok_or_else(gone)?, n, v); return Ok(true); }
+        Loc::Key(i, k) => return Ok(crate::anim::set_key_field(action_mut(d, id).and_then(|a| a.curves.get_mut(*i)?.keys.get_mut(*k)).ok_or_else(gone)?, n, v)), Loc::Anim(p) => return crate::anim::set_field(d, id, p, n, v),
+        Loc::Driver(i) => { let x = anim_mut(d, id).and_then(|a| a.drivers.get_mut(*i)).ok_or_else(gone)?; match n { "use_self" => put!(x.use_self = flag(v)), "type" => put!(x.kind = text(v)), "expression" => put!(x.expression = text(v)), "data_path" => put!(x.data_path = text(v)), "array_index" => put!(x.array_index = int(v) as u32), "mute" => put!(x.mute = flag(v)), "polynomial" => put!(x.polynomial = v.as_floats().unwrap_or(&[]).iter().map(|x| *x as f32).collect()), n => { let _ = x; crate::anim::with_curve(d, id, &crate::anim::At::Driver(*i), |c| { crate::anim::set_curve_field(c, n, v); Ok(()) }).map_err(|e| e.to_string())?; return Ok(true); } } }
         Loc::DriverVar(i, j) => { let x = anim_mut(d, id).and_then(|a| a.drivers.get_mut(*i)?.vars.get_mut(*j)).ok_or_else(gone)?; match n { "name" => put!(x.name = text(v)), "type" => put!({ x.kind = text(v); let want = if matches!(x.kind.as_str(), "ROTATION_DIFF" | "LOC_DIFF") { 2 } else { 1 }; x.targets.resize(want, blank_target()); }), _ => {} } }
         Loc::DriverTarget(i, j, k) => { let x = anim_mut(d, id).and_then(|a| a.drivers.get_mut(*i)?.vars.get_mut(*j)?.targets.get_mut(*k)).ok_or_else(gone)?; match n { "id" => put!(x.id = v.as_ref()), "data_path" => put!(x.data_path = text(v)), "bone_target" => put!(x.bone = text(v)), "transform_type" => put!(x.transform_type = text(v)), "transform_space" => put!(x.transform_space = text(v)), "rotation_mode" => put!(x.rotation_mode = text(v)), _ => {} } }
-        Loc::Spline(i) => { let x = curve_mut(d, id).and_then(|c| c.splines.get_mut(*i)).ok_or_else(gone)?; match n { "type" => put!(x.kind = text(v)), "use_cyclic_u" => put!(x.cyclic = flag(v)), "order_u" => put!(x.order = int(v) as u32), "use_endpoint_u" => put!(x.use_endpoint = flag(v)), "use_bezier_u" => put!(x.use_bezier = flag(v)), "resolution_u" => put!(x.resolution = int(v) as u32), "use_smooth" => put!(x.smooth = flag(v)), "material_index" => put!(x.material_index = int(v) as u32), _ => {} } }
-        Loc::Point(i, j) => { let x = curve_mut(d, id).and_then(|c| c.splines.get_mut(*i)?.points.get_mut(*j)).ok_or_else(gone)?; match n { "co" => put!({ x.co = vec(v); if let Some(w) = v.as_floats().and_then(|f| f.get(3)) { x.w = *w as f32; } }), "handle_left" => put!(x.handle_left = vec(v)), "handle_right" => put!(x.handle_right = vec(v)), "handle_left_type" => put!(x.handle_left_type = text(v)), "handle_right_type" => put!(x.handle_right_type = text(v)), "weight" => put!(x.w = num(v)), "radius" => put!(x.radius = num(v)), "tilt" => put!(x.tilt = num(v)), _ => {} } }
-        Loc::ShapeKey(k) => { let Some(DataRef::Mesh(i)) = id else { return Err(gone()) }; let ks = d.mesh_mut(i).and_then(|m| m.shape_keys.as_mut()).ok_or_else(gone)?; let rel = ks.keys.iter().position(|x| Some(x.name.as_str()) == v.as_str()); let x = ks.keys.iter_mut().find(|x| &x.name == k).ok_or_else(gone)?; match n { "value" => put!(x.value = num(v).clamp(x.slider_min, x.slider_max)), "slider_min" => put!({ x.slider_min = num(v); x.value = x.value.max(x.slider_min); }), "slider_max" => put!({ x.slider_max = num(v); x.value = x.value.min(x.slider_max); }), "mute" => put!(x.mute = flag(v)), "vertex_group" => put!(x.vertex_group = text(v)), "relative_key" => put!(x.relative_to = rel.ok_or("no such shape key")?), _ => {} } }
+        Loc::Spline(i) => { let x = curve_mut(d, id).and_then(|c| c.splines.get_mut(*i)).ok_or_else(gone)?; match n { "type" => put!(x.kind = text(v)), "use_cyclic_u" => put!(x.cyclic = flag(v)), "order_u" => put!(x.order = int(v) as u32), "use_endpoint_u" => put!(x.use_endpoint = flag(v)), "use_bezier_u" => put!(x.use_bezier = flag(v)), "resolution_u" => put!(x.resolution = int(v) as u32), "use_smooth" => put!(x.smooth = flag(v)), "material_index" => put!(x.material_index = int(v) as u32), "use_cyclic_v" | "order_v" | "use_endpoint_v" | "use_bezier_v" | "resolution_v" | ".rows" => { let a = x.across.get_or_insert_with(Default::default); match n { "use_cyclic_v" => put!(a.cyclic = flag(v)), "order_v" => put!(a.order = int(v) as u32), "use_endpoint_v" => put!(a.use_endpoint = flag(v)), "use_bezier_v" => put!(a.use_bezier = flag(v)), "resolution_v" => put!(a.resolution = int(v) as u32), _ => put!(a.count = int(v) as u32) } } _ => {} } }
+        Loc::Point(i, j) => { let x = curve_mut(d, id).and_then(|c| c.splines.get_mut(*i)?.points.get_mut(*j)).ok_or_else(gone)?; match n { "co" => put!({ x.co = vec(v); if let Some(w) = v.as_floats().and_then(|f| f.get(3)) { x.w = *w as f32; } }), "handle_left" => put!(x.handle_left = vec(v)), "handle_right" => put!(x.handle_right = vec(v)), "handle_left_type" => put!(x.handle_left_type = text(v)), "handle_right_type" => put!(x.handle_right_type = text(v)), "weight" => put!(x.w = num(v)), "radius" => put!(x.radius = num(v)), "tilt" => put!(x.tilt = num(v)), n => if let Some(f) = point_flag(n) { if flag(v) { x.flags |= f } else { x.flags &= !f } } } }
+        Loc::ShapeKey(k) => { let ks = match id { Some(DataRef::Mesh(i)) => d.mesh_mut(i).and_then(|m| m.shape_keys.as_mut()), Some(DataRef::Block(i)) => match d.blocks.get_mut(i).map(|b| &mut b.data) { Some(BlockData::Lattice(l)) => l.shape_keys.as_mut(), _ => None }, _ => None }.ok_or_else(gone)?; let rel = ks.keys.iter().position(|x| Some(x.name.as_str()) == v.as_str()); let x = ks.keys.iter_mut().find(|x| &x.name == k).ok_or_else(gone)?; match n { "value" => put!(x.value = num(v).clamp(x.slider_min, x.slider_max)), "slider_min" => put!({ x.slider_min = num(v); x.value = x.value.max(x.slider_min); }), "slider_max" => put!({ x.slider_max = num(v); x.value = x.value.min(x.slider_max); }), "mute" => put!(x.mute = flag(v)), "vertex_group" => put!(x.vertex_group = text(v)), "relative_key" => put!(x.relative_to = rel.ok_or("no such shape key")?), _ => {} } }
         _ => {}
     }
     Ok(false)
@@ -371,35 +386,56 @@ pub fn from_py(o: &Bound<'_, PyAny>) -> PyResult<PropValue> {
 /// A datablock reference as it travels to and from properties.
 #[pyclass(frozen, eq, hash, module = "_xen3d")]
 #[derive(PartialEq, Eq, Hash)]
-pub struct Handle { #[pyo3(get)] h: i64 }
+pub struct Handle { #[pyo3(get)] pub(crate) h: i64 }
 #[pymethods] impl Handle { #[new] fn new(h: i64) -> PyResult<Self> { data_ref(h)?; Ok(Self { h }) } #[getter] fn kind(&self) -> &'static str { KINDS[(self.h >> 56) as usize] } fn __repr__(&self) -> String { format!("Handle({} #{})", self.kind(), self.h as u32) } }
 
 impl Struct {
     pub fn location(&self) -> Loc { lock(&self.loc).clone() }
-    pub fn check(&self, st: &State) -> PyResult<()> { if self.epoch == st.epoch && self.id.is_none_or(|i| alive(&st.doc, i)) { Ok(()) } else { Err(PyReferenceError::new_err("StructRNA has been removed: this datablock no longer exists")) } }
+    fn elsewhere(&self, st: &State) -> bool { self.scene.is_some_and(|u| u != st.doc.scene.uid) }
+    /// Runs `f` with the document's current scene being this Struct's.
+    fn seen<T>(&self, f: impl FnOnce(&State) -> PyResult<T>) -> PyResult<T> {
+        { let st = self.doc.get().read(); self.check(&st)?; if !self.elsewhere(&st) { return f(&st); } }
+        self.acted(|st| f(st))
+    }
+    fn acted<T>(&self, f: impl FnOnce(&mut State) -> PyResult<T>) -> PyResult<T> {
+        let mut st = self.doc.get().write(); self.check(&st)?;
+        let Some(i) = self.scene.filter(|_| self.elsewhere(&st)).and_then(|u| st.doc.other_scenes.iter().position(|s| s.uid == u)) else { return f(&mut st) };
+        let d = &mut st.doc; std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); let r = f(&mut st);
+        let d = &mut st.doc; std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); r
+    }
+    pub fn check(&self, st: &State) -> PyResult<()> { if self.epoch == st.epoch && self.id.is_none_or(|i| alive(&st.doc, i)) && self.scene.is_none_or(|u| u == st.doc.scene.uid || st.doc.other_scenes.iter().any(|s| s.uid == u)) { Ok(()) } else { Err(PyReferenceError::new_err("StructRNA has been removed: this datablock no longer exists")) } }
     pub fn read_value(&self, name: &str) -> PyResult<Option<PropValue>> {
-        let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).get(name).cloned()); }
-        let st = self.doc.get().read(); self.check(&st)?;
-        if let Some(v) = field(&st, self.id, &loc, name) { return Ok(Some(v)); }
-        if let Some(b) = bag(&st.doc, self.id, &loc) { return Ok(match b.get(name) { Some(PropValue::Ref(r)) if !alive(&st.doc, *r) => Some(PropValue::None), v => v.cloned() }); }
-        Ok(if matches!(loc, Loc::Id) { custom_ref(&st.doc, self.id).and_then(|c| c.get(&format!("_xen:{name}"))).cloned() } else { None })
+        let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).get(name).cloned()); } let joined; let (loc, name) = if let Loc::Side(k) = &loc { joined = format!("{k}.{name}"); (Loc::Id, joined.as_str()) } else { (loc, name) };
+        self.seen(|st| {
+            if let Loc::Dot(i, p) = &loc { return Ok(crate::sim::whole(&st.doc, self.id, *i).and_then(|b| b.values.get(&format!("{p}.{name}"))).cloned()); }
+        if let Some(v) = field(st, self.id, &loc, name) { return Ok(Some(v)); }
+            if let Some(b) = bag(&st.doc, self.id, &loc) { return Ok(match b.get(name) { Some(PropValue::Ref(r)) if !alive(&st.doc, *r) => Some(PropValue::None), v => v.cloned() }); }
+            Ok(if matches!(loc, Loc::Id) { custom_ref(&st.doc, self.id).and_then(|c| c.get(&format!("_xen:{name}"))).cloned() } else { None })
+        })
     }
     /// False: there is nowhere to keep this value.
     pub fn write_value(&self, name: &str, v: PropValue) -> PyResult<bool> {
-        let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); }
-        let mut st = self.doc.get().write(); self.check(&st)?;
-        if set_field(&mut st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { return Ok(true); }
-        if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
-        if matches!(loc, Loc::Id) { if let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); } }
-        Ok(false)
+        let loc = self.location(); if loc == Loc::Free { lock(&self.free).insert(name.into(), v); return Ok(true); } let joined; let (loc, name) = if let Loc::Side(k) = &loc { joined = format!("{k}.{name}"); (Loc::Id, joined.as_str()) } else { (loc, name) };
+        self.acted(|st| {
+            if let Loc::Dot(i, p) = &loc { let up = i.map_or(Loc::Id, Loc::Particles); return Ok(match bag_mut(&mut st.doc, self.id, &up) { Some(b) => { b.set_raw(&format!("{p}.{name}"), v); true } None => false }); }
+        crate::sim::ready(&mut st.doc, self.id, &loc);
+        if set_field(st, self.id, &loc, name, &v).map_err(PyValueError::new_err)? { crate::splines::lay_after(&mut st.doc, self.id, &loc, name); return Ok(true); }
+            if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.set_raw(name, v); return Ok(true); }
+            if matches!(loc, Loc::Id) && let Some(c) = custom_mut(&mut st.doc, self.id) { c.insert(format!("_xen:{name}"), v); return Ok(true); }
+            Ok(false)
+        })
     }
 }
 #[pymethods]
 impl Struct {
     #[new]
     #[pyo3(signature = (doc, id=None, loc=None))]
-    fn new(doc: Py<Doc>, id: Option<i64>, loc: Option<&Bound<'_, PyTuple>>) -> PyResult<Self> { let epoch = doc.get().read().epoch; Ok(Self { doc, id: id.map(data_ref).transpose()?, loc: Mutex::new(loc.map(loc_of).transpose()?.unwrap_or(Loc::Id)), epoch, free: Default::default() }) }
+    fn new(doc: Py<Doc>, id: Option<i64>, loc: Option<&Bound<'_, PyTuple>>) -> PyResult<Self> {
+        let epoch = doc.get().read().epoch; let scene = match loc { Some(t) if !t.is_empty() && t.get_item(0)?.extract::<String>()? == "scene" => Some(t.get_item(1)?.extract()?), _ => None };
+        Ok(Self { doc, id: id.map(data_ref).transpose()?, loc: Mutex::new(loc.map(loc_of).transpose()?.unwrap_or(Loc::Id)), epoch, free: Default::default(), scene })
+    }
     #[getter] fn _doc(&self, py: Python<'_>) -> Py<Doc> { self.doc.clone_ref(py) }
+    #[getter] fn _scene(&self) -> Option<u32> { self.scene }
     #[getter] fn _h(&self) -> Option<i64> { self.id.map(handle) }
     fn _alive(&self) -> bool { self.check(&self.doc.get().read()).is_ok() }
     /// Points somewhere else, after a rename or when an earlier sibling was removed.
@@ -411,9 +447,9 @@ impl Struct {
     fn _mu_get<'p>(slf: &Bound<'p, Self>, key: &str) -> PyResult<Bound<'p, PyAny>> { crate::prop::mu_get(slf, key) }
     fn _mu_set(slf: &Bound<'_, Self>, key: &Bound<'_, PyString>, v: &Bound<'_, PyAny>) -> PyResult<()> { slf.as_any().setattr(key, v) }
     /// Whether the value was changed from the default.
-    fn _is_set(&self, name: &str) -> PyResult<bool> { let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).contains_key(name)); } let st = self.doc.get().read(); self.check(&st)?; Ok(bag(&st.doc, self.id, &loc).map(|b| b.values.contains_key(name)).unwrap_or(true)) }
-    fn _unset(&self, name: &str) -> PyResult<()> { let loc = self.location(); if loc == Loc::Free { lock(&self.free).remove(name); return Ok(()); } let mut st = self.doc.get().write(); self.check(&st)?; if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.values.remove(name); } Ok(()) }
-    fn __eq__(&self, o: &Bound<'_, PyAny>) -> bool { let Ok(o) = o.cast::<Struct>() else { return false }; let o = o.get(); if std::ptr::eq(self, o) { return true; } let l = self.location(); l != Loc::Free && self.doc.as_ptr() == o.doc.as_ptr() && self.id == o.id && self.epoch == o.epoch && l == o.location() }
+    fn _is_set(&self, name: &str) -> PyResult<bool> { let loc = self.location(); if loc == Loc::Free { return Ok(lock(&self.free).contains_key(name)); } self.seen(|st| Ok(bag(&st.doc, self.id, &loc).map(|b| b.values.contains_key(name)).unwrap_or(true))) }
+    fn _unset(&self, name: &str) -> PyResult<()> { let loc = self.location(); if loc == Loc::Free { lock(&self.free).remove(name); return Ok(()); } self.acted(|st| { if let Some(b) = bag_mut(&mut st.doc, self.id, &loc) { b.values.remove(name); } Ok(()) }) }
+    fn __eq__(&self, o: &Bound<'_, PyAny>) -> bool { let Ok(o) = o.cast::<Struct>() else { return false }; let o = o.get(); if std::ptr::eq(self, o) { return true; } let l = self.location(); l != Loc::Free && self.doc.as_ptr() == o.doc.as_ptr() && self.id == o.id && self.scene == o.scene && self.epoch == o.epoch && l == o.location() }
     fn __hash__(&self) -> u64 { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); self.id.hash(&mut h); self.epoch.hash(&mut h); h.finish() }
 
     // Custom properties. Values that a PropValue cannot hold (nested dicts, integer lists) travel as "\u{1}json:" strings, which the Python side makes.
@@ -424,14 +460,16 @@ impl Struct {
 }
 impl Struct {
     fn with_custom<T>(&self, f: impl FnOnce(&CustomProps) -> T) -> PyResult<T> {
-        let st = self.doc.get().read(); self.check(&st)?; let empty = CustomProps::new();
+        self.seen(|st| { let empty = CustomProps::new();
         let c = match self.location() { Loc::PoseBone(b) => obj(&st.doc, self.id).and_then(|o| o.pose.get(&b)).map(|p| &p.custom), Loc::Bone(b) => bone(&st.doc, self.id, &b).map(|b| &b.custom), _ => custom_ref(&st.doc, self.id) };
         Ok(f(c.unwrap_or(&empty)))
+        })
     }
     fn with_custom_mut(&self, f: impl FnOnce(&mut CustomProps)) -> PyResult<()> {
-        let mut st = self.doc.get().write(); self.check(&st)?;
+        self.acted(|st| {
         let c = match self.location() { Loc::PoseBone(b) => obj_mut(&mut st.doc, self.id).map(|o| &mut o.pose.entry(b).or_insert_with(|| PoseBone { trs: Trs { mode: RotationMode::Quaternion, ..Default::default() }, props: PropBag::new("types/PoseBone"), ..Default::default() }).custom), Loc::Bone(b) => bone_mut(&mut st.doc, self.id, &b).map(|b| &mut b.custom), _ => custom_mut(&mut st.doc, self.id) };
         f(c.ok_or_else(|| PyTypeError::new_err("this type doesn't support IDProperties"))?); Ok(())
+        })
     }
 }
 
@@ -448,7 +486,7 @@ impl Doc {
         let st = self.read(); let d = &st.doc;
         macro_rules! l { ($p:expr, $v:ident) => {{ let mut v: Vec<(String, i64)> = $p.iter().map(|(i, x)| (x.name.clone(), handle(DataRef::$v(i)))).collect(); v.sort_by(|a, b| name_order(&a.0, &b.0)); v.into_iter().map(|x| x.1).collect() }} }
         Ok(match kind { "Object" => l!(d.objects, Object), "Mesh" => l!(d.meshes, Mesh), "Material" => l!(d.materials, Material), "Image" => l!(d.images, Image), "Light" => l!(d.lights, Light), "Camera" => l!(d.cameras, Camera), "World" => l!(d.worlds, World), "Armature" => l!(d.armatures, Armature), "Action" => l!(d.actions, Action), "Curve" => l!(d.curves, Curve), "NodeGroup" => l!(d.node_groups, NodeGroup),
-            "Collection" => { let mut v: Vec<(String, i64)> = d.collections.iter().filter(|x| x.0 != d.scene.root).map(|(i, x)| (x.name.clone(), handle(DataRef::Collection(i)))).collect(); v.sort_by(|a, b| name_order(&a.0, &b.0)); v.into_iter().map(|x| x.1).collect() }
+            "Collection" => { let mut v: Vec<(String, i64)> = d.collections.iter().filter(|x| !roots(d).contains(&x.0)).map(|(i, x)| (x.name.clone(), handle(DataRef::Collection(i)))).collect(); v.sort_by(|a, b| name_order(&a.0, &b.0)); v.into_iter().map(|x| x.1).collect() }
             "Lattice" | "MetaBall" | "Volume" | "PointCloud" | "Texture" | "ParticleSettings" => l!(d.blocks.iter().filter(|x| x.1.kind == kind).collect::<Few<_>>(), Block),
             _ => return Err(PyValueError::new_err(format!("no datablocks of kind {kind}"))) })
     }
@@ -465,7 +503,7 @@ impl Doc {
         Ok(handle(match kind {
             "Object" => {
                 let data = match data.map(data_ref).transpose()? { None => ObjectData::Empty, Some(DataRef::Mesh(i)) => ObjectData::Mesh(i), Some(DataRef::Curve(i)) => ObjectData::Curve(i), Some(DataRef::Light(i)) => ObjectData::Light(i), Some(DataRef::Camera(i)) => ObjectData::Camera(i), Some(DataRef::Armature(i)) => ObjectData::Armature(i), Some(DataRef::Block(i)) if d.blocks.get(i).is_some_and(|b| !matches!(b.kind.as_str(), "Texture" | "ParticleSettings")) => ObjectData::Block(i), _ => return Err(PyTypeError::new_err("object data must be a mesh, curve, light, camera, armature, lattice, metaball, volume, point cloud or None")) };
-                let n = uniq!(d.objects); let mut o = Object::new(&n, data); if matches!(data, ObjectData::Empty) { o.props.set_raw("empty_display_type", "PLAIN_AXES"); } DataRef::Object(d.objects.insert(o))
+                let n = uniq!(d.objects); let mut o = Object::new(&n, data); if matches!(data, ObjectData::Empty) { o.props.set_raw("empty_display_type", "PLAIN_AXES"); } if matches!(data, ObjectData::Light(_)) { o.props.set_raw("visible_camera", false); o.props.set_raw("is_shadow_catcher", true); } DataRef::Object(d.objects.insert(o))
             }
             "Mesh" => DataRef::Mesh(d.add_mesh(Mesh { name, face_offsets: vec![0], ..Default::default() })), "Material" => DataRef::Material(d.new_material(&name)), "World" => DataRef::World(d.new_world(&name)), "Camera" => DataRef::Camera(d.new_camera(&name)),
             "Light" => DataRef::Light(d.new_light(&name, sub).map_err(err)?),
@@ -483,7 +521,7 @@ impl Doc {
     fn image_from_file(&self, name: &str, path: &str) -> i64 { let mut st = self.write(); let d = &mut st.doc; let n = unique_name(name, |s| d.images.iter().any(|x| x.1.name == s)); let mut m = Image::generated(&n, 0, 0, [0.0; 4], false); m.source = "FILE".into(); m.filepath = path.into(); m.pixels = None; handle(DataRef::Image(d.images.insert(m))) }
     fn copy(&self, h: i64) -> PyResult<i64> {
         let mut st = self.write(); let d = &mut st.doc; let gone = || PyReferenceError::new_err("datablock has been removed");
-        macro_rules! c { ($p:ident, $i:expr, $v:ident) => {{ let mut x = d.$p.get($i).ok_or_else(gone)?.clone(); x.name = unique_name(&x.name, |s| d.$p.iter().any(|y| y.1.name == s)); DataRef::$v(d.$p.insert(x)) }} }
+        macro_rules! c { ($p:ident, $i:expr, $v:ident) => {{ let mut x = d.$p.get($i).ok_or_else(gone)?.clone(); x.name = unique_among(&x.name, || d.$p.iter().map(|y| y.1.name.as_str())); DataRef::$v(d.$p.insert(x)) }} }
         Ok(handle(match data_ref(h)? { DataRef::Scene => return Err(PyTypeError::new_err("a scene cannot be copied")), DataRef::Mesh(i) => { let m = d.meshes.get(i).ok_or_else(gone)?.as_ref().clone(); DataRef::Mesh(d.add_mesh(m)) } DataRef::Object(i) => c!(objects, i, Object), DataRef::Material(i) => c!(materials, i, Material), DataRef::Image(i) => c!(images, i, Image), DataRef::Light(i) => c!(lights, i, Light), DataRef::Camera(i) => c!(cameras, i, Camera), DataRef::World(i) => c!(worlds, i, World), DataRef::Armature(i) => c!(armatures, i, Armature), DataRef::Action(i) => c!(actions, i, Action), DataRef::Curve(i) => c!(curves, i, Curve), DataRef::Collection(i) => c!(collections, i, Collection), DataRef::NodeGroup(i) => c!(node_groups, i, NodeGroup), DataRef::Block(i) => { let mut x = d.blocks.get(i).ok_or_else(gone)?.clone(); x.name = unique_name(&x.name, |s| d.blocks.iter().any(|y| y.1.kind == x.kind && y.1.name == s)); DataRef::Block(d.blocks.insert(x)) } }))
     }
     /// Renames; the name is made unique as Blender does.
@@ -502,7 +540,7 @@ impl Doc {
             let used = user_counts(&st.doc); let d = &st.doc; let mut dead: Vec<DataRef> = vec![];
             macro_rules! scan { ($p:expr, $v:ident) => { dead.extend($p.iter().map(|x| DataRef::$v(x.0)).filter(|r| !used.contains_key(r) && !kept.contains(r))) } }
             scan!(d.objects, Object); scan!(d.meshes, Mesh); scan!(d.materials, Material); scan!(d.images, Image); scan!(d.lights, Light); scan!(d.cameras, Camera); scan!(d.worlds, World); scan!(d.armatures, Armature); scan!(d.actions, Action); scan!(d.curves, Curve); scan!(d.node_groups, NodeGroup); scan!(d.blocks, Block);
-            dead.extend(d.collections.iter().filter(|x| x.0 != d.scene.root).map(|x| DataRef::Collection(x.0)).filter(|r| !used.contains_key(r) && !kept.contains(r)));
+            dead.extend(d.collections.iter().filter(|x| !roots(d).contains(&x.0)).map(|x| DataRef::Collection(x.0)).filter(|r| !used.contains_key(r) && !kept.contains(r)));
             if dead.is_empty() { break; } n += dead.len(); for r in dead { remove(st, r); } if !recursive { break; }
         }
         Ok(n)
@@ -528,7 +566,65 @@ impl Doc {
         if col.objects.len() + col.children.len() == before { return Err(PyRuntimeError::new_err(format!("Error: '{label}' not in collection '{}'", col.name))); } Ok(())
     }
     fn users_collection(&self, object: i64) -> PyResult<Vec<i64>> { let o = object_id(object)?; let st = self.read(); Ok(st.doc.collections.iter().filter(|c| c.1.objects.contains(&o)).map(|c| handle(DataRef::Collection(c.0))).collect()) }
-    fn scene_objects(&self) -> Vec<i64> { self.read().doc.scene_objects().into_iter().map(|x| handle(DataRef::Object(x.0))).collect() }
+    /// The objects of the current scene, or of the scene `uid`.
+    #[pyo3(signature = (uid=None))]
+    fn scene_objects(&self, uid: Option<u32>) -> Vec<i64> {
+        let st = self.read(); let d = &st.doc;
+        let root = uid.and_then(|u| d.other_scenes.iter().find(|s| s.uid == u)).map_or(d.scene.root, |s| s.root);
+        d.objects_under(root).into_iter().map(|x| handle(DataRef::Object(x.0))).collect()
+    }
+    /// (uid, name) of every scene, by name, and the current one's uid.
+    fn scenes(&self) -> (Vec<(u32, String)>, u32) {
+        let st = self.read(); let d = &st.doc; let mut v: Vec<(u32, String)> = std::iter::once(&d.scene).chain(&d.other_scenes).map(|s| (s.uid, s.name.clone())).collect();
+        v.sort_by(|a, b| name_order(&a.1, &b.1)); (v, d.scene.uid)
+    }
+    /// A new, empty scene; `like` gives its settings and world. Returns its uid.
+    #[pyo3(signature = (name, like=None))]
+    fn scene_new(&self, name: &str, like: Option<u32>) -> u32 {
+        let mut st = self.write(); let d = &mut st.doc;
+        let n = unique_name(name, |s| std::iter::once(&d.scene).chain(&d.other_scenes).any(|x| x.name == s));
+        let mut new = like.and_then(|u| std::iter::once(&d.scene).chain(&d.other_scenes).find(|s| s.uid == u)).map(|s| xen_core::Scene { camera: None, compositor: None, anim: Default::default(), ..s.clone() }).unwrap_or_default();
+        new.uid = std::iter::once(&d.scene).chain(&d.other_scenes).map(|s| s.uid).max().unwrap_or(0) + 1; new.name = n;
+        new.root = d.collections.insert(Collection { name: "Scene Collection".into(), ..Default::default() });
+        let uid = new.uid; d.other_scenes.push(new); uid
+    }
+    fn current_scene(&self) -> u32 { self.read().doc.scene.uid }
+    /// Whether an object is in a scene, without listing the scene.
+    #[pyo3(signature = (h, uid=None))]
+    fn in_scene(&self, h: i64, uid: Option<u32>) -> PyResult<bool> {
+        fn has(d: &Document, c: Id<Collection>, o: Id<Object>, depth: u32) -> bool { d.collections.get(c).is_some_and(|c| c.objects.contains(&o) || depth < 64 && c.children.iter().any(|&k| has(d, k, o, depth + 1))) }
+        let DataRef::Object(o) = data_ref(h)? else { return Ok(false) }; let st = self.read(); let d = &st.doc;
+        Ok(has(d, uid.and_then(|u| d.other_scenes.iter().find(|s| s.uid == u)).map_or(d.scene.root, |s| s.root), o, 0))
+    }
+    /// The settings of view layers: those of a scene's current layer are the scene's own, which renders read; the others wait
+    /// under the layer's name. `op`: "make" (settings for `a`), "switch" (from `a` to `b`), "rename" (`a` to `b`),
+    /// "name" (the current one is called `b`), "drop" (`a`).
+    fn layer_settings(&self, uid: u32, op: &str, a: &str, b: &str) -> PyResult<()> {
+        const KINDS: [&str; 3] = ["ViewLayer", "CyclesRenderLayerSettings", "ViewLayerEEVEE"];
+        let mut st = self.write(); let d = &mut st.doc; let s = if d.scene.uid == uid { &mut d.scene } else { d.other_scenes.iter_mut().find(|s| s.uid == uid).ok_or_else(|| PyReferenceError::new_err("the scene has been removed"))? };
+        let new = |k: &str| PropBag::new(format!("types/{k}")); let key = |k: &str, n: &str| format!("{k}@{n}");
+        for k in KINDS { match op {
+            "make" => { s.nested.entry(key(k, a)).or_insert_with(|| new(k)); }
+            "switch" => { let b = s.nested.remove(&key(k, b)).unwrap_or_else(|| new(k)); if let Some(old) = s.settings.insert(k.into(), b) { s.nested.insert(key(k, a), old); } }
+            "rename" => if let Some(x) = s.nested.remove(&key(k, a)) { s.nested.insert(key(k, b), x); },
+            "drop" => { s.nested.remove(&key(k, a)); }
+            "name" => {}
+            _ => return Err(PyValueError::new_err("unknown operation")),
+        } }
+        if op == "switch" || op == "name" { s.settings.entry(KINDS[0].into()).or_insert_with(|| new(KINDS[0])).set_raw("name", PropValue::Str(b.into())); }
+        Ok(())
+    }
+    fn scene_activate(&self, uid: u32) -> PyResult<()> {
+        let mut st = self.write(); let d = &mut st.doc; if d.scene.uid == uid { return Ok(()); }
+        let i = d.other_scenes.iter().position(|s| s.uid == uid).ok_or_else(|| PyReferenceError::new_err("that scene has been removed"))?;
+        std::mem::swap(&mut d.scene, &mut d.other_scenes[i]); Ok(())
+    }
+    fn scene_remove(&self, uid: u32) -> PyResult<()> {
+        let mut st = self.write(); let d = &mut st.doc;
+        let gone = if d.scene.uid == uid { let next = d.other_scenes.pop().ok_or_else(|| PyRuntimeError::new_err("Error: the last scene cannot be removed"))?; std::mem::replace(&mut d.scene, next) }
+            else { let i = d.other_scenes.iter().position(|s| s.uid == uid).ok_or_else(|| PyReferenceError::new_err("that scene has been removed"))?; d.other_scenes.remove(i) };
+        d.collections.remove(gone.root); Ok(())
+    }
     fn children_of(&self, object: i64) -> PyResult<Vec<i64>> { let o = object_id(object)?; let st = self.read(); Ok(st.doc.objects.iter().filter(|x| x.1.parent == Some(o)).map(|x| handle(DataRef::Object(x.0))).collect()) }
     /// Grows with every change (and update): equal numbers mean nothing happened.
     #[getter] fn writes(&self) -> u64 { self.writes.load(std::sync::atomic::Ordering::Relaxed) }
@@ -537,14 +633,16 @@ impl Doc {
     /// Takes over another document's contents; every pointer into the old one becomes invalid.
     fn replace(&self, other: &Bound<'_, Doc>) { if std::ptr::eq(self, other.get()) { return; } let (doc, world, pose) = { let o = other.get().read(); (o.doc.clone(), o.world.clone(), o.pose.clone()) }; let mut st = self.write(); st.epoch += 1; st.doc = doc; st.world = world; st.pose = pose; }
     /// An independent copy; meshes and pixels are shared until one side changes them.
-    fn snapshot(&self) -> Self { let st = self.read(); Self { state: RwLock::new(State { doc: st.doc.clone(), world: st.world.clone(), pose: st.pose.clone(), epoch: 0 }), writes: Default::default() } }
+    fn snapshot(&self) -> Self { let st = self.read(); Self { state: RwLock::new(State { doc: st.doc.clone(), world: st.world.clone(), pose: st.pose.clone(), epoch: 0, noted: None }), writes: Default::default() } }
     /// Refreshes cached world and pose matrices, animation and drivers; returns problems found (broken drivers, dependency cycles).
     fn update(&self) -> PyResult<Vec<String>> { self.write().update().map_err(err) }
     #[getter] fn frame(&self) -> f32 { self.read().doc.scene.frame }
-    #[setter] fn set_frame(&self, f: f32) { self.write().doc.scene.frame = f; }
+    #[setter] fn set_frame(&self, f: f32) { let mut s = self.write(); s.doc.scene.frame = f; s.noted = Some(Default::default()); s.doc.held = Default::default(); }
     /// Marks which other datablocks point at this one (as Blender's `user_map`).
     fn uses(&self, h: i64) -> PyResult<Vec<i64>> { let st = self.read(); let r = data_ref(h)?; let mut o = vec![]; visit_users(&st.doc, &mut |user, used| if used == r { if let Some(u) = user { o.push(handle(u)); } }); o.sort_unstable(); o.dedup(); Ok(o) }
 }
+/// The collections that are the scenes' own.
+fn roots(d: &Document) -> Vec<Id<Collection>> { std::iter::once(&d.scene).chain(&d.other_scenes).map(|s| s.root).collect() }
 /// Blender sorts names without case, numbers in suffixes by value.
 fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
     let split = |s: &str| -> (String, i64) { match s.rsplit_once('.') { Some((x, n)) if !n.is_empty() && n.len() < 10 && n.bytes().all(|c| c.is_ascii_digit()) => (x.to_lowercase(), n.parse().unwrap_or(0)), _ => (s.to_lowercase(), 0) } };
@@ -559,6 +657,8 @@ fn visit_users(d: &Document, f: &mut dyn FnMut(Option<DataRef>, DataRef)) {
     fn tree(u: DataRef, t: &NodeTree, f: &mut dyn FnMut(Option<DataRef>, DataRef)) { for n in t.nodes.values() { bags(u, &n.props, f); if let Some(g) = n.group { f(Some(u), DataRef::NodeGroup(g)); } for s in n.inputs.iter() { if let PropValue::Ref(r) = &s.default { if !matches!(r, DataRef::Object(_)) { f(Some(u), *r); } } } } }
     fn anim(u: DataRef, a: &AnimData, f: &mut dyn FnMut(Option<DataRef>, DataRef)) { if let Some(x) = a.action { f(Some(u), DataRef::Action(x)); } fn strips(u: DataRef, s: &[NlaStrip], f: &mut dyn FnMut(Option<DataRef>, DataRef)) { for s in s { if let Some(x) = s.action { f(Some(u), DataRef::Action(x)); } strips(u, &s.strips, f); } } for t in &a.nla { strips(u, &t.strips, f); } }
     f(None, DataRef::Collection(d.scene.root)); if let Some(w) = d.scene.world { f(None, DataRef::World(w)); } if let Some(g) = d.scene.compositor { f(None, DataRef::NodeGroup(g)); } anim(DataRef::Scene, &d.scene.anim, f); for b in d.scene.nested.values() { bags(DataRef::Scene, b, f); }
+    for s in &d.other_scenes { f(None, DataRef::Collection(s.root)); if let Some(w) = s.world { f(None, DataRef::World(w)); } if let Some(g) = s.compositor { f(None, DataRef::NodeGroup(g)); }
+        anim(DataRef::Scene, &s.anim, f); }
     for (i, c) in d.collections.iter() { let u = DataRef::Collection(i); for o in &c.objects { f(Some(u), DataRef::Object(*o)); } for k in &c.children { f(Some(u), DataRef::Collection(*k)); } }
     for (i, o) in d.objects.iter() {
         let u = DataRef::Object(i); if let Some(x) = data_of(o) { f(Some(u), x); } for m in o.material_overrides.values().flatten() { f(Some(u), DataRef::Material(*m)); }
@@ -583,12 +683,12 @@ fn remove(st: &mut State, r: DataRef) {
     let d = &mut st.doc;
     match r {
         DataRef::Object(i) => {
-            d.objects.remove(i); st.world.remove(&i); st.pose.remove(&i); if d.scene.camera == Some(i) { d.scene.camera = None; }
+            d.objects.remove(i); st.world.remove(&i); st.pose.remove(&i); for s in std::iter::once(&mut d.scene).chain(&mut d.other_scenes) { if s.camera == Some(i) { s.camera = None; } }
             for c in d.collections.ids() { if let Some(c) = d.collections.get_mut(c) { c.objects.retain(|x| *x != i); } }
             for k in d.objects.ids() { if let Some(o) = d.objects.get_mut(k) { if o.parent == Some(i) { o.parent = None; } } }
         }
         DataRef::Mesh(i) => { d.meshes.remove(i); } DataRef::Image(i) => { d.images.remove(i); } DataRef::Light(i) => { d.lights.remove(i); } DataRef::Camera(i) => { d.cameras.remove(i); } DataRef::Armature(i) => { d.armatures.remove(i); } DataRef::Curve(i) => { d.curves.remove(i); }
-        DataRef::World(i) => { d.worlds.remove(i); if d.scene.world == Some(i) { d.scene.world = None; } }
+        DataRef::World(i) => { d.worlds.remove(i); for s in std::iter::once(&mut d.scene).chain(&mut d.other_scenes) { if s.world == Some(i) { s.world = None; } } }
         DataRef::Material(i) => {
             d.materials.remove(i); for m in d.meshes.ids() { if d.meshes.get(m).is_some_and(|x| x.materials.contains(&Some(i))) { if let Some(x) = d.mesh_mut(m) { for s in &mut x.materials { if *s == Some(i) { *s = None; } } } } }
             for c in d.curves.ids() { if let Some(c) = d.curves.get_mut(c) { for s in &mut c.materials { if *s == Some(i) { *s = None; } } } } for o in d.objects.ids() { if let Some(o) = d.objects.get_mut(o) { for s in o.material_overrides.values_mut() { if *s == Some(i) { *s = None; } } } }
@@ -599,4 +699,6 @@ fn remove(st: &mut State, r: DataRef) {
     }
 }
 /// The mesh a Struct points to, shared.
-pub fn shared_mesh(s: &Struct) -> PyResult<Arc<Mesh>> { let st = s.doc.get().read(); s.check(&st)?; match s.id { Some(DataRef::Mesh(i)) => st.doc.meshes.get(i).cloned().ok_or_else(|| PyReferenceError::new_err("the mesh has been removed")), _ => Err(PyTypeError::new_err("expected a mesh")) } }
+pub fn shared_mesh(s: &Struct) -> PyResult<Arc<Mesh>> { let st = s.doc.get().read(); s.check(&st)?; match s.id { Some(DataRef::Mesh(i)) => st.doc.meshes.get(i).cloned().ok_or_else(|| PyReferenceError::new_err("the mesh has been removed")), Some(DataRef::Block(i)) => st.doc.blocks.get(i).and_then(crate::blocks::as_mesh).ok_or_else(|| PyTypeError::new_err("expected a mesh")), _ => Err(PyTypeError::new_err("expected a mesh")) } }
+/// The bit of a curve point's flags that a property stands for.
+fn point_flag(n: &str) -> Option<u8> { Some(match n { "select" | "select_control_point" => 2, "select_left_handle" => 1, "select_right_handle" => 4, "hide" => 8, _ => return None }) }

@@ -48,6 +48,12 @@ pub fn pick(cl: &Closures, u: f32) -> Option<(usize, f32, f32)> {
     last
 }
 
+/// How a volume scatters: the density per solid angle of turning by an angle whose cosine is `cos` (1: straight on), all lobes together
+/// by their sample weights, as Cycles mixes them.
+pub fn phase_eval(cl: &Closures, cos: f32) -> f32 { let (mut v, mut w) = (0.0, 0.0); for c in cl.lobes() { v += c.sample_weight * generated::xen_phase_eval(c, cos); w += c.sample_weight; } if w > 0.0 { v / w } else { 0.0 } }
+/// Picks a turn: the cosine of its angle and the density per solid angle. None without a scattering lobe.
+pub fn phase_sample(cl: &Closures, u: f32, pick_u: f32) -> Option<(f32, f32)> { let (i, _, _) = pick(cl, pick_u)?; let cos = generated::xen_phase_cos(&cl.list[i], u); Some((cos, phase_eval(cl, cos))) }
+
 /// Which light pass a lobe counts in, as Cycles sorts them. Glass is both glossy (its reflection) and transmission.
 pub fn is_diffuse(k: u32) -> bool { matches!(k, kind::DIFFUSE | kind::OREN_NAYAR | kind::TRANSLUCENT | kind::ROUGH_TRANSLUCENT | kind::SHEEN | kind::DIFFUSE_TOON) }
 pub fn is_glossy(k: u32) -> bool { matches!(k, kind::VELVET | kind::GGX | kind::BECKMANN | kind::ASHIKHMIN_SHIRLEY | kind::GLOSSY_TOON | kind::HAIR_REFLECTION | kind::HAIR_CHIANG | kind::HAIR_HUANG | kind::GGX_GLASS | kind::BECKMANN_GLASS) }

@@ -5,10 +5,10 @@
     print(check(m)); render.contact_sheet(m, 'box.png')
 
 `mesh` builds and edits, `sdf` blends solids, `uv` unwraps, `scene` holds objects, materials, lights and cameras, `render` makes pictures,
-`bake` makes textures, `rig` skeletons, `io` files. `Scene`, `Material`, `load` and `export` are also here. `session` and `runner` drive the document behind `bpy`. Errors are `xen3d.Error` and say
+`bake` makes textures, `rig` skeletons, `sim` drops things, `io` files. `Scene`, `Material`, `load` and `export` are also here. `session` and `runner` drive the document behind `bpy`. Errors are `xen3d.Error` and say
 what to do. The same input always gives the same output."""
 from _xen3d import Error
-_MODULES = ('mesh', 'sdf', 'uv', 'scene', 'render', 'bake', 'rig', 'io', 'session', 'runner')
+_MODULES = ('mesh', 'sdf', 'uv', 'scene', 'render', 'bake', 'rig', 'io', 'sim', 'session', 'runner')
 _SHORT = {'Scene': 'scene', 'Material': 'scene', 'load': 'io', 'export': 'io', 'save_blend': 'session'}
 __all__ = ['Error', 'check', *_SHORT, *_MODULES]
 

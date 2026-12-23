@@ -13,7 +13,8 @@ pub struct Geom { pub tris: Vec<[Vec3; 3]>, /// Mesh corners of each triangle.
     pub smooth: Vec<bool>, bvh: OnceLock<Bvh> }
 pub struct Hair { pub segs: Vec<Segment>, /// Strand and segment number of each.
     pub place: Vec<(u32, u32)>, /// By point of all strands: across the strand, turning as little as possible along it (what the long axis of flat hair follows).
-    pub across: Vec<Vec3>, pub bvh: Bvh }
+    pub across: Vec<Vec3>, pub bvh: Bvh, /// Round section, not ribbons.
+    pub round: bool }
 
 /// 128-bit content hash (two multiply-folded lanes).
 #[derive(Clone, Copy)]
@@ -83,7 +84,7 @@ fn least_twist(p: &[Vec3], out: &mut Vec<Vec3>) {
     for i in 0..p.len() { let u = dir(i); n = glam::Quat::from_rotation_arc(t, u) * n; n = (n - u * u.dot(n)).normalize_or(n); t = u; out.push(n); }
 }
 impl Hair {
-    pub fn of(s: &Strands) -> Self {
+    pub fn of(s: &Strands, round: bool) -> Self {
         let (mut segs, mut place, mut across) = (vec![], vec![], Vec::with_capacity(s.points.len()));
         for (i, w) in s.offsets.windows(2).enumerate() {
             let (a, b) = (w[0] as usize, w[1] as usize); if b < a + 2 || b > s.points.len() { continue; } across.resize(a, Vec3::X); 
@@ -92,14 +93,15 @@ impl Hair {
             // Along the smooth curve in twelve steps a segment, as Blender does; kept at the points.
             let first = segs.len() - (b - 1 - a); let mut fine: Vec<Vec3> = segs[first..].iter().flat_map(|g| (0..12).map(|t| crate::bvh::catmull(&g.0, t as f32 / 12.0).truncate())).collect(); fine.push(s.points[b - 1]); let mut n = vec![]; least_twist(&fine, &mut n); across.extend(n.into_iter().step_by(12));
         }
-        let bvh = Bvh::curves(&segs); Self { segs, place, across, bvh }
+        let bvh = Bvh::curves(&segs, round); Self { segs, place, across, bvh, round }
     }
 }
 
 /// A named attribute as the shader reads it: value at a mesh corner or strand.
 pub enum Source { Const(Vec4), /// Index into Mesh::attributes; the flag makes byte colours linear and numbers grey.
     Mesh(usize, Domain), /// UV maps: (u, v, 0, 1).
-    Uv(usize), Point(Arc<Vec<Vec4>>), Corner(Arc<Vec<Vec4>>), Generated(Arc<Vec<Vec3>>, Vec3, Vec3), Hair, RootUv }
+    Uv(usize), Point(Arc<Vec<Vec4>>), Corner(Arc<Vec<Vec4>>), Generated(Arc<Vec<Vec3>>, Vec3, Vec3), Hair, RootUv, /// Of a point cloud: centre and radius in world space, or its random number.
+    Ball, BallRandom }
 #[inline]
 pub fn element(m: &Mesh, d: Domain, corner: u32, face: u32) -> usize { match d { Domain::Corner => corner as usize, Domain::Point => m.corner_vert[corner as usize] as usize, Domain::Face => face as usize, Domain::Edge => m.corner_edge[corner as usize] as usize } }
 /// One stored value as (x, y, z, w).
@@ -145,7 +147,7 @@ mod tests {
     #[test]
     fn strand_normals_are_blenders() {
         // From Blender 5.2.1: Curves.normals of a strand with these points.
-        let p = [[0.5, 0.0, 0.1], [0.6192, 0.031, 0.32], [0.7252, 0.147, 0.48], [0.7744, 0.3741, 0.58], [0.6828, 0.703, 0.62], [0.3469, 1.0439, 0.6]].map(Vec3::from_array); let h = Hair::of(&Strands { offsets: vec![0, 6], points: p.to_vec(), radii: vec![0.01; 6], ..Default::default() });
+        let p = [[0.5, 0.0, 0.1], [0.6192, 0.031, 0.32], [0.7252, 0.147, 0.48], [0.7744, 0.3741, 0.58], [0.6828, 0.703, 0.62], [0.3469, 1.0439, 0.6]].map(Vec3::from_array); let h = Hair::of(&Strands { offsets: vec![0, 6], points: p.to_vec(), radii: vec![0.01; 6], ..Default::default() }, false);
         let want = [[0.2068, -0.9784, 0.0], [0.3012, -0.9387, 0.1678], [0.5408, -0.6543, 0.5286], [0.6465, -0.1469, 0.7486], [0.5108, 0.3101, 0.8019], [0.3896, 0.4575, 0.7993]].map(Vec3::from_array); assert_eq!(h.across.len(), 6); for (a, b) in h.across.iter().zip(want) { assert!(a.distance(b) < 2e-3, "{a} {b}"); }
     }
     #[test]

@@ -12,7 +12,7 @@ pub enum Shape {
 }
 pub struct Lamp { pub shape: Shape, /// Position; for a sun the direction towards it.
     pub co: Vec3, pub strength: Vec3, pub eval: f32, pub shadow: bool, pub visible: u32, /// Index of its node program.
-    pub program: Option<usize>, pub object: usize }
+    pub program: Option<usize>, pub object: usize, pub origin: crate::path::Origin, pub info: xen_shade::ObjectInfo }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LampSample { pub p: Vec3, pub ng: Vec3, pub d: Vec3, pub t: f32, pub pdf: f32, pub eval: f32 }
@@ -49,15 +49,15 @@ impl Lamp {
             }
             _ => (Shape::Point { radius, sphere }, ball),
         };
-        Self { shape, co, strength: power, eval, shadow: p.bool("use_shadow"), visible, program: None, object }
+        Self { shape, co, strength: power, eval, shadow: p.bool("use_shadow"), visible, program: None, object, origin: Default::default(), info: xen_shade::ObjectInfo { to_world: l.matrix, to_object: l.matrix.inverse(), ..Default::default() } }
     }
     /// A distant light has no place: only a direction.
     pub fn is_sun(&self) -> bool { matches!(self.shape, Shape::Sun { .. }) }
     /// Whether rays can meet it at all; lamps without a size only light directly.
     pub fn has_size(&self) -> bool { match &self.shape { Shape::Sun { angle, .. } => *angle > 0.0, Shape::Point { radius, .. } | Shape::Spot { radius, .. } => *radius > 0.0, Shape::Area { inv_area, .. } => *inv_area > 0.0 } }
-    /// Total power, for choosing between lights (a sun's is its irradiance).
+    /// Pi times the intensity straight ahead, for choosing between lights (a sun's is its irradiance).
     pub fn power(&self) -> f32 {
-        let s = max3(self.strength); match &self.shape { Shape::Sun { angle, .. } => s * self.eval * PI * sqr(angle.sin()).max(if *angle == 0.0 { 1.0 / PI } else { 0.0 }), Shape::Area { lu, lv, round, .. } => s * self.eval * PI * lu * lv * if *round { FRAC_PI_4 } else { 1.0 }, Shape::Point { radius, .. } | Shape::Spot { radius, .. } => s * self.eval * PI * 4.0 * PI * if *radius > 0.0 { radius * radius } else { 1.0 / PI } }
+        let s = avg(self.strength); match &self.shape { Shape::Sun { angle, .. } => s * self.eval * PI * sqr(angle.sin()).max(if *angle == 0.0 { 1.0 / PI } else { 0.0 }), Shape::Area { lu, lv, round, .. } => s * self.eval * PI * lu * lv * if *round { FRAC_PI_4 } else { 1.0 }, Shape::Point { radius, .. } | Shape::Spot { radius, .. } => s * self.eval * PI * PI * if *radius > 0.0 { radius * radius } else { 1.0 / PI } }
     }
     fn spot_fall(&self, d: Vec3) -> f32 { let Shape::Spot { cos_half, smooth, to_local, .. } = &self.shape else { return 1.0 }; let r = (*to_local * d).normalize_or_zero(); let x = -r.z - cos_half; if *smooth == f32::MAX { (x > 0.0) as u8 as f32 } else { smoothstep(x * smooth) } }
 
@@ -153,6 +153,20 @@ impl Lamp {
                 (self.eval * if !*sphere || d2 > r2 { self.spot_fall(-d) } else { 1.0 }, pdf)
             }
             Shape::Area { dir, .. } => { let Some((_, pdf, by_area)) = self.area(o, None) else { return (0.0, 0.0) }; (self.eval * self.spread_fall(d), if by_area { pdf * to_solid_angle(*dir, -d, t) } else { pdf }) }
+        }
+    }
+    /// The stretch of a ray that the lamp can light: what lies before an area lamp and in a spot's cone (Cycles' valid ray segment).
+    pub fn reach(&self, o: Vec3, d: Vec3, lo: f32, hi: f32) -> Option<(f32, f32)> {
+        let front = |n: Vec3, p: Vec3, (lo, hi): (f32, f32)| { let (a, b) = (n.dot(p), n.dot(d)); if b == 0.0 { (a > 0.0).then_some((lo, hi)) } else { let t = -a / b; let r = if b > 0.0 { (lo.max(t), hi) } else { (lo, hi.min(t)) }; (r.0 < r.1).then_some(r) } };
+        let cone = |n: Vec3, p: Vec3, d: Vec3, c2: f32, (lo, hi): (f32, f32)| {
+            let k = 1.0 / d.length(); let d = d * k; let (ad, ap) = (n.dot(d), n.dot(p)); let (a, b, c) = (ad * ad - c2, 2.0 * (ad * ap - c2 * d.dot(p)), ap * ap - c2 * p.length_squared()); let (mut t0, mut t1) = if a.abs() < 1e-12 { if b == 0.0 { return None; } (-c / b, -c / b) } else { let q = b * b - 4.0 * a * c; if q < 0.0 { return None; } let q = -0.5 * (b + q.sqrt().copysign(b)); let (x, y) = (q / a, if q != 0.0 { c / q } else { q / a }); (x.min(y), x.max(y)) };
+            // Only the half of the double cone ahead of the lamp counts.
+            let (v0, v1) = (ap + t0 * ad > 0.0, ap + t1 * ad > 0.0); if !v0 && !v1 { return None; } if !v1 { t1 = t0; t0 = f32::NEG_INFINITY; } else if !v0 { t0 = t1; t1 = f32::INFINITY; } let r = (lo.max(t0 * k), hi.min(t1 * k)); (r.0 < r.1).then_some(r)
+        };
+        match &self.shape {
+            Shape::Spot { radius, dir, cos_half, to_local, .. } if *cos_half > 0.02 => { let apex = self.co - *dir * (radius / safe_sqrt(1.0 - cos_half * cos_half).max(1e-3)); cone(-Vec3::Z, *to_local * (o - apex), *to_local * d, cos_half * cos_half, (lo, hi)) }
+            Shape::Area { lu, lv, dir, tan_half, round, .. } => { let p = o - self.co; let r = front(*dir, p, (lo, hi))?; if *tan_half > 50.0 || *tan_half < 1e-3 { return Some(r); } let big = 0.5 * if *round { lu.max(*lv) } else { lu.hypot(*lv) }; cone(*dir, p + *dir * (big / tan_half), d, 1.0 / (1.0 + tan_half * tan_half), r) }
+            _ => Some((lo, hi)),
         }
     }
     pub fn uv(&self, p: Vec3) -> Vec2 { if let Shape::Area { u, v, lu, lv, .. } = &self.shape { let q = p - self.co; Vec2::new((q.dot(*u) / lu).clamp(-0.5, 0.5) + 0.5, (q.dot(*v) / lv).clamp(-0.5, 0.5) + 0.5) } else { Vec2::ZERO } }

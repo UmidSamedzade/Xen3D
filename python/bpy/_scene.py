@@ -3,23 +3,36 @@ import _xen3d as X
 from mathutils import Vector, Matrix
 from . import _state as S
 from ._rna import impl, cls, wrap, sub, free, bpy_prop_collection, EmptyCollection, info
+from ._nla import TimelineMarkers, KeyingSets
 
-def settings(name, doc=None): return sub(cls(name), X.Struct(doc or S.doc), ('settings', name))
+def settings(name, owner=None):
+    """A settings group of the scene `owner` belongs to, or of the current one."""
+    doc = getattr(owner, '_doc', None) or S.doc; uid = getattr(owner, '_scene', None)
+    return sub(cls(name), X.Struct(doc), ('scene', doc.current_scene() if uid is None else uid, 'settings', name))
+def tool_settings(scene): return sub(cls('ToolSettings'), X.Struct(scene._doc), ('scene', scene._scene, 'nested', 'ToolSettings'))
 def _need(v, name, what):
     if v is not None and not (isinstance(v, X.Struct) and isinstance(v, cls(name))): raise TypeError(f'bpy_struct: item.attr = val: {what} expected a {name} type, not {type(v).__name__}')
 
 
 @impl('Scene')
 class Scene:
-    id_data = property(lambda self: self); users = 1; id_type = 'SCENE'; library = None; animation_data = None; use_nodes = True
+    id_data = property(lambda self: self); original = property(lambda self: self); session_uid = property(lambda self: self._scene + 1); users = 1; id_type = 'SCENE'; library = None; use_nodes = True
     @property
     def name(self): return self._get('name')
     @name.setter
     def name(self, v): self._set('name', v)
     name_full = name
+    def copy(self):
+        """A scene of its own that shares the objects, as Blender's ID copy does."""
+        from ._layers import copy_scene
+        return copy_scene(self, 'LINK_COPY', self.name)
+    def evaluated_get(self, depsgraph): return self
     def _repr_path(self): return ''
     def __repr__(self): return f"bpy.data.scenes['{self.name}']"
-    def animation_data_create(self): raise X.Error('not supported by Xen3D: animation of scene properties')
+    @property
+    def animation_data(self): from . import _anim; from ._data import ID; return ID.animation_data.fget(self)
+    def animation_data_create(self): from ._data import ID; return ID.animation_data_create(self)
+    def animation_data_clear(self): from ._data import ID; ID.animation_data_clear(self)
     @property
     def camera(self): v = self._get('camera'); return wrap(self._doc, v.h) if v else None
     @camera.setter
@@ -29,7 +42,7 @@ class Scene:
     @world.setter
     def world(self, w): _need(w, 'World', 'Scene.world'); self._set('world', w)
     collection = property(lambda self: wrap(self._doc, self._get('collection').h))
-    objects = property(lambda self: SceneObjects(self._doc)); view_layers = property(lambda self: ViewLayers())
+    objects = property(lambda self: SceneObjects(self._doc, self._scene)); view_layers = property(lambda self: ViewLayers(self._scene))
     @property
     def frame_current(self): return self._get('frame_current')
     @frame_current.setter
@@ -45,7 +58,8 @@ class Scene:
     def frame_subframe(self, f): self.frame_set(self.frame_current, subframe=f)
     def frame_set(self, frame, subframe=0.0):
         from . import app
-        S.doc.frame = frame + subframe; app.handlers._run('frame_change_pre', self); S.touch(); app.handlers._run('frame_change_post', self)
+        if self._scene != S.doc.current_scene(): self._set('frame_current', int(frame)); return
+        S.doc.frame = frame + subframe; X.marker_camera(self); app.handlers._run('frame_change_pre', self); S.touch(); app.handlers._run('frame_change_post', self)
     def ray_cast(self, depsgraph, origin, direction, distance=1.70141e+38):
         """Nearest hit over all visible objects, in world space."""
         best = (False, Vector((0, 0, 0)), Vector((0, 0, 0)), -1, None, Matrix()); far = distance; origin = Vector(origin); d = Vector(direction).normalized()
@@ -60,14 +74,14 @@ class Scene:
     def uvedit_aspect(self, object): return Vector((1, 1))
     def update_render_engine(self): pass
     def sequence_editor_create(self): raise X.Error('not supported by Xen3D: the video sequencer')
-    timeline_markers = property(lambda self: EmptyCollection('Scene.timeline_markers')); keying_sets = property(lambda self: EmptyCollection('Scene.keying_sets')); sequence_editor = rigidbody_world = compositing_node_group = None
-    render = property(lambda self: settings('RenderSettings', self._doc)); cycles = property(lambda self: settings('CyclesRenderSettings', self._doc)); eevee = property(lambda self: settings('SceneEEVEE', self._doc)); view_settings = property(lambda self: settings('ColorManagedViewSettings', self._doc)); display_settings = property(lambda self: settings('ColorManagedDisplaySettings', self._doc))
-    unit_settings = property(lambda self: settings('UnitSettings', self._doc)); tool_settings = property(lambda self: settings('ToolSettings', self._doc)); display = property(lambda self: settings('SceneDisplay', self._doc)); cursor = property(lambda self: settings('View3DCursor', self._doc)); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self._doc)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self._doc))
+    timeline_markers = property(lambda self: TimelineMarkers(self)); keying_sets = property(lambda self: KeyingSets(self)); keying_sets_all = property(lambda self: KeyingSets(self, True)); sequence_editor = compositing_node_group = None
+    render = property(lambda self: settings('RenderSettings', self)); cycles = property(lambda self: settings('CyclesRenderSettings', self)); eevee = property(lambda self: settings('SceneEEVEE', self)); view_settings = property(lambda self: settings('ColorManagedViewSettings', self)); display_settings = property(lambda self: settings('ColorManagedDisplaySettings', self))
+    unit_settings = property(lambda self: settings('UnitSettings', self)); tool_settings = property(lambda self: tool_settings(self)); display = property(lambda self: settings('SceneDisplay', self)); cursor = property(lambda self: __import__('bpy._edit', fromlist=['x']).Cursor(self)); transform_orientation_slots = property(lambda self: __import__('bpy._edit', fromlist=['x']).slots(self)); cycles_curves = property(lambda self: settings('CyclesCurveRenderSettings', self)); sequencer_colorspace_settings = property(lambda self: settings('ColorManagedSequencerColorspaceSettings', self))
 
 
 @impl('RenderSettings')
 class RenderSettings:
-    image_settings = property(lambda self: settings('ImageFormatSettings', self._doc)); bake = property(lambda self: settings('BakeSettings', self._doc)); ffmpeg = property(lambda self: settings('FFmpegSettings', self._doc)); views = stereo_views = property(lambda self: EmptyCollection('RenderSettings.views')); has_multiple_engines = True; is_movie_format = property(lambda self: self.image_settings.file_format == 'FFMPEG')
+    image_settings = property(lambda self: settings('ImageFormatSettings', self)); bake = property(lambda self: settings('BakeSettings', self)); ffmpeg = property(lambda self: settings('FFmpegSettings', self)); views = stereo_views = property(lambda self: EmptyCollection('RenderSettings.views')); has_multiple_engines = True; is_movie_format = property(lambda self: self.image_settings.file_format == 'FFMPEG')
     file_extension = property(lambda self: {'JPEG': '.jpg', 'OPEN_EXR': '.exr', 'OPEN_EXR_MULTILAYER': '.exr', 'TARGA': '.tga', 'TIFF': '.tif', 'BMP': '.bmp', 'WEBP': '.webp', 'HDR': '.hdr'}.get(self.image_settings.file_format, '.png'))
     def frame_path(self, frame=-2147483648, preview=False, view=''):
         from . import path
@@ -81,7 +95,11 @@ class ImageFormatSettings:
     """Depth and channels follow the format: what it cannot hold becomes the most it can."""
     def _depths(self): return _DEPTHS.get(self.file_format, ('8',))
     def _modes(self): return ('BW', 'RGB') if self.file_format in ('JPEG', 'HDR', 'CINEON') else ('BW', 'RGB', 'RGBA')
-    file_format = property(lambda self: self._get('file_format'))
+    file_format = property(lambda self: self._get('file_format')); media_type = property(lambda self: 'MULTI_LAYER_IMAGE' if self.file_format == 'OPEN_EXR_MULTILAYER' else 'VIDEO' if self.file_format == 'FFMPEG' else 'IMAGE')
+    @media_type.setter
+    def media_type(self, v):
+        if v not in ('IMAGE', 'MULTI_LAYER_IMAGE', 'VIDEO'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in (\'IMAGE\', \'MULTI_LAYER_IMAGE\', \'VIDEO\')')
+        if v != self.media_type: self.file_format = {'IMAGE': 'PNG', 'MULTI_LAYER_IMAGE': 'OPEN_EXR_MULTILAYER', 'VIDEO': 'FFMPEG'}[v]
     @file_format.setter
     def file_format(self, v):
         self._set('file_format', v); d, m = self._depths(), self._modes()
@@ -103,86 +121,21 @@ class ColorManagedViewSettings:
         if v not in self._looks(): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in {self._looks()}')
         self._set('look', v)
 @impl('SceneDisplay')
-class SceneDisplay: shading = property(lambda self: settings('View3DShading', self._doc))
+class SceneDisplay: shading = property(lambda self: settings('View3DShading', self))
 @impl('CyclesRenderSettings')
 class CyclesRenderSettings: pass
 
 
 class SceneObjects(bpy_prop_collection):
     _what = 'SceneObjects'
-    def __init__(self, d): self._d = d
-    def _items(self): return [wrap(self._d, h) for h in self._d.scene_objects()]
+    def __init__(self, d, uid): self._d, self._u = d, uid
+    def _items(self): return [wrap(self._d, h) for h in self._d.scene_objects(self._u)]
 
 
-class ViewLayers(bpy_prop_collection):
-    _what = 'ViewLayers'
-    def _items(self): return [view_layer()]
-    def new(self, name): raise X.Error('not supported by Xen3D: more than one view layer')
-    def remove(self, layer): raise RuntimeError('Error: the last view layer cannot be removed')
+from ._layers import ViewLayers, ViewLayer, LayerColl, LayerObjects, view_layer, active_collection, layer_objects, layer_flagged, in_layer  # noqa: E402
 
 
-def view_layer(): return settings('ViewLayer')
-
-
-@impl('ViewLayer')
-class ViewLayer:
-    name = property(lambda self: self._get('name') or 'ViewLayer', lambda self, v: self._set('name', v) and None); id_data = property(lambda self: S.scene())
-    objects = property(lambda self: LayerObjects()); layer_collection = property(lambda self: LayerColl(S.scene().collection)); depsgraph = property(lambda self: depsgraph()); cycles = property(lambda self: settings('CyclesRenderLayerSettings', self._doc)); eevee = property(lambda self: settings('ViewLayerEEVEE', self._doc))
-    aovs = property(lambda self: EmptyCollection('ViewLayer.aovs')); lightgroups = property(lambda self: EmptyCollection('ViewLayer.lightgroups')); material_override = world_override = None
-    def update(self): S.touch()
-    @property
-    def active_layer_collection(self): return LayerColl(active_collection())
-    @active_layer_collection.setter
-    def active_layer_collection(self, c): S.active_collection = c.collection._h
-    def __repr__(self): return f"bpy.data.scenes['{S.scene().name}'].view_layers[\"{self.name}\"]"
-
-
-def active_collection():
-    """The collection new objects go to: the chosen one, else the first below the scene, else the scene's own."""
-    r = S.scene().collection
-    if S.active_collection is not None and X.Struct(S.doc, S.active_collection)._alive(): return wrap(S.doc, S.active_collection)
-    c = r.children; return c[0] if len(c) else r
-
-
-class LayerObjects(bpy_prop_collection):
-    _what = 'LayerObjects'
-    def _items(self): return [wrap(S.doc, h) for h in S.doc.scene_objects()]
-    @property
-    def active(self): return wrap(S.doc, S.active) if S.active is not None and X.Struct(S.doc, S.active)._alive() else None
-    @active.setter
-    def active(self, o):
-        _need(o, 'Object', 'LayerObjects.active')
-        if o is not None and o._h not in S.doc.scene_objects(): raise RuntimeError(f"Error: Object '{o.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
-        S.active = o._h if o is not None else None
-    selected = property(lambda self: selected())
-
-
-class LayerColl:
-    """`exclude` hides a whole collection from the view layer; it is kept as the collection's visibility."""
-    def __init__(self, c): self.collection = c
-    name = property(lambda self: self.collection.name)
-    @property
-    def children(self): return LayerColls(self.collection)
-    @property
-    def exclude(self): return bool(self.collection._custom_get('_xen:exclude'))
-    @exclude.setter
-    def exclude(self, v): self.collection._custom_set('_xen:exclude', bool(v)); self.collection.hide_viewport = self.collection.hide_render = bool(v)
-    @property
-    def hide_viewport(self): return self.collection.hide_viewport
-    @hide_viewport.setter
-    def hide_viewport(self, v): self.collection.hide_viewport = v
-    holdout = indirect_only = False; is_visible = property(lambda self: not self.hide_viewport)
-    def visible_get(self): return self.is_visible
-    def has_objects(self): return len(self.collection.objects) > 0
-    def __eq__(self, o): return isinstance(o, LayerColl) and o.collection == self.collection
-    __hash__ = None
-class LayerColls(bpy_prop_collection):
-    _what = 'LayerCollection.children'
-    def __init__(self, c): self._c = c
-    def _items(self): return [LayerColl(c) for c in self._c.children]
-
-
-def selected(): order = S.doc.scene_objects(); return [wrap(S.doc, h) for h in order if h in S.selected]
+def selected(): order = layer_objects(); return [wrap(S.doc, h) for h in order if h in S.selected]
 
 
 # ---- depsgraph ----
@@ -191,18 +144,21 @@ class Depsgraph:
     mode = 'VIEWPORT'
     def __init__(self, render=False): self._r = render; self.mode = 'RENDER' if render else 'VIEWPORT'
     def _eval_doc(self): return S.evaluated(self._r)
-    def update(self): S.touch()
+    def update(self): S.fresh()
     scene = property(lambda self: S.scene()); view_layer = property(lambda self: view_layer()); scene_eval = scene; view_layer_eval = view_layer
     @property
     def objects(self): d = self._eval_doc(); return [o for h in d.scene_objects() if (o := wrap(d, h)) and h not in S.hidden and not (o.hide_render if self._r else o.hide_viewport)]
     ids = property(lambda self: self.objects); updates = property(lambda self: [])
-    object_instances = property(lambda self: [Instance(o) for o in self.objects])
+    object_instances = property(lambda self: [Instance(self, *x) for x in X.shown(S.doc, self._r)] if any(o.instance_type != 'NONE' for o in S.scene().objects) else [Instance(self, o._h, None, (), 0.0) for o in self.objects])
     def id_eval_get(self, id): return id.evaluated_get(self)
     def id_type_updated(self, t): return True
     def debug_tag_update(self): pass
 class Instance:
-    is_instance = False; show_self = True; show_particles = False; parent = instance_object = particle_system = None; persistent_id = (0,) * 8; random_id = 0
-    def __init__(self, o): self.object = o; self.matrix_world = o.matrix_world.copy()
+    show_self = True; show_particles = False; particle_system = None; uv = orco = Vector((0, 0, 0)).freeze()
+    def __init__(self, dg, h, m, path, rnd):
+        self.object = wrap(S.evaluated(dg._r), h); self.is_instance = bool(path); self.matrix_world = Matrix((m[:4], m[4:8], m[8:12], m[12:])) if m else self.object.matrix_world.copy()
+        self.instance_object = self.object if path else None; self.parent = wrap(self.object._doc, path[-1][0]) if path else None; self._path = path; self.random_id = int(rnd * 4294967295) & 0xffffffff if path else 0
+        self.persistent_id = tuple([p[1] for p in reversed(path)] + [2147483647] * (8 - len(path)))[:8] if path else (0,) * 8
 def depsgraph(render=False): return Depsgraph(bool(render))
 
 
@@ -212,7 +168,7 @@ class Context:
     _over = {}
     scene = property(lambda self: S.scene()); view_layer = property(lambda self: view_layer()); collection = property(lambda self: active_collection()); layer_collection = property(lambda self: LayerColl(active_collection()))
     blend_data = property(lambda self: __import__('bpy').data); engine = property(lambda self: S.scene().render.engine); tool_settings = property(lambda self: S.scene().tool_settings); preferences = property(lambda self: preferences())
-    window = property(lambda self: free('Window', _scene=S.scene())); window_manager = property(lambda self: __import__('bpy').data.window_managers[0]); workspace = property(lambda self: None); screen = property(lambda self: free('Screen', name='Layout') if False else None)
+    window = property(lambda self: WINDOW); window_manager = property(lambda self: __import__('bpy').data.window_managers[0]); workspace = property(lambda self: None); screen = property(lambda self: free('Screen', name='Layout') if False else None)
     area = region = space_data = region_data = region_popup = gizmo_group = asset = None
     def _active(self): return LayerObjects().active
     object = property(_active); active_object = property(_active)
@@ -243,11 +199,30 @@ class Context:
     def __setattr__(self, n, v): raise AttributeError(f'bpy_struct: attribute "{n}" from "Context" is read-only')
 
 
+class Window:
+    """The one window headless Blender has: it says which scene and view layer are current."""
+    screen = workspace = None; width = height = x = y = 0
+    @property
+    def scene(self): return S.scene()
+    @scene.setter
+    def scene(self, v):
+        _need(v, 'Scene', 'Window.scene'); S.activate(v._scene)
+    @property
+    def view_layer(self): return view_layer()
+    @view_layer.setter
+    def view_layer(self, v):
+        from ._layers import make_current
+        make_current(v)
+WINDOW = Window()
+
+
 class _Override:
     """Selection and active object really change inside the block, so that operators follow."""
     def __init__(self, kw): self._kw = kw
     def __enter__(self):
-        kw = self._kw; self._old = (dict(Context._over), dict(S.selected), S.active); Context._over = {**Context._over, **kw}
+        kw = dict(self._kw); self._scene = S.doc.current_scene(); sc = kw.pop('scene', None)
+        if sc is not None: S.activate(sc._scene)
+        self._old = (dict(Context._over), dict(S.selected), S.active); Context._over = {**Context._over, **kw}
         a = kw.get('active_object', kw.get('object')); s = kw.get('selected_editable_objects', kw.get('selected_objects'))
         if a is not None: S.active = a._h
         if s is not None: S.selected.clear(); S.selected.update((o._h, True) for o in s)
@@ -255,6 +230,7 @@ class _Override:
     def __exit__(self, *a):
         over, sel, act = self._old; Context._over = over; alive = lambda h: h is not None and X.Struct(S.doc, h)._alive()
         S.selected.clear(); S.selected.update((h, True) for h in sel if alive(h)); S.active = act if alive(act) else None
+        if self._scene != S.doc.current_scene(): S.activate(self._scene)
 context = Context()
 
 

@@ -10,6 +10,7 @@ struct Hit {
   dpdx: vec3<f32>, ray_depth: u32,
   dpdy: vec3<f32>, diffuse_depth: u32,
   glossy_depth: u32, transparent_depth: u32, transmission_depth: u32, seed: u32,
+  time: f32, pad0: f32, pad1: f32, pad2: f32,
 }
 struct ObjectInfo { to_world: mat4x4<f32>, to_object: mat4x4<f32>, color: vec4<f32>, index: f32, random: f32, pad: vec2<f32> }
 struct CameraInfo { to_camera: mat4x4<f32>, to_world: mat4x4<f32>, to_window: mat4x4<f32> }

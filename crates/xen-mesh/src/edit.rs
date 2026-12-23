@@ -39,10 +39,10 @@ pub fn vert_edges(m: &Mesh) -> Csr { Csr::new(m.verts_len(), || m.edges.iter().e
 #[inline] pub fn next_corner(m: &Mesh, f: u32, c: u32) -> u32 { if c + 1 == m.face_offsets[f as usize + 1] { m.face_offsets[f as usize] } else { c + 1 } }
 #[inline] pub fn prev_corner(m: &Mesh, f: u32, c: u32) -> u32 { if c == m.face_offsets[f as usize] { m.face_offsets[f as usize + 1] - 1 } else { c - 1 } }
 
-pub(crate) fn flags(n: usize, on: &[u32], what: &str) -> Result<Vec<bool>> {
+pub fn flags(n: usize, on: &[u32], what: &str) -> Result<Vec<bool>> {
     let mut o = vec![false; n]; for &i in on { *o.get_mut(i as usize).ok_or_else(|| XenError::invalid(format!("{what} {i} does not exist; the mesh has {n}")))? = true; } Ok(o)
 }
-pub(crate) fn flags_or_all(n: usize, on: Option<&[u32]>, what: &str) -> Result<Vec<bool>> { match on { Some(l) => flags(n, l, what), None => Ok(vec![true; n]) } }
+pub fn flags_or_all(n: usize, on: Option<&[u32]>, what: &str) -> Result<Vec<bool>> { match on { Some(l) => flags(n, l, what), None => Ok(vec![true; n]) } }
 
 /// Collects the new mesh. Sources are old indices, `copy(i)`, `NONE`, or codes from `vmix` / `cmix` / `emix`.
 pub struct Builder<'a> {
@@ -62,6 +62,8 @@ impl<'a> Builder<'a> {
     pub fn vmix(&mut self, m: Mix) -> u32 { self.vmix.push(m); (self.vmix.len() as u32 - 1) | MIX }
     pub fn cmix(&mut self, m: Mix) -> u32 { self.cmix.push(m); (self.cmix.len() as u32 - 1) | MIX }
     pub fn emix(&mut self, m: Mix) -> u32 { self.emix.push(m); (self.emix.len() as u32 - 1) | MIX }
+    /// Takes over lists of mixes that codes already refer to.
+    pub fn mixes(&mut self, v: Vec<Mix>, c: Vec<Mix>, e: Vec<Mix>) { self.vmix = v; self.cmix = c; self.emix = e; }
     /// Turns a corner code into weighted sources times `k`, for mixing mixes.
     pub fn corner_sources(&self, code: u32, k: f32, out: &mut Mix) {
         let mut add = |i: u32, w: f32| { if let Some(x) = out.iter_mut().find(|x| x.0 == i) { x.1 += w; } else { out.push((i, w)); } };

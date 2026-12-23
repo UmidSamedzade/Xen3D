@@ -1,5 +1,5 @@
 //! Baking into textures, as Blender's `object.bake`: an object's own surface, or what is found on other objects along rays from it.
-use crate::{bvh::Ray, geom::*, math::*, options::*, path::*, rng::Rng, scene::*};
+use crate::{bvh::Ray, geom::*, math::*, options::*, path::*, rng::Rng, scene::*, volume::Stack};
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
 use std::time::{Duration, Instant};
@@ -108,9 +108,9 @@ impl<'a> Low<'a> {
     /// The ray that looks for the source surface below a point.
     fn ray(&self, t: usize, u: f32, v: f32, opt: &BakeOptions) -> Ray {
         let p = self.point(t, u, v); let tmax = if opt.max_ray_distance > 0.0 { opt.max_ray_distance } else { f32::INFINITY };
-        if let Some((g, m)) = &self.cage { let [a, b, c] = g.tris[t]; let o = m.transform_point3(blend(a, b, c, u, v)); let q = self.m.transform_point3(p); let d = (q - o).try_normalize().unwrap_or(-(self.normals * self.geom.flat(t)).normalize_or(Vec3::Z)); return Ray { o, d, tmin: 0.0, tmax }; }
+        if let Some((g, m)) = &self.cage { let [a, b, c] = g.tris[t]; let o = m.transform_point3(blend(a, b, c, u, v)); let q = self.m.transform_point3(p); let d = (q - o).try_normalize().unwrap_or(-(self.normals * self.geom.flat(t)).normalize_or(Vec3::Z)); return Ray { o, d, tmin: 0.0, tmax, time: 0.0 }; }
         let smooth = opt.use_cage || self.geom.smooth_normal(t, u, v).is_some(); let n = if !smooth || self.vertex_normals.is_empty() { self.geom.flat(t) } else { let k = self.geom.corners[t].map(|c| self.vertex_normals[self.i.mesh.corner_vert[c as usize] as usize]); blend(k[0], k[1], k[2], u, v).normalize_or_zero() }; let n = if self.split && !opt.use_cage { self.geom.smooth_normal(t, u, v).unwrap_or(n) } else { n };
-        Ray { o: self.m.transform_point3(p + n * opt.cage_extrusion), d: -(self.normals * n).normalize_or(Vec3::Z), tmin: 0.0, tmax }
+        Ray { o: self.m.transform_point3(p + n * opt.cage_extrusion), d: -(self.normals * n).normalize_or(Vec3::Z), tmin: 0.0, tmax, time: 0.0 }
     }
     /// A world normal as the three stored numbers -1..1, before the axes are swapped.
     fn encode(&self, x: &Texel, n: Vec3, opt: &BakeOptions) -> Vec3 {
@@ -143,7 +143,7 @@ pub fn bake_with(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>],
     let lit = matches!(opt.kind, BakeKind::Combined | BakeKind::Shadow) || (matches!(opt.kind, BakeKind::Diffuse | BakeKind::Glossy | BakeKind::Transmission) && (opt.direct || opt.indirect));
     let mut ro = RenderOptions { passes: vec![], denoise: false, adaptive_threshold: None, ao_distance: opt.ao_distance, clamp_indirect: 0.0, ..RenderOptions::from_scene(scene) }; if !opt.indirect && opt.kind != BakeKind::Shadow { ro.max_bounces = 0; }
     let mut s = Prepared::with(scene, &ro, false, lit || opt.kind == BakeKind::Environment, &keep)?; ready(&mut s); let from: Vec<bool> = s.insts.iter().map(|i| sources.contains(&i.object) && i.geom().is_some()).collect(); let own = s.insts.iter().position(|i| i.object == active && i.geom().is_some()); if !opt.selected_to_active && own.is_none() { return Err(XenError::invalid("the active object has no size: its matrix is flat")); }
-    if opt.kind == BakeKind::Shadow { for (k, i) in s.insts.iter_mut().enumerate() { if from[k] || Some(k) == own { i.visible |= (i.visible & see::ALL) << see::CATCHER_SHIFT; } } }
+    if opt.kind == BakeKind::Shadow { for (k, i) in s.insts.iter_mut().enumerate() { if from[k] || Some(k) == own { i.visible |= (i.visible & see::ALL) << see::CATCHER_SHIFT; } i.origin.hidden = false; } for l in &mut s.lamps { l.origin.hidden = false; } }
     let plain_light = opt.kind == BakeKind::Shadow; let all = matches!(opt.kind, BakeKind::Combined | BakeKind::Shadow); let only = Only { emit: all && (opt.emit || plain_light), direct: opt.direct || plain_light, indirect: opt.indirect || plain_light, diffuse: if all { opt.diffuse || plain_light } else { opt.kind == BakeKind::Diffuse }, glossy: if all { opt.glossy || plain_light } else { opt.kind == BakeKind::Glossy }, transmission: if all { opt.transmission || plain_light } else { opt.kind == BakeKind::Transmission } };
     stats.prepare = start.elapsed(); let begin = Instant::now(); let jitter = !opt.selected_to_active || opt.antialias;
     // The same spot again and again gives the same value, unless the shader itself draws random numbers.
@@ -158,8 +158,8 @@ pub fn bake_with(scene: &EvalScene, active: Id<Object>, selected: &[Id<Object>],
 }
 /// The CPU's way: texels in groups, points sorted by shader.
 fn sample(job: &BakeJob) -> BakeSums {
-    let BakeJob { scene: s, options: ro, bake: opt, low, texels, from, own, only, lit, samples, jitter, size } = *job; let w = size[0] as usize; let tracer = Tracer { scene: s, opt: ro, extra: false, ao: false, only: Some(only) };
-    let starts = |points: &[(u32, u32, Found, Vec3, Vec3, Rng)]| -> Vec<Path> { points.iter().map(|(_, k, f, p, n, rng)| { let mut r = *rng; r.next_bounce(); let mut p = Path::camera(*k, 1, Ray { o: *p + *n, d: -*n, tmin: 0.0, tmax: f32::INFINITY }, r, 0.0, 0.0, false); p.on = (f.inst, f.prim); p.from = p.ray.o; p }).collect() };
+    let BakeJob { scene: s, options: ro, bake: opt, low, texels, from, own, only, lit, samples, jitter, size } = *job; let w = size[0] as usize; let plan = crate::passes::Plan::new(&RenderOptions { passes: vec![], ..Default::default() }); let tracer = Tracer { scene: s, opt: ro, extra: false, ao: false, only: Some(only), plan: &plan };
+    let starts = |points: &[(u32, u32, Found, Vec3, Vec3, Rng)]| -> Vec<Path> { points.iter().map(|(_, k, f, p, n, rng)| { let mut r = *rng; r.next_bounce(); let mut p = Path::camera(*k, 1, Ray { o: *p + *n, d: -*n, tmin: 0.0, tmax: f32::INFINITY, time: 0.0 }, r, 0.0, 0.0, false); p.on = (f.inst, f.prim); p.from = p.ray.o; p }).collect() };
     const PART: usize = 256;
     let done: Vec<BakeSums> = texels.par_chunks(PART).map_init(|| (Scratch::default(), vec![Closures::default(); 64]), |(scratch, cls), part| {
         let mut sum = vec![(Vec3::ZERO, 0u32); part.len()]; let mut extra = vec![Vec3::ZERO; if opt.divides(lit) { part.len() } else { 0 }];
@@ -172,17 +172,17 @@ fn sample(job: &BakeJob) -> BakeSums {
             for (k, x) in part.iter().enumerate() { if settled[k] { continue; } let mut last: Option<(Found, Hit)> = None; for n in n0..n1 {
                 let rng = Rng::from_seed(crate::rng::hash2(x.at, opt.seed), n); let (mut u, mut v) = (x.u, x.v); if n > 0 && jitter { let r = rng.get2(dim::FILTER); (u, v) = low.weights(x.tri, Vec2::new((x.at as usize % w) as f32 + r.x, (x.at as usize / w) as f32 + r.y)); }
                 if !jitter && let Some((f, q)) = &last { points.push((s.insts[f.inst as usize].slot(f.prim).shader, k as u32, *f, q.position, q.normal, rng)); continue; }
-                let found = if opt.selected_to_active { let r = low.ray(x.tri as usize, u, v, opt); s.nearest_of(&r, from) } else { Some(Found { t: 1.0, u, v, inst: own.unwrap_or(0) as u32, prim: x.tri }) };
-                let Some(mut f) = found else { if jitter { continue } break }; f.t = 1.0; let q = s.surface(f.inst, f.prim, f.u, f.v); last = Some((f, q)); points.push((s.insts[f.inst as usize].slot(f.prim).shader, k as u32, f, q.position, q.normal, rng));
+                let found = if opt.selected_to_active { let r = low.ray(x.tri as usize, u, v, opt); s.nearest_of(&r, from) } else { Some(Found { t: 1.0, u, v, inst: own.unwrap_or(0) as u32, prim: x.tri, time: 0.0 }) };
+                let Some(mut f) = found else { if jitter { continue } break }; f.t = 1.0; let q = s.surface(f.inst, f.prim, f.u, f.v, 0.0); last = Some((f, q)); points.push((s.insts[f.inst as usize].slot(f.prim).shader, k as u32, f, q.position, q.normal, rng));
             } }
             if lit {
-                let mut tile = Tile { core: vec![Core::default(); part.len()], extra: vec![], catch: vec![] };
+                let mut tile = Tile { core: vec![Core::default(); part.len()], extra: vec![], catch: vec![], more: vec![], ids: vec![] };
                 let mut paths = starts(&points); let first: Vec<Found> = points.iter().map(|p| p.2).collect();
                 tracer.run_from(&mut paths, &first, &mut tile, scratch); for (_, k, ..) in &points { sum[*k as usize].1 += 1; } for (s, c) in sum.iter_mut().zip(&tile.core) { s.0 += c.rgb; }
             }
             if opt.kind == BakeKind::Shadow {
                 // The same paths again, meeting only the baked objects.
-                let mut tile = Tile { core: vec![Core::default(); part.len()], extra: vec![], catch: vec![Catch::default(); part.len()] }; let first: Vec<Found> = points.iter().map(|p| p.2).collect(); let mut paths = starts(&points); for p in &mut paths { p.flags |= f::CATCHER_PASS | f::CATCHER_HIT; }
+                let mut tile = Tile { core: vec![Core::default(); part.len()], extra: vec![], catch: vec![Catch::default(); part.len()], more: vec![], ids: vec![] }; let first: Vec<Found> = points.iter().map(|p| p.2).collect(); let mut paths = starts(&points); for p in &mut paths { p.flags |= f::CATCHER_PASS | f::CATCHER_HIT; }
                 tracer.run_from(&mut paths, &first, &mut tile, scratch); for (e, c) in extra.iter_mut().zip(&tile.catch) { *e += c.catcher; }
             } else if !lit || !opt.color {
                 points.sort_by_key(|p| (p.0, p.1));
@@ -196,7 +196,7 @@ fn sample(job: &BakeJob) -> BakeSums {
                         let (q, cl) = (&hits[j], &cls[j]); if lit { extra[p.1 as usize] += color(cl, q, opt.kind); continue; }
                         let v = match opt.kind {
                             BakeKind::Position => q.position, BakeKind::Uv => s.uv(q), BakeKind::Environment => { let sky = &s.sky; match (sky.constant, sky.shader) { (Some(c), _) => c, (_, Some(k)) => tracer.glow(k, &sky_hit(q.position.normalize_or(Vec3::Z), xen_shade::flag::CAMERA, 0.0), scratch), _ => Vec3::ZERO } } BakeKind::Normal => { if early && cl.lobes().iter().all(|c| c.normal.distance_squared(q.normal) < 1e-10) { settled[p.1 as usize] = true; } mean_normal(cl, q) } BakeKind::Emit => finite(cl.emission), BakeKind::Roughness => Vec3::splat(roughness(cl)),
-                            BakeKind::Ao => { let (d, _) = cos_hemisphere(q.normal, rngs[j].rng.get2(dim::AO_PASS)); let (at, me) = tracer.start(q, d); s.transmittance(&Ray { o: at, d, tmin: 0.0, tmax: if opt.ao_distance > 0.0 { opt.ao_distance } else { f32::INFINITY } }, see::SHADOW, me, me, ro.transparent_bounces, q, 0.0, &mut scratch.one) }
+                            BakeKind::Ao => { let (d, _) = cos_hemisphere(q.normal, rngs[j].rng.get2(dim::AO_PASS)); let (at, me) = tracer.start(q, d); s.transmittance(&Ray { o: at, d, tmin: 0.0, tmax: if opt.ao_distance > 0.0 { opt.ao_distance } else { f32::INFINITY }, time: 0.0 }, see::SHADOW, me, me, ro.transparent_bounces, q, 0.0, &Stack::default(), &rngs[j].rng, scratch) }
                             _ => color(cl, q, opt.kind),
                         };
                         let e = &mut sum[p.1 as usize]; e.0 += finite(v); e.1 += 1;

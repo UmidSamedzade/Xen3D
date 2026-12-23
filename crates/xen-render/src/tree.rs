@@ -37,6 +37,8 @@ fn join(a: Emitter, b: Emitter) -> Emitter {
 }
 fn cone_cost(e: &Emitter) -> f32 { let (o, w) = (e.spread, (e.spread + e.falloff).min(PI)); std::f32::consts::TAU * (1.0 - o.cos()) + std::f32::consts::FRAC_PI_2 * (2.0 * w * o.sin() - (o - 2.0 * w).cos() - 2.0 * o * o.sin() + o.cos()) }
 
+/// Mean of the cosine over the visible part of a ball whose centre is at cosine `c`, seen under a half angle of sine `s`.
+fn rise(c: f32, s: f32) -> f32 { if c >= s { c } else if c <= -s { 0.0 } else { (c + s) * (c + s) / (4.0 * s) } }
 impl LightTree {
     pub fn new(emitters: &[Emitter], distant: Vec<Distant>) -> Self {
         let mut s = Self { nodes: vec![], leaf_of: vec![u32::MAX; emitters.len()], distant }; let mut ids: Vec<u32> = (0..emitters.len() as u32).filter(|&i| emitters[i as usize].power > 0.0).collect();
@@ -63,15 +65,18 @@ impl LightTree {
         let q = &self.nodes[i]; let b = &q.e.bounds; let c = b.center(); let half = (b.hi - b.lo) * 0.5; let to = c - p; let r2 = half.length_squared(); let d2 = to.length_squared();
         if !through && n.dot(to) + n.abs().dot(half) <= 0.0 { return (0.0, 0.0); }
         let (w, _) = safe_normalize_len(to); let (cu, su) = if d2 <= r2 { (-1.0, 0.0) } else { let s2 = r2 / d2; (safe_sqrt(1.0 - s2), s2.sqrt()) };
-        let ci = if through { n.dot(w).abs() } else { n.dot(w) }; let si = safe_sqrt(1.0 - ci * ci); let inc = if ci >= cu { 1.0 } else { (ci * cu + si * su).max(0.0) };
+        // The root is only weighed against the sky and suns, as Cycles does: clamped light shows that share. Between lamps closer estimates give less noise.
+        let root = i == 0; let sr = if cu < 0.0 { 1.0 } else { su };
+        // Without a normal (inside a volume) light counts from every side.
+        let bare = n == Vec3::ZERO; let ci = if bare { 1.0 } else if through { n.dot(w).abs() } else { n.dot(w) }; let si = safe_sqrt(1.0 - ci * ci); let inc = if bare { 1.0 } else if root { if ci >= cu { 1.0 } else { (ci * cu + si * su).max(0.0) } } else { rise(ci, sr) };
         let ct = q.e.axis.dot(-w).clamp(-1.0, 1.0); let st = safe_sqrt(1.0 - ct * ct); let a = if ct >= cu { 1.0 } else { ct * cu + st * su }; let edge = q.e.spread + q.e.falloff;
-        let out = if ct >= cu || a >= q.cos { 1.0 } else { let k = a * q.cos + safe_sqrt(1.0 - a * a) * q.sin; if edge < PI && a <= edge.cos() { return (0.0, 0.0); } k.max(0.0) };
-        let low = ct * cu - st * su; let low = if q.e.falloff < q.e.spread || ct < 0.0 || cu < 0.0 || low < (q.e.falloff - q.e.spread).cos() { 0.0 } else { (low * q.cos - safe_sqrt(1.0 - low * low) * q.sin).max(0.0) * (ci * cu - si * su).max(0.0) };
+        let out = if ct >= cu || a >= q.cos { 1.0 } else { let k = a * q.cos + safe_sqrt(1.0 - a * a) * q.sin; if edge < PI && a <= edge.cos() { return (0.0, 0.0); } k.max(0.0) }; let out = if root || out == 0.0 || q.e.falloff < std::f32::consts::FRAC_PI_2 - 1e-4 { out } else if ct >= q.cos { 1.0 } else { let m = rise(ct, sr).min(1.0); (m * q.cos + safe_sqrt(1.0 - m * m) * q.sin).min(out) };
+        let low = ct * cu - st * su; let low = if q.e.falloff < q.e.spread || ct < 0.0 || cu < 0.0 || low < (q.e.falloff - q.e.spread).cos() { 0.0 } else { (low * q.cos - safe_sqrt(1.0 - low * low) * q.sin).max(0.0) * if bare { 1.0 } else { (ci * cu - si * su).max(0.0) } };
         // Never quite zero at grazing angles: the bound is what matters there.
         let k = q.e.power / d2.max(r2 * 0.25).max(1e-20); (k * (inc + 1e-3) * (out + 1e-3), k * low)
     }
     fn far_weight(&self, d: &Distant, n: Vec3, through: bool) -> Span {
-        let Some(v) = d.dir else { return (d.irradiance, 0.0) }; let c = if through { n.dot(v).abs() } else { n.dot(v) }; let t = c.clamp(-1.0, 1.0).acos(); let c = t - d.angle; if c >= std::f32::consts::FRAC_PI_2 { return (0.0, 0.0); }
+        let Some(v) = d.dir else { return (d.irradiance, 0.0) }; if n == Vec3::ZERO { return (d.irradiance, d.irradiance); } let c = if through { n.dot(v).abs() } else { n.dot(v) }; let t = c.clamp(-1.0, 1.0).acos(); let c = t - d.angle; if c >= std::f32::consts::FRAC_PI_2 { return (0.0, 0.0); }
         (d.irradiance * (c.max(0.0).cos() + 1e-3), d.irradiance * (t + d.angle).min(PI).cos().max(0.0))
     }
     /// The near lights together, the distant ones together, and the chance of the near ones. None when no light can arrive.
@@ -93,6 +98,13 @@ impl LightTree {
             let k = q.kid as usize; let l = self.left(k, p, n, through)?;
             if u < l { i = k; pdf *= l; u /= l; } else { i = k + 1; pdf *= 1.0 - l; u = (u - l) / (1.0 - l); } u = u.min(0.999_999_9);
         }
+    }
+    /// A light that matters for a stretch, and its chance, of a ray in a volume (Conty Estevez and Kulla, eq. 4): power times the angle the stretch covers, over the distance.
+    pub fn pick_along(&self, o: Vec3, d: Vec3, a: f32, b: f32, mut u: f32) -> Option<(Pick, f32)> {
+        let weight = |i: usize| { let q = &self.nodes[i]; let c = q.e.bounds.center(); let near = (c - o).dot(d); let h = (c - o - d * near).length(); let w = (b - near).atan2(h) - (a - near).atan2(h); let r = (q.e.bounds.hi - q.e.bounds.lo).length() * 0.25; q.e.power * w.max(1e-6) / h.max(r).max(1e-10) };
+        let near = if self.nodes.is_empty() { 0.0 } else { weight(0) }; let len = if b.is_finite() { b - a } else { 1.0 }; let far: f32 = self.distant.iter().map(|d| d.irradiance * len).sum(); let all = near + far; if !(all > 0.0 && all.is_finite()) { return None; }
+        let mut x = u * all; if x >= near { x -= near; for (i, d) in self.distant.iter().enumerate() { x -= d.irradiance * len; if x <= 0.0 { return Some((Pick::Distant(i), d.irradiance * len / all)); } } let l = self.distant.last()?; return Some((Pick::Distant(self.distant.len() - 1), l.irradiance * len / all)); }
+        u = x / near; let mut i = 0; let mut pdf = near / all; loop { let q = &self.nodes[i]; if q.kid >> 31 == 1 { return Some((Pick::Local((q.kid & 0x7fff_ffff) as usize), pdf)); } let k = q.kid as usize; let (x, y) = (weight(k), weight(k + 1)); let l = if x + y > 0.0 { x / (x + y) } else { 0.5 }; if u < l { i = k; u /= l; pdf *= l; } else { i = k + 1; u = (u - l) / (1.0 - l).max(1e-20); pdf *= 1.0 - l; } }
     }
     /// The chance that `pick` gives this light.
     pub fn chance(&self, p: Vec3, n: Vec3, through: bool, what: Pick) -> f32 {

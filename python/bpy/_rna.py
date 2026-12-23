@@ -1,6 +1,7 @@
 """Builds the classes of `bpy.types` on demand from Blender's public type table (_rna.jsonl), with hand-written behaviour from _data.py mixed in."""
 import json, os, sys, weakref
 import _xen3d as X
+from mathutils import Matrix
 
 _FILE = open(os.path.join(os.path.dirname(__file__), '_rna.jsonl'), 'rb')
 _INDEX = json.loads(_FILE.readline())
@@ -116,6 +117,7 @@ class bpy_struct(X.Struct, metaclass=Meta):
     rna_type = bl_rna
     def __setattr__(self, name, value):
         if name[0] != '_' and not hasattr(type(self), name): self._unknown(name)
+        if name[:6] == 'matrix' and not isinstance(value, Matrix) and len(value) == 4: value = Matrix(value).transposed()  # Blender reads plain sequences as columns
         object.__setattr__(self, name, value)
     def __getattr__(self, name):
         if name[:2] == '__' or name[0] == '_': raise AttributeError(name)
@@ -154,7 +156,7 @@ class bpy_struct(X.Struct, metaclass=Meta):
     # Animation goes through the owning datablock with a full path.
     def keyframe_insert(self, data_path, index=-1, frame=None, group='', options=frozenset(), keytype='KEYFRAME'):
         from . import _anim
-        return _anim.keyframe_insert(self, data_path, index, frame, group)
+        return _anim.keyframe_insert(self, data_path, index, frame, group, options, keytype)
     def keyframe_delete(self, data_path, index=-1, frame=None, group=''):
         from . import _anim
         return _anim.keyframe_delete(self, data_path, index, frame)
@@ -258,8 +260,9 @@ def _func(cls_name, fname, f):
 UNREAD = set(json.load(open(os.path.join(os.path.dirname(__file__), '_unread.json'))))  # made by dev/unread.py
 def make_prop(cls_name, name, d):
     t = d['t']
-    if t == 'POINTER' and str(d.get('of')).startswith('Cycles'):
+    if t == 'POINTER' and (str(d.get('of')).startswith('Cycles') or d.get('of') in ('ObjectLightLinking', 'WorldMistSettings', 'WorldLighting')):
         def side(self):
+            if self._h is not None: return sub(cls(d['of']), self, ('side', name))
             c = self.__dict__.setdefault('_cycles', {})
             if name not in c: c[name] = free(d['of'], self._doc)
             return c[name]
@@ -329,6 +332,7 @@ def wrap(doc, h):
     return w
 def sub(c, owner, loc, **attrs):
     """A part of a datablock: `loc` as _xen3d.Struct takes it."""
+    if owner._scene is not None and loc[:1] != ('scene',): loc = ('scene', owner._scene) + loc
     key = (id(owner._doc), owner._h, loc); w = _live.get(key)
     if w is None or not w._alive() or (type(w) is not c):
         w = _live[key] = c(owner._doc, owner._h, loc)

@@ -7,7 +7,7 @@ use xen_core::*;
 /// Decoding may expand single-value arrays and make images; this bounds the total for damaged or hostile files.
 const EXPAND: u64 = 6 << 30;
 
-pub(crate) struct Loader<'a> { pub f: &'a BlendFile, refs: HashMap<u32, DataRef>, notes: Mutex<Vec<String>>, spent: AtomicU64 }
+pub(crate) struct Loader<'a> { pub f: &'a BlendFile, pub surfaces: HashSet<String>, refs: HashMap<u32, DataRef>, notes: Mutex<Vec<String>>, spent: AtomicU64 }
 
 pub(crate) fn invalid(m: impl Into<String>) -> XenError { XenError::invalid(format!("damaged .blend file: {}", m.into())) }
 pub(crate) fn vec3(a: [f32; 3]) -> Vec3 { Vec3::from_array(a) }
@@ -133,7 +133,7 @@ impl<'a> Loader<'a> {
                 let what = format!("bone '{}' of '{name}'", c.str("name"));
                 let mut b = PoseBone { trs: self.trs(&c, ["loc", "eul", "quat", "rotAxis", "rotAngle", "size"]), props: PropBag::new("types/PoseBone"), ..Default::default() };
                 self.fill(&mut b.props, &c, &what); if let Some(t) = c.to("custom_tx") { b.props.set_raw("custom_shape_transform", t.str("name")); }
-                b.constraints = self.constraints(&c, "constraints", &what)?; b.custom = self.custom(&c, "prop"); o.pose.insert(c.str("name"), b);
+                b.constraints = self.constraints(&c, "constraints", &what)?.into(); b.custom = self.custom(&c, "prop"); o.pose.insert(c.str("name"), b);
             }
         }
         let slots = usize::try_from(v.int("totcol")).unwrap_or(0);
@@ -380,12 +380,11 @@ pub fn load_bytes(bytes: Vec<u8>) -> Result<(Document, Vec<String>)> { document(
 
 pub fn document(f: &BlendFile) -> Result<(Document, Vec<String>)> {
     if f.version < 280 { return Err(XenError::unsupported(format!(".blend files from Blender {}.{} (before 2.80); save it once in a newer Blender", f.version / 100, f.version % 100))); }
-    let mut l = Loader { f, refs: HashMap::new(), notes: Mutex::new(vec![]), spent: AtomicU64::new(0) };
+    let mut surfaces = HashSet::new(); for b in f.id_blocks(b"OB") { let v = f.view(b)?; if v.int("type") == 3 && let Some(d) = v.to("data") { surfaces.insert(d.id_name()); } }
+    let mut l = Loader { f, surfaces, refs: HashMap::new(), notes: Mutex::new(vec![]), spent: AtomicU64::new(0) };
     // Handles are handed out first (pools number items in insertion order), so datablocks can refer to each other in any order.
     let (ob, me, ma, im, la, ca, wo, ar, ac, gr) = (f.id_blocks(b"OB"), f.id_blocks(b"ME"), f.id_blocks(b"MA"), f.id_blocks(b"IM"), f.id_blocks(b"LA"), f.id_blocks(b"CA"), f.id_blocks(b"WO"), f.id_blocks(b"AR"), f.id_blocks(b"AC"), f.id_blocks(b"GR"));
-    let mut cu = vec![];
-    for b in f.id_blocks(b"CU") { let v = f.view(b)?; if v.list("nurb")?.iter().any(|n| n.int("pntsv") > 1) { l.note(format!("surface '{}' is not imported", v.id_name())); } else { cu.push(b); } }
-    let hair = f.id_blocks(b"CV"); let curves: Vec<u32> = cu.iter().chain(&hair).copied().collect();
+    let cu = f.id_blocks(b"CU"); let hair = f.id_blocks(b"CV"); let curves: Vec<u32> = cu.iter().chain(&hair).copied().collect();
     let mut nt = vec![];
     for b in f.id_blocks(b"NT") { let v = f.view(b)?; let k = v.str("idname"); if matches!(k.as_str(), "ShaderNodeTree" | "GeometryNodeTree" | "CompositorNodeTree") { nt.push(b); } else { l.note(format!("node group '{}' is a {k}: not imported", v.id_name())); } }
     let scenes = f.id_blocks(b"SC"); let current = f.blocks.iter().position(|b| &b.code == b"GLOB").and_then(|g| f.view(g as u32).ok()).map(|g| g.ptr("curscene")).and_then(|p| f.find(u32::MAX, p));

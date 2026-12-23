@@ -43,6 +43,8 @@ pub struct Hit {
     pub glossy_depth: u32, pub transparent_depth: u32, pub transmission_depth: u32,
     /// Free for the host, e.g. a random seed for AO and bevel.
     pub seed: u32,
+    /// Of the ray, in frames from the scene's: where moving things are.
+    pub time: f32, pub pad: [f32; 3],
 }
 
 /// Per-object data, fetched only by programs that need it.
@@ -76,6 +78,8 @@ pub mod kind {
     /// Subsurface: `c0` radius (metres), `c1` albedo, `ior`, `alpha_x` entry roughness, `param` anisotropy. The renderer does the
     /// scattering; `bsdf::eval` and `sample` give nothing for these.
     pub const BSSRDF_BURLEY: u32 = 40; pub const BSSRDF_RANDOM_WALK: u32 = 41; pub const BSSRDF_RANDOM_WALK_SKIN: u32 = 42; pub const BSSRDF_RANDOM_WALK_LEGACY: u32 = 43;
+    /// Phase functions of volumes: `param` anisotropy, `extra` alpha of Draine, `c0` what Fournier-Forand needs. See `bsdf::phase_eval`.
+    pub const VOLUME_HG: u32 = 50; pub const VOLUME_RAYLEIGH: u32 = 51; pub const VOLUME_DRAINE: u32 = 52; pub const VOLUME_FOURNIER: u32 = 53;
 }
 
 /// Fresnel models of the microfacet kinds, in `Closure::fresnel`.
@@ -138,6 +142,8 @@ pub enum AttributeRef {
     /// Any mesh attribute, by name. Numbers fill all three of xyz with w = 1; colours and vectors are given as they are (byte colours made linear).
     /// Missing: (0, 0, 0, 1), as in Cycles, except `OBJECT_NORMAL` with w = 0. Only a missing `Color` has w = 0.
     Geometry(String),
+    /// A volume grid, by name: numbers fill all of xyz, w = 1; missing: all zero.
+    Grid(String),
     /// A property of the object, its data, or the instancer ("Object" and "Instancer" attribute types), as Geometry.
     Object(String),
     Instancer(String),
@@ -174,6 +180,8 @@ pub trait Host {
     fn ao(&self, hit: &Hit, normal: Vec3, distance: f32, samples: u32, inside: bool, only_local: bool) -> f32;
     /// World-space normal rounded over `radius`.
     fn bevel(&self, hit: &Hit, radius: f32, samples: u32) -> Vec3;
+    /// The first surface that a ray from `from` meets before `far`: distance, whether it is the same object, normal turned to the ray. `bump`: `from` was moved a little.
+    fn raycast(&self, hit: &Hit, from: Vec3, dir: Vec3, far: f32, only_local: bool, bump: bool) -> Option<(f32, bool, Vec3)> { let _ = (hit, from, dir, far, only_local, bump); None }
     /// Whether the hit is within `size` of a triangle edge: metres, or pixels when `pixels`.
     fn wireframe(&self, hit: &Hit, size: f32, pixels: bool, offset: Vec2) -> bool;
 }
@@ -181,5 +189,11 @@ pub trait Host {
 /// The name in `AttributeRef::Geometry` that asks for the interpolated object-space normal: not normalised, not turned to the viewer, w = 1.
 /// Normal maps use it. A host that knows it not gives w = 0, and the hit's normal is used instead.
 pub const OBJECT_NORMAL: &str = ".object_normal";
+/// Where the point was before true displacement, and its normal there, both in object space: bump on a displaced surface starts from them.
+pub const UNDISPLACED: &str = ".undisplaced";
+pub const UNDISPLACED_NORMAL: &str = ".undisplaced_normal";
+/// Names in `AttributeRef::Geometry` for the point of a point cloud: its place and size in world space, and a random number. Zero elsewhere.
+pub const POINT: &str = ".point";
+pub const POINT_RANDOM: &str = ".point_random";
 /// Objects referenced by Texture Coordinate nodes.
 pub type ObjectRef = Id<Object>;

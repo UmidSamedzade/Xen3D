@@ -11,6 +11,7 @@ repository = "https://github.com/UmidSamedzade/Xen3D"
 [workspace.dependencies]
 xen-core = { path = "crates/xen-core" }
 xen-mesh = { path = "crates/xen-mesh" }
+xen-edit = { path = "crates/xen-edit" }
 xen-modify = { path = "crates/xen-modify" }
 xen-bool = { path = "crates/xen-bool" }
 xen-uv = { path = "crates/xen-uv" }

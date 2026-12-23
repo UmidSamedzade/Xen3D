@@ -9,7 +9,7 @@ macro_rules! library { ($($f:literal)*) => {
     #[doc(hidden)] pub const LIBRARY_FILES: &[&str] = &[$($f),*];
     #[doc(hidden)] pub const LIBRARY: &[&str] = &[$(include_str!(concat!("../wgsl/", $f))),*];
 } }
-library! { "types.wgsl" "tables.wgsl" "math.wgsl" "noise.wgsl" "texture.wgsl" "nodes.wgsl" "sky.wgsl" "bsdf.wgsl" "closure.wgsl" }
+library! { "types.wgsl" "tables.wgsl" "math.wgsl" "noise.wgsl" "texture.wgsl" "nodes.wgsl" "sky.wgsl" "bsdf.wgsl" "closure.wgsl" "volume.wgsl" "tiling.wgsl" }
 
 /// Which function a program runs and where its data, textures, attributes and objects start; hand it to `xen_eval`.
 #[repr(C)]
@@ -140,7 +140,7 @@ fn body(p: &Program) -> Result<String> {
                     Ask::OtherToObject => format!("transpose(xen_other_object(b.w + {}u).to_object)", a[0]),
                     Ask::ToCamera => { whole("camera", "xen_camera()"); "transpose(camera.to_camera)".into() } Ask::CameraToWorld => { whole("camera", "xen_camera()"); "transpose(camera.to_world)".into() } Ask::ToWindow => { whole("camera", "xen_camera()"); "transpose(camera.to_window)".into() }
                     Ask::Ao => format!("xen_ao(hit, {}, {}, {}u, {}, {})", read(0, 3)?, read(1, 1)?, a[2], a[3] != 0, a[4] != 0), Ask::Bevel => format!("xen_bevel(hit, {}, {}u)", read(0, 1)?, a[1]),
-                    Ask::Wireframe => format!("select(0.0, 1.0, xen_wireframe(hit, {}, {}, {}))", read(0, 1)?, a[1] != 0, off(2)), Ask::SetNormal => format!("(*out).normal = {}", read(0, 3)?),
+                    Ask::Wireframe => format!("select(0.0, 1.0, xen_wireframe(hit, {}, {}, {}))", read(0, 1)?, a[1] != 0, off(2)), Ask::Raycast => return Err(xen_core::XenError::unsupported(format!("the Raycast node on the GPU ({})", p.name))), Ask::SetNormal => format!("(*out).normal = {}", read(0, 3)?),
                 }
             }
         };

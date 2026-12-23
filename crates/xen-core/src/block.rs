@@ -36,8 +36,10 @@ pub enum BlockData {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lattice { pub dims: [u32; 3], pub rest: Vec<Vec3>, pub points: Vec<Vec3>, /// By vertex group name, one a point.
-    pub weights: BTreeMap<String, Vec<f32>>, pub shape_keys: Option<crate::mesh::ShapeKeys> }
+    pub weights: indexmap::IndexMap<String, Vec<f32>>, pub shape_keys: Option<crate::mesh::ShapeKeys> }
 impl Lattice {
+    /// Other numbers of points, one unit apart about the middle, as Blender lays them for a lattice no object uses.
+    pub fn spread(dims: [u32; 3]) -> Self { let mut o = Self::grid(dims.map(|d| d.clamp(1, 64))); let k = Vec3::from_array(o.dims.map(|d| d.max(2) as f32 - 1.0)); for (r, q) in o.rest.iter_mut().zip(&mut o.points) { *r *= k; *q = *r; } o }
     /// Evenly over -0.5 .. 0.5; an axis with one point lies at 0.
     pub fn grid(dims: [u32; 3]) -> Self {
         let at = |i: u32, n: u32| if n < 2 { 0.0 } else { i as f32 / (n - 1) as f32 - 0.5 }; let [a, b, c] = dims;
@@ -72,6 +74,13 @@ pub enum InstanceRef { Object(Id<Object>), Collection(Id<Collection>), Geometry(
 /// Where something is over the open shutter. `times` rise within -1 .. 1 frames around the scene's frame; one matrix a time, and, for what deforms, one set of points a time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Motion { pub times: Vec<f32>, pub matrices: Vec<Mat4>, pub positions: Vec<Arc<Vec<Vec3>>> }
+impl Motion {
+    /// When the shutter opens and closes, in frames from the scene's; None without motion blur.
+    pub fn shutter(doc: &crate::Document) -> Option<[f32; 2]> {
+        let r = doc.scene.get("RenderSettings"); if !r.bool("use_motion_blur") { return None; } let s = r.f32("motion_blur_shutter"); if !(s > 0.0 && s.is_finite()) { return None; }
+        Some(match r.str("motion_blur_position") { "START" => [0.0, s], "END" => [-s, 0.0], _ => [-0.5 * s, 0.5 * s] })
+    }
+}
 
 /// What an instance or light has beside the common things.
 #[derive(Clone, Debug, Default)]
@@ -98,7 +107,8 @@ pub struct FModifier { pub kind: String, pub mute: bool, pub props: PropBag, ///
 pub struct NlaStrip { pub name: String, pub kind: String, pub action: Option<Id<Action>>, pub slot: String, pub frame_start: f32, pub frame_end: f32, pub action_start: f32, pub action_end: f32, pub mute: bool, pub props: PropBag, pub curves: Vec<FCurve>, pub strips: Vec<NlaStrip> }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct NlaTrack { pub name: String, pub mute: bool, pub solo: bool, pub strips: Vec<NlaStrip> }
+pub struct NlaTrack { pub name: String, pub mute: bool, pub solo: bool, pub strips: Vec<NlaStrip>, /// What only editing uses: select, active, lock.
+    pub ui: CustomProps }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

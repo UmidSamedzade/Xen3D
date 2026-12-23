@@ -74,7 +74,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     let mut boxes: Vec<[f32; 6]> = vec![]; let mut blas_of = vec![]; let mut tri_blas: Vec<(u32, u32)> = vec![]; let mut hair_blas: Vec<(u32, u32)> = vec![];
     let mut corner_vert = |m: &Arc<Mesh>, w: &mut Pool| *verts.entry(Arc::as_ptr(m) as usize).or_insert_with(|| w.u(m.corner_vert.iter().copied()));
     for i in &s.insts {
-        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3, tri_slot: NONE, uv: NONE, ..Default::default() };
+        let mut g = Inst { world: rows(&i.to_world), local: rows(&i.to_local), color: i.info.color.to_array(), index: i.info.index, random: i.info.random, terminator: i.terminator, shading_offset: i.shading_offset, glow_base: i.glow_base, visible: i.visible, flags: i.holdout as u32 | (i.catcher as u32) << 1 | (i.corners_first as u32) << 3 | (i.origin.hidden as u32) << 4, tri_slot: NONE, uv: NONE, ..Default::default() };
         match &i.shape {
             Body::Mesh(m) => {
                 let q = *placed.entry(Arc::as_ptr(m) as usize).or_insert_with(|| {
@@ -86,6 +86,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
                 if !i.tri_slot.is_empty() { g.tri_slot = w.u(i.tri_slot.chunks(2).map(|c| c[0] as u32 | (*c.get(1).unwrap_or(&0) as u32) << 16)); }
                 debug_assert_eq!(q.count as usize, m.tris.len());
             }
+            Body::Balls(_) => return Err(XenError::unsupported("point clouds on the GPU")),
             Body::Hair(h) => {
                 g.flags |= 4; g.tris = w.f(bytemuck::cast_slice(&h.segs.iter().flat_map(|s| s.0).map(|v| v.to_array()).collect::<Vec<[f32; 4]>>())); let st = i.strands.as_ref().ok_or_else(|| XenError::invalid("hair without strands"))?;
                 if s.shaders.iter().any(|h| h.flat_hair()) { g.normals = w.f(&h.place.iter().flat_map(|&(k, n)| { let a = (st.offsets[k as usize] + n) as usize; [h.across[a], h.across[a + 1]] }).flat_map(|v| v.to_array()).collect::<Vec<f32>>()); }
@@ -102,7 +103,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
         let mut source = |src: &Source, w: &mut Pool| -> [u32; 12] {
             let mut r = [0u32; 12]; let v4 = |r: &mut [u32; 12], at: usize, v: Vec4| for (k, x) in v.to_array().iter().enumerate() { r[at + k] = x.to_bits(); };
             match src {
-                Source::Const(v) => v4(&mut r, 4, *v), Source::Hair => r[0] = 5, Source::RootUv => r[0] = 6,
+                Source::Const(v) => v4(&mut r, 4, *v), Source::Hair => r[0] = 5, Source::Ball | Source::BallRandom => {} Source::RootUv => r[0] = 6,
                 Source::Uv(k) => { let (at, n) = *attrs.entry((mesh, *k, false)).or_insert_with(|| { let d = &m.attributes[*k].data; numbers(d, 0..d.len(), w) }); r[..3].copy_from_slice(&[1, n, at]); }
                 Source::Mesh(k, d) => {
                     let edge = *d == Domain::Edge; let (at, n) = *attrs.entry((mesh, *k, edge)).or_insert_with(|| { let a = &m.attributes[*k].data; if edge { numbers(a, (0..m.corner_vert.len()).map(|c| element(m, Domain::Edge, c as u32, 0)), w) } else { numbers(a, 0..a.len(), w) } });
@@ -124,7 +125,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
     p.local_lamps = w.u(s.local_lamps.iter().copied()); p.solid_lamps = w.u(s.solid_lamps.iter().copied()); p.suns = w.u(s.suns.iter().copied()); p.glow_of = w.u(s.glow_of.iter().copied()); p.leaf_of = w.u(s.lights.leaf_of.iter().copied());
     (p.local_count, p.lamp_count, p.solid_count, p.sun_count) = (s.local_lamps.len() as u32, s.lamps.len() as u32, s.solid_lamps.len() as u32, s.suns.len() as u32);
     let lamps: Vec<Lamp> = s.lamps.iter().zip(&s.lamp_emitter).map(|(l, e)| {
-        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, ..Default::default() };
+        let mut g = Lamp { co: l.co.to_array(), strength: l.strength.to_array(), eval: l.eval, visible: l.visible, flags: (l.shadow as u32) << 2 | (l.origin.hidden as u32) << 3, shader: l.program.map_or(NONE, |k| k as u32), emitter: *e, ..Default::default() };
         match &l.shape {
             Shape::Point { radius, sphere } => { g.radius = *radius; g.flags |= *sphere as u32; }
             Shape::Spot { radius, sphere, dir, cos_half, smooth, spread, to_local } => { g.kind = 1; g.radius = *radius; g.flags |= *sphere as u32; g.dir = dir.to_array(); (g.a, g.b, g.c) = (*cos_half, inf(*smooth), *spread); (g.u, g.v, g.w) = (to_local.x_axis.to_array(), to_local.y_axis.to_array(), to_local.z_axis.to_array()); }
@@ -172,7 +173,7 @@ pub fn upload(c: &Ctx, s: &Prepared, o: &RenderOptions, entries: &[Entry], data:
 fn options(p: &mut Params, s: &Prepared, o: &RenderOptions) {
     let [x0, y0, x1, y1] = o.window(); let pattern = rng::Pattern::new(o.width, o.height, o.samples.max(1), o.seed);
     (p.size, p.origin, p.window, p.samples) = ([o.width, o.height], [x0, y0], [x1 - x0, y1 - y0], o.samples.max(1)); (p.seed, p.bits, p.shared) = (pattern.seed, pattern.bits, pattern.shared as u32);
-    (p.max_bounces, p.diffuse_bounces, p.glossy_bounces, p.transmission_bounces, p.transparent_bounces) = (o.max_bounces, o.diffuse_bounces, o.glossy_bounces, o.transmission_bounces, o.transparent_bounces); (p.min_light_bounces, p.min_transparent_bounces) = (o.min_light_bounces, o.min_transparent_bounces); p.caustics = o.caustics_reflective as u32 | (o.caustics_refractive as u32) << 1;
+    (p.max_bounces, p.diffuse_bounces, p.glossy_bounces, p.transmission_bounces, p.transparent_bounces) = (o.max_bounces, o.diffuse_bounces, o.glossy_bounces, o.transmission_bounces, o.transparent_bounces); (p.min_light_bounces, p.min_transparent_bounces) = (o.min_light_bounces + 1, o.min_transparent_bounces + 1); p.caustics = o.caustics_reflective as u32 | (o.caustics_refractive as u32) << 1;
     (p.clamp_direct, p.clamp_indirect, p.blur_glossy, p.ao_distance, p.exposure) = (o.clamp_direct, o.clamp_indirect, o.blur_glossy, o.ao_distance, o.exposure); p.transparent_film = o.transparent_film as u32; p.clear_glass = o.transparent_glass.map_or(-1.0, |r| r.powi(4)); p.catchers = s.catchers as u32; p.see_through = s.see_through as u32;
     p.sky_shader = s.sky.shader.unwrap_or(NONE); p.sky_visible = if s.sky.shader.is_some() { s.sky.visible } else { 0 }; if let Some(k) = s.sky.constant { p.sky_constant = 1; p.sky_color = k.to_array(); }
     if s.sky.shader.is_none() { p.sky_constant = 1; }

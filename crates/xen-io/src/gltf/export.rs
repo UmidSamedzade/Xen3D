@@ -871,8 +871,9 @@ fn animations(out: &mut Out, doc: &Document, list: &[Id<Object>], rigs: &[Bones]
         for r in rigs { if objects.contains(&r.object) { targets.extend(r.joints.iter().map(|j| j.1)); } }
         let mut samples: Vec<Vec<Mat4>> = vec![Vec::with_capacity(frames.len()); targets.len()];
         let mut weights: Vec<Vec<f32>> = vec![vec![]; shapes.len()];
+        let plans = Default::default();
         for &f in &frames {
-            let mut ev = Evaluator::new(doc, f).lenient(true);
+            let mut ev = Evaluator::new(doc, f).lenient(true).sharing(&plans);
             let mut now: HashMap<usize, Mat4> = HashMap::new();
             for (&id, &n) in node_of {
                 let w = ev.world(id)?.as_mat4();

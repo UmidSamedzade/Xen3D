@@ -42,7 +42,7 @@ struct Inst {
   slots: u32, tri_slot: u32, glow_base: u32, visible: u32,
   flags: u32, strands: u32, uv: u32, corner_vert: u32,
 }
-const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u;
+const INST_HOLDOUT: u32 = 1u; const INST_CATCHER: u32 = 2u; const INST_HAIR: u32 = 4u; const INST_CORNERS_FIRST: u32 = 8u; const INST_HIDDEN: u32 = 16u;
 struct Shader { function: u32, flags: u32, pass_index: f32, attributes: u32, bases: vec4<u32>, glow: vec3<f32>, may: u32 }
 const SH_SEE_THROUGH: u32 = 1u; const SH_GLOW: u32 = 2u; const SH_BUMP_CORRECTION: u32 = 4u; const SH_BUMP: u32 = 8u; const SH_FLAT_HAIR: u32 = 16u;
 

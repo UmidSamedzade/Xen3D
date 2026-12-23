@@ -1,0 +1,15 @@
+[package]
+name = "xen-edit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Editing operators: selections and tools that change a mesh piece by piece."
+
+[dependencies]
+xen-core.workspace = true
+xen-mesh.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

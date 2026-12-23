@@ -3,6 +3,8 @@ import json, math, os
 import _xen3d as X
 from mathutils import Vector, Matrix, Euler, Quaternion, Color
 from . import _state as S
+from . import _rigs, _nla
+from ._rigs import BoneCollections
 from ._rna import (impl, cls, wrap, sub, free, bpy_struct, bpy_prop_collection, EmptyCollection, relocate, forget, reindex, fill, notice, nearest, kind_of, info, all_props, MISSING)
 
 IDENT = Matrix()
@@ -61,10 +63,10 @@ class ID:
     @property
     def animation_data(self):
         a, _ = X.anim_action(self)
-        return sub(cls('AnimData'), self, ()) if a is not None or X.driver_list(self) or self.__dict__.get('_anim') else None
+        return sub(cls('AnimData'), self, ()) if a is not None or X.driver_list(self) or self.__dict__.get('_anim') or X.nla_names(self, []) else None
     def animation_data_create(self): self.__dict__['_anim'] = True; return self.animation_data
     def animation_data_clear(self):
-        self.__dict__['_anim'] = False; X.anim_action(self, -1, '')
+        self.__dict__['_anim'] = False; X.anim_action(self, -1, ''); X.nla_json(self, '[]')
         for i in range(len(X.driver_list(self)) - 1, -1, -1): X.driver_remove(self, i)
 
 
@@ -74,10 +76,13 @@ class Object:
     @property
     def data(self): 
         if self._doc is not S.doc: S.eval_object(self)
-        v = self._get('data'); return wrap(self._doc, v.h) if v else None
+        v = self._get('data')
+        if v: return wrap(self._doc, v.h)
+        i = self._custom_get('_xen:image'); return wrap(self._doc, i.h) if isinstance(i, X.Handle) else None
     @data.setter
     def data(self, v):
         old = self._get('data')
+        if old is None and self._get('type') == 'EMPTY' and (v is None or isinstance(v, cls('Image'))): self._custom_del('_xen:image') if v is None else self._custom_set('_xen:image', v); return
         if old is None and v is not None: raise TypeError("bpy_struct: item.attr = val: an empty cannot take object data; make a new object with it")
         if old is not None and (not isinstance(v, X.Struct) or v._h is None or v._h >> 56 != old.h >> 56): raise TypeError(f'bpy_struct: item.attr = val: Object.data expected a {kind_of(old.h)} type, not {type(v).__name__}')
         self._set('data', v)
@@ -94,8 +99,7 @@ class Object:
     @parent_type.setter
     def parent_type(self, v):
         if v not in ('OBJECT', 'ARMATURE', 'LATTICE', 'VERTEX', 'VERTEX_3', 'BONE'): raise TypeError(f'bpy_struct: item.attr = val: enum "{v}" not found in Object.parent_type')
-        if v in ('LATTICE', 'VERTEX', 'VERTEX_3'): raise X.Error(f'not supported by Xen3D: Object.parent_type {v}')
-        self.__dict__['_ptype'] = v
+        self.__dict__['_ptype'] = v; self._set('parent_type', v)
         if v != 'BONE': self._set('parent_bone', '')
     @property
     def parent_bone(self): return self._get('parent_bone')
@@ -108,7 +112,7 @@ class Object:
         for c in self.children: out += [c, *c.children_recursive]
         return out
     users_collection = property(lambda self: tuple(S.scene().collection if h == S.scene().collection._h else wrap(self._doc, h) for h in self._doc.users_collection(self._h)))
-    users_scene = property(lambda self: (S.scene(),) if self._h in self._doc.scene_objects() else ())
+    users_scene = property(lambda self: tuple(S.scene(u) for u, _n in self._doc.scenes()[0] if self._h in self._doc.scene_objects(u)))
     modifiers = property(lambda self: Modifiers(self))
     constraints = property(lambda self: Constraints(self))
     vertex_groups = property(lambda self: VertexGroups(self))
@@ -133,7 +137,7 @@ class Object:
 
     # Selection and visibility.
     def select_set(self, state, view_layer=None):
-        if self._h not in self._doc.scene_objects(): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
+        if not _scene.in_layer(self._doc, self._h): raise RuntimeError(f"Error: Object '{self.name}' can't be selected because it is not in View Layer 'ViewLayer'!")
         if state: S.selected[self._h] = True
         else: S.selected.pop(self._h, None)
     def select_get(self, view_layer=None): return self._h in S.selected
@@ -141,9 +145,9 @@ class Object:
         if state: S.hidden.add(self._h); S.selected.pop(self._h, None)
         else: S.hidden.discard(self._h)
     def hide_get(self, view_layer=None): return self._h in S.hidden
-    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and self._h in self._doc.scene_objects()
-    def holdout_get(self, view_layer=None): return self.is_holdout
-    def indirect_only_get(self, view_layer=None): return False
+    def visible_get(self, view_layer=None, viewport=None): return self._h not in S.hidden and not self.hide_viewport and _scene.in_layer(self._doc, self._h)
+    def holdout_get(self, view_layer=None): return self.is_holdout or self._h in _scene.layer_flagged('holdout', view_layer)
+    def indirect_only_get(self, view_layer=None): return self._h in _scene.layer_flagged('indirect', view_layer)
     def visible_in_viewport_get(self, viewport=None): return self.visible_get()
 
     # Geometry.
@@ -151,7 +155,8 @@ class Object:
         d = self.data
         if d is None: return (0, 0, 0), (0, 0, 0)
         m = d if isinstance(d, cls('Mesh')) else None
-        if m is None and self._get('type') in ('CURVE', 'FONT', 'SURFACE'): m = self.evaluated_get(depsgraph()).to_mesh()
+        if m is None and self._get('type') in ('CURVE', 'FONT', 'SURFACE', 'META'): m = self.evaluated_get(depsgraph()).to_mesh()
+        if m is None and self._get('type') in ('LATTICE', 'POINTCLOUD', 'VOLUME'): from ._blocks import bounds; return bounds(self)
         b = X.mesh_measure(m)[2] if m is not None else None
         return b or ((-1, -1, -1), (1, 1, 1))
     @property
@@ -166,7 +171,7 @@ class Object:
     def to_mesh(self, preserve_all_data_layers=False, depsgraph=None):
         d = self.data
         if isinstance(d, cls('Mesh')) and self._doc is S.doc: d = wrap(S.doc, S.doc.copy(d._h)); self.__dict__['_tmp'] = d
-        if isinstance(d, cls('Curve')):
+        if isinstance(d, cls('Curve')) or isinstance(d, cls('MetaBall')):
             src = X.eval_mesh(self._doc, self._h); doc = self._doc; d = wrap(doc, doc.create('Mesh', d.name, '')); X.mesh_replace(d, src); self.__dict__['_tmp'] = d
         if d is None or not isinstance(d, cls('Mesh')): raise RuntimeError('Error: Object does not have geometry data')
         return d
@@ -186,10 +191,37 @@ class Object:
         for m in self.modifiers:
             if m.type == 'ARMATURE' and m.object: return m.object
         return self.parent if self.parent and self.parent.type == 'ARMATURE' else None
+    motion_path = property(lambda self: _nla.memo(self).get('path')); animation_visualization = property(lambda self: _visual(self))
     def convert_space(self, pose_bone=None, matrix=IDENT, from_space='WORLD', to_space='WORLD'):
-        to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ pose_bone.matrix @ pose_bone.matrix_basis.inverted() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
+        # What the bone's own transform is relative to, whatever constraints make of the bone.
+        def base(): from ._bake import matrices; return pose_bone.matrix @ Matrix(matrices([(self, pose_bone.name, 'local')], [self._doc.frame])[0, 0].tolist()).inverted()
+        to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world if s in ('POSE',) or pose_bone is None else self.matrix_world @ base() if s == 'LOCAL' else self.matrix_world @ pose_bone.bone.matrix_local
         if pose_bone is None: to_world = lambda s: IDENT if s == 'WORLD' else self.matrix_world @ self.matrix_basis.inverted()
         return to_world(to_space).inverted() @ to_world(from_space) @ matrix
+    def update_from_editmode(self): return S.mode == 'EDIT' and self._h == S.active  # edits are made on the mesh itself
+    def local_view_get(self, viewport): return False
+    def cache_release(self): pass
+    def camera_fit_coords(self, depsgraph, coordinates):
+        """Where to put this camera, without turning it, so that all the points (flat list of world x y z) are in frame:
+        (location, orthographic scale)."""
+        if self.type != 'CAMERA': raise RuntimeError(f"Error: Object '{self.name}' is not a camera")
+        import numpy as np
+        cam = self.data; pts = np.array(coordinates, 'f8').reshape(-1, 3); rot = np.array(self.matrix_world.to_quaternion().to_matrix(), 'f8'); local = pts @ rot
+        frame = [np.array(v, 'f8') for v in cam.view_frame(scene=S.scene())]; fx, fy, fz = np.array(frame).T
+        x0, x1, y0, y1 = fx.min(), fx.max(), fy.min(), fy.max()
+        if cam.type == 'ORTHO':
+            lo, hi = local.min(0), local.max(0); mid = (lo + hi) / 2
+            sx, sy = cam.shift_x, cam.shift_y; w, h = x1 - x0, y1 - y0; size = max((hi[0] - lo[0]) / w, (hi[1] - lo[1]) / h) * cam.ortho_scale
+            pos = np.array([mid[0] - (x0 + x1) / 2 / cam.ortho_scale * size, mid[1] - (y0 + y1) / 2 / cam.ortho_scale * size, hi[2] + 1.0 + cam.clip_start])
+            return Vector(rot @ pos), float(size)
+        depth = -fz[0]; out = np.zeros(3); need = []
+        for axis, a, b in ((0, x0 / depth, x1 / depth), (1, y0 / depth, y1 / depth)):
+            # The two planes through the eye and a side of the frame: a*(-z) <= x <= b*(-z).
+            low = (local[:, axis] + a * local[:, 2]).min(); high = (local[:, axis] + b * local[:, 2]).max()
+            z = (high - low) / (b - a); need.append((z, low, high, a, b))
+        out[2] = max(need[0][0], need[1][0])
+        for axis, (z, low, high, a, b) in enumerate(need): out[axis] = low - a * z + (a + b) / 2 * (out[2] - z)  # tight at this side's own distance, then back along the frame's centre line, as Blender places it
+        return Vector(rot @ out), 1.0
     def calc_matrix_camera(self, depsgraph, x=1, y=1, scale_x=1.0, scale_y=1.0): from bpy_extras.object_utils import _projection; return _projection(self.data, x, y, scale_x, scale_y)
 
     # Shape keys.
@@ -210,9 +242,10 @@ def depsgraph(): return DEPSGRAPH()
 
 
 # ---- modifiers and constraints ----
+_MODS = {'LAPLACIANDEFORM': 'LaplacianDeformModifier', 'LAPLACIANSMOOTH': 'LaplacianSmoothModifier', 'UV_PROJECT': 'UVProjectModifier', 'UV_WARP': 'UVWarpModifier'}
 _CONS = {'IK': 'KinematicConstraint', 'SPLINE_IK': 'SplineIKConstraint', 'LIMIT_DISTANCE': 'LimitDistanceConstraint'}
 def _typed(kind, suffix, special=None):
-    n = (special or {}).get(kind) or ''.join(w.capitalize() for w in kind.split('_')) + suffix
+    n = (special or _MODS).get(kind) or ''.join(w.capitalize() for w in kind.split('_')) + suffix
     return cls(n) if info(n) else cls({'Modifier': 'Modifier', 'Constraint': 'Constraint'}[suffix])
 
 
@@ -222,18 +255,18 @@ class Modifiers(bpy_prop_collection):
     def _names(self): return [n for n, _ in X.modifier_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Modifier'), self._o, ('mod', n), _object=self._o) for n, k in X.modifier_names(self._o)]
     def new(self, name, type):
-        if type == 'SURFACE_DEFORM' and False: pass
-        n = X.modifier_new(self._o, name, type); return self[n]
+        from ._blocks import fits
+        if not fits(self._o._get('type'), type): notice(f"Object '{self._o.name}'", 'modifiers', f'takes no {type} modifier in Blender: none was added'); return None
+        n = X.modifier_new(self._o, name, type); self._o._custom_del('_xen:active_mod'); return self[n]
     def remove(self, m): X.modifier_remove(self._o, m.name); forget(self._o, ('mod', m.name))
     def clear(self):
         for n in self._names(): X.modifier_remove(self._o, n)
         forget(self._o, ('mod',))
     def move(self, from_index, to_index): X.modifier_move(self._o, from_index, to_index)
     @property
-    def active(self): i = self._items(); return next((m for m in i if m.__dict__.get('_active')), i[-1] if i else None)
+    def active(self): i = self._items(); n = self._o._custom_get('_xen:active_mod'); return next((m for m in i if m.name == n), i[-1] if i else None)
     @active.setter
-    def active(self, m):
-        for x in self._items(): x.__dict__['_active'] = x == m
+    def active(self, m): self._o._custom_set('_xen:active_mod', m.name) if m is not None else self._o._custom_del('_xen:active_mod')
 
 
 @impl('BevelModifier')
@@ -281,19 +314,18 @@ class Constraints(bpy_prop_collection):
     def _loc(self, n): return ('pbcon', self._b, n) if self._b is not None else ('con', n)
     def _names(self): return [n for n, _ in X.constraint_names(self._o)]
     def _items(self): return [sub(_typed(k, 'Constraint', _CONS), self._o, self._loc(n), _holder=self._o, _bone=self._b) for n, k in X.constraint_names(self._o)]
-    def new(self, type): n = X.constraint_new(self._o, type); return self[n]
+    def new(self, type): n = X.constraint_new(self._o, type); self._o._set('_active_constraint', n); return self[n]
     def remove(self, c): X.constraint_remove(self._o, c.name); forget(self._o, self._loc(c.name))
     def clear(self):
         for n in self._names(): X.constraint_remove(self._o, n); forget(self._o, self._loc(n))
     def move(self, from_index, to_index): X.constraint_move(self._o, from_index, to_index)
     def copy(self, c):
-        n = self.new(c.type)
-        for p, d in all_props(type(c).__name__).items():
-            if not d.get('ro') and d['t'] != 'COLLECTION' and p not in ('name', 'type'):
-                try: setattr(n, p, getattr(c, p))
-                except (AttributeError, TypeError): pass
+        n = self[X.constraint_copy(c._holder, c.name, self._o)]; self.active = n
         return n
-    active = None
+    @property
+    def active(self): n = self._o._get('_active_constraint'); return self.get(n) if n else None
+    @active.setter
+    def active(self, c): self._o._set('_active_constraint', c.name if c is not None else '')
 
 
 @impl('Constraint')
@@ -327,7 +359,7 @@ class ConstraintTargets(bpy_prop_collection):
 # ---- vertex groups ----
 class VertexGroups(bpy_prop_collection):
     _what = 'VertexGroups'
-    def __init__(self, o): self._o = o; self._m = o.data if o._get('type') == 'MESH' else None
+    def __init__(self, o): self._o = o; self._m = o.data if o._get('type') in ('MESH', 'LATTICE') else None
     def _names(self): return X.group_names(self._m) if self._m is not None else []
     def _items(self): return [self._wrap(i, n) for i, n in enumerate(self._names())]
     def _wrap(self, i, n):
@@ -342,9 +374,9 @@ class VertexGroups(bpy_prop_collection):
         while self._names(): X.group_remove(self._m, 0)
         self._m.__dict__.pop('_vg', None)
     @property
-    def active_index(self): return min(self._m.__dict__.get('_vga', 0), max(len(self) - 1, 0)) if self._m is not None else 0
+    def active_index(self): return min(int(self._m._custom_get('_xen:vga') or 0), max(len(self) - 1, 0)) if self._m is not None else 0
     @active_index.setter
-    def active_index(self, i): self._m.__dict__['_vga'] = i
+    def active_index(self, i): self._m._custom_set('_xen:vga', int(i))
     @property
     def active(self): return self[self.active_index] if len(self) else None
     @active.setter
@@ -359,6 +391,7 @@ class VertexGroup:
     def name(self): return self._n
     @name.setter
     def name(self, v): c = self._m.__dict__.get('_vg', {}); c.pop(self._n, None); n = X.group_rename(self._m, self.index, v); self._n = n; c[n] = self
+    lock_weight = property(lambda self: self._n in (self._m._custom_get('_xen:locks') or '').split('\n'), lambda self, v: self._m._custom_set('_xen:locks', '\n'.join(sorted(set((self._m._custom_get('_xen:locks') or '').split('\n')) - {'', self._n} | ({self._n} if v else set())))))
     def add(self, index, weight, type):
         if type not in ('REPLACE', 'ADD', 'SUBTRACT'): raise TypeError(f'VertexGroup.add(): enum "{type}" not found in (\'REPLACE\', \'ADD\', \'SUBTRACT\')')
         X.group_assign(self._m, self.index, [index] if isinstance(index, int) else index if hasattr(index, 'dtype') else list(index), weight, type)
@@ -375,7 +408,7 @@ class VertexGroup:
 class MaterialSlots(bpy_prop_collection):
     _what = 'Object.material_slots'
     def __init__(self, o): self._o = o
-    def __len__(self): d = self._o._get('data'); return len(X.material_slots(self._o.data)) if d and d.kind in ('Mesh', 'Curve') else 0
+    def __len__(self): d = self._o._get('data'); return len(X.material_slots(self._o.data)) if d and (d.kind in ('Mesh', 'Curve') or self._o._get('type') in ('META', 'VOLUME', 'POINTCLOUD')) else 0
     def _names(self): return [s.name for s in self._items()]
     def _items(self): return [free('MaterialSlot', self._o._doc, _o=self._o, _i=i) for i in range(len(self))]
 
@@ -777,11 +810,11 @@ class Attributes(bpy_prop_collection):
     @property
     def active(self): i = self.active_index; return self[i] if 0 <= i < len(self) else None
     @active.setter
-    def active(self, a): self._m.__dict__['_active_attr'] = a._n
+    def active(self, a): self._m._custom_set('_xen:active_attr', a._n)
     @property
-    def active_index(self): n = self._m.__dict__.get('_active_attr'); return self.find(n) if n else -1
+    def active_index(self): n = self._m._custom_get('_xen:active_attr'); return self.find(n) if n else -1
     @active_index.setter
-    def active_index(self, i): self._m.__dict__['_active_attr'] = self._names()[i]
+    def active_index(self, i): self._m._custom_set('_xen:active_attr', self._names()[i])
     @property
     def active_color(self): n = X.mesh_active_color(self._m); return self.get(n) if n else None
     @active_color.setter
@@ -795,7 +828,12 @@ class Attributes(bpy_prop_collection):
     def active_color_index(self): return ColorAttributes(self._m).find(self.active_color_name)
     @active_color_index.setter
     def active_color_index(self, i): X.mesh_active_color(self._m, ColorAttributes(self._m)._names()[i])
-    render_color_index = active_color_index
+    @property
+    def render_color_index(self):
+        names = ColorAttributes(self._m)._names(); n = self._m._custom_get('_xen:render_color')
+        return names.index(n) if n in names else 0 if names else -1
+    @render_color_index.setter
+    def render_color_index(self, i): self._m._custom_set('_xen:render_color', ColorAttributes(self._m)._names()[i])
 
 
 class ColorAttributes(Attributes):
@@ -845,6 +883,7 @@ class ShapeKey:
     @relative_key.setter
     def relative_key(self, k): self._set('relative_key', k.name)
     frame = property(lambda self: 10.0 * KeyBlocks(self._m).find(self.name))
+    lock_shape = property(lambda self: self.name in (self._m._custom_get('_xen:keylock') or '').split('\n'), lambda self, v: self._m._custom_set('_xen:keylock', '\n'.join(sorted(set((self._m._custom_get('_xen:keylock') or '').split('\n')) - {'', self.name} | ({self.name} if v else set())))))
     id_data = property(lambda self: self._m.shape_keys)
     def _repr_path(self): return f'key_blocks["{self.name}"]'
     def __repr__(self): return f"bpy.data.shape_keys['Key'].key_blocks[\"{self.name}\"]"
@@ -892,6 +931,20 @@ def node_tree(o): return sub(cls('ShaderNodeTree'), o, (), _holder=o)
 
 @impl('NodeTree')
 class NodeTree:
+    def get_output_node(self, target='ALL'):
+        """The output node an engine uses: of its own kind before the general one, the active one first."""
+        if target not in ('ALL', 'EEVEE', 'CYCLES'): raise TypeError(f'bpy_struct: function get_output_node: enum "{target}" not found in (\'ALL\', \'EEVEE\', \'CYCLES\')')
+        outs = [n for n in self.nodes if n.bl_idname in ('ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld', 'ShaderNodeOutputLight') and n.target in ('ALL', target)]
+        return max(outs, key=lambda n: (n.target == target, n.is_active_output), default=None)
+    def contains_tree(self, sub_tree):
+        seen, todo = set(), [self]
+        while todo:
+            t = todo.pop()
+            if t == sub_tree: return True
+            for n in t.nodes:
+                g = getattr(n, 'node_tree', None) if n.bl_idname.endswith('Group') else None
+                if g is not None and g.name not in seen: seen.add(g.name); todo.append(g)
+        return False
     @property
     def name(self): return self._get('name') if kind_of(self._h) == 'NodeGroup' else 'Shader Nodetree'
     @name.setter
@@ -905,8 +958,11 @@ class NodeTree:
     def interface_update(self, context=None): pass
     def _path(self): return 'node_tree' if kind_of(self._h) != 'NodeGroup' else ''
     def _repr_path(self): return self._path()
+    # A tree inside a material, world or light is animated with it.
     @property
-    def animation_data(self): return wrap(self._doc, self._h).animation_data if kind_of(self._h) != 'NodeGroup' else None
+    def animation_data(self): return ID.animation_data.fget(self) if kind_of(self._h) == 'NodeGroup' else wrap(self._doc, self._h).animation_data
+    def animation_data_create(self): return ID.animation_data_create(self if kind_of(self._h) == 'NodeGroup' else wrap(self._doc, self._h))
+    def animation_data_clear(self): ID.animation_data_clear(self if kind_of(self._h) == 'NodeGroup' else wrap(self._doc, self._h))
     @property
     def id_data(self): return self
 
@@ -1468,6 +1524,7 @@ class Pixels:
 # ---- collections ----
 @impl('Collection')
 class Collection:
+    collection_objects = property(lambda self: _members(self, 'objects')); collection_children = property(lambda self: _members(self, 'children'))
     objects = property(lambda self: CollObjects(self)); children = property(lambda self: CollChildren(self))
     all_objects = property(lambda self: ObjectList(self._doc, self._doc.collection_all(self._h), 'Collection.all_objects'))
     @property
@@ -1475,9 +1532,13 @@ class Collection:
         out = []
         for c in self.children: out += [c, *c.children_recursive]
         return out
-    def __repr__(self): return "bpy.data.scenes['Scene'].collection" if self._h == S.scene()._get('collection').h else f"bpy.data.collections['{self.name}']"
+    def __repr__(self):
+        for u, n in self._doc.scenes()[0]:
+            if S.scene(u)._get('collection').h == self._h: return f"bpy.data.scenes['{n}'].collection"
+        return f"bpy.data.collections['{self.name}']"
 
 
+def _members(c, of): from ._passes import Members; return Members(c, of)
 class ObjectList(bpy_prop_collection):
     def __init__(self, doc, hs, what): self._doc, self._hs, self._what = doc, hs, what
     def __len__(self): return len(self._hs)
@@ -1502,13 +1563,18 @@ class CollChildren(bpy_prop_collection):
     def unlink(self, child): self._c._doc.unlink(self._c._h, child._h)
 
 
+@impl('CameraDOFSettings')
+class CameraDOFSettings:
+    def _repr_path(self): return 'dof'
+
+
 # ---- armatures ----
 @impl('Armature')
 class Armature:
     bones = property(lambda self: Bones(self))
     @property
     def edit_bones(self): return EditBones(self)
-    collections = property(lambda self: BoneCollections(self)); collections_all = property(lambda self: BoneCollections(self))
+    collections = property(lambda self: BoneCollections(self)); collections_all = property(lambda self: BoneCollections(self, True))
     is_editmode = property(lambda self: S.mode == 'EDIT' and S.active is not None and X.Struct(S.doc, S.active)._get('data') == X.Handle(self._h))
     def transform(self, matrix):
         for n, _ in X.bone_names(self): b = sub(cls('EditBone'), self, ('bone', n), _arm=self); m = matrix @ b.matrix; l = b.length * matrix.median_scale; b.matrix = m; b.length = l
@@ -1534,20 +1600,28 @@ class _BoneBase:
     @name.setter
     def name(self, v):
         old = self.name; n = X.bone_rename(self._arm, old, v); _bone_moved(self._arm, old, n)
+    def _end(k):
+        def set(self, b):
+            if b is not None and not isinstance(b, _BoneBase): raise TypeError(f'bpy_struct: item.attr = val: {type(self).__name__}.{k} expected a {type(self).__name__} type, not {type(b).__name__}')
+            self._set(k, b.name if b is not None else '')
+        return property(lambda self: getattr(self._arm, self._coll).get(self._get(k) or ''), set)
+    bbone_custom_handle_start = _end('bbone_custom_handle_start'); bbone_custom_handle_end = _end('bbone_custom_handle_end'); del _end
     @property
     def id_data(self): return self._arm
-    def _sel(self): return S.bones_selected.setdefault(self._arm._h, {})
-    @property
-    def select(self): return self.name in self._sel()
-    @select.setter
-    def select(self, v): self._sel().__setitem__(self.name, True) if v else self._sel().pop(self.name, None)
-    select_head = select_tail = select
+    def _flag(bit):  # 1 the bone, 2 its head, 4 its tail
+        def get(self): return bool(S.bones_selected.get(self._arm._h, {}).get(self.name, 0) & bit)
+        def put(self, v):
+            s = S.bones_selected.setdefault(self._arm._h, {}); n = self.name; f = s.get(n, 0); f = f | bit if v else f & ~bit
+            if f: s[n] = f
+            else: s.pop(n, None)
+        return property(get, put)
+    select = _flag(1); select_head = _flag(2); select_tail = _flag(4); del _flag
     children_recursive = property(lambda self: [x for c in self.children for x in (c, *c.children_recursive)]); parent_recursive = property(lambda self: [self.parent, *self.parent.parent_recursive] if self.parent else [])
     children_recursive_basename = property(lambda self: []); basename = property(lambda self: self.name.rsplit('.', 1)[0])
     @property
-    def collections(self): return [c for c in self._arm.collections if c.name in (self._get('collections') or ())]
+    def collections(self): return [c for c in self._arm.collections_all if c.name in (self._get('collections') or ())]
     @property
-    def color(self): return self.__dict__.setdefault('_color', free('BoneColor', self._doc))
+    def color(self): from ._nla import bone_color; return bone_color(self)
     def __repr__(self): return f"bpy.data.armatures['{self._arm.name}'].{self._coll}[\"{self.name}\"]"
 
 
@@ -1558,8 +1632,9 @@ def _bone_moved(arm, old, new):
             if k[2][0] != 'bone' and X.Struct(arm._doc, k[1])._get('data') != X.Handle(arm._h): continue
             loc = (k[2][0], new) + k[2][2:]; _live.pop(k); w._move(loc); _live[k[:2] + (loc,)] = w
             if k[2][0] == 'pbcon': w._bone = new
-    s = S.bones_selected.get(arm._h, {})
-    if s.pop(old, None): s[new] = True
+    for k in (arm._h, (arm._h, 'head'), (arm._h, 'tail')):
+        s = S.bones_selected.get(k, {})
+        if old in s: s[new] = s.pop(old)
     if S.active_bone.get(arm._h) == old: S.active_bone[arm._h] = new
 
 
@@ -1585,6 +1660,7 @@ class Bone(_BoneBase):
     def MatrixFromAxisRoll(axis, roll): v = X.bone_matrix((0, 0, 0), tuple(axis), roll); return Matrix((v[0:3], v[4:7], v[8:11]))
     @staticmethod
     def AxisRollFromMatrix(matrix, axis=(0, 0, 0)): m = Matrix(matrix).to_3x3(); a = Vector(axis); a = a if a.length else m.col[1].copy(); return a, X.roll_from_matrix(m.to_4x4())
+    def evaluate_envelope(self, point): return X.bone_envelope(self._arm, self.name, tuple(point))
     def convert_local_to_pose(self, matrix, matrix_local, parent_matrix=IDENT, parent_matrix_local=IDENT, invert=False):
         base = parent_matrix @ parent_matrix_local.inverted() @ matrix_local; return (base.inverted() if invert else base) @ matrix
 
@@ -1598,7 +1674,7 @@ class EditBones(bpy_prop_collection):
     def _named(self, k): return _edit(self._a, k) if k in self._names() else None
     def new(self, name):
         if not self._a.is_editmode: raise RuntimeError(f"Error: Armature '{self._a.name}' not in edit mode, cannot add an editbone")
-        n = X.bone_new(self._a, name); e = _edit(self._a, n); e.select = True; return e
+        n = X.bone_new(self._a, name); return _edit(self._a, n)
     def remove(self, b): n = b.name; X.bone_remove(self._a, n); self._a.__dict__.get('_edit', {}).pop(n, None); forget(self._a, ('bone', n))
     @property
     def active(self): n = S.active_bone.get(self._a._h); return self.get(n) if n else None
@@ -1678,52 +1754,21 @@ def _v3(v):
     return [float(x) for x in v]
 
 
-class BoneCollections(bpy_prop_collection):
-    """Names live in the armature; membership in the bones."""
-    _what = 'BoneCollections'
-    def __init__(self, a): self._a = a
-    def _names(self): return json.loads(self._a._custom_get('_xen:collections') or 'null') or self._found()
-    def _found(self):
-        out = []
-        for n, _ in X.bone_names(self._a):
-            for c in sorted(X.Struct(self._a._doc, self._a._h, ('bone', n))._get('collections') or ()): out.append(c) if c not in out else None
-        return out
-    def _write(self, n): self._a._custom_set('_xen:collections', json.dumps(n))
-    def _items(self):
-        c = self._a.__dict__.setdefault('_bcs', {}); out = []
-        for n in self._names():
-            if n not in c: c[n] = free('BoneCollection', self._a._doc, _arm=self._a, _n=n)
-            out.append(c[n])
-        return out
-    def new(self, name, parent=None): 
-        n = self._names(); base, i = name, 1
-        while name in n: name = f'{base}.{i:03d}'; i += 1
-        self._write(n + [name]); return self[name]
-    def remove(self, c): n = self._names(); n.remove(c._n); [c.unassign(b) for b in c.bones]; self._write(n)
-    @property
-    def active(self): return self.get(self._a.__dict__.get('_bca'))
-    @active.setter
-    def active(self, c): self._a.__dict__['_bca'] = c._n if c is not None else None
-    active_name = property(lambda self: self._a.__dict__.get('_bca') or ''); active_index = property(lambda self: self.find(self.active_name)); is_solo_active = False
-
-
-@impl('BoneCollection')
-class BoneCollection:
-    @property
-    def name(self): return self._n
-    @name.setter
-    def name(self, v):
-        bones = self.bones; [self.unassign(b) for b in bones]; c = BoneCollections(self._arm); n = c._names(); n[n.index(self._n)] = v; c._write(n); k = self._arm.__dict__['_bcs']; k.pop(self._n, None); k[v] = self; self._n = v; [self.assign(b) for b in bones]
-    bones = property(lambda self: [b for b in Bones(self._arm) if self._n in (b._get('collections') or ())]); index = property(lambda self: BoneCollections(self._arm).find(self._n)); children = parent = None
-    def assign(self, bone): b = getattr(bone, 'bone', bone); s = set(b._get('collections') or ()); had = self._n in s; b._set('collections', s | {self._n}); return not had
-    def unassign(self, bone): b = getattr(bone, 'bone', bone); s = set(b._get('collections') or ()); had = self._n in s; b._set('collections', s - {self._n}); return had
-
-
 # ---- poses ----
+def _visual(x):
+    """How motion paths are made and shown; kept while the session lasts."""
+    k = 'pose' if type(x).__name__ == 'Pose' else 'object'; m = _nla.memo(x)
+    if k not in m: v = m[k] = free('AnimViz', x._doc); v.__dict__['_mp'] = free('AnimVizMotionPaths', x._doc)
+    return m[k]
+@impl('AnimViz')
+class AnimViz: motion_path = property(lambda self: self.__dict__['_mp'])
 @impl('Pose')
 class Pose:
     bones = property(lambda self: PoseBones(wrap(self._doc, self._h)))
+    animation_visualization = property(lambda self: _visual(self))
     def _repr_path(self): return 'pose'
+    def apply_pose_from_action(self, action, evaluation_time=0.0): _rigs.apply_action(wrap(self._doc, self._h), action, 1.0, evaluation_time)
+    def blend_pose_from_action(self, action, blend_factor=1.0, evaluation_time=0.0): _rigs.apply_action(wrap(self._doc, self._h), action, blend_factor, evaluation_time)
     def backup_create(self, action): self.__dict__['_backup'] = {b.name: (b.location.copy(), b.matrix_basis.copy()) for b in self.bones}
     def backup_restore(self):
         for n, (_, m) in self.__dict__.pop('_backup', {}).items(): self.bones[n].matrix_basis = m
@@ -1750,20 +1795,24 @@ class PoseBone:
     def _armature(self): return wrap(self._doc, self._object._get('data').h)
     @property
     def parent(self): p = X.Struct(self._doc, self._armature()._h, ('bone', self.name))._get('parent'); return PoseBones(self._object)[p] if p else None
-    children = property(lambda self: tuple(PoseBones(self._object)[n] for n, p in X.bone_names(self._armature()) if p == self.name)); child = property(lambda self: (self.children or (None,))[0])
+    children = property(lambda self: tuple(PoseBones(self._object)[n] for n, p in X.bone_names(self._armature()) if p == self.name)); child = property(lambda self: c[0] if len(c := self.children) == 1 else None); basename = property(lambda self: self.name.rsplit('.', 1)[0])
     children_recursive = property(lambda self: [x for c in self.children for x in (c, *c.children_recursive)]); parent_recursive = property(lambda self: [self.parent, *self.parent.parent_recursive] if self.parent else [])
     length = property(lambda self: (self.tail - self.head).length)
     head = property(lambda self: self.matrix.to_translation()); tail = property(lambda self: self.matrix @ Vector((0, self.bone.length, 0)))
     center = property(lambda self: (self.head + self.tail) / 2); vector = property(lambda self: self.tail - self.head)
     matrix_channel = property(lambda self: self.matrix @ self.bone.matrix_local.inverted())
     x_axis = property(lambda self: self.matrix.to_3x3().col[0].normalized()); y_axis = property(lambda self: self.matrix.to_3x3().col[1].normalized()); z_axis = property(lambda self: self.matrix.to_3x3().col[2].normalized())
-    is_in_ik_chain = False
+    @property
+    def is_in_ik_chain(self):
+        def up(b, n): return [b] + (up(b.parent, n - 1) if n != 1 and b.parent is not None else [])
+        return any(c.type == 'IK' and self in up(x, c.chain_count) for x in (self, *self.children_recursive) for c in x.constraints)
+    motion_path = property(lambda self: _nla.memo(self).get('path'))
     @property
     def select(self): return self.bone.select
     @select.setter
     def select(self, v): self.bone.select = v
     @property
-    def color(self): return self.__dict__.setdefault('_color', free('BoneColor', self._doc))
+    def color(self): from ._nla import bone_color; return bone_color(self)
     @property
     def custom_shape(self): v = self._get('custom_shape'); return wrap(self._doc, v.h) if isinstance(v, X.Handle) else None
     @custom_shape.setter
@@ -1773,13 +1822,14 @@ class PoseBone:
     @custom_shape_transform.setter
     def custom_shape_transform(self, b): self._set('custom_shape_transform', b.name if b is not None else None)
     def _repr_path(self): return f'pose.bones["{self.name}"]'
-    def evaluate_envelope(self, point): raise X.Error('not supported by Xen3D: PoseBone.evaluate_envelope()')
-    def bbone_segment_matrix(self, index, rest=False): return Matrix()
+    def evaluate_envelope(self, point): return X.bone_envelope(self._armature(), self.name, tuple(self.matrix_channel.inverted() @ Vector(point)))
+    def bbone_segment_matrix(self, index, rest=False): v = X.bone_segment(self._object, self.name, index, bool(rest)); return Matrix() if v is None else Matrix((v[0:4], v[4:8], v[8:12], v[12:16]))
 
 
 # ---- curves ----
 @impl('Curve')
 class Curve:
+    resolution_u, resolution_v = (property(lambda self, k=k: self._get(k), lambda self, v, k=k: (self._set(k, v), [setattr(s, k, v) for s in self.splines])[0]) for k in ('resolution_u', 'resolution_v'))
     splines = property(lambda self: Splines(self)); materials = property(lambda self: Materials(self))
     @property
     def bevel_object(self): v = self._get('bevel_object'); return wrap(self._doc, v.h) if v else None
@@ -1800,7 +1850,10 @@ class Splines(bpy_prop_collection):
     def _items(self): return [sub(cls('Spline'), self._c, ('spl', i), _c=self._c, _i=i) for i in range(len(X.spline_kinds(self._c)))]
     def new(self, type):
         if type not in ('POLY', 'BEZIER', 'NURBS'): raise TypeError(f'CurveSplines.new(): enum "{type}" not found in (\'POLY\', \'BEZIER\', \'NURBS\')')
-        return self[X.spline_new(self._c, type)]
+        s = self[X.spline_new(self._c, type)]
+        for k in ('resolution_u', 'resolution_v'):
+            if getattr(s, k) != (v := getattr(self._c, k)): setattr(s, k, v)
+        return s
     def remove(self, s): i = s._i; X.spline_remove(self._c, i); reindex(self._c, ('spl',), i); reindex(self._c, ('pt',), i); [setattr(x, '_i', k) for k, x in enumerate(self._items())]
     def clear(self): X.spline_remove(self._c, None); forget(self._c, ('spl',)); forget(self._c, ('pt',))
     active = property(lambda self: self[-1] if len(self) else None)
@@ -1919,5 +1972,5 @@ class TextLine: body = property(lambda self: self._body)
 
 
 # ---- animation data (the rest is in _anim.py) ----
-from . import _anim, _scene, _blenddata  # noqa: E402  (they register their own types)
+from . import _anim, _scene, _blenddata, _sim  # noqa: E402  (they register their own types)
 DEPSGRAPH = _scene.depsgraph

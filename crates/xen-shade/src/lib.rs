@@ -16,15 +16,16 @@ pub mod wgsl;
 pub mod generated;
 #[doc(hidden)]
 pub mod ir;
+mod ies;
 mod perlin;
-mod ramp;
+pub mod ramp;
 #[cfg(target_arch = "x86_64")]
 mod simd;
 #[doc(hidden)]
 pub mod rt;
 mod sky;
 mod tables;
-pub use compile::{compile_light, compile_surface, compile_world};
+pub use compile::{compile_light, compile_surface, compile_aov, compile_displacement, compile_volume, compile_world, compile_world_volume};
 pub use program::{eval, eval_batch, Info, Program};
 pub use texture::{textures, Texture};
 pub use wgsl::{bsdf_wgsl, library_wgsl, shader, wgsl, wgsl_bases, wgsl_data, Bases, Entry, Shader};

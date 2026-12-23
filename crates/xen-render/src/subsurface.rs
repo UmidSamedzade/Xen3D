@@ -6,8 +6,8 @@ use std::f32::consts::{PI, TAU};
 use xen_shade::{Closure, Hit, flag, kind};
 
 fn local(s: &Prepared, inst: u32, r: &Ray, skip: u32) -> Option<Found> {
-    let i = &s.insts[inst as usize]; let l = Ray { o: i.to_local.transform_point3(r.o), d: i.to_local.transform_vector3(r.d), ..*r }; let mut best = None;
-    intersect(i.tree(), &l, |h| { if h.prim == skip { return Reply::Ignore; } best = Some(Found { t: h.t, u: h.u, v: h.v, inst, prim: h.prim }); Reply::Keep }); best
+    let mut best = None;
+    s.insts[inst as usize].meet(r, |h| { if h.prim == skip { return Reply::Ignore; } best = Some(Found { t: h.t, u: h.u, v: h.v, inst, prim: h.prim, time: r.time }); Reply::Keep }); best
 }
 /// Where the light comes out, the direction that looks at that spot from outside, and the new throughput.
 pub fn scatter(s: &Prepared, h: &Hit, c: &Closure, n: Vec3, thr: Vec3, rng: &Rng) -> Option<(Found, Vec3, Vec3)> { if c.kind == kind::BSSRDF_BURLEY { disk_walk(s, h, c, thr, rng) } else { random_walk(s, h, c, n, thr, rng) } }
@@ -54,7 +54,7 @@ fn random_walk(s: &Prepared, h: &Hit, c: &Closure, n: Vec3, mut thr: Vec3, rng: 
             let r = rng.get2(dim::SSS_BSDF); let (ct, new) = if use_guide { let c = v - (v + 1.0) * (-r.x * plog).exp(); let c = if reverse { -c } else { c }; (c, turn(n, c, r.y)) } else { let c = if g.abs() < 1e-3 { 1.0 - 2.0 * r.x } else { let k = (1.0 - g * g) / (1.0 - g + 2.0 * g * r.x); (1.0 + g * g - k * k) / (2.0 * g) }.clamp(-1.0, 1.0); let q = turn(d, c, r.y); (q.dot(n), q) };
             let hg = henyey(d.dot(new), g); d = new.normalize(); fwd = guide(ct) / (TAU * hg); back = guide(-ct) / (TAU * hg); fs = 1.0 - ct / v; bs = 1.0 + ct / v; if use_guide { st1 *= if reverse { bs } else { fs }; }
         }
-        let mut t = -(1.0 - rng.get1(dim::SSS_DISTANCE)).ln() / st1; let tmax = if bounce == 0 { t.max(10.0 / st.min_element()) } else { t }; let f = local(s, h.instance, &Ray { o: at, d, tmin: 0.0, tmax }, if bounce == 0 { h.prim } else { NONE });
+        let mut t = -(1.0 - rng.get1(dim::SSS_DISTANCE)).ln() / st1; let tmax = if bounce == 0 { t.max(10.0 / st.min_element()) } else { t }; let f = local(s, h.instance, &Ray { o: at, d, tmin: 0.0, tmax, time: h.time }, if bounce == 0 { h.prim } else { NONE });
         if bounce == 0 && let Some(f) = &f { far = Some((at + d * f.t - from).dot(-n)); } let f = f.filter(|f| f.t < t || bounce > 0); if let Some(f) = &f { t = f.t; } at += d * t;
         let pdf = |k: f32| { let q = vexp(-st * (k * t)); if f.is_some() { q } else { st * k * q } }; let tr = vexp(-st * t); let mut p = pdf(1.0);
         if bounce > 0 { let mut q = pdf(fs) * fwd; if far.is_some() { q = q * (1.0 - bf) + pdf(bs) * (back * bf); } p = p * (1.0 - guided) + q * guided; }
@@ -69,9 +69,9 @@ fn disk_walk(s: &Prepared, h: &Hit, c: &Closure, thr: Vec3, rng: &Rng) -> Option
     let q = rng.get2(dim::SSS_DISK); let (axes, chance, u) = probe_axes(h.ng, q.y); let rad = c.c0; let on: Vec<f32> = rad.to_array().into_iter().filter(|r| *r > 0.0).collect(); if on.is_empty() { return None; }
     let x = q.x * on.len() as f32; let k = (x as usize).min(on.len() - 1); let d = on[k]; let xi = (x - k as f32) * 0.996_379; let mut r = if xi <= 0.9 { (xi * xi * 2.4).exp() - 1.0 } else { 15.0 };
     for _ in 0..10 { let e = (-r / 3.0f32).exp(); let e3 = e * e * e; let f = 1.0 - 0.25 * e3 - 0.75 * e - xi; let g = 0.25 * (e3 + e); if f.abs() < 1e-6 || g == 0.0 { break; } r = (r - f / g).max(0.0); }
-    let r = r * d; let height = safe_sqrt(sqr(16.0 * d) - r * r); let (sp, cp) = (TAU * u).sin_cos(); let o = h.position + axes[0] * height + (axes[1] * cp + axes[2] * sp) * r; let i = &s.insts[h.instance as usize]; let l = Ray { o: i.to_local.transform_point3(o), d: i.to_local.transform_vector3(-axes[0]), tmin: 0.0, tmax: 2.0 * height };
+    let r = r * d; let height = safe_sqrt(sqr(16.0 * d) - r * r); let (sp, cp) = (TAU * u).sin_cos(); let o = h.position + axes[0] * height + (axes[1] * cp + axes[2] * sp) * r; let l = Ray { o, d: -axes[0], tmin: 0.0, tmax: 2.0 * height, time: h.time };
     let eval = |x: f32| Vec3::new(burley(rad.x, x), burley(rad.y, x), burley(rad.z, x)); let pdf = eval(r).element_sum() / on.len() as f32; if pdf <= 0.0 { return None; }
-    let mut hits = vec![]; intersect(i.tree(), &l, |f| { hits.push(f); Reply::Ignore }); hits.sort_by(|a, b| a.t.total_cmp(&b.t).then(a.prim.cmp(&b.prim)));
-    let back = if h.flags & flag::BACKFACING != 0 { -1.0 } else { 1.0 }; let w: Vec<(Vec3, Vec3)> = hits.iter().map(|f| { let q = s.surface(h.instance, f.prim, f.u, f.v); let a = [0, 1, 2].map(|j| chance[j] * axes[j].dot(q.ng).abs()); (eval(q.position.distance(h.position)) * (a[0] / a.iter().map(|x| x * x).sum::<f32>().max(1e-20) / pdf), q.ng * back) }).collect();
-    let sum: f32 = w.iter().map(|x| avg(x.0)).sum(); if sum <= 0.0 { return None; } let mut x = rng.get1(dim::SSS_PICK) * sum; for (f, (w, n)) in hits.iter().zip(&w) { let k = avg(*w); if x < k { return Some((Found { t: f.t, u: f.u, v: f.v, inst: h.instance, prim: f.prim }, -*n, thr * *w * (sum / k))); } x -= k; } None
+    let mut hits = vec![]; s.insts[h.instance as usize].meet(&l, |f| { hits.push(f); Reply::Ignore }); hits.sort_by(|a, b| a.t.total_cmp(&b.t).then(a.prim.cmp(&b.prim)));
+    let back = if h.flags & flag::BACKFACING != 0 { -1.0 } else { 1.0 }; let w: Vec<(Vec3, Vec3)> = hits.iter().map(|f| { let q = s.surface(h.instance, f.prim, f.u, f.v, h.time); let a = [0, 1, 2].map(|j| chance[j] * axes[j].dot(q.ng).abs()); (eval(q.position.distance(h.position)) * (a[0] / a.iter().map(|x| x * x).sum::<f32>().max(1e-20) / pdf), q.ng * back) }).collect();
+    let sum: f32 = w.iter().map(|x| avg(x.0)).sum(); if sum <= 0.0 { return None; } let mut x = rng.get1(dim::SSS_PICK) * sum; for (f, (w, n)) in hits.iter().zip(&w) { let k = avg(*w); if x < k { return Some((Found { t: f.t, u: f.u, v: f.v, inst: h.instance, prim: f.prim, time: h.time }, -*n, thr * *w * (sum / k))); } x -= k; } None
 }

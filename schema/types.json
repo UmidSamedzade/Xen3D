@@ -428,6 +428,110 @@
 "type": "INT"
 }
 },
+"BoidRule": {
+"type": {
+"default": "GOAL",
+"type": "STRING"
+}
+},
+"BoidSettings": {
+"accuracy": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"active_boid_state_index": {
+"default": 0,
+"type": "INT"
+},
+"aggression": {
+"default": 2.0,
+"type": "FLOAT"
+},
+"air_acc_max": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"air_ave_max": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"air_personal_space": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"air_speed_max": {
+"default": 10.0,
+"type": "FLOAT"
+},
+"air_speed_min": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"bank": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"health": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"height": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"land_acc_max": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"land_ave_max": {
+"default": 0.5,
+"type": "FLOAT"
+},
+"land_jump_speed": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"land_personal_space": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"land_smooth": {
+"default": 3.0,
+"type": "FLOAT"
+},
+"land_speed_max": {
+"default": 5.0,
+"type": "FLOAT"
+},
+"land_stick_force": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"pitch": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"range": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"strength": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"use_climb": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_flight": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_land": {
+"default": false,
+"type": "BOOLEAN"
+}
+},
 "Bone": {
 "bbone_curveinx": {
 "default": 0.0,
@@ -2437,7 +2541,7 @@ false
 "type": "INT"
 },
 "damping": {
-"default": 1.0,
+"default": 0.0,
 "type": "FLOAT"
 },
 "distance_min": {
@@ -2726,11 +2830,11 @@ false
 "type": "FLOAT"
 },
 "cloth_friction": {
-"default": 0.0,
+"default": 5.0,
 "type": "FLOAT"
 },
 "damping": {
-"default": 0.0,
+"default": 0.10000000149011612,
 "type": "FLOAT"
 },
 "damping_factor": {
@@ -2758,19 +2862,19 @@ false
 "type": "FLOAT"
 },
 "thickness_inner": {
-"default": 0.0,
+"default": 0.20000000298023224,
 "type": "FLOAT"
 },
 "thickness_outer": {
-"default": 0.0,
+"default": 0.019999999552965164,
 "type": "FLOAT"
 },
 "use": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_culling": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_normal": {
@@ -3880,19 +3984,19 @@ false
 "type": "BOOLEAN"
 },
 "paint_alpha": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "paint_color": {
 "default": [
-0.0,
-0.0,
-0.0
+0.15000000596046448,
+0.4000000059604645,
+0.800000011920929
 ],
 "type": "FLOAT"
 },
 "paint_distance": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "paint_ramp": {
@@ -3912,7 +4016,7 @@ false
 "type": "ENUM"
 },
 "paint_wetness": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "particle_system": {
@@ -3920,7 +4024,7 @@ false
 "type": "POINTER"
 },
 "proximity_falloff": {
-"default": "CONSTANT",
+"default": "SMOOTH",
 "items": [
 "SMOOTH",
 "CONSTANT",
@@ -3938,19 +4042,19 @@ false
 "type": "ENUM"
 },
 "smooth_radius": {
-"default": 0.0,
+"default": 0.05000000074505806,
 "type": "FLOAT"
 },
 "smudge_strength": {
-"default": 0.0,
+"default": 0.30000001192092896,
 "type": "FLOAT"
 },
 "solid_radius": {
-"default": 0.0,
+"default": 0.20000000298023224,
 "type": "FLOAT"
 },
 "use_absolute_alpha": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_negative_volume": {
@@ -3970,7 +4074,7 @@ false
 "type": "BOOLEAN"
 },
 "use_proximity_ramp_alpha": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_smudge": {
@@ -3990,7 +4094,7 @@ false
 "type": "BOOLEAN"
 },
 "velocity_max": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "velocity_ramp": {
@@ -4003,11 +4107,11 @@ false
 "type": "FLOAT"
 },
 "wave_factor": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "wave_type": {
-"default": "DEPTH",
+"default": "CHANGE",
 "items": [
 "CHANGE",
 "DEPTH",
@@ -4030,19 +4134,19 @@ false
 "type": "POINTER"
 },
 "brush_influence_scale": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "brush_radius_scale": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "color_dry_threshold": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "color_spread_speed": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "depth_clamp": {
@@ -4050,7 +4154,7 @@ false
 "type": "FLOAT"
 },
 "displace_factor": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "displace_type": {
@@ -4062,7 +4166,7 @@ false
 "type": "ENUM"
 },
 "dissolve_speed": {
-"default": 0,
+"default": 250,
 "type": "INT"
 },
 "drip_acceleration": {
@@ -4074,7 +4178,7 @@ false
 "type": "FLOAT"
 },
 "dry_speed": {
-"default": 0,
+"default": 500,
 "type": "INT"
 },
 "effect_ui": {
@@ -4092,11 +4196,11 @@ false
 "type": "POINTER"
 },
 "frame_end": {
-"default": 0,
+"default": 250,
 "type": "INT"
 },
 "frame_start": {
-"default": 0,
+"default": 1,
 "type": "INT"
 },
 "frame_substeps": {
@@ -4116,15 +4220,15 @@ false
 "type": "STRING"
 },
 "image_resolution": {
-"default": 0,
+"default": 256,
 "type": "INT"
 },
 "init_color": {
 "default": [
-0.0,
-0.0,
-0.0,
-0.0
+1.0,
+1.0,
+1.0,
+1.0
 ],
 "type": "FLOAT"
 },
@@ -4147,7 +4251,7 @@ false
 "type": "POINTER"
 },
 "is_active": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "is_cache_user": {
@@ -4156,15 +4260,15 @@ false
 "type": "BOOLEAN"
 },
 "name": {
-"default": "",
+"default": "Surface",
 "type": "STRING"
 },
 "output_name_a": {
-"default": "",
+"default": "dp_paintmap",
 "type": "STRING"
 },
 "output_name_b": {
-"default": "",
+"default": "dp_wetmap",
 "type": "STRING"
 },
 "point_cache": {
@@ -4173,11 +4277,11 @@ false
 "type": "POINTER"
 },
 "shrink_speed": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "spread_speed": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "surface_format": {
@@ -4204,7 +4308,7 @@ false
 "type": "BOOLEAN"
 },
 "use_dissolve_log": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_drip": {
@@ -4212,11 +4316,11 @@ false
 "type": "BOOLEAN"
 },
 "use_dry_log": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_drying": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_incremental_displace": {
@@ -4224,7 +4328,7 @@ false
 "type": "BOOLEAN"
 },
 "use_output_a": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_output_b": {
@@ -4232,7 +4336,7 @@ false
 "type": "BOOLEAN"
 },
 "use_premultiply": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_shrink": {
@@ -4252,23 +4356,23 @@ false
 "type": "STRING"
 },
 "wave_damping": {
-"default": 0.0,
+"default": 0.03999999910593033,
 "type": "FLOAT"
 },
 "wave_smoothness": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "wave_speed": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "wave_spring": {
-"default": 0.0,
+"default": 0.20000000298023224,
 "type": "FLOAT"
 },
 "wave_timescale": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 }
 },
@@ -4842,7 +4946,7 @@ false
 },
 "EffectorWeights": {
 "all": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "apply_to_hair_growing": {
@@ -4850,11 +4954,11 @@ false
 "type": "BOOLEAN"
 },
 "boid": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "charge": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "collection": {
@@ -4862,51 +4966,51 @@ false
 "type": "POINTER"
 },
 "curve_guide": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "drag": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "force": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "gravity": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "harmonic": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "lennardjones": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "magnetic": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "smokeflow": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "texture": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "turbulence": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "vortex": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "wind": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 }
 },
@@ -5646,11 +5750,11 @@ false
 },
 "FieldSettings": {
 "apply_to_location": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "apply_to_rotation": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "distance_max": {
@@ -5725,11 +5829,11 @@ false
 "type": "ENUM"
 },
 "guide_minimum": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "harmonic_damping": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "inflow": {
@@ -5737,7 +5841,7 @@ false
 "type": "FLOAT"
 },
 "linear_drag": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "noise": {
@@ -5745,7 +5849,7 @@ false
 "type": "FLOAT"
 },
 "quadratic_drag": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "radial_falloff": {
@@ -5788,7 +5892,7 @@ false
 "type": "POINTER"
 },
 "strength": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "texture": {
@@ -5809,7 +5913,7 @@ false
 "type": "FLOAT"
 },
 "type": {
-"default": "NONE",
+"default": "FORCE",
 "items": [
 "NONE",
 "BOID",
@@ -6806,7 +6910,7 @@ false
 "type": "FLOAT"
 },
 "vector_scale_with_magnitude": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "vector_show_mac_x": {
@@ -11161,6 +11265,12 @@ false
 "type": "BOOLEAN"
 }
 },
+"ParticleDupliWeight": {
+"count": {
+"default": 1,
+"type": "INT"
+}
+},
 "ParticleSettings": {
 "active_instanceweight": {
 "readonly": true,
@@ -12287,25 +12397,47 @@ false
 "type": "STRING"
 }
 },
+"ParticleTarget": {
+"alliance": {
+"default": "NEUTRAL",
+"type": "STRING"
+},
+"duration": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"object": {
+"target": "Object",
+"type": "POINTER"
+},
+"system": {
+"default": 1,
+"type": "INT"
+},
+"time": {
+"default": 0.0,
+"type": "FLOAT"
+}
+},
 "PointCache": {
 "filepath": {
 "default": "",
 "type": "STRING"
 },
 "frame_end": {
-"default": 0,
+"default": 250,
 "type": "INT"
 },
 "frame_start": {
-"default": 0,
+"default": 1,
 "type": "INT"
 },
 "frame_step": {
-"default": 0,
+"default": 1,
 "type": "INT"
 },
 "index": {
-"default": 0,
+"default": -1,
 "type": "INT"
 },
 "info": {
@@ -13462,11 +13594,11 @@ false
 "type": "FLOAT"
 },
 "disable_collisions": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "enabled": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "limit_ang_x_lower": {
@@ -13594,7 +13726,7 @@ false
 "type": "FLOAT"
 },
 "spring_type": {
-"default": "SPRING1",
+"default": "SPRING2",
 "items": [
 "SPRING1",
 "SPRING2"
@@ -13602,7 +13734,7 @@ false
 "type": "ENUM"
 },
 "type": {
-"default": "POINT",
+"default": "FIXED",
 "items": [
 "FIXED",
 "POINT",
@@ -13687,7 +13819,7 @@ false
 },
 "collision_collections": {
 "default": [
-false,
+true,
 false,
 false,
 false,
@@ -13757,7 +13889,7 @@ false
 "type": "FLOAT"
 },
 "mesh_source": {
-"default": "BASE",
+"default": "DEFORM",
 "items": [
 "BASE",
 "DEFORM",
@@ -13778,7 +13910,7 @@ false
 "type": "ENUM"
 },
 "use_deactivation": {
-"default": true,
+"default": false,
 "type": "BOOLEAN"
 },
 "use_deform": {
@@ -13832,6 +13964,88 @@ false
 "use_split_impulse": {
 "default": false,
 "type": "BOOLEAN"
+}
+},
+"SPHFluidSettings": {
+"buoyancy": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"fluid_radius": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"linear_viscosity": {
+"default": 2.0,
+"type": "FLOAT"
+},
+"plasticity": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"repulsion": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"rest_density": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"rest_length": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"solver": {
+"default": "DDR",
+"type": "STRING"
+},
+"spring_force": {
+"default": 0.0,
+"type": "FLOAT"
+},
+"spring_frames": {
+"default": 0,
+"type": "INT"
+},
+"stiff_viscosity": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
+},
+"stiffness": {
+"default": 1.0,
+"type": "FLOAT"
+},
+"use_factor_density": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_factor_radius": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_factor_repulsion": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_factor_rest_length": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_factor_stiff_viscosity": {
+"default": true,
+"type": "BOOLEAN"
+},
+"use_initial_rest_length": {
+"default": false,
+"type": "BOOLEAN"
+},
+"use_viscoelastic_springs": {
+"default": false,
+"type": "BOOLEAN"
+},
+"yield_ratio": {
+"default": 0.10000000149011612,
+"type": "FLOAT"
 }
 },
 "Scene": {
@@ -14354,15 +14568,15 @@ false
 "type": "ENUM"
 },
 "ball_damp": {
-"default": 0.0,
+"default": 0.5,
 "type": "FLOAT"
 },
 "ball_size": {
-"default": 0.0,
+"default": 0.49000000953674316,
 "type": "FLOAT"
 },
 "ball_stiff": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "bend": {
@@ -14370,7 +14584,7 @@ false
 "type": "FLOAT"
 },
 "choke": {
-"default": 0,
+"default": 3,
 "type": "INT"
 },
 "collision_collection": {
@@ -14378,7 +14592,7 @@ false
 "type": "POINTER"
 },
 "collision_type": {
-"default": "MANUAL",
+"default": "AVERAGE",
 "items": [
 "MANUAL",
 "AVERAGE",
@@ -14389,7 +14603,7 @@ false
 "type": "ENUM"
 },
 "damping": {
-"default": 0.0,
+"default": 0.5,
 "type": "FLOAT"
 },
 "effector_weights": {
@@ -14398,19 +14612,19 @@ false
 "type": "POINTER"
 },
 "error_threshold": {
-"default": 0.0,
+"default": 0.10000000149011612,
 "type": "FLOAT"
 },
 "friction": {
-"default": 0.0,
+"default": 0.5,
 "type": "FLOAT"
 },
 "fuzzy": {
-"default": 0,
+"default": 1,
 "type": "INT"
 },
 "goal_default": {
-"default": 0.0,
+"default": 0.699999988079071,
 "type": "FLOAT"
 },
 "goal_friction": {
@@ -14418,7 +14632,7 @@ false
 "type": "FLOAT"
 },
 "goal_max": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "goal_min": {
@@ -14426,11 +14640,11 @@ false
 "type": "FLOAT"
 },
 "goal_spring": {
-"default": 0.0,
+"default": 0.5,
 "type": "FLOAT"
 },
 "gravity": {
-"default": 0.0,
+"default": 9.800000190734863,
 "type": "FLOAT"
 },
 "location_mass_center": {
@@ -14442,7 +14656,7 @@ false
 "type": "FLOAT"
 },
 "mass": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "plastic": {
@@ -14450,11 +14664,11 @@ false
 "type": "INT"
 },
 "pull": {
-"default": 0.0,
+"default": 0.5,
 "type": "FLOAT"
 },
 "push": {
-"default": 0.0,
+"default": 0.5,
 "type": "FLOAT"
 },
 "rotation_estimate": {
@@ -14486,11 +14700,11 @@ false
 "type": "FLOAT"
 },
 "shear": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "speed": {
-"default": 0.0,
+"default": 1.0,
 "type": "FLOAT"
 },
 "spring_length": {
@@ -14498,15 +14712,15 @@ false
 "type": "INT"
 },
 "step_max": {
-"default": 0,
+"default": 300,
 "type": "INT"
 },
 "step_min": {
-"default": 0,
+"default": 10,
 "type": "INT"
 },
 "use_auto_step": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_diagnose": {
@@ -14518,7 +14732,7 @@ false
 "type": "BOOLEAN"
 },
 "use_edges": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_estimate_matrix": {
@@ -14530,7 +14744,7 @@ false
 "type": "BOOLEAN"
 },
 "use_goal": {
-"default": false,
+"default": true,
 "type": "BOOLEAN"
 },
 "use_self_collision": {
@@ -18290,7 +18504,7 @@ false
 },
 "mesh_select_mode": {
 "default": [
-false,
+true,
 false,
 false
 ],
