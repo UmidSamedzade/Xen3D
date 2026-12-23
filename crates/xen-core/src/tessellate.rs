@@ -250,10 +250,11 @@ impl Cdt {
         let x = &self.t[t as usize]; let y = &self.t[x.n[i] as usize]; let Some(j) = y.n.iter().position(|n| *n == t) else { return false }; let (a, b, c, d) = (x.v[i], x.v[(i + 1) % 3], x.v[(i + 2) % 3], y.v[j]);
         self.o(a, b, d) > 0.0 && self.o(a, d, c) > 0.0
     }
-    /// Turns round `v`: (triangle, corner of v), one after the other counter-clockwise.
+    /// Turns round `v`: (triangle, corner of v), one after the other counter-clockwise; at the border it goes on from the start the other way.
     fn around(&self, v: u32) -> Vec<(u32, usize)> {
         let start = self.at[v as usize]; let mut t = start; let mut o = vec![];
-        loop { let Some(i) = self.t[t as usize].v.iter().position(|x| *x == v) else { return o }; o.push((t, i)); let n = self.t[t as usize].n[(i + 1) % 3]; if n == NONE || n == start || o.len() > self.t.len() { return o; } t = n; }
+        loop { let Some(i) = self.t[t as usize].v.iter().position(|x| *x == v) else { return o }; o.push((t, i)); let n = self.t[t as usize].n[(i + 1) % 3]; if n == start || o.len() > self.t.len() { return o; } if n == NONE { break; } t = n; }
+        t = start; loop { let Some(i) = self.t[t as usize].v.iter().position(|x| *x == v) else { return o }; let n = self.t[t as usize].n[(i + 2) % 3]; if n == NONE || n == start || o.len() > self.t.len() { return o; } t = n; if let Some(i) = self.t[t as usize].v.iter().position(|x| *x == v) { o.push((t, i)); } }
     }
     fn mark(&mut self, a: u32, b: u32, w: i32) -> bool {
         for (t, i) in self.around(a) { for (k, u) in [((i + 2) % 3, self.t[t as usize].v[(i + 1) % 3]), ((i + 1) % 3, self.t[t as usize].v[(i + 2) % 3])] { if u == b {
