@@ -1,5 +1,6 @@
 //! Zip archives: stored and deflated members, which is all that .usdz and .3mf use.
-use std::io::{Read, Write};
+use rayon::prelude::*;
+use std::io::Read;
 use xen_core::{Result, XenError};
 
 fn bad(m: &str) -> XenError { XenError::invalid(format!("damaged zip archive: {m}")) }
@@ -17,11 +18,16 @@ pub fn read(d: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     }
     Ok(o)
 }
+/// Pieces are packed side by side, each ending on a whole byte, and the last closes the stream.
+fn deflate(d: &[u8]) -> Vec<u8> {
+    use flate2::{Compress, Compression, FlushCompress, Status}; const PIECE: usize = 1 << 20; let n = d.len().div_ceil(PIECE).max(1);
+    (0..n).into_par_iter().flat_map_iter(|i| { let x = &d[(i * PIECE).min(d.len())..((i + 1) * PIECE).min(d.len())]; let how = if i + 1 == n { FlushCompress::Finish } else { FlushCompress::Sync }; let mut c = Compress::new(Compression::default(), false); let mut o = Vec::with_capacity(x.len() / 2 + 1024); loop { let at = c.total_in() as usize; let s = c.compress_vec(&x[at..], &mut o, how); if matches!(s, Ok(Status::StreamEnd)) || i + 1 < n && c.total_in() as usize == x.len() && o.len() < o.capacity() { break; } o.reserve(o.capacity().max(4096)); } o }).collect()
+}
 /// `align`: where the bytes of each member start (.usdz asks for 64), which goes with storing them as they are.
 pub fn write(files: &[(String, Vec<u8>)], align: usize) -> Result<Vec<u8>> {
     let (mut o, mut dir): (Vec<u8>, Vec<u8>) = (vec![], vec![]);
     for (name, d) in files {
-        let mut c = flate2::Crc::new(); c.update(d); let packed = if align > 1 { None } else { let mut e = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default()); e.write_all(d).and_then(|_| e.finish()).ok().filter(|p| p.len() < d.len()) }; let how: u16 = if packed.is_some() { 8 } else { 0 }; let body = packed.as_ref().unwrap_or(d); let at = o.len();
+        let mut c = flate2::Crc::new(); c.update(d); let packed = if align > 1 { None } else { Some(deflate(d)).filter(|p| p.len() < d.len()) }; let how: u16 = if packed.is_some() { 8 } else { 0 }; let body = packed.as_ref().unwrap_or(d); let at = o.len();
         let (Ok(size), Ok(full), Ok(place)) = (u32::try_from(body.len()), u32::try_from(d.len()), u32::try_from(at)) else { return Err(XenError::unsupported("zip archives over 4 GB")) };
         // Padding lies in an extra field, whose own head takes four bytes.
         let start = at + 30 + name.len(); let mut pad = if align > 1 { (align - start % align) % align } else { 0 }; if pad > 0 && pad < 4 { pad += align; }
@@ -36,7 +42,7 @@ pub fn write(files: &[(String, Vec<u8>)], align: usize) -> Result<Vec<u8>> {
 mod tests {
     #[test]
     fn members_come_back() {
-        let f = vec![("a.usdc".to_string(), vec![1u8; 100]), ("tex/b.png".into(), (0..200u8).collect()), ("c".into(), vec![])];
+        let f = vec![("a.usdc".to_string(), vec![1u8; 100]), ("tex/b.png".into(), (0..200u8).collect()), ("c".into(), vec![]), ("long".into(), (0..5_000_001u32).map(|i| (i.wrapping_mul(2654435761) >> 28) as u8).collect())];
         for align in [1, 64] { let z = super::write(&f, align).unwrap(); assert_eq!(super::read(&z).unwrap(), f); if align == 64 { let i = z.windows(100).position(|w| w == [1u8; 100]).unwrap(); assert_eq!(i % 64, 0); } assert!(super::read(&z[..z.len() / 2]).is_err()); }
     }
 }

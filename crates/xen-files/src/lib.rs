@@ -3,9 +3,11 @@
 #![allow(clippy::possible_missing_else, clippy::type_complexity, clippy::too_many_arguments)] // several short statements share a line here
 pub mod abc;
 mod bake;
+pub mod dxf;
 pub mod look;
 pub mod lz4;
 pub mod svg;
+pub mod threemf;
 pub mod usd;
 pub mod vdb;
 pub mod walk;

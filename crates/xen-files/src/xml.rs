@@ -4,7 +4,7 @@ use xen_core::{Result, XenError};
 
 #[derive(Clone, Debug, Default)]
 pub struct El { pub tag: String, pub attrs: Vec<(String, String)>, pub kids: Vec<El>, pub text: String }
-impl El { pub fn get(&self, k: &str) -> Option<&str> { self.attrs.iter().find(|a| a.0 == k).map(|a| a.1.as_str()) } pub fn all<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = &'a El> { self.kids.iter().filter(move |k| k.tag == tag) } pub fn child(&self, tag: &str) -> Option<&El> { self.kids.iter().find(|k| k.tag == tag) } }
+impl El { pub fn get(&self, k: &str) -> Option<&str> { self.attrs.iter().find(|a| a.0 == k).map(|a| a.1.as_str()) } pub fn all<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = &'a El> { self.kids.iter().filter(move |k| k.tag == tag) } }
 fn bad(e: impl std::fmt::Display) -> XenError { XenError::invalid(format!("damaged XML: {e}")) }
 fn el(e: &BytesStart) -> Result<El> { let name = |b: &[u8]| String::from_utf8_lossy(b).into_owned(); let mut attrs = vec![]; for a in e.attributes() { let a = a.map_err(bad)?; let raw = String::from_utf8_lossy(&a.value); attrs.push((name(a.key.local_name().as_ref()), quick_xml::escape::unescape(&raw).map(|s| s.into_owned()).unwrap_or_else(|_| raw.into_owned()))); } Ok(El { tag: name(e.local_name().as_ref()), attrs, ..Default::default() }) }
 pub fn parse(d: &[u8]) -> Result<El> {
