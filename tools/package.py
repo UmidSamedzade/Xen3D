@@ -43,16 +43,16 @@ print(len(table), 'modules in start.bin,', round((at + len(t)) / 1e6, 1), 'MB')
 
 
 def linux(a):
-    """The Linux package can be made on Windows: marks of who may run a file are written into the archive. Without --runtime the user's own Python serves."""
+    """The Linux package can be made on Windows: marks of who may run a file are written into the archive. tools/package_linux.sh then adds Python."""
     import io, tarfile
     top = os.path.join(a.out, 'Xen3D-Lite-linux'); shutil.rmtree(top, ignore_errors=True); os.makedirs(top, exist_ok=True); src = os.path.join(ROOT, 'python')
     skip = {os.path.join(src, 'bpy', '_ops', f + '.py') for f in FULL_OPS} | {os.path.join(src, 'xen3d', f) for f in FULL_API}
     tree(src, os.path.join(top, 'python'), {'dev', 'tests', '__pycache__'}, lambda p: p not in skip and not p.endswith(('.pyd', '.so', '.dll', '.bin')))
     shutil.copyfile(os.path.join(a.linux, 'xen'), os.path.join(top, 'xen')); shutil.copyfile(os.path.join(a.linux, 'lib_xen3d.so'), os.path.join(top, 'python', '_xen3d.so'))
-    if a.runtime: shutil.copytree(a.runtime, os.path.join(top, 'runtime'))
     for f in ('LICENSE', 'NOTICE', 'THIRD_PARTY.md'): shutil.copyfile(os.path.join(ROOT, f), os.path.join(top, f))
     g = open(os.path.join(ROOT, 'docs', 'AGENTS_LITE.md'), encoding='utf-8').read().replace('`xen.exe`', '`xen`').replace('Xen3D-Lite/xen.exe', 'Xen3D-Lite/xen').replace('C:/path/to', '/path/to')
-    if not a.runtime: g = g.replace('Nothing needs installing: Python 3 with\nnumpy is in `runtime/`.', 'It needs Python 3.11 or newer\nwith numpy on the PATH (or named in `XEN_PYTHON`).').replace("`runtime/` has only numpy; set `XEN_PYTHON` to a Python 3.11+ with numpy", "set `XEN_PYTHON` to the Python 3.11+ that has them and numpy")
+    if a.own_python: g = g.replace('Nothing needs installing: Python 3 with\nnumpy is in `runtime/`.', 'It needs Python 3.11 or newer\nwith numpy on the PATH (or named in `XEN_PYTHON`).').replace("`runtime/` has only numpy; set `XEN_PYTHON` to a Python 3.11+ with numpy", "set `XEN_PYTHON` to the Python 3.11+ that has them and numpy")
+    g = g.replace('| first GPU picture is slow |', '| `sheet`: no Vulkan driver was found | a machine without a graphics card needs Mesa: `apt install mesa-vulkan-drivers` (Fedora: `dnf install mesa-vulkan-drivers`); final renders go with `--engine cpu` |\n| first GPU picture is slow |')
     open(os.path.join(top, 'AGENTS.md'), 'w', encoding='utf-8', newline='\n').write(g)
     home = os.path.expanduser('~'); user = os.path.basename(home).encode(); bad = []
     for p in (os.path.join(top, 'xen'), os.path.join(top, 'python', '_xen3d.so')):
@@ -69,7 +69,7 @@ def linux(a):
 
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument('profile', nargs='?', default='dist'); p.add_argument('--out', default=os.path.join(ROOT, 'out', 'package')); p.add_argument('--linux', metavar='BUILD', help='package this Linux build of Lite instead, as a .tar.gz'); p.add_argument('--runtime', help='with --linux: a folder with bin/python3 and numpy to put in'); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument('profile', nargs='?', default='dist'); p.add_argument('--out', default=os.path.join(ROOT, 'out', 'package')); p.add_argument('--linux', metavar='BUILD', help='package this Linux build of Lite instead, as a .tar.gz'); p.add_argument('--own-python', action='store_true', help='with --linux: say in the guide that the user brings Python; without it run tools/package_linux.sh next'); a = p.parse_args()
     if a.linux: return linux(a)
     if os.name != 'nt': sys.exit('this makes the Windows package; elsewhere use tools/install.py with your own Python')
     built = os.path.join(os.environ.get('CARGO_TARGET_DIR', os.path.join(ROOT, 'target')), a.profile); probe = os.path.join(a.out, 'probe'); shutil.rmtree(probe, ignore_errors=True); os.makedirs(probe)

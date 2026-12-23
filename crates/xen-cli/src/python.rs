@@ -69,6 +69,8 @@ pub fn command() -> Res<Command> {
     let mut path = OsString::from(&packages);
     if let Some(old) = std::env::var_os("PYTHONPATH").filter(|p| !p.is_empty()) { path.push(if cfg!(windows) { ";" } else { ":" }); path.push(old); }
     let mut c = Command::new(interpreter()?);
+    // The packaged Python looks at nothing else that is installed; on Windows its ._pth file sees to that.
+    if !cfg!(windows) && std::env::var_os("XEN_PYTHON").is_none_or(|p| p.is_empty()) && bundled().is_some() { c.arg("-I"); }
     c.args(["-X", "utf8"]).arg(packages.join("xen_start.py")).env("PYTHONPATH", path).env("PYTHONUTF8", "1").env("XEN_EXE", std::env::current_exe().unwrap_or_default());
     Ok(c)
 }
