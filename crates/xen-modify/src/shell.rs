@@ -17,17 +17,19 @@ fn edge_sides(m: &Mesh) -> Vec<([(u32, bool); 2], u32)> {
 fn bend(m: &Mesh, e: usize, s: &[(u32, bool); 2], n: &[Vec3]) -> f32 {
     let (a, b) = if s[0].1 { (m.edges[e][0], m.edges[e][1]) } else { (m.edges[e][1], m.edges[e][0]) }; let d = (m.positions[b as usize] - m.positions[a as usize]).normalize_or_zero(); let (x, y) = (n[s[0].0 as usize], n[s[1].0 as usize]); x.cross(y).dot(d).atan2(x.dot(y))
 }
-fn add_group(o: &mut Mesh, name: &str, verts: impl Iterator<Item = u32>) {
+pub(crate) fn add_group(o: &mut Mesh, name: &str, verts: impl Iterator<Item = u32>) {
     let Some(g) = o.vertex_groups.iter().position(|n| n == name) else { return }; let g = g as u16; o.weights.resize(o.positions.len(), Default::default());
     for v in verts { let w = &mut o.weights[v as usize]; match w.iter_mut().find(|x| x.0 == g) { Some(x) => x.1 = 1.0, None => { w.push((g, 1.0)); w.sort_by_key(|x| x.0); } } }
 }
-fn shift_materials(o: &mut Mesh, by: impl Fn(usize) -> i32) -> Result<()> {
+pub(crate) fn shift_materials(o: &mut Mesh, by: impl Fn(usize) -> i32) -> Result<()> {
     let last = o.materials.len().max(1) as i32 - 1; let v: Vec<i32> = (0..o.faces_len()).map(|f| { let d = by(f); let m = o.ints("material_index", Domain::Face).map_or(0, |m| m[f]); if d == 0 { m } else { m.saturating_add(d).clamp(0, last) } }).collect();
     if v.iter().any(|x| *x != 0) || o.attr("material_index").is_some() { o.set_attr("material_index", Domain::Face, AttrData::Int(v))?; } Ok(())
 }
 
 pub fn solidify(m: &Mesh, p: &PropBag) -> Result<Mesh> {
-    if p.str("solidify_mode") == "NON_MANIFOLD" { return Err(XenError::unsupported("SOLIDIFY in the complex (NON_MANIFOLD) mode")); }
+    if p.str("solidify_mode") == "NON_MANIFOLD" {
+        if p.bool("use_rim") && p.str("nonmanifold_boundary_mode") != "NONE" { return Err(XenError::unsupported(format!("SOLIDIFY in the complex mode with nonmanifold_boundary_mode={}", p.str("nonmanifold_boundary_mode")))); } return crate::walls::solidify(m, p);
+    }
     let (nv, ne, nf) = (m.verts_len(), m.edges_len(), m.faces_len()); if nv == 0 { return Ok(m.clone()); }
     let (t, off, clamp) = (p.f32("thickness"), p.f32("offset"), p.f32("thickness_clamp")); let even = p.bool("use_even_offset"); let (rim, only) = (p.bool("use_rim"), p.bool("use_rim") && p.bool("use_rim_only"));
     let fnorm = m.face_normals(); let sides = edge_sides(m);

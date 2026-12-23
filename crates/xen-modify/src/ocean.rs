@@ -84,7 +84,7 @@ mod tests {
     /// Blender's mean deviation of the surface over six seeds at 64 x 64, and its height of 1 at time 0.
     #[test] fn statistics_like_blender() {
         for (kind, wind, want) in [("PHILLIPS", 30.0, 0.383), ("PHILLIPS", 5.0, 0.316), ("PIERSON_MOSKOWITZ", 30.0, 0.307), ("JONSWAP", 30.0, 0.292), ("JONSWAP", 10.0, 0.288)] {
-            let mut s = 0.0; for seed in 0..12 { let mut p = Modifier::new("o", "OCEAN").unwrap().props; for (k, v) in [("viewport_resolution", 8), ("random_seed", seed)] { p.set_raw(k, v); } p.set_raw("time", 0.0f32); p.set_raw("choppiness", 0.0f32); p.set_raw("spectrum", kind); p.set_raw("wind_velocity", wind as f32); let m = ocean(&Mesh::default(), &p, &No).unwrap(); assert_eq!(m.verts_len(), 65 * 65); let top = m.positions.iter().map(|v| v.z.abs()).fold(0.0, f32::max); assert!((top - 1.0).abs() < 1e-5); s += (m.positions.iter().map(|v| v.z * v.z).sum::<f32>() / m.verts_len() as f32).sqrt() / 12.0; } assert!((s / want - 1.0).abs() < 0.12, "{kind} {wind}: {s} for {want}");
+            let mut s = 0.0; for seed in 0..12 { let mut p = Modifier::new("o", "OCEAN").unwrap().props; for (k, v) in [("viewport_resolution", 8i64), ("random_seed", seed)] { p.set_raw(k, v); } p.set_raw("time", 0.0f32); p.set_raw("choppiness", 0.0f32); p.set_raw("spectrum", kind); p.set_raw("wind_velocity", wind as f32); let m = ocean(&Mesh::default(), &p, &No).unwrap(); assert_eq!(m.verts_len(), 65 * 65); let top = m.positions.iter().map(|v| v.z.abs()).fold(0.0, f32::max); assert!((top - 1.0).abs() < 1e-5); s += (m.positions.iter().map(|v| v.z * v.z).sum::<f32>() / m.verts_len() as f32).sqrt() / 12.0; } assert!((s / want - 1.0).abs() < 0.12, "{kind} {wind}: {s} for {want}");
         }
     }
 }

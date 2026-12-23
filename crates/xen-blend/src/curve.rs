@@ -14,14 +14,14 @@ impl<'a> Loader<'a> {
         let mut splines = vec![];
         for n in v.list("nurb")? {
             let kind = map::name_of("parts/Spline", "type", n.int("type") & 7); if kind.is_empty() { self.note(format!("{what}: a spline of type {} is not imported", n.int("type"))); continue; }
-            let count = usize::try_from(n.int("pntsu")).map_err(|_| invalid(format!("{what} has a negative point count")))?;
+            let count = usize::try_from(n.int("pntsu") * if v.int("ob_type") == 3 { n.int("pntsv").max(1) } else { 1 }).map_err(|_| invalid(format!("{what} has a negative point count")))?;
             let points = if kind == "BEZIER" { n.array("bezt", count)?.iter().map(|b| { let c: [f32; 9] = b.floats("vec"); let h = |r| map::name_of("parts/BezierSplinePoint", "handle_left_type", r).to_string();
                 SplinePoint { co: Vec3::new(c[3], c[4], c[5]), handle_left: Vec3::new(c[0], c[1], c[2]), handle_right: Vec3::new(c[6], c[7], c[8]), handle_left_type: h(b.int("h1")), handle_right_type: h(b.int("h2")), w: 1.0, radius: b.f32("radius"), tilt: b.f32("alfa") } }).collect()
             } else { n.array("bp", count)?.iter().map(|b| { let c: [f32; 4] = b.floats("vec"); point(Vec3::new(c[0], c[1], c[2]), c[3], b.f32("radius"), b.f32("alfa")) }).collect() };
             let f = |k| map::flag(&n, "Spline", k); if n.int("tilt_interp") != 0 || n.int("radius_interp") != 0 { self.note(format!("{what}: tilt and radius interpolation of a spline is imported as linear")); }
-            splines.push(Spline { kind: kind.into(), points, cyclic: f("use_cyclic_u"), order: n.int("orderu").max(0) as u32, use_endpoint: f("use_endpoint_u"), use_bezier: f("use_bezier_u"), resolution: n.int("resolu").max(0) as u32, smooth: f("use_smooth"), material_index: n.int("mat_nr").max(0) as u32 });
+            splines.push(Spline { kind: kind.into(), points, cyclic: f("use_cyclic_u"), order: n.int("orderu").max(0) as u32, use_endpoint: f("use_endpoint_u"), use_bezier: f("use_bezier_u"), resolution: n.int("resolu").max(0) as u32, smooth: f("use_smooth"), material_index: n.int("mat_nr").max(0) as u32, across: (v.int("ob_type") == 3).then(|| { let k = |k| n.int(k).max(0) as u32; Across { count: k("pntsv").max(1), cyclic: f("use_cyclic_v"), order: k("orderv"), use_endpoint: f("use_endpoint_v"), use_bezier: f("use_bezier_v"), resolution: k("resolv") } }) });
         }
-        Ok(Curve { kind: if font { "FONT" } else { "CURVE" }.into(), splines, materials: self.materials(v, "mat", usize::try_from(v.int("totcol")).unwrap_or(0))?, bevel_object: self.object_ref(v, "bevobj"), props, anim: self.anim(v, "", &what)?, custom: self.custom(v, "id.properties"), name })
+        Ok(Curve { kind: if font { "FONT" } else if v.int("ob_type") == 3 { "SURFACE" } else { "CURVE" }.into(), splines, materials: self.materials(v, "mat", usize::try_from(v.int("totcol")).unwrap_or(0))?, bevel_object: self.object_ref(v, "bevobj"), props, anim: self.anim(v, "", &what)?, custom: self.custom(v, "id.properties"), name })
     }
     /// Hair curves: one spline a strand. Other attributes become number lists in `props` under their names.
     pub fn hair(&self, v: &View<'a>) -> Result<Curve> {
@@ -44,7 +44,7 @@ impl<'a> Loader<'a> {
         // Catmull-Rom strands (Blender's hair default) are drawn smooth; the renderer reads it from here.
         if let Some(k) = &kinds { props.set_raw("curve_type", PropValue::Floats(k.iter().map(|x| *x as f64).collect())); }
         self.spend(np, size_of::<SplinePoint>())?; self.spend(nc, size_of::<Spline>())?;
-        let splines = offsets.windows(2).enumerate().map(|(i, w)| Spline { kind: "POLY".into(), points: (w[0] as usize..w[1] as usize).map(|p| point(pos[p], 1.0, radius.as_ref().map_or(0.01, |r| r[p]), 0.0)).collect(), cyclic: cyclic.as_ref().is_some_and(|c| c[i]), order: 2, use_endpoint: false, use_bezier: false, resolution: 1, smooth: true, material_index: 0 }).collect();
+        let splines = offsets.windows(2).enumerate().map(|(i, w)| Spline { kind: "POLY".into(), points: (w[0] as usize..w[1] as usize).map(|p| point(pos[p], 1.0, radius.as_ref().map_or(0.01, |r| r[p]), 0.0)).collect(), cyclic: cyclic.as_ref().is_some_and(|c| c[i]), order: 2, use_endpoint: false, use_bezier: false, resolution: 1, smooth: true, material_index: 0, across: None }).collect();
         Ok(Curve { kind: "HAIR".into(), splines, materials: self.materials(v, "mat", usize::try_from(v.int("totcol")).unwrap_or(0))?, bevel_object: None, props, anim: self.anim(v, "", &what)?, custom: self.custom(v, "id.properties"), name })
     }
     pub fn curve_mapping(&self, c: &View<'a>) -> Result<CurveMap> {

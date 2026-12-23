@@ -16,10 +16,14 @@ for t in ('KEY_LINEAR', 'KEY_CARDINAL', 'KEY_CATMULL_ROM', 'KEY_BSPLINE'):
     l.interpolation_type_u = l.interpolation_type_v = l.interpolation_type_w = t; mod('LATTICE', object=L, strength=.8); fact('lattice ' + t, co(o))
 mod('LATTICE', object=L, vertex_group='G', invert_vertex_group=True); fact('lattice group', co(o)); l.use_outside = True; fact('outside', co(o)); l.use_outside = False
 k = L.vertex_groups.new(name='K'); k.add([0, 3, 5, 7], .5, 'REPLACE'); fact('weights', [[(g.group, g.weight) for g in p.groups] for p in l.points]); l.vertex_group = 'K'; fact('lattice own group', co(o)); l.vertex_group = ''
-L.shape_key_add(name='Basis'); s = L.shape_key_add(name='B'); s.data[2].co.z += 1; s.value = .5; fact('lattice key', co(o)); fact('keys', [x.name for x in l.shape_keys.key_blocks]); L.shape_key_clear(); fact('keys cleared', [p.co_deform for p in l.points]); O.object.select_all(action='DESELECT')
 L.modifiers.new('w', 'WAVE').height = .3; C.scene.frame_set(20); fact('lattice with modifier', co(o)); L.modifiers.clear(); C.scene.frame_set(1)
-o.modifiers.clear(); w0 = o.matrix_world.copy(); o.parent = L; o.parent_type = 'LATTICE'; o.matrix_parent_inverse = Matrix(); C.view_layer.update(); fact('parent lattice', [o.matrix_world, co(o)]); o.parent = None; o.matrix_world = w0
-mod('LATTICE', object=L); l.points_u = 5; fact('resized in use', [[p.co, p.co_deform] for p in l.points]); fact('resized in use, deforms', co(o))
+o.modifiers.clear(); w0 = o.matrix_world.copy(); o.parent = L; o.parent_type = 'LATTICE'; o.matrix_parent_inverse = Matrix(); o.data.update(); C.view_layer.update(); fact('parent lattice', [o.matrix_world, co(o)]); o.parent = None; o.matrix_world = w0
+mod('LATTICE', object=L); l.points_u = 5; o.data.update(); fact('resized in use', [[p.co, p.co_deform] for p in l.points]); fact('resized in use, deforms', co(o))
+# Blender leaves a lattice that had shape keys in an odd state, so this comes last.
+l = D.lattices.new('L2'); l.points_u, l.points_v, l.points_w = 4, 3, 2; L = put('L2', l, L.matrix_world.copy())
+for i, p in enumerate(l.points): p.co_deform += Vector((.1 * math.sin(i), .13 * math.cos(2 * i), .2 * math.sin(3 * i)))
+mod('LATTICE', object=L)
+L.shape_key_add(name='Basis'); s = L.shape_key_add(name='B'); s.data[2].co.z += 1; s.value = .5; fact('lattice key', co(o)); fact('keys', [x.name for x in l.shape_keys.key_blocks]); attempt('resize with keys', lambda: setattr(l, 'points_u', 5)); L.shape_key_clear(); fact('keys cleared', [p.co_deform for p in l.points]); O.object.select_all(action='DESELECT')
 # Hooks
 E = put('E', None, Matrix.LocRotScale((1, .5, .2), Quaternion((1, .1, .2, 0)).normalized(), (1, 1, 1))); C.view_layer.update()
 for f in ('NONE', 'CURVE', 'SMOOTH', 'SPHERE', 'ROOT', 'INVERSE_SQUARE', 'SHARP', 'LINEAR', 'CONSTANT'):

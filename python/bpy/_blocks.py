@@ -42,7 +42,9 @@ class LatticePoints(ElemCollection):
         X.mesh_assign(self._m, {'co_deform': 'v.co'}.get(attr, 'v.' + attr), v)
     def add(self, count): raise AttributeError("'bpy_prop_collection' object has no attribute 'add'")
 def _dim(i):
-    def put(self, v): d = list(X.lattice_dims(self)); d[i] = min(max(int(v), 1), 64); X.lattice_dims(self, d, any(o._get('data') == X.Handle(self._h) for o in wrap_all('Object')))
+    def put(self, v):
+        if self.shape_keys is not None: raise AttributeError(f'bpy_struct: attribute "points_{"uvw"[i]}" from "Lattice" is read-only')
+        d = list(X.lattice_dims(self)); d[i] = min(max(int(v), 1), 64); X.lattice_dims(self, d, any(o._get('data') == X.Handle(self._h) for o in wrap_all('Object')))
     return property(lambda self: X.lattice_dims(self)[i], put)
 @impl('Lattice')
 class Lattice:
@@ -196,6 +198,12 @@ def wrap_all(kind): return [wrap(S.doc, h) for h in S.doc.list(kind)]
 @impl('ImageTexture')
 class ImageTexture:
     image_user = property(lambda self: self.__dict__.setdefault('_iu', free('ImageUser', self._doc)))
+    @property
+    def image(self): return _ref(self, 'image')
+    @image.setter
+    def image(self, i):
+        _need(i, 'Image', 'ImageTexture.image'); self._set('image', i)
+        if i is not None: texture_images()
 
 
 # ---- modifiers with settings of their own ----
@@ -248,6 +256,7 @@ class LaplacianDeformModifier: is_bind = property(lambda self: bool(self._get('i
 # ---- skin ----
 class SkinVertex(Elem):
     __slots__ = (); _l = 'v'; _rna = 'MeshSkinVertex'; _coll = 'data'
+    def _mu_get(self, key): return X.mesh_elem(self._m, key, self._i, 2)
     @property
     def radius(self): return X.owned('Array', self, 'a..skin_radius', X.mesh_elem(self._m, 'a..skin_radius', self._i, 2))
     @radius.setter
@@ -278,3 +287,12 @@ def _modifier_new(self, name, type):
     if type == 'SKIN' and self._o.type == 'MESH': skin_ensure(self._o.data)
     return m
 D.Modifiers.new = _modifier_new
+
+def texture_images():
+    """Reads the files of images that textures use: modifiers look into them. One that is missing says so when it is looked at."""
+    from . import data
+    for t in data.textures:
+        i = t.image if t.type == 'IMAGE' else None
+        if i is not None and not i._get('has_data'):
+            try: X.image_load(S.doc, i._h)
+            except X.Error: pass

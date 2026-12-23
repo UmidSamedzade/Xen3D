@@ -33,37 +33,41 @@ pub fn mask_from(m: &Mesh, p: &PropBag) -> Result<Mesh> {
 
 /// How a weight between 0 and 1 is bent.
 pub fn falloff(kind: &str, x: f32) -> f32 { match kind { "SHARP" => x * x, "SMOOTH" => x * x * (3.0 - 2.0 * x), "ROOT" => x.max(0.0).sqrt(), "ICON_SPHERECURVE" => (2.0 * x - x * x).max(0.0).sqrt(), "STEP" => (x >= 0.5) as u8 as f32, _ => x } }
-fn falloff_ok(p: &PropBag) -> Result<&str> { let k = p.str("falloff_type"); if matches!(k, "CURVE" | "RANDOM") { Err(XenError::unsupported(format!("falloff_type {k}; use LINEAR SHARP SMOOTH ROOT ICON_SPHERECURVE or STEP"))) } else { Ok(k) } }
+/// The bend the props ask for, their own curve included.
+fn bend(p: &PropBag) -> Result<Box<dyn Fn(f32) -> f32 + Sync>> {
+    let k = p.str("falloff_type").to_string(); let turn = p.bool("invert_falloff"); let end = move |x: f32| if turn { 1.0 - x } else { x };
+    match k.as_str() { "RANDOM" => Err(XenError::unsupported("falloff_type RANDOM: Blender's random numbers cannot be told")), "CURVE" => { let c = match p.get("map_curve") { Some(PropValue::Curves(c)) if !c.curves.is_empty() => xen_shade::ramp::Curve::new(&c.curves[0], c.extend != "HORIZONTAL"), _ => xen_shade::ramp::Curve::new(&crate::fields::default_falloff(), false) }; Ok(Box::new(move |x| end(c.at(x)))) } _ => Ok(Box::new(move |x| end(falloff(&k, x)))) }
+}
 fn group_index(m: &Mesh, name: &str) -> Option<u16> { m.vertex_groups.iter().position(|n| n == name).map(|i| i as u16) }
 /// A group's weight a vertex; None where the vertex is not in it.
 fn members(m: &Mesh, g: u16) -> Vec<Option<f32>> { (0..m.verts_len()).map(|v| m.weights.get(v).and_then(|w| w.iter().find(|x| x.0 == g)).map(|x| x.1)).collect() }
 fn set_weight(w: &mut VertWeights, g: u16, x: Option<f32>) { match x { Some(x) => match w.iter_mut().find(|q| q.0 == g) { Some(q) => q.1 = x, None => { w.push((g, x)); w.sort_by_key(|q| q.0); } }, None => w.retain(|q| q.0 != g) } }
 /// Mixes new weights with the old by the mask settings.
-fn masked(m: &Mesh, p: &PropBag, old: &[f32], new: &mut [f32]) -> Result<()> {
-    if !matches!(p.get("mask_texture"), None | Some(PropValue::None)) { return Err(XenError::unsupported("weight modifiers with a mask texture")); }
-    let k = p.f32("mask_constant"); let g = group(m, p.str("mask_vertex_group"), p.bool("invert_mask_vertex_group")); for i in 0..new.len() { let f = k * g.as_ref().map_or(1.0, |g| g[i]); new[i] = old[i] * (1.0 - f) + new[i] * f; } Ok(())
+fn masked(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx, list: &[usize], old: &[f32], new: &mut [f32]) -> Result<()> {
+    let k = p.f32("mask_constant"); let tex = if p.str("mask_vertex_group").is_empty() { crate::fields::samples(m, p, ctx, "mask_texture", ["mask_tex_mapping", "mask_tex_map_object", "mask_tex_map_bone", "mask_tex_uv_layer"])? } else { None };
+    if let Some(t) = tex { let how = p.str("mask_tex_use_channel"); for (i, v) in list.iter().enumerate() { let s = &t[*v]; let [r, g, b, a] = if s.rgb { s.color } else { [s.intensity, s.intensity, s.intensity, 1.0] }; let f = k * match how { "RED" => r, "GREEN" => g, "BLUE" => b, "ALPHA" => a, "HUE" => hsv(r, g, b)[0], "SATURATION" => hsv(r, g, b)[1], "VALUE" => hsv(r, g, b)[2], _ => s.intensity }; new[i] = old[i] * (1.0 - f) + new[i] * f; } return Ok(()); }
+    let g = group(m, p.str("mask_vertex_group"), p.bool("invert_mask_vertex_group")); for (i, v) in list.iter().enumerate() { let f = k * g.as_ref().map_or(1.0, |g| g[*v]); new[i] = old[i] * (1.0 - f) + new[i] * f; } Ok(())
 }
+fn hsv(r: f32, g: f32, b: f32) -> [f32; 3] { let (hi, lo) = (r.max(g).max(b), r.min(g).min(b)); let d = hi - lo; let h = if d <= 0.0 { 0.0 } else if hi == r { ((g - b) / d).rem_euclid(6.0) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }; [h / 6.0, if hi > 0.0 { d / hi } else { 0.0 }, hi] }
 fn spread(w: &mut [f32]) { let (lo, hi) = w.iter().fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(*x), b.max(*x))); if hi - lo > 1e-9 { for x in w { *x = (*x - lo) / (hi - lo); } } }
 fn store(m: &Mesh, g: u16, list: &[usize], w: &[f32]) -> Mesh { let mut o = m.clone(); o.weights.resize(m.verts_len(), Default::default()); for (&v, x) in list.iter().zip(w) { set_weight(&mut o.weights[v], g, Some(x.clamp(0.0, 1.0))); } o }
 
-pub fn weight_edit(m: &Mesh, p: &PropBag) -> Result<Mesh> {
-    let Some(g) = group_index(m, p.str("vertex_group")) else { return Ok(m.clone()) }; let kind = falloff_ok(p)?; let old = members(m, g); let (add, rem, d) = (p.bool("use_add"), p.bool("use_remove"), p.f32("default_weight"));
-    let base: Vec<f32> = old.iter().map(|w| w.unwrap_or(d)).collect(); let mut new: Vec<f32> = base.iter().map(|&w| { let x = falloff(kind, w); if p.bool("invert_falloff") { 1.0 - x } else { x } }).collect(); masked(m, p, &base, &mut new)?; if p.bool("normalize") { spread(&mut new); }
+pub fn weight_edit(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
+    let Some(g) = group_index(m, p.str("vertex_group")) else { return Ok(m.clone()) }; let kind = bend(p)?; let old = members(m, g); let (add, rem, d) = (p.bool("use_add"), p.bool("use_remove"), p.f32("default_weight"));
+    let base: Vec<f32> = old.iter().map(|w| w.unwrap_or(d)).collect(); let mut new: Vec<f32> = base.iter().map(|&w| kind(w)).collect(); let all: Vec<usize> = (0..m.verts_len()).collect(); masked(m, p, ctx, &all, &base, &mut new)?; if p.bool("normalize") { spread(&mut new); }
     let mut o = m.clone(); o.weights.resize(m.verts_len(), Default::default());
     for (v, x) in new.iter().enumerate() { let x = x.clamp(0.0, 1.0); if old[v].is_some() { set_weight(&mut o.weights[v], g, if rem && x <= p.f32("remove_threshold") { None } else { Some(x) }); } else if add && x >= p.f32("add_threshold") { set_weight(&mut o.weights[v], g, Some(x)); } } Ok(o)
 }
-pub fn weight_mix(m: &Mesh, p: &PropBag) -> Result<Mesh> {
+pub fn weight_mix(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
     let Some(a) = group_index(m, p.str("vertex_group_a")) else { return Ok(m.clone()) }; let b = group_index(m, p.str("vertex_group_b")); let (wa, wb) = (members(m, a), b.map(|b| members(m, b)).unwrap_or_else(|| vec![None; m.verts_len()]));
     let list: Vec<usize> = (0..m.verts_len()).filter(|&v| { let (x, y) = (wa[v].is_some(), wb[v].is_some()); match p.str("mix_set") { "ALL" => true, "A" => x, "B" => y, "OR" => x || y, _ => x && y } }).collect();
     let flip = |x: f32, k: &str| if p.bool(k) { 1.0 - x } else { x }; let old: Vec<f32> = list.iter().map(|&v| wa[v].unwrap_or(p.f32("default_weight_a"))).collect();
     let mut new: Vec<f32> = list.iter().zip(&old).map(|(&v, &x)| { let (x, y) = (flip(x, "invert_vertex_group_a"), flip(wb[v].unwrap_or(p.f32("default_weight_b")), "invert_vertex_group_b"));
         match p.str("mix_mode") { "ADD" => x + y, "SUB" => x - y, "MUL" => x * y, "DIV" => if y.abs() > 1e-7 { x / y } else { (x > 0.0) as u8 as f32 * f32::MAX }, "DIF" => (x - y).abs(), "AVG" => (x + y) * 0.5, "MIN" => x.min(y), "MAX" => x.max(y), _ => y } }).collect();
-    let part = keep_points(m, &list); masked(&part, p, &old, &mut new)?; if p.bool("normalize") { spread(&mut new); } Ok(store(m, a, &list, &new))
+    masked(m, p, ctx, &list, &old, &mut new)?; if p.bool("normalize") { spread(&mut new); } Ok(store(m, a, &list, &new))
 }
-/// A bare mesh of the listed vertices with their weights.
-fn keep_points(m: &Mesh, list: &[usize]) -> Mesh { Mesh { positions: list.iter().map(|&v| m.positions[v]).collect(), weights: if m.weights.is_empty() { vec![] } else { list.iter().map(|&v| m.weights[v].clone()).collect() }, vertex_groups: m.vertex_groups.clone(), ..Default::default() } }
 pub fn weight_proximity(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh> {
-    let (Some(g), Some(id)) = (group_index(m, p.str("vertex_group")), p.object("target")) else { return Ok(m.clone()) }; let kind = falloff_ok(p)?; let old = members(m, g); let list: Vec<usize> = (0..m.verts_len()).filter(|&v| old[v].is_some()).collect(); let own = ctx.own_matrix();
+    let (Some(g), Some(id)) = (group_index(m, p.str("vertex_group")), p.object("target")) else { return Ok(m.clone()) }; let kind = bend(p)?; let old = members(m, g); let list: Vec<usize> = (0..m.verts_len()).filter(|&v| old[v].is_some()).collect(); let own = ctx.own_matrix();
     let d: Vec<f32> = if p.str("proximity_mode") == "GEOMETRY" {
         // Distances are measured in world space.
         let (t, mat) = ctx.object_mesh(id)?; let pts: Vec<Vec3> = t.positions.iter().map(|q| (own * mat).transform_point3(*q)).collect(); let kinds = p.flags("proximity_geometry"); let has = |k: &str| kinds.contains(&k);
@@ -72,8 +76,8 @@ pub fn weight_proximity(m: &Mesh, p: &PropBag, ctx: &dyn ModCtx) -> Result<Mesh>
         list.par_iter().map(|&v| { let q = own.transform_point3(m.positions[v]); let mut d = f32::MAX; if let Some(k) = &kd && let Some(x) = k.nearest(q) { d = d.min(x.1); } for b in [&bvh, &wires].into_iter().flatten() { if let Some(h) = b.nearest(q, f32::INFINITY) { d = d.min(h.distance); } } d }).collect()
     } else { let x = own.w_axis.truncate().distance(ctx.object_matrix(id).w_axis.truncate()); vec![x; list.len()] };
     let (lo, hi) = (p.f32("min_dist"), p.f32("max_dist")); let before: Vec<f32> = list.iter().map(|&v| old[v].unwrap_or(0.0)).collect();
-    let mut new: Vec<f32> = d.iter().map(|&d| { let x = if (hi - lo).abs() < 1e-9 { (d > lo) as u8 as f32 } else { ((d - lo) / (hi - lo)).clamp(0.0, 1.0) }; let x = falloff(kind, x); if p.bool("invert_falloff") { 1.0 - x } else { x } }).collect();
-    masked(&keep_points(m, &list), p, &before, &mut new)?; if p.bool("normalize") { spread(&mut new); } Ok(store(m, g, &list, &new))
+    let mut new: Vec<f32> = d.iter().map(|&d| { let x = if (hi - lo).abs() < 1e-9 { (d > lo) as u8 as f32 } else { ((d - lo) / (hi - lo)).clamp(0.0, 1.0) }; kind(x) }).collect();
+    masked(m, p, ctx, &list, &before, &mut new)?; if p.bool("normalize") { spread(&mut new); } Ok(store(m, g, &list, &new))
 }
 
 fn layer(m: &Mesh, name: &str) -> Option<String> { if m.uv_maps.iter().any(|u| u == name) { Some(name.into()) } else { m.uv_maps.get(m.active_uv).cloned() } }

@@ -14,11 +14,13 @@ pub mod shell;
 pub mod subsurf;
 pub mod texture;
 pub mod bound;
+pub mod multires;
 pub mod ocean;
 pub mod skin;
 pub mod timed;
 pub mod util;
 pub mod volume;
+pub mod walls;
 
 use std::sync::Arc;
 use xen_core::*;
@@ -62,7 +64,7 @@ pub fn bind(m: &Mesh, modifier: &mut Modifier, ctx: &dyn ModCtx) -> Result<()> {
     Ok(())
 }
 
-pub const KINDS: &[&str] = &["ARRAY", "BEVEL", "DATA_TRANSFER", "DECIMATE", "EDGE_SPLIT", "MASK", "MIRROR", "NORMAL_EDIT", "UV_PROJECT", "UV_WARP", "VERTEX_WEIGHT_EDIT", "VERTEX_WEIGHT_MIX", "VERTEX_WEIGHT_PROXIMITY", "WEIGHTED_NORMAL", "CAST", "LATTICE", "HOOK", "VOLUME_TO_MESH", "BUILD", "MESH_CACHE", "SKIN", "OCEAN", "MESH_DEFORM", "LAPLACIANDEFORM", "WARP", "WAVE", "CORRECTIVE_SMOOTH", "CURVE", "DISPLACE", "LAPLACIANSMOOTH", "SHRINKWRAP", "REMESH", "SCREW", "SIMPLE_DEFORM", "SMOOTH", "SOLIDIFY", "SUBSURF", "SURFACE_DEFORM", "TRIANGULATE", "WELD", "WIREFRAME"];
+pub const KINDS: &[&str] = &["ARRAY", "BEVEL", "DATA_TRANSFER", "DECIMATE", "EDGE_SPLIT", "MASK", "MIRROR", "NORMAL_EDIT", "UV_PROJECT", "UV_WARP", "VERTEX_WEIGHT_EDIT", "VERTEX_WEIGHT_MIX", "VERTEX_WEIGHT_PROXIMITY", "WEIGHTED_NORMAL", "CAST", "LATTICE", "HOOK", "VOLUME_TO_MESH", "BUILD", "MESH_CACHE", "SKIN", "OCEAN", "MULTIRES", "MESH_DEFORM", "LAPLACIANDEFORM", "WARP", "WAVE", "CORRECTIVE_SMOOTH", "CURVE", "DISPLACE", "LAPLACIANSMOOTH", "SHRINKWRAP", "REMESH", "SCREW", "SIMPLE_DEFORM", "SMOOTH", "SOLIDIFY", "SUBSURF", "SURFACE_DEFORM", "TRIANGULATE", "WELD", "WIREFRAME"];
 /// True for every kind `apply` runs.
 pub fn supported(kind: &str) -> bool { KINDS.contains(&kind) }
 
@@ -97,6 +99,7 @@ pub fn apply(m: &Mesh, modifier: &Modifier, ctx: &dyn ModCtx) -> Result<Mesh> {
         "WAVE" => fields::wave(m, p, ctx),
         "MESH_DEFORM" => bound::mesh_deform(m, p, ctx),
         "LAPLACIANDEFORM" => bound::laplacian_deform(m, p),
+        "MULTIRES" => multires::multires(m, p, ctx),
         "OCEAN" => ocean::ocean(m, p, ctx),
         "SKIN" => skin::skin(m, p),
         "BUILD" => timed::build(m, p, ctx),
@@ -111,8 +114,8 @@ pub fn apply(m: &Mesh, modifier: &Modifier, ctx: &dyn ModCtx) -> Result<Mesh> {
         "NORMAL_EDIT" => shade::normal_edit(m, p, ctx),
         "EDGE_SPLIT" => shade::edge_split(m, p.bool("use_edge_angle").then(|| p.f32("split_angle")), p.bool("use_edge_sharp")),
         "MASK" => data::mask_from(m, p),
-        "VERTEX_WEIGHT_EDIT" => data::weight_edit(m, p),
-        "VERTEX_WEIGHT_MIX" => data::weight_mix(m, p),
+        "VERTEX_WEIGHT_EDIT" => data::weight_edit(m, p, ctx),
+        "VERTEX_WEIGHT_MIX" => data::weight_mix(m, p, ctx),
         "VERTEX_WEIGHT_PROXIMITY" => data::weight_proximity(m, p, ctx),
         "UV_WARP" => data::uv_warp(m, p, ctx),
         "UV_PROJECT" => data::uv_project(m, p, ctx),

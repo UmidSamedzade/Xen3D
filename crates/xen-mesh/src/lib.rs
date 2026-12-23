@@ -12,5 +12,6 @@ pub mod normals;
 pub mod ops;
 pub mod poly;
 pub mod prim;
+pub mod surface;
 pub mod query;
 pub mod tangent;

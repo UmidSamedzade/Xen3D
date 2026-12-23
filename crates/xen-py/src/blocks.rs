@@ -37,7 +37,7 @@ fn write<T>(s: &Bound<'_, Struct>, f: impl FnOnce(&mut Block) -> PyResult<T>) ->
 #[pyo3(signature = (l, dims=None, keep=false))]
 fn lattice_dims(l: &Bound<'_, Struct>, dims: Option<[u32; 3]>, keep: bool) -> PyResult<[u32; 3]> {
     if let Some(d) = dims { write(l, |b| {
-        let old = b.clone(); let BlockData::Lattice(l) = &mut b.data else { return Err(PyTypeError::new_err("expected a lattice")) }; if d == l.dims { return Ok(()); } if !keep { *l = Lattice::spread(d); return Ok(()); }
+        let mut old = b.clone(); for a in ["u", "v", "w"] { old.props.set_raw(&format!("interpolation_type_{a}"), "KEY_LINEAR"); } let BlockData::Lattice(l) = &mut b.data else { return Err(PyTypeError::new_err("expected a lattice")) }; if d == l.dims { return Ok(()); } if !keep { *l = Lattice::spread(d); return Ok(()); }
         let c = xen_modify::fields::Cage::new(&old, &l.points, None, Mat4::IDENTITY).map_err(err)?; *l = Lattice::grid(d.map(|d| d.clamp(1, 64))); for p in &mut l.points { *p = c.bend(*p, 1.0); } Ok(())
     })?; }
     read(l, |b| match &b.data { BlockData::Lattice(l) => Ok(l.dims), _ => Err(PyTypeError::new_err("expected a lattice")) })
@@ -112,4 +112,17 @@ fn shown(d: &Bound<'_, Doc>, render: bool) -> PyResult<Vec<(i64, Vec<f32>, Vec<(
     let mut st = into.get().write(); let Some(ObjectData::Block(b)) = st.doc.objects.get(id).map(|o| o.data) else { return Err(PyTypeError::new_err("expected a volume object")) }; let mut c = st.doc.blocks.get(b).cloned().ok_or_else(gone)?; c.data = BlockData::Volume((*g).clone()); let n = st.doc.blocks.insert(c); if let Some(o) = st.doc.objects.get_mut(id) { o.data = ObjectData::Block(n); } Ok(())
 }
 #[pyfunction] fn points_resize(p: &Bound<'_, Struct>, n: usize) -> PyResult<()> { write(p, |b| edit(b, |m| { m.positions.resize(n, Vec3::ZERO); for a in m.attributes.values_mut() { a.data.resize(n); } if !m.weights.is_empty() { m.weights.resize(n, Default::default()); } Ok(()) })) }
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(lattice_dims meta_len meta_new meta_remove meta_get meta_set volume_grids volume_values volume_put texture_eval texture_type eval_volume eval_lattice shown points_resize lattice_regular points_keep points_from_mesh points_to_mesh); Ok(()) }
+/// The operators of a MULTIRES modifier; those that change the base mesh write it back.
+#[pyfunction] fn multires(d: &Bound<'_, Doc>, h: i64, name: &str, what: &str, arg: u32, from: Option<i64>) -> PyResult<()> {
+    use xen_modify::multires as mr; let id = crate::doc::object_id(h)?; let from = from.map(crate::doc::object_id).transpose()?; let doc = d.get().read().doc.clone();
+    let (md, base) = d.py().detach(|| -> Result<(Modifier, Option<Mesh>)> {
+        let frame = doc.scene.frame; let o = doc.objects.get(id).ok_or_else(|| XenError::not_found("object"))?; let ObjectData::Mesh(k) = o.data else { return Err(XenError::invalid("MULTIRES is for meshes")) }; let m = doc.meshes.get(k).ok_or_else(|| XenError::not_found("mesh"))?; let mut md = o.modifiers.iter().find(|m| m.name == name).ok_or_else(|| XenError::not_found(format!("modifier '{name}'")))?.clone(); let p = &mut md.props;
+        let base = match what {
+            "subdivide" => { mr::subdivide(m, p, [mr::Mode::CatmullClark, mr::Mode::Simple, mr::Mode::Linear][arg.min(2) as usize])?; None }
+            "reshape" => { let s = from.ok_or_else(|| XenError::invalid("nothing to take the shape from"))?; let e = xen_eval::evaluate_object(&doc, s, &xen_eval::EvalOptions { frame, render: false })?; mr::reshape(m, p, &e.mesh.positions)?; None }
+            "delete_higher" => { mr::delete_higher(m, p, arg)?; None } "base_apply" => Some(mr::base_apply(m, p, arg != 0)?), "unsubdivide" => Some(mr::unsubdivide(m, p, arg != 0)?.0), _ => return Err(XenError::invalid(format!("no multires operation '{what}'"))),
+        }; Ok((md, base))
+    }).map_err(err)?;
+    let mut st = d.get().write(); let data = st.doc.objects.get_mut(id).and_then(|o| { if let Some(m) = o.modifiers.iter_mut().find(|m| m.name == name) { *m = md; } if let ObjectData::Mesh(k) = o.data { Some(k) } else { None } }); if let (Some(b), Some(m)) = (base, data.and_then(|k| st.doc.meshes.get_mut(k))) { *m = Arc::new(b); } Ok(())
+}
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> { macro_rules! f { ($($n:ident)*) => { $(m.add_function(wrap_pyfunction!($n, m)?)?;)* } } f!(lattice_dims meta_len meta_new meta_remove meta_get meta_set volume_grids volume_values volume_put texture_eval texture_type eval_volume eval_lattice shown points_resize lattice_regular points_keep points_from_mesh points_to_mesh multires); Ok(()) }

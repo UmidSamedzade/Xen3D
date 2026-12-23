@@ -73,7 +73,7 @@ def _(use_base_parent=False, use_hierarchy=False):
                 if up is None and len(path) > 1: up = made.get((path[:-1], path[-1][0]), (None,))[0]
             if up is None and use_base_parent: up = top
             n.parent = up; pm = (made[next(k for k in made if made[k][0] == up)][2] if up is not None and up != top else top.matrix_world) if up is not None else Matrix()
-            n.matrix_parent_inverse = Matrix(); n.matrix_basis = pm.inverted_safe() @ m
+            keep = src.matrix_parent_inverse.copy() if up is top and src.parent == top else Matrix(); n.matrix_parent_inverse = keep; n.matrix_basis = (pm @ keep).inverted_safe() @ m
         top.instance_type = 'NONE'; S.selected.pop(top._h, None)
     S.touch()
 
@@ -266,3 +266,132 @@ def _(target='MESH', keep_original=False, **k):
         keep = dict(S.selected); S.selected.clear(); S.selected.update({o._h: True for o in rest})
         try: _convert(target=target, keep_original=keep_original, **k)
         finally: now = dict(S.selected); S.selected.clear(); S.selected.update({**{h: v for h, v in keep.items() if h not in {o._h for o in rest}}, **now})
+
+
+# ---- multires ----
+def _multires(name, need=0):
+    o = _active(); m = o.modifiers.get(name) if o is not None and o.type == 'MESH' else None
+    if m is None or m.type != 'MULTIRES': return None, None
+    return o, m
+def _mr(o, m, what, arg=0, src=None):
+    X.multires(S.doc, o._h, m.name, what, int(arg), src._h if src is not None else None); S.touch(); return DONE
+@op('object.multires_subdivide', 'ACTIVE')
+def _(modifier='', mode='CATMULL_CLARK'):
+    o, m = _multires(modifier); return NO if m is None else _mr(o, m, 'subdivide', ('CATMULL_CLARK', 'SIMPLE', 'LINEAR').index(mode))
+@op('object.multires_reshape', 'ACTIVE')
+def _(modifier=''):
+    o, m = _multires(modifier)
+    if m is None: return NO
+    s = next((x for x in _sel() if x != o and x.type == 'MESH'), None)
+    if s is None: raise RuntimeError('Error: Second selected mesh object required to copy shape from')
+    if m.total_levels == 0: raise RuntimeError('Error: Objects do not have the same number of vertices')
+    try: return _mr(o, m, 'reshape', 0, s)
+    except X.Error as e:
+        if 'vertices given' in str(e): raise RuntimeError('Error: Objects do not have the same number of vertices') from None
+        raise
+@op('object.multires_base_apply', 'ACTIVE')
+def _(modifier='', apply_heuristic=True): o, m = _multires(modifier); return NO if m is None else _mr(o, m, 'base_apply', apply_heuristic)
+@op('object.multires_higher_levels_delete', 'ACTIVE')
+def _(modifier=''): o, m = _multires(modifier); return NO if m is None else _mr(o, m, 'delete_higher', m.sculpt_levels if S.mode == 'SCULPT' else m.levels)
+def _un(modifier, every):
+    o, m = _multires(modifier)
+    if m is None: return NO
+    try: return _mr(o, m, 'unsubdivide', every)
+    except X.Error as e:
+        if 'not one that was subdivided' in str(e): raise RuntimeError('Error: No valid subdivisions found to rebuild lower levels' if every else 'Error: No valid subdivisions found to rebuild a lower level') from None
+        raise
+@op('object.multires_unsubdivide', 'ACTIVE')
+def _(modifier=''): return _un(modifier, False)
+@op('object.multires_rebuild_subdiv', 'ACTIVE')
+def _(modifier=''): return _un(modifier, True)
+
+
+# ---- surfaces ----
+_R = 2 ** -.5
+_SIDE = [(0, -1, 1), (-1, -1, _R), (-1, 0, 1), (-1, 1, _R), (0, 1, 1), (1, 1, _R), (1, 0, 1), (1, -1, _R)]  # a circle as a square of weighted points
+def _surf(kind):
+    """Points of a primitive of radius 1 as rows, and what its two directions are like."""
+    round_ = dict(order=3, cyclic=True, use_endpoint=True, use_bezier=True)
+    if kind == 'curve': return [[(-1.5, 0, 0, 1), (-1, 1, 0, 1), (1, 1, 0, 1), (1.5, 0, 0, 1)]], dict(order=4), {}
+    if kind == 'circle': return [[(x, y, 0, w) for x, y, w in _SIDE]], round_, {}
+    if kind == 'surface': return [[(1.5 * (2 * i / 3 - 1), 1.5 * (2 * j / 3 - 1), float(i in (1, 2) and j in (1, 2)), 1) for j in range(4)] for i in range(4)], dict(order=4), dict(order=4)
+    if kind == 'cylinder': return [[(x, y, z, w) for x, y, w in _SIDE] for z in (-1, 1)], round_, dict(order=2)
+    if kind == 'sphere': half = [(0, -1, 1), (1, -1, _R), (1, 0, 1), (1, 1, _R), (0, 1, 1)]; return [[(-r * c, -r * s if r else 0., z, w * v) for r, z, w in half] for s, c, v in ((0, 1, 1), (1, 1, _R), (1, 0, 1), (1, -1, _R), (0, -1, 1), (-1, -1, _R), (-1, 0, 1), (-1, 1, _R))], dict(round_, cyclic=False), round_
+    tube = [(.75, -.25, 1), (1, -.25, _R), (1, 0, 1), (1, .25, _R), (.75, .25, 1), (.5, .25, _R), (.5, 0, 1), (.5, -.25, _R)]
+    return [[(-r * c, -r * s, z, w * v) for r, z, w in tube] for s, c, v in ((0, 1, 1), (1, 1, _R), (1, 0, 1), (1, -1, _R), (0, -1, 1), (-1, -1, _R), (-1, 0, 1), (-1, 1, _R))], round_, round_
+def _surface(kind, name):
+    def f(radius=1.0, enter_editmode=False, align='WORLD', location=(0, 0, 0), rotation=(0, 0, 0), scale=(1, 1, 1)):
+        rows, u, v = _surf(kind); o = _active(); own = o is not None and o.type == 'SURFACE' and S.mode == 'EDIT'; to = None
+        if own: to = o.matrix_world.inverted_safe() @ Matrix.LocRotScale(location, Euler(rotation), None); c = o.data
+        else: c = _data().curves.new(name, 'SURFACE'); c.dimensions = '3D'
+        s = c.splines.new('NURBS'); n = len(rows[0]); s.points.add(n * len(rows) - 1); s._set('.rows', len(rows)); p = [(radius * x, radius * y, radius * z, w) for r in rows for x, y, z, w in r]
+        if to: p = [(*(to @ Vector(q[:3])), q[3]) for q in p]
+        s.points.foreach_set('co', [x for q in p for x in q])
+        for k, side in (('u', u), ('v', v)):
+            if k == 'v' and len(rows) == 1: s._set('order_v', 0); continue
+            for a, x in side.items(): setattr(s, f'use_{a}_{k}' if a == 'cyclic' else f'{a}_{k}', x)
+        if not own:
+            _new_object(name, c, location=location, rotation=rotation)
+            if enter_editmode: S.mode = 'EDIT'
+        S.touch(); return DONE
+    _impl[f'surface.primitive_nurbs_surface_{kind}_add'] = f; f._mode = None
+for k, n in dict(curve='SurfCurve', circle='SurfCircle', surface='SurfPatch', cylinder='SurfCylinder', sphere='SurfSphere', torus='SurfTorus').items(): _surface(k, n)
+
+
+# ---- skin ----
+def _skin():
+    o = _active()
+    if o is None or o.type != 'MESH' or not len(o.data.skin_vertices): raise RuntimeError('Operator bpy.ops.object.skin_*.poll() failed, context is incorrect')
+    return o, o.data, X.mesh_array(o.data, 'v.select').astype(bool), X.mesh_array(o.data, 'e.verts').reshape(-1, 2)
+def _parts(n, e):
+    """For each vertex the lowest vertex that edges lead to."""
+    p = list(range(n))
+    def top(i):
+        while p[i] != i: p[i] = p[p[i]]; i = p[i]
+        return i
+    for a, b in e.tolist():
+        a, b = top(a), top(b)
+        if a != b: p[max(a, b)] = min(a, b)
+    return np.array([top(i) for i in range(n)])
+@op('object.skin_root_mark')
+def _():
+    o, m, sel, e = _skin(); part = _parts(len(sel), e); root = X.mesh_array(m, 'a..skin_root').astype(bool); seen = set()
+    for v in np.flatnonzero(sel).tolist():
+        if part[v] not in seen: seen.add(part[v]); root[part == part[v]] = False; root[v] = True
+    X.mesh_assign(m, 'a..skin_root', root); S.touch()
+@op('object.skin_loose_mark_clear')
+def _(action='MARK'):
+    o, m, sel, _e = _skin(); a = X.mesh_array(m, 'a..skin_loose').astype(bool); a[sel] = action == 'MARK'; X.mesh_assign(m, 'a..skin_loose', a); S.touch()
+@op('object.skin_radii_equalize')
+def _():
+    o, m, sel, _e = _skin(); a = X.mesh_array(m, 'a..skin_radius').reshape(-1, 2).copy(); a[sel] = a[sel].mean(1, keepdims=True); X.mesh_assign(m, 'a..skin_radius', a.reshape(-1)); S.touch()
+@op('mesh.customdata_skin_add')
+def _():
+    from .._blocks import skin_ensure
+    m = _active().data
+    if len(m.skin_vertices): return NO
+    skin_ensure(m); S.touch()
+@op('mesh.customdata_skin_clear')
+def _():
+    m = _active().data
+    if not len(m.skin_vertices): return NO
+    for k in ('.skin_radius', '.skin_root', '.skin_loose'): X.mesh_remove_attribute(m, k)
+    S.touch()
+@op('object.skin_armature_create', 'ACTIVE')
+def _(modifier=''):
+    """An armature with a bone for each edge, from the root outwards."""
+    o = _active(); m = o.data; me = o.modifiers.get(modifier)
+    if me is None or me.type != 'SKIN': return NO
+    e = X.mesh_array(m, 'e.verts').reshape(-1, 2).tolist(); near = {}
+    for i, (a, b) in enumerate(e): near.setdefault(a, []).append(b); near.setdefault(b, []).append(a)
+    roots = [i for i, r in enumerate(X.mesh_array(m, 'a..skin_root').tolist()) if r]
+    part = _parts(len(m.vertices), np.array(e, 'i4').reshape(-1, 2)); have = {part[r] for r in roots}; roots += [i for i in range(len(part)) if part[i] == i and i in near and i not in have]
+    co = [v.co.copy() for v in m.vertices]; arm = _data().armatures.new('Armature'); a = _new_object('Armature', arm); a.matrix_world = o.matrix_world.copy(); arm.display_type = 'STICK'; a.show_in_front = True; S.mode = 'EDIT'; n = 0; seen = set()
+    for r in roots:
+        left = [(r, None)]; seen.add(r)
+        while left:
+            v, up = left.pop()
+            for w in near.get(v, ()):
+                if w in seen: continue
+                seen.add(w); b = arm.edit_bones.new(f'Bone.{n:02d}'); n += 1; b.head, b.tail = co[v], co[w]; b.use_connect = up is not None; b.parent = up; g = o.vertex_groups.new(name=b.name); g.add([v, w], 1.0, 'REPLACE'); left.append((w, b))
+    S.mode = 'OBJECT'; k = o.modifiers.new('Armature', 'ARMATURE'); k.object = a; o.modifiers.move(len(o.modifiers) - 1, o.modifiers.find(modifier) + 1); S.touch()
