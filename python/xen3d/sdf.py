@@ -38,7 +38,7 @@ class Solid:
         it is on for solids that have any, and off for wholly smooth ones (balls, blends), whose surface it would only roughen."""
         crisp = self._crisp() if sharp is None else bool(sharp); b = self.bounds
         if b is None or not (np.asarray(b[1]) > np.asarray(b[0])).all(): return self._n.mesh(1.0 if voxel is None else voxel, crisp)
-        size = float(np.linalg.norm(np.subtract(b[1], b[0]))); t, k = _m._DETAIL; least = size / 400; v = float(voxel) if voxel is not None else max(min(math.sqrt(2 * size * t * k), size / 60 * math.sqrt(k), self._thin() / (2.5 if k == 1 else 2)), least)
+        size = float(np.linalg.norm(np.subtract(b[1], b[0]))); t, k = _m._DETAIL; least = size / 400; v = float(voxel) if voxel is not None else max(min(math.sqrt(2 * size * t * k), size / 60 * math.sqrt(k * (max(t / size / 2e-4, 1) if k > 1 else 1)), self._thin() / (2.5 if k == 1 else 2)), least)
         for i in range(3):
             try: m = self._n.mesh(v, crisp)
             except _m.Error:
