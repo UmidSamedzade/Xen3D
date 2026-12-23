@@ -57,7 +57,7 @@ d.modifiers.remove(m); F(9); fact('driven plain', o.location.y); put(d.modifiers
 d.keyframe_points.insert(0, 5); d.keyframe_points.insert(10, 7); F(5); fact('driven through keys', o.location.y); F(20); fact('driven past keys', o.location.y)
 # Handles of the end keys of repeating curves
 for i in range(16):
-    o = D.objects.new('ends', None); bpy.context.collection.objects.link(o)
+    o = bpy.data.objects.new('ends', None); bpy.context.collection.objects.link(o)
     for f, v in ((3.36, -.19), (9.28, 2.96), (12.53, -.7), (21.13, -.82 if i % 2 else -.19)): o.location.x = v; o.keyframe_insert('location', index=0, frame=f)
     c = o.animation_data.action.layers[0].strips[0].channelbags[0].fcurves[0]; k = c.keyframe_points; kinds = ('AUTO', 'AUTO_CLAMPED'); a, z = kinds[i // 2 % 2], kinds[i // 4 % 2]
     k[0].handle_left_type = k[0].handle_right_type = a; k[3].handle_left_type = k[3].handle_right_type = z

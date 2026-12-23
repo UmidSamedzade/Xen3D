@@ -70,4 +70,4 @@ pub fn bend(arm: &Armature, ob: Option<&Object>, name: &str, pose: &dyn Fn(&str)
     Some(Bend { rest: make(false), pose: make(true) })
 }
 /// The matrix at `u` of 0..1 along the posed bone, between those of the segments' ends.
-pub fn along(m: &[DMat4], u: f64) -> DMat4 { let n = m.len() - 1; let f = (u * n as f64).clamp(0.0, n as f64); let i = (f as usize).min(n - 1); m[i] * (1.0 - (f - i as f64)) + m[i + 1] * (f - i as f64) }
+pub fn along(m: &[DMat4], u: f64) -> DMat4 { let n = m.len() - 1; let f = (u * n as f64).clamp(0.0, n as f64); let i = (f as usize).min(n - 1); interp(&m[i], &m[i + 1], f - i as f64) }

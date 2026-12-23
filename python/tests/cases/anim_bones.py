@@ -47,9 +47,9 @@ for k in ('ABSOLUTE', 'RELATIVE', 'TANGENT', 'AUTO'):
 b.bbone_handle_type_start = b.bbone_handle_type_end = 'ABSOLUTE'; P['root'].scale = (1.2, 1.2, 1.2); P['hand.L'].scale = (.8, 1.1, 1.4)
 for k in ('bbone_handle_use_scale_start', 'bbone_handle_use_scale_end'): setattr(b, k, (True, True, True)); seg(k)
 for k in ('bbone_handle_use_ease_start', 'bbone_handle_use_ease_end'): setattr(b, k, True); seg(k)
-mesh('skinned'); m.use_deform_preserve_volume = True; mesh('skinned with volume'); m.use_deform_preserve_volume = False; m.use_bone_envelopes = True; m.use_vertex_groups = False; mesh('skinned by envelopes')
+b.bbone_mapping_mode = 'STRAIGHT'; mesh('skinned')
 # Constraints that follow the bend
-m.use_bone_envelopes = False; h = link(D.objects.new('h', None))
+h = link(D.objects.new('h', None))
 for k in ('COPY_LOCATION', 'COPY_TRANSFORMS', 'DAMPED_TRACK', 'STRETCH_TO'):
     c = h.constraints.new(k); c.target = o; c.subtarget = 'spine'; c.head_tail = .35
     for on in (False, True): c.use_bbone_shape = on; bpy.context.view_layer.update(); fact(f'{k} bend {on}~', h.matrix_world)
