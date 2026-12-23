@@ -307,8 +307,7 @@ def _fuse(a, b, r, segments):
 class _Skin:
     "The nearest place of a solid's surface to a point, the shading normal there and the distance; `flat` is then the face's own normal."
     def __init__(self, mesh):
-        t = triangulate(mesh); t = _op(t, 'delete', faces=np.flatnonzero(~(np.linalg.norm(normals(t), axis=1) > .5)).tolist(), context='FACES_ONLY') if (np.linalg.norm(normals(t), axis=1) < .5).any() else t
-        t = smooth(t, 50, False); self.t = X.BVHTree._of(t); self.p = verts(t).astype('f8')[np.asarray(X.mesh_array(t, 'l.vertex_index')).reshape(-1, 3)]; self.n = np.array(X.mesh_array(t, 'l.normal'), 'f8').reshape(-1, 3, 3)
+        t = triangulate(smooth(mesh, 50)); k = np.linalg.norm(normals(t), axis=1) > .5; t = t if k.all() else delete_faces(t, ~k); self.t = X.BVHTree._of(t); self.p = verts(t).astype('f8')[np.asarray(X.mesh_array(t, 'l.vertex_index')).reshape(-1, 3)]; self.n = np.array(X.mesh_array(t, 'l.normal'), 'f8').reshape(-1, 3, 3)
     def __call__(self, c):
         q, n, i, d = self.t.find_nearest(c); q = np.asarray(q, 'f8'); self.flat = np.asarray(n, 'f8'); self.i = i; a, b, e = self.p[i]; u, v, w = b - a, e - a, q - a; x, y, z, f, g = u @ u, u @ v, v @ v, w @ u, w @ v; k = max(x * z - y * y, 1e-40); s, t = (z * f - y * g) / k, (x * g - y * f) / k
         n = self.n[i]; self.even = float((n @ self.flat).min()) > .99998
@@ -364,7 +363,7 @@ def _band(u, rolls, r, segments, plain, lift, skirts):
     touches lie on the round surfaces that the parts' shading stands for; there the facets round about give way to a skirt of triangles from their outline to that line."""
     no = lambda s: Error(f'fuse: a fillet of {r:g} does not fit: {s}; take a smaller radius or move the parts'); fine = _DETAIL[1] <= 2; tools = []
     for x, c, qa, qb, na, nb, ta, tb in rolls:
-        d = na + nb; low = x - d * r * .12 / np.maximum((d * d).sum(1) / 2, .3)[:, None]
+        d = na + nb; low = x - d * r * .12 / np.maximum((d * d).sum(1) / 2, .06)[:, None]
         def under(q, n, t):  # straight below the surface, and along it only where it is hollow
             o = []
             for f in (.25, .5, .75):
@@ -414,7 +413,7 @@ def _band(u, rolls, r, segments, plain, lift, skirts):
         X.mesh_assign(q, 'a.' + name, val)
     k = np.array(X.mesh_array(m, 'a.' + _STRENGTH)) if _marked(m) else np.zeros(len(slot), 'i4'); k[face[even[corner]]] = 16384; put(m, _STRENGTH, 'INT', 'FACE', k)  # flat faces and the narrow rows set the normals
     put(band, _STRENGTH, 'INT', 'FACE', np.array([0, -16384, 16384 if fine else -16384], 'i4')[kind]); put(band, _BAND, 'INT', 'FACE', kind); X.mesh_assign(band, 'p.material_index', np.array(mat, 'i4')); [put(band, k, 'FLOAT2', 'CORNER', np.concatenate(w).astype('f4').ravel()) for k, w in zip(names, UV)]
-    m = join([m, band]); m = _op(m, 'weld_verts', target=goal); m = delete_faces(m, np.r_[gone, np.zeros(len(F), bool)]) if gone.any() else m; m = _sound(m); t = json.loads(X.lint(m))
+    put(m, _BAND, 'INT', 'FACE', -gone.astype('i4')); m = join([m, band]); m = _op(m, 'weld_verts', target=goal); k = np.asarray(X.mesh_array(m, 'a.' + _BAND)) < 0; m = _sound(delete_faces(m, k) if k.any() else m); t = json.loads(X.lint(m))
     if not t['closed'] or t['problems'] or X.shared_diagonals(m) or not t['volume'] > plain: raise no('the band would run into the parts')
     q = triangulate(m); g = np.abs(edge_angles(q)); e = np.asarray(X.mesh_array(q, 'l.edge_index')).astype(int)[np.repeat(np.asarray(X.mesh_array(q, 'a.' + _BAND)) > 0, 3)]
     if not np.nanmax(g[e]) < 40: raise no('beside the seam lies a sharp edge')

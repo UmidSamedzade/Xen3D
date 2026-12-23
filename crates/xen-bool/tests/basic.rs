@@ -108,3 +108,13 @@ fn flat_and_crossing_faces_from_a_bevel() {
         let t = 1e-4 * (a.volume() + b.volume()); close(v[0] + v[1], a.volume(), t, "A&B + A-B"); close(v[2] + v[0], a.volume() + b.volume(), t, "A|B + A&B");
     }
 }
+
+/// Boxes that share flush sides, shifted along one axis.
+#[test]
+fn flush_boxes_shifted_along_an_axis() {
+    let b = cuboid([-0.05, -0.05, -0.01], [0.05, 0.05, 0.01]);
+    for ax in 0..3 { for d in [0.004, 0.01, 0.03, 0.049, 0.05, 0.07, 0.1] {
+        let s = [0.1, 0.1, 0.02][ax]; if d > s { continue; } let mut v = [0.0f32; 3]; v[ax] = d; let c = moved(&b, Mat4::from_translation(Vec3::from_array(v))); let one = 0.1 * 0.1 * 0.02; let f = d as f64 / s as f64;
+        for (op, want) in [(Union, one * (1.0 + f)), (Intersect, one * (1.0 - f)), (Difference, one * f)] { let (m, r) = run_opt(&b, &[&c], op, &BoolOptions::default()); assert!((m.volume() - want).abs() < 1e-9, "axis {ax} by {d} {op:?}: {} not {want}, {} faces, {r:?}", m.volume(), m.faces_len()); }
+    } }
+}
