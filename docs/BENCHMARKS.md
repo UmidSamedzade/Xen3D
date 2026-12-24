@@ -4,58 +4,65 @@
 
 | Job | Blender s | Xen3D s | Faster by | Target | Same work? (Blender / Xen3D) | Machine busy |
 |---|---|---|---|---|---|---|
-| start-up to the first line of a script | 1.900 | 0.132 | 14.4x | 10x, met | None / None | 12% |
-| boolean of two 65k-triangle spheres | 0.466 | 0.029 | 16.3x | 10x, met | [33450, 33236] / [33449, 33236] | 12% |
-| 200 holes in a plate | 1.812 | 0.064 | 28.5x | 10x, met | [10084, 5048] / [9608, 4836] | 10% |
-| bevel of that result (boolean + bevel) | 3.711 | 0.072 | 51.5x | 10x, met | [40400, 35368] / [38496, 33728] | 17% |
-| subsurf, 8k to 520k faces | 1.575 | 0.076 | 20.8x | 10x, met | [520194, 520192] / [520194, 520192] | 12% |
-| decimate 131k faces to 10 % | 0.815 | 0.134 | 6.1x | 10x, not met | [13058, 25195] / [13058, 25160] | 10% |
-| weld and recalculate normals, 131k | 0.182 | 0.040 | 4.5x | 10x, not met | 130562 / 130562 | 5% |
-| smart UV project and pack, 8k faces | 0.013 | 0.006 | 2.3x | 5x, not met | 1 / 1 | 6% |
-| GPU still 1600x1152, 96 spp, denoised | 7.165 | 4.590 | 1.6x | 1x, met | True / True | 3% |
-| GPU still 400x288, 16 spp, denoised | 0.622 | 0.145 | 4.3x | 1x, met | True / True | 11% |
-| CPU still 400x288, 32 spp | 0.708 | 0.458 | 1.5x | 1x, met | True / True | 3% |
+| start-up to the first line of a script | 0.268 | 0.035 | 7.6x | 10x, not met | None / None | 1% |
+| boolean of two 65k-triangle spheres | 0.238 | 0.024 | 10.1x | 10x, met | [33450, 33236] / [33449, 33236] | 1% |
+| 200 holes in a plate | 0.672 | 0.045 | 15.0x | 10x, met | [10084, 5048] / [9608, 4836] | 1% |
+| bevel of that result (boolean + bevel) | 2.429 | 0.049 | 49.6x | 10x, met | [40400, 35368] / [38496, 33728] | 1% |
+| subsurf, 8k to 520k faces | 0.809 | 0.049 | 16.7x | 10x, met | [520194, 520192] / [520194, 520192] | 1% |
+| decimate 131k faces to 10 % | 0.422 | 0.081 | 5.2x | 10x, not met | [13058, 25195] / [13058, 25160] | 1% |
+| weld and recalculate normals, 131k | 0.137 | 0.015 | 9.4x | 10x, not met | 130562 / 130562 | 1% |
+| smart UV project and pack, 8k faces | 0.007 | 0.008 | 0.9x | 5x, not met | 1 / 1 | 1% |
+| GPU still 1600x1152, 96 spp, denoised | 3.830 | 3.472 | 1.1x | 1x, met | True / True | 1% |
+| GPU still 400x288, 16 spp, denoised | 0.501 | 0.077 | 6.5x | 1x, met | True / True | 0% |
+| CPU still 400x288, 32 spp | 0.251 | 0.210 | 1.2x | 1x, met | True / True | 1% |
+| GPU bake of ten parts, high to low, normal, occlusion, colour and roughness on 2048 sheets | 45.245 | 4.246 | 10.7x | 10x, met | [[0.5, 0.498, 0.999], [0.813, 0.813, 0.813], [0.355, 0.303, 0.259], [0.434, 0.434, 0.434]] / [[0.5, 0.498, 0.999], [0.836, 0.836, 0.836], [0.365, 0.311, 0.265], [0.445, 0.445, 0.445]] | 0% |
+| GPU bake of ten parts with their light, 1024 sheet, 64 spp | not run | not run |  | 10x | None / None |  |
 
 ## Conditions
 
-- Intel64 Family 6 Model 141 Stepping 1, GenuineIntel; 16 threads; Windows. Measured 2026-12-22 23:08.
-- Other programs used up to 17% of the processor while these ran. **These are provisional numbers from a busy machine**; both programs suffer, but not equally.
+- Intel Core Ultra 9 275HX, 24 threads, 30 GB; NVIDIA RTX 5070 Laptop, driver 595.112.07; Ubuntu 24.04.5, power profile "balanced", on mains; Xen3D Lite 0.6.6 as packaged, run with `xen run`. Measured 2026-12-24.
+- Other programs used up to 1% of the processor while these ran. The machine was quiet.
 - `bevel_holes`: Xen3D keeps finished modifier results by their inputs. The job builds the boolean once while preparing, so Xen3D would only time the bevel; the number above adds the time of `bool_200_holes` so that both programs are charged for both steps.
 - Counts differ where the programs lay out faces differently after a boolean; volume and area are compared by `tests/compare/run.py`.
 - "GPU" is OptiX in Blender and Vulkan ray queries in Xen3D, on the same card.
 
-## Everyday jobs, Xen3D Lite
+## Everyday jobs
 
-Milliseconds inside a running program, Blender 5.2.1 beside the packaged Lite build on the same PC (2026-12-23). Slower ones are listed too.
+`tests/speed/everyday.py`: milliseconds inside a running program, the best of three processes, on the same laptop and day. Slower ones are listed too: below 1x Blender is faster.
 
-| Job | Blender | Xen3D | |
+| Job | Blender | Xen3D | Faster by |
 |---|---|---|---|
-| new mesh 131k faces from lists | 209.5 | 90.9 | 2.3x |
-| smart uv 131k | 272.9 | 55.6 | 4.9x |
-| unwrap 8k | 69.9 | 302.3 | 0.2x |
-| edit bevel 8k | 142.9 | 25.2 | 5.7x |
-| edit subdivide 131k | 727.2 | 152.9 | 4.8x |
-| edit extrude 131k | 423.2 | 127.4 | 3.3x |
-| edit inset 8k individual | 23.6 | 18.2 | 1.3x |
-| edit triangulate 131k | 212.2 | 24.3 | 8.7x |
-| solidify 131k | 17.9 | 15.0 | 1.2x |
-| mirror 131k | 15.4 | 37.6 | 0.4x |
-| array 131k | 8.9 | 22.7 | 0.4x |
-| triangulate 131k | 77.7 | 13.9 | 5.6x |
-| weld 131k | 35.7 | 18.7 | 1.9x |
-| remesh 131k | 126.9 | 112.4 | 1.1x |
-| smooth 131k | 18.0 | 6.6 | 2.7x |
-| wireframe 131k | 320.2 | 67.7 | 4.7x |
-| screw 131k | 526.0 | 288.8 | 1.8x |
-| simple_deform 131k | 0.8 | 2.8 | 0.3x |
-| displace 131k | 0.5 | 6.9 | 0.1x |
-| weighted_normal 131k | 65.7 | 12.8 | 5.2x |
-| bmesh python loop 8k | 3.1 | 8.2 | 0.4x |
-| 200 cube operators | 569.5 | 35.7 | 15.9x |
-| 100 node materials | 12.4 | 8.4 | 1.5x |
-| save .blend | 8.0 | 3.4 | 2.4x |
-| export glb | 201.0 | 6.5 | 31.1x |
-| export obj | 4.1 | 7.8 | 0.5x |
-| open .blend | 17.4 | 1.3 | 13.9x |
+| new mesh 131k faces from lists | 134.4 | 52.2 | 2.6x |
+| smart uv 131k | 182.1 | 36.2 | 5.0x |
+| unwrap 8k | 50.9 | 193.7 | 0.3x |
+| edit bevel 8k | 93.0 | 16.6 | 5.6x |
+| edit subdivide 131k | 488.2 | 106.2 | 4.6x |
+| edit extrude 131k | 307.0 | 75.6 | 4.1x |
+| edit inset 8k individual | 12.3 | 10.3 | 1.2x |
+| edit triangulate 131k | 137.7 | 20.4 | 6.8x |
+| solidify 131k | 8.5 | 11.2 | 0.8x |
+| mirror 131k | 11.0 | 26.3 | 0.4x |
+| array 131k | 7.4 | 17.9 | 0.4x |
+| triangulate 131k | 50.0 | 12.1 | 4.1x |
+| weld 131k | 30.8 | 14.6 | 2.1x |
+| remesh 131k | 57.0 | 72.8 | 0.8x |
+| smooth 131k | 11.7 | 4.1 | 2.9x |
+| wireframe 131k | 212.6 | 43.6 | 4.9x |
+| screw 131k | 239.8 | 175.1 | 1.4x |
+| simple_deform 131k | 0.5 | 3.2 | 0.2x |
+| displace 131k | 0.3 | 5.4 | 0.1x |
+| weighted_normal 131k | 34.8 | 8.4 | 4.2x |
+| bmesh python loop 8k | 1.6 | 4.7 | 0.3x |
+| 200 cube operators | 265.7 | 18.4 | 14.4x |
+| 100 node materials | 7.8 | 3.7 | 2.1x |
+| save .blend | 3.2 | 1.3 | 2.4x |
+| export glb | 96.3 | 2.0 | 47.0x |
+| export obj | 0.6 | 3.4 | 0.2x |
+| open .blend | 9.8 | 0.6 | 17.3x |
 
-`unwrap 8k` is a closed ball without seams, which Xen3D cuts by itself first and Blender does not. A new process takes about 75 ms to `import bpy` and about 150 ms for `xen run` with one operator (numpy is loaded for it).
+- `save .blend`: Xen3D Lite writes its own `.xen` instead; it reads `.blend` files but never writes them.
+- `unwrap 8k` is a closed ball without seams, which Xen3D cuts by itself first and Blender does not.
+- The jobs above repeat the same input. Boolean and bevel once more with an input that is a little different every time, so that no kept result can help: Blender 2.08 s, Xen3D 0.046 s, 46x;
+  the very first run in a new process takes Xen3D 0.08 to 0.10 s and Blender 2.54 s.
+- The baked pictures of `GPU bake of ten parts` differ from Blender's by up to 3 % in mean brightness.
+- Numbers of earlier versions, measured on another PC, are in this file's history and do not compare with these.
